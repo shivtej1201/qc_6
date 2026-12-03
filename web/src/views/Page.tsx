@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { BriefPanel, SavedHtml } from "./PageTools";
+import { BriefPanel } from "./PageTools";
+import { Inspector } from "./Inspector";
 import { api, type Site } from "../api";
 import { go } from "../main";
 import { useViewMotion } from "../motion";
@@ -111,7 +112,7 @@ export function PageView({ site, params }: { site: Site; params: URLSearchParams
         </div>
       </div>
       <BriefPanel site={site} url={p.url} />
-      <SavedHtml runId={p.run_id} url={p.url} />
+      <Inspector site={site} url={p.url} />
     </div>
   );
 }

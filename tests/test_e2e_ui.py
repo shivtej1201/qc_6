@@ -254,3 +254,46 @@ def test_keep_screen_awake_toggle(app_url):
             assert await page.evaluate("window.__wl.live.released") is True
             await b.close()
     asyncio.run(go())
+
+
+def test_html_inspector_tabs(app_url):
+    """Page -> HTML inspector: nothing saved, so fetch the page once; every tab opens; axe clean; fits a phone."""
+    from playwright.async_api import async_playwright
+    shots = os.environ.get("QC6_SHOTS")
+
+    async def go():
+        errors = []
+        async with async_playwright() as p:
+            b = await p.chromium.launch()
+            page = await b.new_page(viewport={"width": 1280, "height": 900})
+            page.on("pageerror", lambda e: errors.append(str(e)))
+            await page.goto(f"{app_url}/#/page")
+            await page.locator("tr.click").first.click()
+            await page.wait_for_selector("#insp-h")
+            await page.get_by_role("button", name="Inspect").click()
+            await page.get_by_role("button", name="Fetch the page now").click()
+            await page.wait_for_selector("[role=tablist][aria-label=Inspector]")
+            names = await page.locator("[aria-label=Inspector] [role=tab]").all_inner_texts()
+            bad = {}
+            for i in range(len(names)):
+                await page.locator("[aria-label=Inspector] [role=tab]").nth(i).click()
+                await page.wait_for_timeout(150)
+                assert await page.locator("#insp-panel").inner_text(), names[i]
+                v = await _axe(page)
+                if v:
+                    bad[names[i]] = v
+                if shots and i in (0, 4, 8):
+                    await page.locator(".inspector").screenshot(path=os.path.join(shots, f"inspector-{i}.png"))
+            await page.set_viewport_size({"width": 390, "height": 844})
+            await page.locator("[aria-label=Inspector] [role=tab]").nth(4).click()
+            await page.wait_for_timeout(300)
+            wide = await page.evaluate("document.documentElement.scrollWidth > window.innerWidth + 1")
+            if shots:
+                await page.locator(".inspector").screenshot(path=os.path.join(shots, "inspector-phone.png"))
+            await b.close()
+            return names, bad, wide, errors
+    names, bad, wide, errors = asyncio.run(go())
+    assert len(names) == 11 and names[0].startswith("Overview") and names[-1].startswith("Raw HTML")
+    assert bad == {}, bad
+    assert not wide, "the inspector makes the page scroll sideways on a phone"
+    assert errors == [], errors

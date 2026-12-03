@@ -432,6 +432,28 @@ There is no separate Experience area: layout shifts, slow taps, console errors a
 JavaScript count under Performance. Scores already saved keep their formula (`qcv6-health-1.0`). Trends and
 comparisons don't show a change between two checks scored with different formulas.
 
+## HTML inspector (one page, 11 tabs)
+
+Page → **HTML inspector** shows what QC reads from one page's HTML (`qc6/inspector.py`):
+
+| Tab | What it shows |
+|---|---|
+| Overview | status, final URL, redirects, answer time, size, key response headers, and every problem found, worst first |
+| Head & meta | title and description with lengths, charset, viewport, lang, base, every `<meta>`; head tags placed in `<body>` |
+| Indexing | indexable or not and why: robots meta / X-Robots-Tag, canonical (self or elsewhere, duplicates), hreflang (codes, x-default, self link), prev / next, robots.txt verdict |
+| Headings | the h1–h6 outline, with skipped levels |
+| Links | every link: resolved URL, text (or image alt), internal / external / javascript / fragment, rel, new tab without noopener, and its status from the last check |
+| Images | alt, width × height, srcset / `<picture>`, loading, file size and status from the last check |
+| Scripts | external and inline, async / defer / module, third-party hosts, render-blocking in `<head>` |
+| Styles | stylesheets (render-blocking or not), inline `<style>`, resource hints (preload, preconnect...) |
+| Structured data | every JSON-LD block, pretty-printed or with its JSON error; microdata types; schema and EMI problems |
+| Social | Open Graph and Twitter / X tags, the ones a share preview needs, and a preview |
+| Raw HTML | response headers and the HTML as text, with find (nothing in it runs in QC's window) |
+
+It reads the HTML a check saved (`QC6_KEEP_HTML=true`). Without one, **Fetch the page now** makes one GET (plus its
+robots.txt): only to the site's own hosts, with QC's usual User-Agent, private addresses refused and every redirect
+re-checked, at most 4 at a time.
+
 ## Non-Domain / environment URL audit (additional report)
 
 An extra report, built from what the crawl already recorded (`qc6/host_audit.py`). Crawling, extraction,

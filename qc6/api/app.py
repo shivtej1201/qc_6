@@ -1948,6 +1948,53 @@ async def run_anchors(run_id: int, me=Depends(current_member)):
         raise problem(404, "No link data for this check", "It is made when a page check finishes.")
 
 
+_inspect_gate = asyncio.Semaphore(4)
+
+
+@app.get("/api/v2/sites/{site_id}/inspect")
+async def inspect_page(site_id: int, url: str, live: bool = False, run_id: Optional[int] = None, me=Depends(current_member)):
+    """The 11-tab HTML inspector for one page (qc6.inspector). Uses the HTML saved by a check when there is one;
+    otherwise, only when asked (live=true), fetches the page once, from the site's own hosts."""
+    import gzip
+    import hashlib
+    from qc6 import inspector
+    site = await site_for(site_id, me)
+    pool = await get_pool()
+    row = await pool.fetchrow("""SELECT p.run_id, p.http_status, p.final_url FROM pages p JOIN runs r ON r.id = p.run_id
+                                 WHERE r.site_id = $1 AND p.url = $2 AND ($3::bigint IS NULL OR p.run_id = $3)
+                                 ORDER BY p.run_id DESC LIMIT 1""", site_id, url, run_id)
+    rid = row["run_id"] if row else None
+    run_dir = os.path.join(settings.data_dir, "runs", str(rid)) if rid else ""
+    saved = os.path.join(run_dir, "html", hashlib.sha256(url.encode()).hexdigest()[:40] + ".html.gz") if rid else ""
+    crawl = await asyncio.to_thread(inspector.crawl_facts, os.path.join(run_dir, "coverage.db"), url) if rid else {}
+    if not live and saved and os.path.exists(saved):
+        def read() -> str:
+            with gzip.open(saved, "rb") as f:
+                return f.read(inspector.MAX_HTML).decode("utf-8", "replace")
+        html = await asyncio.to_thread(read)
+        res = await asyncio.to_thread(inspector.analyse, html, url, status=row["http_status"], final_url=row["final_url"] or url,
+                                      primary_host=site["primary_host"], crawl=crawl, source=f"saved in check {rid}")
+        return {**res, "run_id": rid}
+    if not live:
+        raise problem(409, "No saved HTML for this page",
+                      "Fetch the page now to inspect it (one request to your site, made the way QC always identifies itself).")
+    if _inspect_gate.locked():
+        raise problem(429, "Other pages are being inspected", "Try again in a few seconds.")
+    async with _inspect_gate:
+        try:
+            got = await inspector.fetch(site, url)
+        except ValueError as e:
+            raise problem(400, "Can't inspect that address", str(e))
+        except Exception as e:                                         # network trouble: say what happened
+            from qcv5.core.request_errors import describe_request_exception
+            raise problem(502, "The page couldn't be fetched", describe_request_exception(e))
+    res = await asyncio.to_thread(inspector.analyse, got["html"], url, status=got["status"], final_url=got["final_url"],
+                                  headers=got["headers"], redirects=got["redirects"], ms=got["ms"],
+                                  primary_host=site["primary_host"], robots_text=got["robots_text"], crawl=crawl,
+                                  source="fetched now")
+    return {**res, "run_id": rid}
+
+
 @app.get("/api/v2/runs/{run_id}/html")
 async def run_html(run_id: int, url: str, download: bool = False, me=Depends(current_member)):
     """The HTML QC received for one page in this check (kept only when QC6_KEEP_HTML=true). Sent as plain text,

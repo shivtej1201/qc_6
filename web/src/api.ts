@@ -248,7 +248,7 @@ export const api = {
     req<{ ok: boolean; raised_ref: string | null }>("POST", `/api/v2/sites/${sid}/internal-tickets/${tid}/raised`, { ref }),
   opsTicket: (runId: number) => req<OpsTicket>("GET", `/api/v2/runs/${runId}/ops-ticket`),
   anchors: (runId: number) => req<Anchors>("GET", `/api/v2/runs/${runId}/anchors`),
-  pageHtml: (runId: number, url: string) => req<string>("GET", `/api/v2/runs/${runId}/html?${new URLSearchParams({ url })}`),
+  inspect: (sid: number, url: string, live = false) => req<any>("GET", `/api/v2/sites/${sid}/inspect?${new URLSearchParams({ url, live: String(live) })}`),
   pauseRun: (id: number) => req<{ status: string }>("POST", `/api/v2/runs/${id}/pause`),
   resumeRun: (id: number) => req<{ status: string }>("POST", `/api/v2/runs/${id}/resume`),
   retryRun: (id: number) => req<{ status: string }>("POST", `/api/v2/runs/${id}/retry`),
