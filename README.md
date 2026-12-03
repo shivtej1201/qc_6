@@ -21,6 +21,9 @@ Site quality checks that work the way a careful person would:
   consolidate) and the reasons in words; Search Console queries close to page one and pages competing for one query.
 * **Easy to get around**: the menu in four groups (Overview, Work, Explore, Setup), quick jump to any screen, fix or
   page with Ctrl+K (or /), and on phones a top bar, a slide-in menu and bottom tabs. Today opens as a dashboard.
+* **Works on every screen size**: every screen, drop-down, panel and dialog is tested at 320, 360, 390, 768, 1024 and
+  1440 px wide: no sideways scrolling, nothing cut off at the edge, no text spilling out of its box, and on phones
+  everything you tap is at least 28 px. Wide tables and the fix board scroll inside their own box.
 * **Executive report**: a one-page PDF summary, printed by the local Chromium.
 * **Built to keep running**: a check whose worker dies is picked up again and resumes; crawl scope (include /
   exclude patterns) and logins for pre-production sites, sent only to the site's own hosts.
@@ -115,7 +118,7 @@ qc6/            the application
 engine/qcv5/    the crawl engine used by the coverage check (only the modules V6 uses)
 web/            React + TypeScript + GSAP web app (source in src/, built app in dist/)
 tests/          81 tests (real Chromium, real Postgres), including an end-to-end UI walk with axe on every screen,
-                quick jump and the phone menu, and every screen at phone width
+                quick jump and the phone menu, and every screen at six widths from 320 to 1440 px
 docs/           architecture blueprint, design spec, clickable prototype, screenshots
 scripts/demo.py local demo site + seed data
 ```
