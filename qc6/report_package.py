@@ -311,6 +311,44 @@ def build_files(run_id: int, host: str, templates: Dict[str, str], out_dir: str,
                     [70, 24, 40, 9, 8, 12, 9, 10, 80, 14, 30, 12, 40])
         x.close()
 
+        # ---------------- Page_Weight_Audit.xlsx (qc6.page_weight): bytes per page and the files behind them
+        if has("qc_page_weight"):
+            kb = lambda n: None if n is None else round(n / 1024, 1)  # noqa: E731
+            rows = c.execute(f"""SELECT w.page_url, {tpl_sql}, w.total_bytes, w.html_bytes, w.image_bytes, w.js_bytes, w.css_bytes,
+                                        w.font_bytes, w.third_party_bytes, w.requests, w.unknown_size, w.heaviest
+                                   FROM qc_page_weight w LEFT JOIN on_page_source_pages s
+                                     ON s.job_id = w.job_id AND s.source_page_url = w.page_url
+                                   LEFT JOIN temp.tpl t ON t.url = w.page_url WHERE w.job_id = ?
+                                  ORDER BY w.total_bytes DESC""", (job,)).fetchall()
+            x = _Xlsx(os.path.join(out_dir, "Page_Weight_Audit.xlsx"))
+            by: Dict[str, List[Any]] = {}
+            for r in rows:
+                by.setdefault(r[1], []).append(r)
+
+            def summary():
+                for tname, rs in sorted(by.items(), key=lambda kv: -len(kv[1])):
+                    tot = sorted(r[2] for r in rs)
+                    n = len(tot)
+                    yield (tname, n, kb(tot[n // 2]), kb(tot[min(n - 1, int(n * 0.9))]), kb(tot[-1]),
+                           *(kb(sum(r[i] for r in rs) / n) for i in (4, 5, 6, 7, 3)))
+            files["Page_Weight_Audit.xlsx"] = x.sheet(
+                "Pages", ["Page", "Template", "Total KB", "HTML KB", "Images KB", "JavaScript KB", "CSS KB", "Fonts KB",
+                          "Third-party KB", "Requests", "Files of unknown size", "Heaviest files"],
+                ((r[0], r[1], *(kb(v) for v in r[2:9]), r[9], r[10],
+                  "; ".join(f"{h['kind']} {kb(h['bytes'])} KB {h['url']}" for h in json.loads(r[11] or "[]")))
+                 for r in rows), [70, 24, 10, 9, 10, 12, 9, 9, 12, 9, 10, 120], "No page weight in this check.")
+            x.sheet("By template", ["Template", "Pages", "Median KB", "90th percentile KB", "Heaviest KB", "Avg images KB",
+                                    "Avg JavaScript KB", "Avg CSS KB", "Avg fonts KB", "Avg HTML KB"], summary(),
+                    [30, 9, 11, 14, 12, 13, 15, 11, 12, 11])
+            if has("qc_assets"):
+                x.sheet("Files", ["File", "Kind", "KB", "Compression", "Status", "Pages using it", "Third-party", "Note"],
+                        c.execute("""SELECT url, kind, ROUND(bytes / 1024.0, 1), encoding, status, pages,
+                                            CASE third_party WHEN 1 THEN 'yes' ELSE 'no' END, note
+                                       FROM qc_assets WHERE job_id = ? ORDER BY COALESCE(bytes, -1) DESC""", (job,)),
+                        [80, 8, 10, 12, 8, 12, 11, 30])
+            x.order(["By template"])
+            x.close()
+
         # ---------------- Non_Domain_URL_Audit.xlsx (additive: QA / UAT / dev / other hosts found on the pages)
         if site_for_audit is not None:
             from qc6 import host_audit

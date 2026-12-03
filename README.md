@@ -432,6 +432,34 @@ There is no separate Experience area: layout shifts, slow taps, console errors a
 JavaScript count under Performance. Scores already saved keep their formula (`qcv6-health-1.0`). Trends and
 comparisons don't show a change between two checks scored with different formulas.
 
+## Page weight
+
+After the crawl, `qc6/page_weight.py` adds up what each page makes a visitor download:
+- **HTML:** measured in the parse step.
+- **Images:** sizes from the crawl's own image checks.
+- **CSS, JavaScript and fonts:** these are kept out of the URL report, so they're measured here. Each distinct
+  file is measured once, starting with the ones used on most pages, up to 3,000 files. QC sends a HEAD request, and a
+  GET only when the size isn't given or to confirm a file really is sent uncompressed. It uses QC's usual
+  User-Agent, respects robots.txt and the site's Crawl-delay, and refuses private addresses.
+
+Sizes are transfer sizes (compressed when the server compresses).
+
+| Rule | When | Severity |
+|---|---|---|
+| `PAGE_WEIGHT_HEAVY` | a page's total is over 3,000 KB | medium |
+| `PAGE_JS_HEAVY` | its JavaScript is over 1,000 KB | medium |
+| `HEAVY_ASSET` | one file over its budget: JS 500 KB, CSS 200 KB, font 200 KB, image 1 MB | low |
+| `ASSET_NOT_COMPRESSED` | a CSS / JS file over 10 KB sent without gzip / Brotli / zstd | medium |
+
+Change the budgets per site with `settings.page_weight`: `{"max_kb": 3000, "js_max_kb": 1000, "check": true,
+"measure_assets": true}`. Set `measure_assets: false` to count only HTML and images, with no extra requests.
+
+Where to see it:
+- `Page_Weight_Audit.xlsx` in the report ZIP: *By template* (median, 90th percentile, heaviest, average per type),
+  *Pages* (every page with its five heaviest files) and *Files*.
+- The `page_weight` and `assets` views in the Data explorer.
+- The inspector's Overview tab, as a bar split by type.
+
 ## HTML inspector (one page, 11 tabs)
 
 Page → **HTML inspector** shows what QC reads from one page's HTML (`qc6/inspector.py`):

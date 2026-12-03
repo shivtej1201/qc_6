@@ -60,6 +60,7 @@ class FingerprintEngine(OnPageAuditEngine):
             slim = {"types": sch["types"][:20], "product": sch["product"], "offer": sch["offer"], "price": sch["price"],
                     "currency": sch["currency"], "problems": sch["problems"][:40], "emi": sch["emi"]}
             pchk = page_checks.slim(page_checks.scan(html, final_url or src_url))
+            pchk["html_bytes"] = len(html.encode("utf-8", "replace"))
             with self._fp_lock:
                 self.schema[src_url] = slim
                 self.page_checks[src_url] = pchk
@@ -265,9 +266,18 @@ async def run_coverage(pool, run_id: int, site: Dict[str, Any], urls: List[str],
     from qc6 import facts
     fact_counts = await asyncio.to_thread(facts.export, db_path, job, run_id)
     steps.done("link_facts")
+    weight = None
+    from qc6 import page_weight
+    if page_weight.cfg(site)["check"]:                 # bytes per page: HTML + images + CSS / JS / fonts (measured once)
+        try:
+            weight = await page_weight.run(db_path, job, site, {u: r.get("html_bytes") or 0 for u, r in eng.page_checks.items()},
+                                           crawl_delay=float(opts.get("_crawl_delay") or 0.0))
+        except Exception:
+            log.warning("page weight not measured (the check goes on): %s", traceback.format_exc())
+        steps.done("page_weight")
     out = await import_coverage(pool, run_id, site, db_path, job, eng.fingerprints, stats, pkg, text_fps=eng.text_fps,
                                 products=eng.products, steps=steps, schema=eng.schema, page_scans=eng.page_checks,
-                                robots_raw=_primary_robots(eng, site))
+                                robots_raw=_primary_robots(eng, site), weight=weight)
     out["facts"] = fact_counts
     from qc6 import reuse as _reuse
     out["links_reused_from_previous"] = await asyncio.to_thread(_reuse.reused_count, db_path, job)
@@ -390,7 +400,8 @@ async def import_coverage(pool, run_id: int, site: Dict[str, Any], db_path: str,
                           text_fps: Optional[Dict[str, int]] = None, products: Optional[Dict[str, Any]] = None,
                           steps: Optional["_Steps"] = None, schema: Optional[Dict[str, Any]] = None,
                           page_scans: Optional[Dict[str, Any]] = None,
-                          robots_raw: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+                          robots_raw: Optional[Dict[str, Any]] = None,
+                          weight: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     steps = steps or _Steps()
     spot = await spot_pages(pool, run_id)
     c = sqlite3.connect(db_path)
@@ -511,6 +522,14 @@ async def import_coverage(pool, run_id: int, site: Dict[str, Any], db_path: str,
             await asyncio.to_thread(_store_page_checks, db_path, job, page_scans)
         except Exception:
             log.warning("image / pagination checks failed (the check goes on): %s", traceback.format_exc())
+    if weight:                                         # page weight (qc6.page_weight)
+        from qc6 import page_weight
+        ok = {u for u, st in ok_status.items() if st and 200 <= st < 300}
+        for url, rule, subject, fields in page_weight.findings(weight["pages"], weight["files"], weight["conf"], ok):
+            w = weight["pages"].get(url) or {}
+            items.append(Item(rule, url, "coverage", db_tpl.get(page_tpl.get(url, -1)), subject, {"value": fields["value"]},
+                              {"component": "Page weight", "detail": fields["value"],
+                               "weight": {k: w.get(k) for k in ("total", "html", "image", "js", "css", "font")} if w else None}))
     if robots_raw:                                     # the site's own robots.txt (qc6.robots_check)
         try:
             items.extend(await asyncio.to_thread(_robots_items, db_path, job, robots_raw))
@@ -535,6 +554,7 @@ async def import_coverage(pool, run_id: int, site: Dict[str, Any], db_path: str,
     sc = await snapshot_score(pool, run_id, site["id"], len(pages)) if spot is None else {"score": None}
     steps.done("lifecycle_and_score")
     summary = {"pages": len(pages), "templates": len(db_tpl), "issues_v5": len(issues), **applied, "lifecycle": moved,
+               "page_weight": {k: weight[k] for k in ("measured", "assets", "seconds")} if weight else None,
                "link_graph": graph,
                "score": sc.get("score"), "trust_gate": pkg.get("final_qc_status"), "zip": pkg.get("zip_path"),
                "links": stats.get("url_relationships_persisted"), "images": stats.get("image_relationships_persisted")}

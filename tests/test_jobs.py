@@ -670,6 +670,11 @@ def test_summary_email_after_check(env, monkeypatch):
         assert "Schema & EMI" in sch.sheetnames
         srows = list(sch["Schema & EMI"].iter_rows(values_only=True))
         assert srows[0][:3] == ("Page", "Template", "Schema types") and len(srows) > 1
+        pw = openpyxl.load_workbook(io.BytesIO(z.read(top + "Page_Weight_Audit.xlsx")), read_only=True)
+        assert pw.sheetnames[0] == "By template" and {"Pages", "Files"} <= set(pw.sheetnames)
+        prow = list(pw["Pages"].iter_rows(values_only=True))
+        assert prow[0][:4] == ("Page", "Template", "Total KB", "HTML KB") and len(prow) == 91
+        assert all(r[3] and r[3] > 0 and r[2] >= r[3] for r in prow[1:])           # every page has its HTML size
         wb = openpyxl.load_workbook(io.BytesIO(z.read(top + "Issue_Summary.xlsx")), read_only=True)
         tw = [r for r in wb["Template-wise issues"].iter_rows(values_only=True)]
         assert tw[0][:3] == ("Template", "Component", "Issue") and len(tw) > 1

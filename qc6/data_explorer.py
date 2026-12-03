@@ -53,6 +53,9 @@ VIEWS = {
                         emi_sources, emi_amount, emi_note FROM qc_schema_checks""",
     "page_checks": """SELECT page_url, page_number, rel_prev, rel_next, canonical, noindex, images, images_no_dimensions,
                              images_not_responsive, no_dimension_examples, not_responsive_examples FROM qc_page_checks""",
+    "page_weight": """SELECT page_url, total_bytes, html_bytes, image_bytes, js_bytes, css_bytes, font_bytes, third_party_bytes,
+                             requests, unknown_size, heaviest FROM qc_page_weight""",
+    "assets": """SELECT url, kind, bytes, encoding, status, pages, third_party, note FROM qc_assets""",
     "issues": """SELECT rule_code, category, severity, page_url, element_type, found_url, http_status, final_url, detail
                    FROM on_page_issues""",
 }
@@ -69,6 +72,8 @@ EXAMPLES = [
     ("Pages with schema problems", "SELECT page_url, schema_types, problems\nFROM schema\nWHERE problem_count > 0\nORDER BY problem_count DESC"),
     ("Images without width / height", "SELECT page_url, images, images_no_dimensions, no_dimension_examples\nFROM page_checks\nWHERE images_no_dimensions > 0\nORDER BY images_no_dimensions DESC"),
     ("Paginated pages", "SELECT page_url, page_number, rel_prev, rel_next, canonical, noindex\nFROM page_checks\nWHERE page_number >= 2 OR rel_prev != ''"),
+    ("Heaviest pages", "SELECT page_url, ROUND(total_bytes / 1048576.0, 2) AS total_mb, image_bytes, js_bytes, css_bytes\nFROM page_weight\nORDER BY total_bytes DESC\nLIMIT 50"),
+    ("Biggest files", "SELECT url, kind, bytes, encoding, pages\nFROM assets\nWHERE bytes IS NOT NULL\nORDER BY bytes DESC\nLIMIT 50"),
     ("Issues by rule", "SELECT rule_code, severity, COUNT(*) AS n\nFROM issues\nGROUP BY rule_code, severity\nORDER BY n DESC"),
 ]
 
