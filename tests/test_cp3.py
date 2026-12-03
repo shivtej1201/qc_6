@@ -292,6 +292,26 @@ def test_anchor_text_report_and_saved_html(shop, monkeypatch):
     assert "sandbox" in h.headers["content-security-policy"] and "Read more" in h.text and "<html" in h.text
     d = c.get(f"/api/v2/runs/{rid}/html", params={"url": page, "download": "true"})
     assert "attachment" in d.headers["content-disposition"]
+    # the HTML inspector reads the saved copy, with the check's own link statuses
+    ins = c.get(f"/api/v2/sites/{sid}/inspect", params={"url": page})
+    assert ins.status_code == 200, ins.text
+    ins = ins.json()
+    assert ins["run_id"] == rid and ins["overview"]["source"] == f"saved in check {rid}"
+    assert {"head", "indexing", "headings", "links", "images", "scripts", "styles", "structured_data", "social", "raw"} <= set(ins)
+    internal = [l for l in ins["links"]["items"] if l["kind"] == "internal"]
+    assert internal and any(l["status"] == 200 for l in internal)
+    # nothing saved for the page -> ask first; fetching now makes one request to the site
+    monkeypatch.delenv("QC6_KEEP_HTML")
+    import shutil
+    from qc6.settings import settings as _s
+    shutil.rmtree(os.path.join(_s.data_dir, "runs", str(rid), "html"))
+    ask = c.get(f"/api/v2/sites/{sid}/inspect", params={"url": page})
+    assert ask.status_code == 409 and "Fetch the page now" in ask.json()["detail"]
+    live = c.get(f"/api/v2/sites/{sid}/inspect", params={"url": page, "live": "true"}).json()
+    assert live["overview"]["source"] == "fetched now" and live["overview"]["status"] == 200 and live["overview"]["ms"] is not None
+    off = c.get(f"/api/v2/sites/{sid}/inspect", params={"url": "https://elsewhere.test/", "live": "true"})
+    assert off.status_code == 400 and "Only pages of this site" in off.json()["detail"]
+    monkeypatch.setenv("QC6_KEEP_HTML", "true")
     missing = c.get(f"/api/v2/runs/{rid}/html", params={"url": base + "/never"})
     assert missing.status_code == 404 and "No saved HTML" in missing.json()["title"]
     monkeypatch.delenv("QC6_KEEP_HTML")

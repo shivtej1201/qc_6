@@ -51,6 +51,8 @@ VIEWS = {
                           location FROM on_page_excluded_urls""",
     "schema": """SELECT page_url, schema_types, product, offer, price, currency, problem_count, problems, emi_status,
                         emi_sources, emi_amount, emi_note FROM qc_schema_checks""",
+    "page_checks": """SELECT page_url, page_number, rel_prev, rel_next, canonical, noindex, images, images_no_dimensions,
+                             images_not_responsive, no_dimension_examples, not_responsive_examples FROM qc_page_checks""",
     "issues": """SELECT rule_code, category, severity, page_url, element_type, found_url, http_status, final_url, detail
                    FROM on_page_issues""",
 }
@@ -65,6 +67,8 @@ EXAMPLES = [
     ("Excluded URLs by reason", "SELECT reason, kind, COUNT(*) AS urls, SUM(occurrences) AS occurrences\nFROM excluded\nGROUP BY reason, kind\nORDER BY occurrences DESC"),
     ("EMI status of pages", "SELECT emi_status, COUNT(*) AS pages\nFROM schema\nGROUP BY emi_status"),
     ("Pages with schema problems", "SELECT page_url, schema_types, problems\nFROM schema\nWHERE problem_count > 0\nORDER BY problem_count DESC"),
+    ("Images without width / height", "SELECT page_url, images, images_no_dimensions, no_dimension_examples\nFROM page_checks\nWHERE images_no_dimensions > 0\nORDER BY images_no_dimensions DESC"),
+    ("Paginated pages", "SELECT page_url, page_number, rel_prev, rel_next, canonical, noindex\nFROM page_checks\nWHERE page_number >= 2 OR rel_prev != ''"),
     ("Issues by rule", "SELECT rule_code, severity, COUNT(*) AS n\nFROM issues\nGROUP BY rule_code, severity\nORDER BY n DESC"),
 ]
 

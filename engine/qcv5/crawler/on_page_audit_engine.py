@@ -701,6 +701,7 @@ class RobotsCache:
         self.allow_local = allow_local
         self._cache: Dict[str, Optional[Robots]] = {}
         self._notes: Dict[str, str] = {}
+        self.raw: Dict[str, Dict[str, Any]] = {}   # origin -> {"url", "status", "text", "bytes", "error"} (for QC's robots.txt checks)
         self._locks: Dict[str, asyncio.Lock] = {}
         # Optional async hook(url) awaited before the robots.txt GET (used to charge
         # primary-domain robots fetches to the shared primary rate budget).
@@ -727,12 +728,17 @@ class RobotsCache:
                     url = nxt
                     continue
                 break
+            if r is not None:
+                body = r.content or b""
+                self.raw[origin] = {"url": url, "status": r.status_code, "bytes": len(body),
+                                    "text": r.text[:600_000] if r.status_code == 200 else "", "error": ""}
             if r is not None and r.status_code == 200 and r.text:
                 self._cache[origin], self._notes[origin] = Robots(r.text), url
             else:                                   # 4xx: no rules (RFC 9309); 5xx / other: not treated as a block
                 code = r.status_code if r is not None else "?"
                 self._cache[origin], self._notes[origin] = None, f"robots.txt answered {code}: no rules applied"
         except Exception as e:
+            self.raw[origin] = {"url": robots_url, "status": None, "bytes": 0, "text": "", "error": type(e).__name__}
             self._cache[origin], self._notes[origin] = None, f"robots.txt unreachable ({type(e).__name__}): no rules applied"
 
     async def check(self, client: httpx.AsyncClient, url: str) -> Tuple[bool, str]:

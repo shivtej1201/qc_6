@@ -26,6 +26,7 @@ from qc6.sqlite_ro import ro_uri
 from qc6.domain import templates as T
 from qc6.linkgraph import text_simhash
 from qc6 import schema_check
+from qc6 import page_checks
 from qc6.components import component as component_of
 from qc6.product import extract as product_extract
 from qc6.settings import settings
@@ -46,6 +47,7 @@ class FingerprintEngine(OnPageAuditEngine):
         self.products: Dict[str, Any] = {}            # product structured data per page (qc6.product)
         self.schema: Dict[str, Any] = {}              # schema + EMI checks per page (qc6.schema_check)
         self.emi_cfg: Dict[str, Any] = {}
+        self.page_checks: Dict[str, Any] = {}         # images + pagination per page (qc6.page_checks)
         self._fp_lock = threading.Lock()
 
     def _parse_and_classify(self, src_url, final_url, html, seo_ctx=None):
@@ -57,8 +59,10 @@ class FingerprintEngine(OnPageAuditEngine):
             sch = schema_check.check(html, final_url or src_url, self.emi_cfg)
             slim = {"types": sch["types"][:20], "product": sch["product"], "offer": sch["offer"], "price": sch["price"],
                     "currency": sch["currency"], "problems": sch["problems"][:40], "emi": sch["emi"]}
+            pchk = page_checks.slim(page_checks.scan(html, final_url or src_url))
             with self._fp_lock:
                 self.schema[src_url] = slim
+                self.page_checks[src_url] = pchk
                 self.fingerprints[src_url] = fp
                 if tfp is not None:
                     self.text_fps[src_url] = tfp
@@ -71,7 +75,7 @@ class FingerprintEngine(OnPageAuditEngine):
         with self._fp_lock:
             data = {"layout": {k: str(v) for k, v in self.fingerprints.items()},
                     "text": {k: str(v) for k, v in self.text_fps.items()}, "product": dict(self.products),
-                    "schema": dict(self.schema)}
+                    "schema": dict(self.schema), "page_checks": dict(self.page_checks)}
         tmp = path + ".tmp"
         with open(tmp, "w", encoding="utf-8") as f:
             _json.dump(data, f)
@@ -87,6 +91,7 @@ class FingerprintEngine(OnPageAuditEngine):
         self.text_fps.update({k: int(v) for k, v in data.get("text", {}).items()})
         self.products.update(data.get("product", {}))
         self.schema.update(data.get("schema", {}))
+        self.page_checks.update(data.get("page_checks", {}))
 
 
 # V5 rule code -> V6 rule (+ how to build subject/fields). Anything else becomes PAGE_CHECK / LINK_CHECK with V5's
@@ -261,7 +266,8 @@ async def run_coverage(pool, run_id: int, site: Dict[str, Any], urls: List[str],
     fact_counts = await asyncio.to_thread(facts.export, db_path, job, run_id)
     steps.done("link_facts")
     out = await import_coverage(pool, run_id, site, db_path, job, eng.fingerprints, stats, pkg, text_fps=eng.text_fps,
-                                products=eng.products, steps=steps, schema=eng.schema)
+                                products=eng.products, steps=steps, schema=eng.schema, page_scans=eng.page_checks,
+                                robots_raw=_primary_robots(eng, site))
     out["facts"] = fact_counts
     from qc6 import reuse as _reuse
     out["links_reused_from_previous"] = await asyncio.to_thread(_reuse.reused_count, db_path, job)
@@ -278,7 +284,7 @@ def _store_schema(db_path: str, job: str, schema: Dict[str, Any]) -> None:
                      emi_sources TEXT, emi_amount REAL, emi_note TEXT, PRIMARY KEY (job_id, page_url))""")
         c.executemany("INSERT OR REPLACE INTO qc_schema_checks VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)", [
             (job, u, ", ".join(r.get("types") or []), int(bool(r.get("product"))), int(bool(r.get("offer"))), r.get("price"),
-             r.get("currency"), len(r.get("problems") or []),
+             r.get("currency"), sum(1 for p in r.get("problems") or [] if p["kind"] != "recommended"),
              "; ".join(f"{p['type']}.{p['field']} {p['kind']}{(' ' + p['detail']) if p.get('detail') else ''}" for p in r.get("problems") or []),
              (r.get("emi") or {}).get("status"), ", ".join((r.get("emi") or {}).get("sources") or []),
              (r.get("emi") or {}).get("amount"), (r.get("emi") or {}).get("why")) for u, r in schema.items()])
@@ -299,10 +305,92 @@ class _Steps:
         print(f"[QC6] step {name}: {self.out[name]:.2f} s", flush=True)
 
 
+def _primary_robots(eng, site: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    p = urllib.parse.urlsplit(site.get("base_url") or "")
+    raw = getattr(getattr(eng, "robots", None), "raw", None) or {}
+    return raw.get(f"{p.scheme}://{p.netloc}".lower()) or next(iter(raw.values()), None) if raw else None
+
+
+def _page_check_items(db_path: str, job: str, scans: Dict[str, Any], status: Dict[str, Any], tpl_of) -> List[Item]:
+    """Image (dimensions, responsive) and pagination findings. Image sizes come from the crawl's own image checks."""
+    from qcv5.crawler.url_normalizer import URLNormalizer
+    sizes: Dict[str, int] = {}
+    c = sqlite3.connect(ro_uri(db_path), uri=True, timeout=10)
+    try:
+        if c.execute("SELECT 1 FROM sqlite_master WHERE name = 'on_page_image_validation_cache'").fetchone():
+            sizes = {u: n for u, n in c.execute("""SELECT normalized_url, content_length FROM on_page_image_validation_cache
+                                                    WHERE job_id = ? AND content_length > 30000""", (job,))}
+    finally:
+        c.close()
+
+    def size_of(u: str) -> Optional[int]:
+        if u in sizes:
+            return sizes[u]
+        try:
+            return sizes.get(URLNormalizer.normalize(u))
+        except Exception:
+            return None
+    out: List[Item] = []
+    for url, res in scans.items():
+        st = status.get(url)
+        if not st or not 200 <= st < 300:
+            continue
+        for rule, subject, fields in page_checks.image_findings(url, res, size_of):
+            out.append(Item(rule, url, "coverage", tpl_of(url), subject, {"value": fields["value"]},
+                            {"component": component_of(rule), "detail": fields["value"][:300], "examples": fields.get("examples")}))
+    for url, rule, subject, fields in page_checks.pagination_findings(scans, status):
+        out.append(Item(rule, url, "coverage", tpl_of(url), subject, {"value": fields["value"]},
+                        {"component": "Pagination", "detail": str(fields["value"])[:300]}))
+    return out
+
+
+def _robots_items(db_path: str, job: str, raw: Dict[str, Any]) -> List[Item]:
+    from qc6 import robots_check
+    assets: List[str] = []
+    origin = urllib.parse.urlsplit(raw.get("url") or "")
+    c = sqlite3.connect(ro_uri(db_path), uri=True, timeout=10)
+    try:
+        have = {r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+        q = []                                         # CSS / JS the pages load (usually in the exclusion ledger)
+        if "on_page_link_relationships" in have:
+            q.append("""SELECT normalized_found_url FROM on_page_link_relationships
+                         WHERE job_id = :j AND found_url_type IN ('SCRIPT', 'STYLESHEET')""")
+        if "on_page_excluded_urls" in have:
+            q.append("""SELECT normalized_url FROM on_page_excluded_urls
+                         WHERE job_id = :j AND url_type IN ('SCRIPT', 'STYLESHEET')""")
+        if q:
+            for (u,) in c.execute(" UNION ".join(q) + " LIMIT 5000", {"j": job}):
+                if u and urllib.parse.urlsplit(u).netloc.lower() == origin.netloc.lower():
+                    assets.append(u)
+    except sqlite3.Error:
+        log.warning("robots.txt asset list not read: %s", traceback.format_exc())
+    finally:
+        c.close()
+    return [Item(rule, raw.get("url") or "", "coverage", None, subject, {"value": fields["value"]},
+                 {"component": "robots.txt", "detail": str(fields["value"])[:300], "lines": fields.get("lines")})
+            for rule, subject, fields in robots_check.lint(raw, assets)]
+
+
+def _store_page_checks(db_path: str, job: str, scans: Dict[str, Any]) -> None:
+    c = sqlite3.connect(db_path, timeout=30)
+    try:
+        c.execute("""CREATE TABLE IF NOT EXISTS qc_page_checks (job_id TEXT, page_url TEXT, page_number INTEGER, rel_prev TEXT,
+                     rel_next TEXT, canonical TEXT, noindex INTEGER, images INTEGER, images_no_dimensions INTEGER,
+                     images_not_responsive INTEGER, no_dimension_examples TEXT, not_responsive_examples TEXT,
+                     PRIMARY KEY (job_id, page_url))""")
+        c.executemany("INSERT OR REPLACE INTO qc_page_checks VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                      [(job, *row) for row in page_checks.iter_rows(scans)])
+        c.commit()
+    finally:
+        c.close()
+
+
 async def import_coverage(pool, run_id: int, site: Dict[str, Any], db_path: str, job: str,
                           fingerprints: Dict[str, int], stats: Dict[str, Any], pkg: Dict[str, Any],
                           text_fps: Optional[Dict[str, int]] = None, products: Optional[Dict[str, Any]] = None,
-                          steps: Optional["_Steps"] = None, schema: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+                          steps: Optional["_Steps"] = None, schema: Optional[Dict[str, Any]] = None,
+                          page_scans: Optional[Dict[str, Any]] = None,
+                          robots_raw: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     steps = steps or _Steps()
     spot = await spot_pages(pool, run_id)
     c = sqlite3.connect(db_path)
@@ -415,6 +503,19 @@ async def import_coverage(pool, run_id: int, site: Dict[str, Any], db_path: str,
                                   {"component": component_of(rule, subject=subject), "detail": str(fields.get("value") or "")[:300],
                                    "emi": res.get("emi") if rule.startswith("EMI_") else None}))
         await asyncio.to_thread(_store_schema, db_path, job, schema)
+    ok_status = {r["url"]: r["http_status"] for r in pages}
+    if page_scans:                                     # images + pagination (qc6.page_checks)
+        try:
+            items.extend(await asyncio.to_thread(_page_check_items, db_path, job, page_scans, ok_status,
+                                                 lambda u: db_tpl.get(page_tpl.get(u, -1))))
+            await asyncio.to_thread(_store_page_checks, db_path, job, page_scans)
+        except Exception:
+            log.warning("image / pagination checks failed (the check goes on): %s", traceback.format_exc())
+    if robots_raw:                                     # the site's own robots.txt (qc6.robots_check)
+        try:
+            items.extend(await asyncio.to_thread(_robots_items, db_path, job, robots_raw))
+        except Exception:
+            log.warning("robots.txt checks failed (the check goes on): %s", traceback.format_exc())
     try:                                               # QA / UAT / dev URLs on production pages (qc6.host_audit)
         from qc6 import host_audit
         for page, rule, host_, comp, _occ in await asyncio.to_thread(host_audit.findings, db_path, job,

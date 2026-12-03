@@ -137,6 +137,11 @@ _r("SCHEMA_VALUE_INVALID", "template", "medium", "content",
    "Search engines reject a value they can't read ({value}).",
    "Fix {subject} in the JSON-LD: {value}.",
    "The next check finds a valid {subject} on these pages.")
+_r("SCHEMA_RECOMMENDED_MISSING", "template", "low", "content",
+   "{n_pages} {template} could add {subject} to their structured data",
+   "{subject} is recommended (not required) for this schema type: with it the page can qualify for a richer result.",
+   "Add {subject} to the page's JSON-LD (schema.org) where the page has the data.",
+   "The next check finds {subject} on these pages.")
 _r("EMI_MISSING", "template", "medium", "content",
    "{n_pages} {template} show no EMI information",
    "These pages have a price (or match the EMI pages setting) but no EMI anywhere: not in structured data, the page's "
@@ -262,6 +267,72 @@ _r("LAB_ACCESSIBILITY", "template", "medium", "experience",
    "Parts of the page are hard or impossible to use with a screen reader, keyboard or low vision.",
    "Fix the failed checks listed in the Lighthouse report: {subject}",
    "The lab score reaches 90 or more.")
+
+# ---- images (qc6.page_checks) -----------------------------------------------------------------------------------
+_r("IMAGE_DIMENSIONS_MISSING", "template", "medium", "performance",
+   "{n_pages} {template} have images without width and height",
+   "The browser can't reserve the space before the image loads, so the page jumps (layout shift): {value}.",
+   "Give every content image width and height attributes (its real size; CSS can still scale it), or a CSS aspect-ratio.",
+   "The next check finds width and height on these pages' images.")
+_r("IMAGE_NOT_RESPONSIVE", "template", "low", "performance",
+   "{n_pages} {template} send phones desktop-size images",
+   "Large images have no srcset (and no <picture>), so a phone downloads the full-size file: {value}.",
+   "Add srcset with a few widths (for example 480, 960, 1600 px) and a sizes attribute, or serve them through <picture>.",
+   "The next check finds srcset on these pages' large images.")
+
+# ---- pagination (qc6.page_checks) ---------------------------------------------------------------------------------
+_r("PAGINATION_CANONICAL_TO_FIRST", "template", "high", "technical",
+   "{n_pages} {template} (page 2 and later) point their canonical at page 1",
+   "Search engines then drop pages 2+ and may never find the items listed only on them (canonical {value}).",
+   "Give each page of the series a self-referencing canonical (page 2 points at page 2).",
+   "The next check finds a self-referencing canonical on these pages.")
+_r("PAGINATION_NOINDEX", "template", "medium", "technical",
+   "{n_pages} {template} (page 2 and later) are noindex",
+   "Over time search engines stop following links on noindex pages, so items listed only there get lost.",
+   "Remove noindex from the paginated pages (keep them indexable with a self-referencing canonical).",
+   "The next check finds these pages indexable.")
+_r("PAGINATION_REL_NOT_RECIPROCAL", "template", "low", "technical",
+   "{n_pages} {template} have prev / next links that don't match",
+   "The series is inconsistent: {value}.",
+   "Make each page's rel=next point to the page whose rel=prev points back (page 2 next = page 3, page 3 prev = page 2).",
+   "The next check finds matching prev / next links.")
+_r("PAGINATION_REL_INVALID", "template", "low", "technical",
+   "{n_pages} {template} have a broken prev / next link",
+   "{value}.",
+   "Point rel=next / rel=prev at the real next and previous page URLs, or remove them on the first and last page.",
+   "The next check finds valid prev / next links.")
+
+# ---- the site's robots.txt (qc6.robots_check) --------------------------------------------------------------------
+_r("ROBOTS_TXT_UNAVAILABLE", "subject", "critical", "technical",
+   "robots.txt {value}",
+   "While robots.txt answers with a server error or not at all, Google stops crawling the whole site.",
+   "Make /robots.txt answer 200 (or 404 if you have no rules) from every server and CDN edge.",
+   "The next check reads robots.txt.")
+_r("ROBOTS_TXT_SYNTAX", "subject", "medium", "technical",
+   "robots.txt has lines crawlers can't read: {value}",
+   "Lines crawlers don't understand are skipped, so rules you meant to apply may not.",
+   "Fix the lines listed (each rule needs 'Directive: value' inside a User-agent group).",
+   "The next check finds no unreadable lines.")
+_r("ROBOTS_TXT_TOO_BIG", "subject", "high", "technical",
+   "robots.txt is {value}, over the 500 KiB limit",
+   "Google ignores everything after the first 500 KiB, so later rules don't apply.",
+   "Shorten robots.txt: merge rules with wildcards and remove ones you no longer need.",
+   "The next check finds robots.txt under 500 KiB.")
+_r("ROBOTS_TXT_BLOCKS_SITE", "subject", "critical", "technical",
+   "robots.txt blocks the whole site for every crawler",
+   "{value} under User-agent: * keeps search engines out of every page.",
+   "Remove 'Disallow: /' for User-agent: * on production (it's meant for staging sites only).",
+   "The next check finds the home page allowed.")
+_r("ROBOTS_TXT_BLOCKS_ASSETS", "subject", "high", "technical",
+   "robots.txt blocks CSS or JavaScript the pages need",
+   "Google can't render the pages as visitors see them: {value}.",
+   "Allow the CSS and JavaScript folders in robots.txt (for example 'Allow: /assets/').",
+   "The next check finds the pages' CSS and JavaScript allowed.")
+_r("ROBOTS_TXT_SITEMAP", "subject", "low", "technical",
+   "robots.txt sitemap line: {value}",
+   "Crawlers find the sitemap through robots.txt; a missing or relative Sitemap line means they may not.",
+   "Add 'Sitemap: https://your-site/sitemap.xml' (a full URL) to robots.txt.",
+   "The next check finds a valid Sitemap line.")
 
 # ---- checks carried over from the V5 page check without a dedicated V6 text yet ------------------------------------
 _r("PAGE_CHECK", "template", "medium", "content",

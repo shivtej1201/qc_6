@@ -14,8 +14,8 @@ PDP = '''<html><head><script type="application/ld+json">{"@context":"https://sch
 <body><h1>Phone X</h1></body></html>'''
 
 
-def _probs(res):
-    return {(p["type"], p["field"], p["kind"]) for p in res["problems"]}
+def _probs(res, kinds=("missing", "invalid")):
+    return {(p["type"], p["field"], p["kind"]) for p in res["problems"] if p["kind"] in kinds}
 
 
 def test_product_offer_rating_breadcrumb_organization():
@@ -61,3 +61,27 @@ def test_emi_found_in_each_supported_structure():
 def test_broken_json_ld_is_reported_not_crashed():
     r = sc.check('<script type="application/ld+json">{"@type": "Product", </script>', "https://c/x")
     assert ("JSON-LD", "block", "invalid") in _probs(r)
+
+
+def test_website_schema_and_recommended_properties():
+    site = '''<script type="application/ld+json">[{"@type":"WebSite","name":"C","url":"https://c/",
+      "potentialAction":{"@type":"SearchAction","target":"https://c/search?q=","query-input":"required"}},
+      {"@type":"WebSite","url":"https://c/"},
+      {"@type":"Product","name":"A","image":"i","description":"d","sku":"1","brand":{"@type":"Brand","name":"B"},
+       "review":[{"@type":"Review"}],"offers":{"@type":"Offer","price":"10","priceCurrency":"INR","availability":"InStock",
+       "url":"https://c/p/a","itemCondition":"NewCondition","priceValidUntil":"31/12/2026"}},
+      {"@type":"Organization","name":"C","url":"https://c/","logo":"l.png","sameAs":["https://x/c"]}]</script>'''
+    r = sc.check(site, "https://c/")
+    assert _probs(r) == {("WebSite", "SearchAction.target", "invalid"), ("WebSite", "SearchAction.query-input", "invalid"),
+                         ("WebSite", "name", "missing"), ("Offer", "priceValidUntil", "invalid")}
+    assert _probs(r, ("recommended",)) == {("WebSite", "potentialAction", "recommended"),
+                                           ("Organization", "contactPoint", "recommended")}
+    f = {(a, b) for a, b, _ in sc.findings("https://c/", r)}
+    assert ("SCHEMA_RECOMMENDED_MISSING", "Organization.contactPoint") in f and ("SCHEMA_FIELD_MISSING", "WebSite.name") in f
+    assert component("SCHEMA_RECOMMENDED_MISSING", subject="WebSite.potentialAction") == "WebSite schema"
+    good = '''<script type="application/ld+json">{"@type":"WebSite","name":"C","url":"https://c/","potentialAction":
+      {"@type":"SearchAction","target":{"@type":"EntryPoint","urlTemplate":"https://c/s?q={search_term_string}"},
+       "query-input":"required name=search_term_string"}}</script>'''
+    assert sc.check(good, "https://c/")["problems"] == []
+    from qc6.domain.rules import RULES
+    assert RULES["SCHEMA_RECOMMENDED_MISSING"].severity == "low"

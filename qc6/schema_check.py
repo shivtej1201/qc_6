@@ -9,6 +9,15 @@ invalid values, per type:
   Organization      name, url, logo
   WebPage           name or url
   FAQPage           mainEntity: Question with name and acceptedAnswer.text
+  WebSite           name, url; potentialAction SearchAction (if given) needs target with {search_term_string} and
+                    query-input "required name=search_term_string"
+
+Recommended (Google's rich-result guidance; reported as low-severity "recommended" problems, never as errors):
+  Product           brand, aggregateRating or review
+  Offer             url, priceValidUntil (a date), itemCondition
+  Organization      sameAs, contactPoint
+  BreadcrumbList    (none)
+  WebSite           potentialAction SearchAction (sitelinks search box)
 
 EMI: looked for in every supported structure, so EMI shown on the page is never reported missing:
   structured data    any JSON-LD key / value naming EMI (e.g. a PriceSpecification named "EMI", "emi": ...)
@@ -101,6 +110,44 @@ class _Report:
     def invalid(self, typ: str, field: str, value: Any, why: str) -> None:
         self.problems.append((typ, field, "invalid", f"{str(value)[:60]!r}: {why}"))
 
+    def recommended(self, typ: str, field: str) -> None:
+        self.problems.append((typ, field, "recommended", ""))
+
+
+_DATE = re.compile(r"\d{4}-\d{2}-\d{2}(?:[T ][\d:.]+(?:Z|[+-]\d{2}:?\d{2})?)?$")
+
+
+def _website(r: _Report, n: Dict[str, Any]) -> None:
+    if not _present(n.get("name")):
+        r.missing("WebSite", "name")
+    if not _present(n.get("url")):
+        r.missing("WebSite", "url")
+    elif not _url_ok(n.get("url")):
+        r.invalid("WebSite", "url", n.get("url"), "not a URL")
+    acts = n.get("potentialAction")
+    acts = acts if isinstance(acts, list) else [acts] if isinstance(acts, dict) else []
+    search = [a for a in acts if isinstance(a, dict) and "SearchAction" in _types(a)]
+    if not search:
+        r.recommended("WebSite", "potentialAction")
+        return
+    a = search[0]
+    tgt = a.get("target")
+    if isinstance(tgt, dict):
+        tgt = tgt.get("urlTemplate")
+    if isinstance(tgt, list):
+        tgt = next((t.get("urlTemplate") if isinstance(t, dict) else t for t in tgt), None)
+    if not _present(tgt):
+        r.missing("WebSite", "SearchAction.target")
+    elif "{search_term_string}" not in str(tgt) and not re.search(r"\{[\w-]+\}", str(tgt)):
+        r.invalid("WebSite", "SearchAction.target", tgt, "no {search_term_string} placeholder")
+    qi = a.get("query-input") or a.get("query")
+    if isinstance(qi, dict):
+        qi = " ".join(f"{k}={v}" for k, v in qi.items() if k != "@type") or qi.get("valueName")
+    if not _present(qi):
+        r.missing("WebSite", "SearchAction.query-input")
+    elif "name=" not in str(qi) and "valueName" not in str(qi):
+        r.invalid("WebSite", "SearchAction.query-input", qi, 'expected "required name=search_term_string"')
+
 
 def _offer(r: _Report, o: Dict[str, Any]) -> Dict[str, Any]:
     price = o.get("price", o.get("lowPrice"))
@@ -137,6 +184,16 @@ def _offer(r: _Report, o: Dict[str, Any]) -> Dict[str, Any]:
         r.invalid("Offer", "availability", o.get("availability"), "not a schema.org availability value")
     else:
         out["availability"] = avail
+    if not _present(o.get("url")):
+        r.recommended("Offer", "url")
+    if not _present(o.get("itemCondition")):
+        r.recommended("Offer", "itemCondition")
+    pv = o.get("priceValidUntil")
+    if not _present(pv):
+        if not (o.get("@type") == "AggregateOffer"):
+            r.recommended("Offer", "priceValidUntil")
+    elif not _DATE.match(str(pv).strip()):
+        r.invalid("Offer", "priceValidUntil", pv, "not an ISO 8601 date like 2026-12-31")
     return out
 
 
@@ -170,6 +227,10 @@ def _check_nodes(nodes: List[Dict[str, Any]], r: _Report) -> Dict[str, Any]:
                 info["currency"] = info["currency"] or o["currency"]
             if isinstance(n.get("aggregateRating"), dict):
                 _rating(r, n["aggregateRating"])
+            if not _present(n.get("brand")):
+                r.recommended("Product", "brand")
+            if not (_present(n.get("aggregateRating")) or _present(n.get("review"))):
+                r.recommended("Product", "aggregateRating")
         elif ts & {"Offer", "AggregateOffer"} and not info["offer"]:
             pass                                           # standalone offers are checked with their product
         if "AggregateRating" in ts and not n.get("_checked"):
@@ -198,9 +259,14 @@ def _check_nodes(nodes: List[Dict[str, Any]], r: _Report) -> Dict[str, Any]:
             for f in ("name", "url", "logo"):
                 if not _present(n.get(f)):
                     r.missing("Organization", f)
+            for f in ("sameAs", "contactPoint"):
+                if not _present(n.get(f)):
+                    r.recommended("Organization", f)
         if ts & {"WebPage", "ItemPage", "CollectionPage", "AboutPage", "ContactPage"}:
             if not (_present(n.get("name")) or _present(n.get("url"))):
                 r.missing("WebPage", "name")
+        if "WebSite" in ts:
+            _website(r, n)
         if "FAQPage" in ts:
             qs = n.get("mainEntity")
             qs = qs if isinstance(qs, list) else [qs] if isinstance(qs, dict) else []
@@ -361,7 +427,7 @@ def findings(url: str, res: Dict[str, Any]) -> List[Tuple[str, str, Dict[str, An
         if p["type"] in ("Product", "Offer") and p["field"] in ("name", "price", "priceCurrency", "availability", "sku", "image") \
                 and p["kind"] == "missing":
             continue                                       # already reported by the PRODUCT_* checks (qc6.product)
-        rule = "SCHEMA_FIELD_MISSING" if p["kind"] == "missing" else "SCHEMA_VALUE_INVALID"
+        rule = {"missing": "SCHEMA_FIELD_MISSING", "recommended": "SCHEMA_RECOMMENDED_MISSING"}.get(p["kind"], "SCHEMA_VALUE_INVALID")
         out.append((rule, f"{p['type']}.{p['field']}", {"value": p["detail"] or p["field"]}))
     e = res.get("emi") or {}
     if e.get("status") == "missing":
