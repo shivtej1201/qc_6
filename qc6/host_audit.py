@@ -131,6 +131,18 @@ def policy_for(site: Dict[str, Any]) -> Policy:
 
 
 def _host(url: str) -> str:
+    """Host of an absolute URL. A plain string split (urlsplit was 12 s for 10 lakh URLs), urlsplit for the odd cases."""
+    i = url.find("://")
+    if i > 0:
+        net = url[i + 3:]
+        for ch in "/?#":
+            j = net.find(ch)
+            if j >= 0:
+                net = net[:j]
+        if "@" in net:
+            net = net.rsplit("@", 1)[1]
+        if not net.startswith("["):
+            return net.split(":", 1)[0].lower()
     try:
         return (urllib.parse.urlsplit(url).hostname or "").lower()
     except ValueError:
@@ -151,6 +163,14 @@ def _rows(c: sqlite3.Connection, job: str, pol: Policy, templates: Dict[str, str
             if len(tpl_cache) < 200_000:
                 tpl_cache[page] = t
         return t
+    comp_cache: Dict[Tuple[str, str], str] = {}
+
+    def comp(ut: str, loc: str) -> str:
+        k = (ut, loc)
+        v = comp_cache.get(k)
+        if v is None:
+            v = comp_cache[k] = component_of("", ut, loc)
+        return v
     for page, found, url, ut, loc, occ, st, bk, fin, first in c.execute("""
             SELECT r.source_page_url, r.found_url, r.normalized_found_url, r.found_url_type, COALESCE(r.representative_location, ''),
                    r.occurrence_count, c.http_status, c.status_bucket, c.final_url, c.first_seen_source_url
@@ -161,7 +181,7 @@ def _rows(c: sqlite3.Connection, job: str, pol: Policy, templates: Dict[str, str
         cls = pol.classify(h)
         if cls == "Primary":
             continue
-        yield (page, tpl(page), component_of("", ut, loc), "link", found, url, h, cls, url.split(":", 1)[0].lower(),
+        yield (page, tpl(page), comp(ut, loc), "link", found, url, h, cls, url.split(":", 1)[0].lower(),
                st, bk, fin, first, occ, ut)
     if c.execute("SELECT 1 FROM sqlite_master WHERE name = 'on_page_image_relationships'").fetchone():
         for page, found, url, loc, occ, st, bk, fin, first in c.execute("""
@@ -190,9 +210,14 @@ def _remark(cls: str, scheme: str, st: Any, fin: Any, url: str) -> str:
     return r
 
 
+DETAIL_CLASSES = {"QA", "UAT", "Dev / staging", "Other subdomain", "Allowed subdomain"}
+
+
 def write_report(run_id: int, site: Dict[str, Any], templates: Dict[str, str], path: str,
-                 pol: Optional[Policy] = None) -> Dict[str, Any]:
-    """Non_Domain_URL_Audit.xlsx (blocking; run in a thread). Returns counts per classification and issue rows."""
+                 pol: Optional[Policy] = None, csv_path: Optional[str] = None) -> Dict[str, Any]:
+    """Non_Domain_URL_Audit.xlsx (blocking; run in a thread). Returns counts per classification and issue rows.
+    Excel lists every row for QA / UAT / dev / subdomain hosts and external URLs grouped by URL x component (a social
+    link in every footer is one row, not one per page); csv_path, when given, gets every page -> URL row."""
     from qc6.report_package import EXAMPLES, _Xlsx
     pol = pol or policy_for(site)
     db = os.path.join(settings.data_dir, "runs", str(int(run_id)), "coverage.db")
@@ -207,6 +232,15 @@ def write_report(run_id: int, site: Dict[str, Any], templates: Dict[str, str], p
         return {"counts": counts, "issues": 0, "rows": 0}
     c = sqlite3.connect(ro_uri(db), uri=True, timeout=30)
     try:
+        import csv as _csv
+        cf = open(csv_path, "w", newline="", encoding="utf-8-sig") if csv_path else None
+        cw = _csv.writer(cf) if cf else None
+        if cw:
+            cw.writerow(["source_page", "template", "component", "kind", "found_url", "url", "host", "primary_domain",
+                         "classification", "issue", "scheme", "status", "status_bucket", "redirects_to", "first_seen_on",
+                         "occurrences", "url_type", "remarks"])
+        ext: Dict[Tuple[str, str, str], Dict[str, Any]] = {}
+
         def detail():
             for (page, tmpl, comp, kind, found, url, h, cls, scheme, st, bk, fin, first, occ, ut) in _rows(c, job, pol, templates):
                 counts[cls] = counts.get(cls, 0) + 1
@@ -236,15 +270,39 @@ def write_report(run_id: int, site: Dict[str, Any], templates: Dict[str, str], p
                             it["ex_urls"].append(url)
                     it["occ"] += int(occ or 1)
                     it["http"] += scheme == "http"
-                yield [page, tmpl, comp, kind, found, url, h, pol.domain, cls, ISSUE.get(cls, cls), scheme.upper(),
+                row = [page, tmpl, comp, kind, found, url, h, pol.domain, cls, ISSUE.get(cls, cls), scheme.upper(),
                        st, bk, fin or "", first or "", int(occ or 1), ut, _remark(cls, scheme, st, fin, url)]
+                if cw:
+                    cw.writerow(["" if v is None else v for v in row])
+                if cls in DETAIL_CLASSES:
+                    yield row
+                else:                                    # external: one row per URL x component, with the page count
+                    ek = (url, comp, kind)
+                    e = ext.get(ek)
+                    if e is None:
+                        if len(ext) >= 500_000:
+                            continue
+                        e = ext[ek] = {"cls": cls, "host": h, "pages": 0, "occ": 0, "st": st, "bk": bk, "fin": fin or "",
+                                       "scheme": scheme, "ex": page, "tpl": set()}
+                    e["pages"] += 1
+                    e["occ"] += int(occ or 1)
+                    if len(e["tpl"]) < 20:
+                        e["tpl"].add(tmpl)
         # the long sheet first (streamed); summary / issues / hosts are small and follow
-        n = x.sheet("All non-domain URLs", ["Source page", "Template", "Component", "Kind", "Found URL (as written)",
+        n = x.sheet("QA-UAT-Dev-subdomain URLs", ["Source page", "Template", "Component", "Kind", "Found URL (as written)",
                                             "Normalized URL", "Host", "Primary domain", "Classification", "Issue", "HTTP/HTTPS",
                                             "Status", "Status bucket", "Redirects to", "First seen on", "Occurrences",
                                             "URL type", "Remarks"], detail(),
                     [60, 22, 22, 7, 60, 60, 30, 18, 18, 30, 10, 8, 12, 50, 50, 10, 12, 60],
-                    "No URL on another host than the primary domain was found.")
+                    "No QA, UAT, development / staging or other-subdomain URL was found.")
+        if cf:
+            cf.close()
+        x.sheet("External URLs", ["URL", "Host", "Classification", "Component", "Kind", "HTTP/HTTPS", "Status", "Status bucket",
+                                  "Redirects to", "Pages", "Occurrences", "Templates", "Example page"],
+                ([u, e["host"], e["cls"], cmp_, k, e["scheme"].upper(), e["st"], e["bk"], e["fin"], e["pages"], e["occ"],
+                  ", ".join(sorted(e["tpl"])), e["ex"]]
+                 for (u, cmp_, k), e in sorted(ext.items(), key=lambda kv: -kv[1]["pages"])),
+                [60, 30, 18, 22, 7, 10, 8, 12, 50, 10, 12, 30, 60], "No external URL.")
         order = ["QA", "UAT", "Dev / staging", "Other subdomain", "Allowed subdomain", "External", "External (allowed)"]
         rank = {k: i for i, k in enumerate(order)}
         x.sheet("Issues", ["Classification", "Issue", "Host", "Template", "Component", "Affected pages", "Different URLs",
@@ -268,7 +326,8 @@ def write_report(run_id: int, site: Dict[str, Any], templates: Dict[str, str], p
             ["QA patterns", ", ".join(d["qa_patterns"])], ["UAT patterns", ", ".join(d["uat_patterns"])],
             ["Dev / staging patterns", ", ".join(d["dev_patterns"])],
             ["External allowed", ", ".join(d["external_allowed"]) or "-"],
-            ["Page -> URL rows (not on the primary domain)", n]] +
+            ["Page -> URL rows (not on the primary domain)", sum(counts.values())],
+            ["Rows in 'QA-UAT-Dev-subdomain URLs'", n], ["Different external URL x component rows", len(ext)]] +
             [[f"Rows: {k}", counts.get(k, 0)] for k in order] +
             [["Hosts", len(hosts)], ["Aggregated issues (one row = one ticket)", len(issues)],
              ["Note", "Only URLs the crawl reports are audited: JS, CSS, tag managers, analytics and tracking URLs stay "

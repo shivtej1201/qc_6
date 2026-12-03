@@ -41,6 +41,11 @@ def _pool(dsn):
     return asyncpg.create_pool(dsn, min_size=1, max_size=3, init=_init)
 
 
+async def _reports(pool):
+    from qc6 import report_package
+    await report_package.process_queue(pool)
+
+
 def _wait_list(c, lid, tries=100):
     for _ in range(tries):
         j = c.get(f"/api/v2/lists/{lid}").json()
@@ -73,6 +78,7 @@ def test_sitemap_to_report(env):
         pool = await _pool(dsn)
         await pool.execute("UPDATE sites SET settings = settings || '{\"rate_rps\": 40}'::jsonb")
         await execute_run(pool, rid)
+        await _reports(pool)                                     # the worker's report loop
         await pool.close()
     asyncio.run(run())
     job = c.get(f"/api/v2/lists/{j['id']}").json()
@@ -117,6 +123,7 @@ def test_single_url_and_sheet(env):
     async def run():
         pool = await _pool(dsn)
         await execute_run(pool, rid)
+        await _reports(pool)                                     # the worker's report loop
         spot = await pool.fetchval("SELECT options->'spot'->>'source' FROM runs WHERE id = $1", rid)
         await pool.close()
         return spot
@@ -237,6 +244,7 @@ def test_timeline_minutes_retry_and_request_ids(env):
         pool = await _pool(dsn)
         await pool.execute("UPDATE sites SET settings = settings || '{\"rate_rps\": 40}'::jsonb")
         await execute_run(pool, rid)
+        await _reports(pool)                                     # the worker's report loop
         # make it a failed check, as a crash would, then retry it
         await pool.execute("UPDATE runs SET status = 'failed', error = 'boom' WHERE id = $1", rid)
         await pool.close()
@@ -319,6 +327,7 @@ def test_full_workbook_like_the_v5_sample(env):
         pool = await _pool(dsn)
         await pool.execute("UPDATE sites SET settings = settings || '{\"rate_rps\": 40}'::jsonb")
         await execute_run(pool, rid)
+        await _reports(pool)                                     # the worker's report loop
         await pool.close()
     asyncio.run(go())
     r = c.get(f"/api/v2/sites/{j['site_id']}/export.workbook.xlsx?run={rid}")
@@ -500,6 +509,7 @@ def test_nofollow_links_and_html_archive(env, monkeypatch):
     async def go():
         pool = await _pool(dsn)
         await execute_run(pool, rid)
+        await _reports(pool)                                     # the worker's report loop
         await pool.close()
     asyncio.run(go())
     got = facts.query(rid, "links", "", "", "", "page", False, 0, 500)
@@ -555,6 +565,7 @@ def test_clear_all_data(env):
         else:
             await pool.execute("UPDATE runs SET options = options || '{\"rate_rps\": 40}'::jsonb WHERE id = $1", rid)
             await execute_run(pool, rid)
+        await _reports(pool)                                     # the worker's report loop
         await pool.close()
     asyncio.run(run_it())
     run_dir = os.path.join(settings.data_dir, "runs", str(rid))
@@ -628,6 +639,7 @@ def test_summary_email_after_check(env, monkeypatch):
             pool = await _pool(dsn)
             await pool.execute("UPDATE sites SET settings = settings || '{\"rate_rps\": 40}'::jsonb")
             await execute_run(pool, rid)
+            await _reports(pool)                                 # the worker's report loop
             await pool.close()
         asyncio.run(run())
         assert len(sink.messages) == n0 + 1
@@ -650,7 +662,8 @@ def test_summary_email_after_check(env, monkeypatch):
         assert z.testzip() is None
         top = f"QC-report-127.0.0.1-check{rid}/"
         for f in ("Crawl_Summary.xlsx", "Issue_Summary.xlsx", "URL_Audit.xlsx", "Image_Audit.xlsx", "Schema_Audit.xlsx",
-                  "data/Pages.csv", "data/All_Links.csv", "data/Excluded_URLs.csv", "seed/Input_URLs.csv", "seed/sitemaps.txt", "README.txt"):
+                  "data/02_source_page_audit.csv", "data/03_url_audit.csv", "data/18_excluded_urls.csv",
+                  "data/Non_Domain_URLs.csv", "data/00_manifest.csv", "seed/Input_URLs.csv", "seed/sitemaps.txt", "README.txt"):
             assert top + f in names, f
         import openpyxl
         sch = openpyxl.load_workbook(io.BytesIO(z.read(top + "Schema_Audit.xlsx")), read_only=True)
@@ -661,10 +674,10 @@ def test_summary_email_after_check(env, monkeypatch):
         tw = [r for r in wb["Template-wise issues"].iter_rows(values_only=True)]
         assert tw[0][:3] == ("Template", "Component", "Issue") and len(tw) > 1
         assert any(r[1] == "Main content" or r[1] == "Navigation" or r[1] == "Header" for r in tw[1:])
-        pages_csv = z.read(top + "data/Pages.csv").decode("utf-8-sig").splitlines()
+        pages_csv = z.read(top + "data/02_source_page_audit.csv").decode("utf-8-sig").splitlines()
         assert len(pages_csv) == 91
         reps = c.get(f"/api/v2/runs/{rid}/reports").json()["reports"]
-        assert reps[0]["status"] == "ready" and reps[0]["rows"]["data/Pages.csv"] == 90
+        assert reps[0]["status"] == "ready" and reps[0]["rows"]["data/02_source_page_audit.csv"] == 90
         dl = c.get(reps[0]["download"])
         assert dl.status_code == 200 and dl.content == atts[0].get_content()
         assert c.get(f"/api/v2/runs/{rid}/reports").json()["reports"][0]["downloads"] == 1
@@ -767,3 +780,47 @@ def test_common_intake_all_sources_one_queue(env):
     three = _wait_list(c, c.post("/api/v2/lists", json={"source": "list", "text": f"{site.base}/product/1"}, headers=H).json()["id"])
     rid3 = c.post(f"/api/v2/lists/{three['id']}/start", json={"reuse": False}, headers=H).json()["run_id"]
     assert asyncio.run(run(rid3))["summary"]["links_reused_from_previous"] == 0
+
+
+def test_report_queue_recovery_and_retention(env):
+    """A report job left 'building' by a worker that stopped goes back in the queue; older checks lose their working
+    files but keep the report ZIP; the newest checks keep everything."""
+    import os as _os
+    c, site, dsn = env
+    from qc6 import report_package, retention
+    from qc6.settings import settings
+
+    async def go():
+        pool = await _pool(dsn)
+        runs = [r["id"] for r in await pool.fetch("SELECT id FROM runs WHERE status = 'completed' ORDER BY id")]
+        sid = await pool.fetchval("SELECT site_id FROM runs WHERE id = $1", runs[-1])
+        # a job claimed by a worker that's gone
+        jid = await pool.fetchval("INSERT INTO reports (run_id, site_id, kind, file_name, path, status, claimed_by) "
+                                  "VALUES ($1, $2, 'package', 'x.zip', '/nowhere', 'building', 'gone-worker') RETURNING id",
+                                  runs[-1], sid)
+        assert await report_package.recover(pool) >= 1
+        st = await pool.fetchval("SELECT status FROM reports WHERE id = $1", jid)
+        await pool.execute("DELETE FROM reports WHERE id = $1", jid)
+        with_zip = [r["run_id"] for r in await pool.fetch(
+            "SELECT DISTINCT run_id FROM reports WHERE status = 'ready' AND kind = 'package' ORDER BY run_id")]
+        res = await retention.apply(pool, n=1)
+        pruned = {r["id"]: r["s"] for r in await pool.fetch(
+            "SELECT id, summary->>'data_pruned' AS s FROM runs WHERE summary ? 'data_pruned'")}
+        newest = {r["site_id"]: r["id"] for r in await pool.fetch(
+            "SELECT DISTINCT ON (site_id) site_id, id FROM runs WHERE status IN ('completed','failed','cancelled') ORDER BY site_id, id DESC")}
+        zips = {r["run_id"]: r["path"] for r in await pool.fetch("SELECT run_id, path FROM reports WHERE status = 'ready'")}
+        await pool.close()
+        return st, with_zip, res, pruned, newest, zips
+    st, with_zip, res, pruned, newest, zips = asyncio.run(go())
+    assert st == "queued"
+    assert res["checks"] >= 1 and res["bytes"] > 0
+    for rid in pruned:
+        d = _os.path.join(settings.data_dir, "runs", str(rid))
+        assert not _os.path.exists(_os.path.join(d, "coverage.db")) and not _os.path.exists(_os.path.join(d, "facts"))
+        assert _os.path.exists(zips[rid])                                        # the ZIP stays
+        assert rid in with_zip and rid not in newest.values()                    # only older checks with a ZIP
+        r = c.post(f"/api/v2/runs/{rid}/explore", json={"sql": "SELECT 1"}, headers=H)
+        assert r.status_code == 404 and "QC6_KEEP_FULL_DATA" in r.json()["detail"]
+        assert c.get(f"/api/v2/runs/{rid}/report.zip").status_code == 200
+    for rid in newest.values():
+        assert _os.path.exists(_os.path.join(settings.data_dir, "runs", str(rid), "coverage.db")) or rid not in with_zip

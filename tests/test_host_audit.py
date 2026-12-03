@@ -71,18 +71,21 @@ def test_report_aggregates_by_host_template_component(tmp_path, monkeypatch):
     before = open(db, "rb").read()
     site = {"primary_host": "www.bajajfinserv.in", "settings": {}}
     out = str(tmp_path / "nd.xlsx")
-    res = ha.write_report(7, site, {}, out)
+    res = ha.write_report(7, site, {}, out, csv_path=str(tmp_path / "nd.csv"))
     assert open(db, "rb").read() == before                         # the crawl data isn't touched
     assert res["counts"] == {"QA": 5, "UAT": 1, "External": 1, "Dev / staging": 1} and res["issues"] == 3
     wb = openpyxl.load_workbook(out, read_only=True)
-    assert wb.sheetnames[:3] == ["Summary", "Issues", "Hosts"] and "All non-domain URLs" in wb.sheetnames
+    assert wb.sheetnames[:3] == ["Summary", "Issues", "Hosts"] and "QA-UAT-Dev-subdomain URLs" in wb.sheetnames
     issues = [r for r in wb["Issues"].iter_rows(values_only=True)]
     qa = next(r for r in issues[1:] if r[0] == "QA")
     assert qa[1:6] == ("QA URL found", "bmqa.bajajfinserv.in", "CLP", "Breadcrumb", 5)          # one row = one ticket
     uat = next(r for r in issues[1:] if r[0] == "UAT")
     assert uat[3:5] == ("PDP", "Canonical") and uat[8] == 1                                     # http://, canonical
-    rows = [r for r in wb["All non-domain URLs"].iter_rows(values_only=True)]
-    assert len(rows) == 1 + 8 and not any("www.bajajfinserv.in/ok" in str(r[5]) for r in rows)
+    rows = [r for r in wb["QA-UAT-Dev-subdomain URLs"].iter_rows(values_only=True)]
+    assert len(rows) == 1 + 7 and not any("www.bajajfinserv.in/ok" in str(r[5]) for r in rows)    # external: own sheet
+    ext = [r for r in wb["External URLs"].iter_rows(values_only=True)]
+    assert len(ext) == 2 and ext[1][0] == "https://example.com/a" and ext[1][3] == "Footer" and ext[1][9] == 1
+    assert len(open(tmp_path / "nd.csv", encoding="utf-8-sig").read().splitlines()) == 1 + 8        # every row in the CSV
     u = next(r for r in rows if r[8] == "UAT")
     assert u[11] == 301 and "redirects to www.bajajfinserv.in" in u[17] and "http://" in u[17]
     st = next(r for r in rows if r[3] == "image")
