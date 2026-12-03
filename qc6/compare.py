@@ -13,6 +13,7 @@ Both checks are finished, so the numbers can't change: they are cached.
 """
 from __future__ import annotations
 
+import asyncio
 import csv
 import io
 from collections import OrderedDict
@@ -39,10 +40,11 @@ def _issues(run: str, a: str) -> str:
     return f"(SELECT count(DISTINCT f.fix_id) FROM findings f WHERE f.run_id = {run} AND f.page_url = {a}.url)"
 
 
-_NEW_ISSUE = """EXISTS (SELECT 1 FROM findings f WHERE f.run_id = $2 AND f.page_url = n.url AND NOT EXISTS
-                 (SELECT 1 FROM findings g WHERE g.run_id = $1 AND g.page_url = n.url AND g.fix_id = f.fix_id))"""
-_FIXED_ISSUE = """EXISTS (SELECT 1 FROM findings g WHERE g.run_id = $1 AND g.page_url = n.url AND NOT EXISTS
-                   (SELECT 1 FROM findings f WHERE f.run_id = $2 AND f.page_url = n.url AND f.fix_id = g.fix_id))"""
+# set difference (hashed) rather than a lookup per page: ~4x faster at 300K pages
+_NEW_ISSUE = """n.url IN (SELECT page_url FROM (SELECT page_url, fix_id FROM findings WHERE run_id = $2
+                                       EXCEPT SELECT page_url, fix_id FROM findings WHERE run_id = $1) d)"""
+_FIXED_ISSUE = """n.url IN (SELECT page_url FROM (SELECT page_url, fix_id FROM findings WHERE run_id = $1
+                                         EXCEPT SELECT page_url, fix_id FROM findings WHERE run_id = $2) d)"""
 
 # kind -> (label, condition on o (before) / n (after), before value, after value)
 KINDS: "OrderedDict[str, Tuple[str, str, str, str]]" = OrderedDict([
@@ -104,6 +106,7 @@ MEASURES: List[Tuple[str, str, str, str]] = [
 NEEDS = {"deep": "depth", "orphans": "inlinks", "response_ms": "response_ms", "slow": "response_ms", "page_kb": "page_bytes",
          "js_kb": "js_bytes", "no_description": "meta_description_length", "no_h1": "h1_count", "thin": "word_count"}
 
+ISSUE_KINDS = ("new_issues", "fixed_issues")
 _CACHE: "OrderedDict[Tuple[int, int], Dict[str, Any]]" = OrderedDict()
 
 
@@ -118,12 +121,35 @@ async def details(pool, site_id: int, a: int, b: int) -> Dict[str, Any]:
         _CACHE.move_to_end(key)
         return _CACHE[key]
     has = ", ".join(f"bool_or(p.facts ? '{f}') AS has_{f}" for f in sorted(set(NEEDS.values())))
-    rows = {r["run_id"]: dict(r) for r in await pool.fetch(
-        f"SELECT p.run_id, {', '.join(f'{sql} AS {k}' for k, _, sql, _ in MEASURES)}, {has} "
-        "FROM pages p WHERE p.run_id = ANY($1::bigint[]) GROUP BY p.run_id", [a, b])}
-    iss = {r["run_id"]: dict(r) for r in await pool.fetch(
-        """SELECT run_id, count(DISTINCT fix_id) AS issues, count(DISTINCT page_url) AS pages_with_issues, count(*) AS findings
-           FROM findings WHERE run_id = ANY($1::bigint[]) GROUP BY run_id""", [a, b])}
+    joined = [k for k in KINDS if k not in ISSUE_KINDS]
+    conds = ", ".join(f"count(*) FILTER (WHERE {KINDS[k][1]}) AS {k}" for k in joined)
+
+    async def q(fn, sql, *args):
+        async with pool.acquire() as conn:
+            return await getattr(conn, fn)(sql, *args)
+    # independent queries side by side: at 300K pages a check, each takes 0.2-2 s
+    m_rows, i_rows, i_pages, ch, one, diff, rr = await asyncio.gather(
+        q("fetch", f"SELECT p.run_id, {', '.join(f'{sql} AS {k}' for k, _, sql, _ in MEASURES)}, {has} "
+                   "FROM pages p WHERE p.run_id = ANY($1::bigint[]) GROUP BY p.run_id", [a, b]),
+        q("fetch", """SELECT run_id, count(*) AS findings, count(DISTINCT fix_id) AS issues FROM findings
+                      WHERE run_id = ANY($1::bigint[]) GROUP BY run_id""", [a, b]),
+        q("fetch", """SELECT run_id, count(*) AS pages_with_issues FROM (SELECT DISTINCT run_id, page_url FROM findings
+                      WHERE run_id = ANY($1::bigint[])) x GROUP BY run_id""", [a, b]),
+        q("fetchrow", f"SELECT {conds} FROM pages n JOIN pages o ON o.run_id = $1 AND o.url = n.url WHERE n.run_id = $2", a, b),
+        q("fetchrow", """SELECT
+            (SELECT count(*) FROM pages n WHERE n.run_id = $2 AND NOT EXISTS (SELECT 1 FROM pages o WHERE o.run_id = $1 AND o.url = n.url)) AS added,
+            (SELECT count(*) FROM pages o WHERE o.run_id = $1 AND NOT EXISTS (SELECT 1 FROM pages n WHERE n.run_id = $2 AND n.url = o.url)) AS removed""", a, b),
+        q("fetchrow", """WITH an AS (SELECT page_url, fix_id FROM findings WHERE run_id = $2 EXCEPT SELECT page_url, fix_id FROM findings WHERE run_id = $1),
+                              bo AS (SELECT page_url, fix_id FROM findings WHERE run_id = $1 EXCEPT SELECT page_url, fix_id FROM findings WHERE run_id = $2)
+                         SELECT (SELECT count(DISTINCT an.page_url) FROM an JOIN pages o ON o.run_id = $1 AND o.url = an.page_url) AS new_issues,
+                                (SELECT count(DISTINCT bo.page_url) FROM bo JOIN pages n ON n.run_id = $2 AND n.url = bo.page_url) AS fixed_issues""", a, b),
+        q("fetch", """SELECT d.rule, min(d.severity) AS severity, count(*) FILTER (WHERE d.r = $2) AS before, count(*) FILTER (WHERE d.r = $3) AS after
+                      FROM (SELECT fd.run_id AS r, x.rule, fd.page_url, min(x.severity) AS severity FROM findings fd JOIN fixes x ON x.id = fd.fix_id
+                            WHERE x.site_id = $1 AND fd.run_id IN ($2, $3) GROUP BY 1, 2, 3) d GROUP BY d.rule""", site_id, a, b))
+    rows = {r["run_id"]: dict(r) for r in m_rows}
+    iss = {r["run_id"]: dict(r) for r in i_rows}
+    for r in i_pages:
+        iss.setdefault(r["run_id"], {})["pages_with_issues"] = r["pages_with_issues"]
 
     def val(run: int, k: str) -> Optional[float]:
         r = rows.get(run) or {}
@@ -140,19 +166,9 @@ async def details(pool, site_id: int, a: int, b: int) -> Dict[str, Any]:
         good = None if not change or not better else (change > 0) == (better == "up")
         measures.append({"key": k, "label": label, "before": before, "after": after, "change": change, "better": better, "good": good})
 
-    conds = ", ".join(f"count(*) FILTER (WHERE {cond}) AS {k}" for k, (_, cond, _, _) in KINDS.items())
-    ch = await pool.fetchrow(f"SELECT {conds} FROM pages n JOIN pages o ON o.run_id = $1 AND o.url = n.url WHERE n.run_id = $2", a, b)
-    one = await pool.fetchrow("""SELECT
-        (SELECT count(*) FROM pages n WHERE n.run_id = $2 AND NOT EXISTS (SELECT 1 FROM pages o WHERE o.run_id = $1 AND o.url = n.url)) AS added,
-        (SELECT count(*) FROM pages o WHERE o.run_id = $1 AND NOT EXISTS (SELECT 1 FROM pages n WHERE n.run_id = $2 AND n.url = o.url)) AS removed""", a, b)
     changes = [{"kind": k, "label": LABELS[k], "pages": int(one[k])} for k in ONE_SIDE] + \
-              [{"kind": k, "label": LABELS[k], "pages": int(ch[k])} for k in KINDS]
+              [{"kind": k, "label": LABELS[k], "pages": int(diff[k] if k in ISSUE_KINDS else ch[k])} for k in KINDS]
 
-    rr = await pool.fetch("""SELECT x.rule, min(x.severity) AS severity,
-                                    count(DISTINCT fd.page_url) FILTER (WHERE fd.run_id = $2) AS before,
-                                    count(DISTINCT fd.page_url) FILTER (WHERE fd.run_id = $3) AS after
-                             FROM findings fd JOIN fixes x ON x.id = fd.fix_id
-                             WHERE x.site_id = $1 AND fd.run_id IN ($2, $3) GROUP BY x.rule""", site_id, a, b)
     sev = {"critical": 0, "high": 1, "medium": 2, "low": 3}
     rules = sorted(({"rule": r["rule"], "label": _label(r["rule"]), "severity": r["severity"], "before": r["before"], "after": r["after"],
                      "change": r["after"] - r["before"]} for r in rr),

@@ -476,7 +476,8 @@ Where to see it:
 
 Description text, H1 text, response time and page weight are stored with each page from this version on. With an
 older check, those changes aren't counted (no claim without both values) and the measures show "—".
-The numbers are worked out in Postgres (one pass over both checks) and kept in memory, since finished checks don't change.
+The numbers are worked out in Postgres, the queries side by side (about 2.5 s for two 300K-page checks), and kept in
+memory, since finished checks don't change. A page list takes 0.3-2 s.
 
 API: `GET /api/v2/sites/{id}/compare?a=&b=` (all of the above), `GET /api/v2/sites/{id}/compare/pages?a=&b=&change=&q=&offset=`
 and `.../compare/pages.csv?a=&b=&change=`.
