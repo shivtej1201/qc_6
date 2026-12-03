@@ -432,6 +432,32 @@ Policy per site, `settings.host_policy` (all optional):
 The primary domain defaults to the registrable domain of the crawled host (www.bajajfinserv.in → bajajfinserv.in).
 Patterns are globs on each subdomain label. A site's own patterns replace the defaults.
 
+## Post-crawl work, background reports, disk retention
+
+Measured on the 20,000-page benchmark check (8.6 lakh link placements), same data before and after:
+
+| | Before | After |
+|---|---|---|
+| CSV package inside the check | 45.8 s | 32.6 s (made once, no separate ZIP; quick integrity check; trust gate PASS) |
+| Complete report ZIP | 86.6 s, blocking the worker | 25.6 s, built in the background while the next check crawls |
+| Disk per check | 1.3 GB | 690 MB; 46 MB once older than the newest 5 checks of the site |
+
+* **Made once:** the crawl's 18-file CSV package (every link, unique URL, image, SEO fact, issue, reconciliation,
+  excluded URL) is no longer zipped on its own. The complete report ZIP takes those files as its `data/` (hard
+  links, no copy) instead of writing its own CSVs again. The unzipped copies of both are deleted as soon as the ZIP
+  is verified. *Download report → Complete report (ZIP)* is the one download (the old `package.zip` link serves it).
+* **Non-domain audit at scale:** Excel lists every QA / UAT / dev / subdomain row and groups external URLs by URL x
+  component (a social link in every footer is one row); every row is in `data/Non_Domain_URLs.csv`. Host parsing is a
+  plain string split (12 s less on 10 lakh URLs).
+* **Background reports:** a finished check queues its report (`reports.status = queued`). The worker's report loop
+  builds the ZIP, then sends the summary e-mail, while the next check already crawls. A job interrupted by a worker
+  stop goes back in the queue on the next start. *Rebuild* queues one too.
+* **Retention** (`QC6_KEEP_FULL_DATA`, default 5): for finished checks older than the newest 5 of each site, the
+  working files are removed: crawl database, Parquet link data, fingerprints, raw-HTML archive, unzipped folders.
+  The complete report ZIP is kept, and so is everything in Postgres (pages, problems, tickets, scores, history). It
+  never touches a check whose report is queued or building, or one without a ready ZIP. Those older checks' Data
+  explorer, Links explorer and queue then say so; their ZIP downloads as before. `QC6_KEEP_FULL_DATA=0` turns it off.
+
 ## Data explorer (SQL on the crawl data)
 
 **Data explorer** (URL QC menu) runs your own SELECT queries on a check's crawl database (`runs/<check>/coverage.db`):

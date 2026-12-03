@@ -314,10 +314,26 @@ def build_files(run_id: int, host: str, templates: Dict[str, str], out_dir: str,
         # ---------------- Non_Domain_URL_Audit.xlsx (additive: QA / UAT / dev / other hosts found on the pages)
         if site_for_audit is not None:
             from qc6 import host_audit
-            res = host_audit.write_report(run_id, site_for_audit, templates, os.path.join(out_dir, "Non_Domain_URL_Audit.xlsx"))
+            res = host_audit.write_report(run_id, site_for_audit, templates, os.path.join(out_dir, "Non_Domain_URL_Audit.xlsx"),
+                                          csv_path=os.path.join(out_dir, "data", "Non_Domain_URLs.csv"))
             files["Non_Domain_URL_Audit.xlsx"] = res["rows"]
+            files["data/Non_Domain_URLs.csv"] = res["rows"]
 
-        # ---------------- CSV detail
+        # ---------------- CSV detail: the crawl's own 18-file CSV package when it's there (every link, unique URL,
+        # image, SEO fact, issue, reconciliation, excluded URL: written once, by the crawl), else made here
+        d = os.path.join(out_dir, "data")
+        v5 = v5_dir(run_id)
+        if os.path.exists(os.path.join(v5, "00_manifest.csv")):
+            with open(os.path.join(v5, "00_manifest.csv"), encoding="utf-8", newline="") as mf:
+                rows_of = {r["filename"]: int(r["row_count"] or 0) for r in csv.DictReader(mf)}
+            for name in sorted(os.listdir(v5)):
+                if name.endswith(".csv"):
+                    _link_or_copy(os.path.join(v5, name), os.path.join(d, name))
+                    files[f"data/{name}"] = rows_of.get(name, 0)
+            c.close()
+            files.update(_seed(out_dir, seed))
+            _readme(out_dir, host, run_id, files)
+            return files
         d = os.path.join(out_dir, "data")
         files["data/Pages.csv"] = _csv(os.path.join(d, "Pages.csv"), [
             "page", "template", "state", "first_status", "final_status", "final_url", "redirects", "title", "response_ms",
@@ -360,6 +376,17 @@ def build_files(run_id: int, host: str, templates: Dict[str, str], out_dir: str,
     files.update(_seed(out_dir, seed))
     _readme(out_dir, host, run_id, files)
     return files
+
+
+def v5_dir(run_id: int) -> str:
+    return os.path.join(run_dir(run_id), "reports", "QC_V6_COVERAGE")
+
+
+def _link_or_copy(src: str, dst: str) -> None:
+    try:
+        os.link(src, dst)                   # same disk: no copy at all
+    except OSError:
+        shutil.copyfile(src, dst)
 
 
 def _col(c: sqlite3.Connection, table: str, col: str) -> bool:
@@ -419,17 +446,77 @@ def zip_dir(src: str, dest: str) -> int:
 
 
 # ------------------------------------------------------------------ orchestration + metadata
-async def build_for_run(pool, run_id: int, site: Dict[str, Any]) -> Dict[str, Any]:
+def _names(run_id: int, site: Dict[str, Any]) -> tuple:
+    base = f"QC-report-{_safe(site.get('primary_host') or 'site')}-check{run_id}"
+    pkg_root = os.path.join(run_dir(run_id), "package")
+    return base, os.path.join(pkg_root, base), os.path.join(pkg_root, base + ".zip")
+
+
+async def enqueue(pool, run_id: int, site: Dict[str, Any], send_mail: bool = False) -> int:
+    """Queue the package of a check for the worker's report loop (one waiting job per check)."""
+    base, _, zip_path = _names(run_id, site)
+    have = await pool.fetchval("SELECT id FROM reports WHERE run_id = $1 AND kind = 'package' AND status = 'queued'", run_id)
+    if have:
+        if send_mail:
+            await pool.execute("UPDATE reports SET send_mail = true WHERE id = $1", have)
+        return have
+    return await pool.fetchval("""INSERT INTO reports (run_id, site_id, kind, file_name, path, status, send_mail)
+                                  VALUES ($1, $2, 'package', $3, $4, 'queued', $5) RETURNING id""",
+                               run_id, site["id"], base + ".zip", zip_path, send_mail)
+
+
+async def recover(pool) -> int:
+    """Jobs left 'building' by a worker that stopped go back in the queue."""
+    r = await pool.execute("""UPDATE reports SET status = 'queued', claimed_by = NULL WHERE status = 'building'
+                              AND (claimed_by IS NULL OR claimed_by NOT IN
+                                   (SELECT id FROM workers WHERE last_seen > now() - interval '3 minutes'))""")
+    return int(r.split()[-1]) if r else 0
+
+
+async def process_one(pool, worker_id: str) -> Optional[int]:
+    """Claim the oldest queued package, build it, then send the summary e-mail if asked. Returns its id, or None."""
+    row = await pool.fetchrow("""UPDATE reports SET status = 'building', claimed_by = $1 WHERE id =
+                                   (SELECT id FROM reports WHERE status = 'queued' ORDER BY id FOR UPDATE SKIP LOCKED LIMIT 1)
+                                 RETURNING id, run_id, site_id, send_mail""", worker_id)
+    if row is None:
+        return None
+    site = dict(await pool.fetchrow("SELECT * FROM sites WHERE id = $1", row["site_id"]))
+    from qc6 import events
+    try:
+        pkg = await build_for_run(pool, row["run_id"], site, report_id=row["id"])
+        await events.record(pool, row["run_id"], "report", f"Report package ready: {pkg['files']} files, "
+                            f"{pkg['size'] / 1048576:.1f} MB (ZIP)", report_id=pkg["id"])
+    except Exception:
+        log.warning("report package for run %s failed", row["run_id"], exc_info=True)
+    if row["send_mail"]:
+        try:
+            from qc6 import mailer
+            await mailer.after_run(pool, row["run_id"], site)
+        except Exception:
+            log.warning("summary e-mail after run %s failed", row["run_id"], exc_info=True)
+    return row["id"]
+
+
+async def process_queue(pool, worker_id: str = "inline") -> int:
+    n = 0
+    while await process_one(pool, worker_id) is not None:
+        n += 1
+    return n
+
+
+async def build_for_run(pool, run_id: int, site: Dict[str, Any], report_id: Optional[int] = None) -> Dict[str, Any]:
     """Build the package of a check, store it under runs/<id>/package/ and record it in `reports`."""
     import asyncio
+    base, out_dir, zip_path = _names(run_id, site)
     host = site.get("primary_host") or "site"
-    base = f"QC-report-{_safe(host)}-check{run_id}"
-    pkg_root = os.path.join(run_dir(run_id), "package")
-    out_dir = os.path.join(pkg_root, base)
-    zip_path = os.path.join(pkg_root, base + ".zip")
-    rid = await pool.fetchval("""INSERT INTO reports (run_id, site_id, kind, file_name, path, status)
-                                 VALUES ($1, $2, 'package', $3, $4, 'building') RETURNING id""",
-                              run_id, site["id"], base + ".zip", zip_path)
+    if report_id is not None:
+        rid = report_id
+        await pool.execute("UPDATE reports SET status = 'building', file_name = $2, path = $3 WHERE id = $1",
+                           rid, base + ".zip", zip_path)
+    else:
+        rid = await pool.fetchval("""INSERT INTO reports (run_id, site_id, kind, file_name, path, status)
+                                     VALUES ($1, $2, 'package', $3, $4, 'building') RETURNING id""",
+                                  run_id, site["id"], base + ".zip", zip_path)
     t0 = time.perf_counter()
     summary = None
     try:
@@ -446,9 +533,12 @@ async def build_for_run(pool, run_id: int, site: Dict[str, Any]) -> Dict[str, An
         files = await asyncio.to_thread(build_files, run_id, host, templates, out_dir, summary, seed, site)
         n = await asyncio.to_thread(zip_dir, out_dir, zip_path)
         size = os.path.getsize(zip_path)
+        # the ZIP is verified: the unzipped copies are duplicates (they were about 2/3 of a check's disk use)
+        await asyncio.to_thread(shutil.rmtree, out_dir, True)
+        await asyncio.to_thread(shutil.rmtree, v5_dir(run_id), True)
         await pool.execute("""UPDATE reports SET status = 'ready', size_bytes = $2, files = $3, compressed = true, finished_at = now(),
                               detail = $4 WHERE id = $1""", rid, size, n,
-                           {"rows": files, "seconds": round(time.perf_counter() - t0, 1), "folder": out_dir})
+                           {"rows": files, "seconds": round(time.perf_counter() - t0, 1)})
         await pool.execute("UPDATE reports SET status = 'replaced' WHERE run_id = $1 AND kind = 'package' AND id < $2 AND status = 'ready'",
                            run_id, rid)
         return {"id": rid, "path": zip_path, "size": size, "files": n, "rows": files}
@@ -477,6 +567,6 @@ async def seed_for_run(pool, run_id: int) -> Optional[Dict[str, Any]]:
 
 
 async def latest(pool, run_id: int) -> Optional[Dict[str, Any]]:
-    r = await pool.fetchrow("""SELECT * FROM reports WHERE run_id = $1 AND kind = 'package' AND status IN ('ready', 'building')
+    r = await pool.fetchrow("""SELECT * FROM reports WHERE run_id = $1 AND kind = 'package' AND status IN ('ready', 'building', 'queued')
                                ORDER BY id DESC LIMIT 1""", run_id)
     return dict(r) if r else None

@@ -2004,30 +2004,17 @@ async def run_reports(run_id: int, me=Depends(current_member)):
     return {"reports": [_report_out(dict(r)) for r in rows]}
 
 
-_building: Dict[int, asyncio.Task] = {}
-
-
 @app.post("/api/v2/runs/{run_id}/reports", status_code=202)
 async def build_run_report(run_id: int, me=Depends(current_member)):
-    """(Re)build the complete report package of a check in the background."""
+    """(Re)build the complete report package of a check: queued for the worker's report loop."""
     can_edit(me)
     site = await _run_site(run_id, me)
     pool = await get_pool()
     st = await pool.fetchval("SELECT status FROM runs WHERE id = $1", run_id)
     if st not in ("completed", "cancelled", "paused", "failed"):
         raise problem(409, "The check is still running", "The report package is made when it finishes.")
-    t = _building.get(run_id)
-    if t is None or t.done():
-        from qc6 import report_package
-
-        async def go():
-            try:
-                await report_package.build_for_run(pool, run_id, site)
-            except Exception:
-                pass
-            finally:
-                _building.pop(run_id, None)
-        _building[run_id] = asyncio.create_task(go())
+    from qc6 import report_package
+    await report_package.enqueue(pool, run_id, site)          # built by the worker's report loop
     await services.log(pool, me["workspace_id"], me["id"], "report.build", f"run:{run_id}", {})
     return {"building": True}
 
@@ -2176,6 +2163,11 @@ async def run_package(run_id: int, me=Depends(current_member)):
     path = (r["summary"] or {}).get("zip")
     base = os.path.realpath(os.path.join(settings.data_dir, "runs", str(run_id)))
     if not path or not os.path.realpath(path).startswith(base + os.sep) or not os.path.exists(path):
+        # newer checks: the CSVs are inside the complete report ZIP (data/), made once
+        rid = await pool.fetchval("SELECT id FROM reports WHERE run_id = $1 AND kind = 'package' AND status = 'ready' "
+                                  "ORDER BY id DESC LIMIT 1", run_id)
+        if rid is not None:
+            return await download_report(rid, me)
         raise problem(404, "No data package for this check", "It is made when a page check finishes.")
     await services.log(pool, me["workspace_id"], me["id"], "report.package", f"run:{run_id}", {})
     host = re.sub(r"[^a-z0-9.-]+", "-", r["primary_host"].lower())
@@ -2387,7 +2379,7 @@ async def facts_query(run_id: int, dataset: str, filter: str = "", q: str = Quer
     try:
         return await asyncio.to_thread(facts.query, run_id, dataset, filter, q, page_url, sort, desc, offset, limit)
     except FileNotFoundError:
-        raise problem(404, "No link data for this check", "Link and image data is kept for checks that crawled every page.")
+        raise problem(404, "No link data for this check", "Link data is kept for the latest checks of a site (QC6_KEEP_FULL_DATA); older checks keep their complete report ZIP.")
     except ValueError as e:
         raise problem(400, "Check the filter", str(e))
 
@@ -2435,7 +2427,7 @@ async def explore_schema(run_id: int, me=Depends(current_member)):
     try:
         return await asyncio.to_thread(data_explorer.schema, run_id)
     except FileNotFoundError:
-        raise problem(404, "No crawl data for this check", "The crawl database is kept for checks that read pages.")
+        raise problem(404, "No crawl data for this check", "The crawl data is kept for the latest checks of a site (QC6_KEEP_FULL_DATA); older checks keep their complete report ZIP.")
 
 
 @app.post("/api/v2/runs/{run_id}/explore")
@@ -2445,7 +2437,7 @@ async def explore(run_id: int, body: ExploreIn, me=Depends(current_member)):
     try:
         out = await asyncio.to_thread(data_explorer.run, run_id, body.sql, body.offset, body.limit)
     except FileNotFoundError:
-        raise problem(404, "No crawl data for this check", "The crawl database is kept for checks that read pages.")
+        raise problem(404, "No crawl data for this check", "The crawl data is kept for the latest checks of a site (QC6_KEEP_FULL_DATA); older checks keep their complete report ZIP.")
     except data_explorer.QueryError as e:
         raise problem(400, "The query couldn't run", str(e))
     if body.offset == 0:

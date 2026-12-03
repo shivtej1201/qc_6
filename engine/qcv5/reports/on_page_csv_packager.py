@@ -296,6 +296,18 @@ class IssueWriter:
         return n_types, total, page_total
 
 
+class _NoZip:
+    """Stand-in when no ZIP is made: a context manager whose write() does nothing."""
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+    def write(self, *a, **k):
+        pass
+
+
 def build_on_page_csv_package(
     db_path: str,
     job_id: str,
@@ -304,6 +316,7 @@ def build_on_page_csv_package(
     performance: Optional[Dict[str, Any]] = None,
     full_integrity_check: bool = True,
     project_id: str = "",
+    make_zip: bool = True,
 ) -> Dict[str, Any]:
     t0 = time.time()
     os.makedirs(output_dir, exist_ok=True)
@@ -915,15 +928,19 @@ def build_on_page_csv_package(
     t_zip = time.time()
     zip_path = os.path.join(output_dir, f"{package_name}.zip")
     names = sorted(files)
-    with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as z:
+    if not make_zip:                 # the caller packs the files itself (QC V6: into the one report ZIP); each CSV was
+        zip_path = None              # already re-read and checked against the manifest above
+        zip_seconds = 0.0
+        zip_ok = manifest_problems == 0
+    with (zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) if make_zip else _NoZip()) as z:
         for name in names:
             z.write(out(name), arcname=name)
     zip_seconds = round(time.time() - t_zip, 2)
     import hashlib
-    with zipfile.ZipFile(zip_path) as z:
-        zip_ok = z.testzip() is None and sorted(z.namelist()) == names
+    with (zipfile.ZipFile(zip_path) if make_zip else _NoZip()) as z:
+        zip_ok = (z.testzip() is None and sorted(z.namelist()) == names) if make_zip else zip_ok
         checksum_ok = True
-        for name in names:
+        for name in (names if make_zip else []):
             if name == "00_manifest.csv":
                 continue
             h = hashlib.sha256()
@@ -938,7 +955,7 @@ def build_on_page_csv_package(
                                "generated_at", "status"), r)) for r in man_rows],
         "zip_checksums_verified": checksum_ok, "csv_seconds": csv_seconds, "zip_seconds": zip_seconds,
         "score": score, "issue_lifecycle": issues.lifecycle,
-        "zip_path": zip_path, "zip_verified": zip_ok, "zip_bytes": os.path.getsize(zip_path),
+        "zip_path": zip_path, "zip_verified": zip_ok, "zip_bytes": os.path.getsize(zip_path) if zip_path else 0,
         "csv_bytes": sum(os.path.getsize(out(n)) for n in names), "files": files, "work_dir": work,
         "reconciliation": [dict(zip(("check", "expected", "actual", "status"), r)) for r in recon_rows],
         "reconciliation_status": reconciliation_status, "database_integrity": integrity,
