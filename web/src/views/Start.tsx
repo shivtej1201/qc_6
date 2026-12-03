@@ -535,12 +535,14 @@ function mb(n: number | null | undefined) { return n == null ? "" : n >= 1048576
 function ReportPackage({ runId, toast }: { runId: number; toast: (m: string) => void }) {
   const [nonce, setNonce] = useState(0);
   const reps = useLoad(() => api.runReports(runId), [runId, nonce]);
-  const r: RunReport | undefined = reps.data?.reports.find((x) => x.status === "ready" || x.status === "building") || reps.data?.reports[0];
+  const list = reps.data?.reports || [];
+  const pending = list.find((x) => x.status === "queued" || x.status === "building");
+  const r: RunReport | undefined = list.find((x) => x.status === "ready") || pending || list[0];
   useEffect(() => {
-    if (r?.status !== "building") return;
+    if (!pending) return;
     const t = window.setTimeout(() => setNonce((n) => n + 1), 3000);
     return () => window.clearTimeout(t);
-  }, [r?.status, r?.id]);
+  }, [pending?.status, pending?.id]);
   const rebuild = async () => {
     try { await api.buildReport(runId); toast("Building the report package…"); window.setTimeout(() => setNonce((n) => n + 1), 800); }
     catch (e: any) { toast(e.detail || e.title || e.message); }
@@ -552,12 +554,13 @@ function ReportPackage({ runId, toast }: { runId: number; toast: (m: string) => 
       <div className="panel-head"><h3 id={`pkg-${runId}`}>Complete report</h3>
         {r?.status === "ready" && <span className="faint">{mb(r.size_bytes)} ZIP · {r.files} files · stored on this computer</span>}</div>
       {!r ? <p className="faint">No report package yet. <button className="link-btn" onClick={rebuild}>Build it now</button></p>
+        : r.status === "queued" ? <p><span className="spinner" aria-hidden="true" /> Waiting for the worker to build the report package…</p>
         : r.status === "building" ? <p><span className="spinner" aria-hidden="true" /> Building the report package (Excel summaries, CSV detail, ZIP)…</p>
         : r.status === "failed" ? <p className="error-box">The package couldn't be built: {r.error} <button className="link-btn" onClick={rebuild}>Try again</button></p>
         : (<>
           <div className="row" style={{ flexWrap: "wrap" }}>
             <a className="btn primary" href={r.download!} download><Icon name="page" />Download complete report (ZIP)</a>
-            <button className="btn quiet" onClick={rebuild}>Rebuild</button>
+            <button className="btn quiet" onClick={rebuild} disabled={!!pending}>{pending ? "Rebuilding…" : "Rebuild"}</button>
           </div>
           <details className="pkg-files"><summary>What's inside</summary>
             <ul>{files.map(([k, n]) => <li key={k}><span className="mono">{k}</span> <span className="faint">{count(n)} rows</span></li>)}</ul>

@@ -291,7 +291,7 @@ export interface MailSettings extends Partial<MailForm> { enabled: boolean; can_
   secret_key_set?: boolean; max_attach_mb?: number;
   last_result: { ok?: boolean; error?: string; at?: string; run_id?: number; to?: number; report?: string } }
 
-export interface RunReport { id: number; run_id: number; file_name: string; status: "building" | "ready" | "failed" | "replaced";
+export interface RunReport { id: number; run_id: number; file_name: string; status: "queued" | "building" | "ready" | "failed" | "replaced";
   size_bytes: number | null; files: number | null; rows: Record<string, number>; seconds: number | null; error: string | null;
   downloads: number; created_at: string | null; finished_at: string | null; download: string | null }
 

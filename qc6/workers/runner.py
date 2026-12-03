@@ -88,7 +88,9 @@ async def prune(pool, days: int = 0) -> Dict[str, int]:
     e = await pool.execute("DELETE FROM run_events e USING runs r WHERE r.id = e.run_id AND e.created_at < now() - make_interval(days => $1::int) "
                            "AND r.status IN ('completed', 'failed', 'cancelled')", int(d))
     await pool.execute("DELETE FROM workers WHERE last_seen < now() - interval '7 days'")
-    return {"minutes": int(m.split()[-1]), "events": int(e.split()[-1])}
+    from qc6 import retention                 # older checks: working files go, the report ZIP stays
+    kept = await retention.apply(pool)
+    return {"minutes": int(m.split()[-1]), "events": int(e.split()[-1]), "checks_freed": kept["checks"]}
 
 
 async def worker_alive(pool) -> bool:
@@ -373,20 +375,11 @@ async def after_run_hooks(pool, run_id: int, site: Dict[str, Any], summary: Dict
         await alerts.after_run(pool, run_id, site, summary)
     except Exception:
         log.warning("after-run hooks failed for run %s: %s", run_id, traceback.format_exc())
-    try:                                    # the complete report package (ZIP), stored locally, before the e-mail
-        if True:                            # every check, whatever its source (sitemap, sheet, typed pages)
-            from qc6 import report_package
-            from qc6 import events
-            pkg = await report_package.build_for_run(pool, run_id, site)
-            await events.record(pool, run_id, "report", f"Report package ready: {pkg['files']} files, "
-                                f"{pkg['size'] / 1048576:.1f} MB (ZIP)", report_id=pkg["id"])
+    try:                                    # the report ZIP and then the summary e-mail: queued for the worker's report
+        from qc6 import report_package       # loop, so the next check starts now instead of waiting for them
+        await report_package.enqueue(pool, run_id, site, send_mail=True)
     except Exception:
-        log.warning("report package for run %s failed: %s", run_id, traceback.format_exc())
-    try:                                    # crawl summary e-mail with the Management report (only when turned on)
-        from qc6 import mailer
-        await mailer.after_run(pool, run_id, site)
-    except Exception:
-        log.warning("summary e-mail after run %s failed: %s", run_id, traceback.format_exc())
+        log.warning("queuing the report of run %s failed: %s", run_id, traceback.format_exc())
     try:                                    # fresh Search Console / GA4 numbers for the opportunity score
         from qc6 import search_console as sc
         if sc.configured(site)["ready"]:
@@ -432,6 +425,22 @@ async def worker_loop(poll_s: float = 2.0) -> None:
                 signal.signal(sig, lambda *_: loop.call_soon_threadsafe(drain))
             except (OSError, ValueError, RuntimeError):
                 pass
+    from qc6 import report_package
+
+    async def report_loop() -> None:
+        """Report packages + summary e-mails, beside the checks: a finished check's report is built while the next
+        check already crawls."""
+        while not state["draining"]:
+            try:
+                await report_package.recover(pool)
+                if await report_package.process_one(pool, settings.worker_id) is None:
+                    await asyncio.sleep(3)
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                log.warning("report loop: %s", traceback.format_exc())
+                await asyncio.sleep(10)
+    reports_task = asyncio.create_task(report_loop())
     while not state["draining"]:
         if time.monotonic() - last_tick >= 60:
             last_tick = time.monotonic()
@@ -469,6 +478,9 @@ async def worker_loop(poll_s: float = 2.0) -> None:
             state["run"] = None
             if state.get("handed_back") == run_id:   # paused by the shutdown, not by a person: queue it for the next worker
                 await pool.execute("UPDATE runs SET status = 'queued', worker_id = NULL WHERE id = $1 AND status IN ('paused', 'pausing')", run_id)
+    reports_task.cancel()                  # a report being built goes back in the queue (report_package.recover)
+    await pool.execute("UPDATE reports SET status = 'queued', claimed_by = NULL WHERE status = 'building' AND claimed_by = $1",
+                       settings.worker_id)
     await pool.execute("DELETE FROM workers WHERE id = $1", settings.worker_id)
     log.info("worker %s stopped", settings.worker_id)
 

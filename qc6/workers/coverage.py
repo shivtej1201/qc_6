@@ -259,7 +259,8 @@ async def run_coverage(pool, run_id: int, site: Dict[str, Any], urls: List[str],
         await notify(conn, run_id, "progress", **prog)
     steps = _Steps()
     pkg = await asyncio.to_thread(build_on_page_csv_package, db_path, job, os.path.join(run_dir, "reports"),
-                                  package_name="QC_V6_COVERAGE", project_id=host)
+                                  package_name="QC_V6_COVERAGE", project_id=host,
+                                  make_zip=False, full_integrity_check=False)   # zipped once, into the report ZIP
     steps.done("report_package")
     from qc6 import facts
     fact_counts = await asyncio.to_thread(facts.export, db_path, job, run_id)
