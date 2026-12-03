@@ -488,6 +488,7 @@ def analyse(html: str, url: str, *, status: Optional[int] = None, final_url: Opt
               "headings": len(hs), "words": w.text_words}
     overview = {"url": url, "final_url": final, "status": status, "redirects": redirects or [], "ms": ms, "bytes": size,
                 "source": source, "key_headers": {k: hdr[k] for k in keep if k in hdr}, "counts": counts,
+                "weight": crawl.get("weight"),
                 "problems": probs, "by_tab": {t: sum(1 for p in probs if p["tab"] == t) for t in TABS}}
     return {"overview": overview, "head": head, "indexing": indexing, "headings": {"items": hs, "h1": [h["text"] for h in h1]},
             "links": {"items": links, "counts": {k: sum(1 for l in links if l["kind"] == k) for k in
@@ -582,6 +583,12 @@ def crawl_facts(db_path: str, page_url: str, limit: int = MAX_ROWS) -> Dict[str,
                 rec = {"status": st, "bytes": n}
                 out["images"][norm] = rec
                 out["images"].setdefault(found, rec)
+        if "qc_page_weight" in have:
+            w = c.execute("""SELECT total_bytes, html_bytes, image_bytes, js_bytes, css_bytes, font_bytes, third_party_bytes,
+                                    requests, unknown_size, heaviest FROM qc_page_weight WHERE page_url = ? LIMIT 1""", (page_url,)).fetchone()
+            if w:
+                out["weight"] = dict(zip(("total", "html", "image", "js", "css", "font", "third_party", "requests", "unknown"), w[:9]))
+                out["weight"]["heaviest"] = json.loads(w[9] or "[]")
     except sqlite3.Error:
         pass
     finally:

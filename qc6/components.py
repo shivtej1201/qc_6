@@ -32,7 +32,8 @@ RULE_PREFIX = [
     ("INDEX_SIGNALS", "Indexing directives"), ("PAGE_NOFOLLOW", "Indexing directives"),
     ("INTERNAL_NOFOLLOW", "Indexing directives"), ("MIXED_CONTENT", "Page resources (mixed content)"),
     ("ORPHAN_PAGE", "Internal linking"), ("JS_RENDERING", "Rendering"), ("CLASSIFICATION", "Page classification"),
-    ("PAGINATION_", "Pagination"), ("ROBOTS_TXT_", "robots.txt"), ("IMAGE_DIMENSIONS", "Images"), ("IMAGE_NOT_RESPONSIVE", "Images"),
+    ("PAGINATION_", "Pagination"), ("PAGE_WEIGHT", "Page weight"), ("PAGE_JS_HEAVY", "Page weight"),
+    ("HEAVY_ASSET", "Page weight"), ("ASSET_NOT_COMPRESSED", "Page weight"), ("ROBOTS_TXT_", "robots.txt"), ("IMAGE_DIMENSIONS", "Images"), ("IMAGE_NOT_RESPONSIVE", "Images"),
 ]
 
 

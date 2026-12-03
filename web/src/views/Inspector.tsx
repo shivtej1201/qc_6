@@ -14,7 +14,7 @@ const SEV_ORDER: Record<string, number> = { critical: 0, high: 1, medium: 2, low
 const LIMIT = 300;
 
 function yes(v: any) { return v ? "yes" : "—"; }
-function kb(n?: number | null) { return n == null ? "—" : n >= 1024 * 1024 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`; }
+function kb(n?: number | null) { return n == null ? "—" : n === 0 ? "0 KB" : n >= 1024 * 1024 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`; }
 
 function Table({ cols, rows, empty }: { cols: string[]; rows: ReactNode[][]; empty: string }) {
   const [all, setAll] = useState(false);
@@ -72,6 +72,26 @@ function Raw({ html, headers, truncated, runId, url, saved }: { html: string; he
   );
 }
 
+const WKINDS: [string, string][] = [["image", "Images"], ["js", "JavaScript"], ["css", "CSS"], ["font", "Fonts"], ["html", "HTML"]];
+
+/* Bytes the page makes a visitor download, from the last check (qc6/page_weight.py). */
+function Weight({ w }: { w: any }) {
+  const total = Math.max(1, w.total || 0);
+  return (
+    <div className="insp-weight">
+      <p className="section-label" style={{ marginTop: 14 }}>Page weight (last check): {kb(w.total)} in {count(w.requests)} {w.requests === 1 ? "file" : "files"}
+        {w.unknown ? <span className="faint"> · {count(w.unknown)} of unknown size</span> : null}</p>
+      <div className="weight-bar" role="img" aria-label={WKINDS.filter(([k]) => w[k]).map(([k, l]) => `${l} ${kb(w[k])}`).join(", ")}>
+        {WKINDS.map(([k]) => w[k] ? <i key={k} className={`wk-${k}`} style={{ width: `${(100 * w[k]) / total}%` }} /> : null)}
+      </div>
+      <ul className="weight-legend">{WKINDS.filter(([k]) => w[k]).map(([k, l]) => <li key={k}><i className={`wk-${k}`} aria-hidden="true" />{l} <b>{kb(w[k])}</b></li>)}
+        {w.third_party ? <li>third-party <b>{kb(w.third_party)}</b></li> : null}</ul>
+      {w.heaviest?.length > 0 && <Table cols={["Heaviest files", "Kind", "Size"]} empty=""
+        rows={w.heaviest.map((h: any) => [<Url u={h.url} />, h.kind, kb(h.bytes)])} />}
+    </div>
+  );
+}
+
 export function Inspector({ site, url }: { site: Site; url: string }) {
   const [d, setD] = useState<any>(null);
   const [tab, setTab] = useState("overview");
@@ -102,6 +122,7 @@ export function Inspector({ site, url }: { site: Site; url: string }) {
             {" "}{count(o.counts.jsonld_blocks)} JSON-LD blocks, {count(o.counts.words)} words</dd>
           {Object.entries(o.key_headers).map(([k, v]) => <div key={k} style={{ display: "contents" }}><dt className="mono">{k}</dt><dd className="mono insp-url">{String(v)}</dd></div>)}
         </dl>
+        {o.weight && <Weight w={o.weight} />}
         <p className="section-label" style={{ marginTop: 14 }}>Everything found ({o.problems.length})</p>
         <Problems items={o.problems} />
       </>);

@@ -280,6 +280,28 @@ _r("IMAGE_NOT_RESPONSIVE", "template", "low", "performance",
    "Add srcset with a few widths (for example 480, 960, 1600 px) and a sizes attribute, or serve them through <picture>.",
    "The next check finds srcset on these pages' large images.")
 
+# ---- page weight (qc6.page_weight) -------------------------------------------------------------------------------
+_r("PAGE_WEIGHT_HEAVY", "template", "medium", "performance",
+   "{n_pages} {template} weigh {value}",
+   "Every visit downloads this much; on a phone network the page is slow to show and costs data.",
+   "Shrink the biggest items listed for these pages: compress and resize images, drop unused JavaScript and CSS.",
+   "The next check finds these pages under the page-weight budget.")
+_r("PAGE_JS_HEAVY", "template", "medium", "performance",
+   "{n_pages} {template} load {value} of JavaScript",
+   "The browser must download, parse and run all of it, which delays the page responding to taps.",
+   "Remove unused scripts, split the bundle so each page loads only what it needs, defer third-party tags.",
+   "The next check finds less JavaScript on these pages.")
+_r("HEAVY_ASSET", "subject", "low", "performance",
+   "A file used on {n_pages} pages is {value}: {subject}",
+   "One file this large slows every page that uses it.",
+   "Make it smaller: resize / recompress images (WebP or AVIF), minify and split scripts and stylesheets, subset fonts.",
+   "The next check finds the file under its size budget.")
+_r("ASSET_NOT_COMPRESSED", "subject", "medium", "performance",
+   "A {value} script or stylesheet is sent without compression: {subject}",
+   "Text files shrink by about 70% with gzip or Brotli; sent uncompressed, every visitor downloads the full size.",
+   "Turn on gzip or Brotli for CSS and JavaScript on the server or CDN.",
+   "The next check finds the file compressed.")
+
 # ---- pagination (qc6.page_checks) ---------------------------------------------------------------------------------
 _r("PAGINATION_CANONICAL_TO_FIRST", "template", "high", "technical",
    "{n_pages} {template} (page 2 and later) point their canonical at page 1",

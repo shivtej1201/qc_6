@@ -650,3 +650,11 @@ ul.plain li { overflow-wrap: anywhere; }
   .panel .seg.insp-tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
   .panel .seg.insp-tabs button { flex: 0 0 auto; }
 }
+
+/* page weight */
+.weight-bar { display: flex; height: 12px; border-radius: 6px; overflow: hidden; background: var(--surface-2); margin: 6px 0 8px; }
+.weight-bar i { display: block; height: 100%; }
+.weight-legend { list-style: none; display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 0 0 10px; padding: 0; font-size: 13px; color: var(--ink-2); }
+.weight-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+.wk-image { background: #5b8def; } .wk-js { background: #e0a43a; } .wk-css { background: #3fb6a8; }
+.wk-font { background: #a77be0; } .wk-html { background: #8a8f98; }
