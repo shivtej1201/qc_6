@@ -88,3 +88,50 @@ def test_compare(two_checks):
         loop.run_until_complete(I.compare(pool, sid, r1, r1))
     with pytest.raises(LookupError):
         loop.run_until_complete(I.compare(pool, sid, r1, 999999))
+
+
+def test_compare_side_by_side(two_checks):
+    """Measures for each check, changed pages by kind (only when both checks have the fact), issues by rule, CSV."""
+    from qc6 import compare as C
+    loop, pool, sid, (r1, r2) = two_checks
+    run = lambda c: loop.run_until_complete(c)
+    p0, p1 = [u for u in run(pool.fetch("SELECT url FROM pages WHERE run_id = $1 AND url LIKE '%/product/%' ORDER BY url", r1))][:2]
+    p0, p1 = p0["url"], p1["url"]
+    # the facts the new checks store are there
+    f = run(pool.fetchval("SELECT facts FROM pages WHERE run_id = $1 AND url = $2", r2, p0))
+    assert {"meta_description", "h1_text", "response_ms", "redirect_count"} <= set(f)
+    # make check 1 differ: an old title, no description text (an older check), a noindex, fewer words, faster, no issues
+    run(pool.execute("""UPDATE pages SET title = 'Old title', facts = facts - 'meta_description' || '{"noindex": 1, "response_ms": 100}'::jsonb
+                        WHERE run_id = $1 AND url = $2""", r1, p0))
+    run(pool.execute("UPDATE pages SET facts = facts || '{\"response_ms\": 900}'::jsonb WHERE run_id = $1 AND url = $2", r2, p0))
+    run(pool.execute("UPDATE pages SET facts = facts || jsonb_build_object('word_count', 2000) WHERE run_id = $1 AND url = $2", r1, p1))
+    gone = run(pool.fetchval("WITH d AS (DELETE FROM findings WHERE run_id = $1 AND page_url = $2 RETURNING 1) SELECT count(*) FROM d", r1, p1))
+    assert gone > 0
+    C._CACHE.clear()
+    d = run(C.details(pool, sid, r1, r2))
+    ch = {c["kind"]: c["pages"] for c in d["changes"]}
+    assert ch["added"] == 3 and ch["removed"] == 3 and ch["status"] == 0
+    assert ch["title"] == 1 and ch["noindex"] == 1 and ch["slower"] == 1 and ch["words"] == 1
+    assert ch["description"] == 0                                    # check 1 has no description text there: no claim
+    assert ch["new_issues"] == 1 and ch["fixed_issues"] == 0
+    m = {x["key"]: x for x in d["measures"]}
+    assert m["pages"]["before"] == m["pages"]["after"] == 7
+    assert m["client_error"]["after"] == 1 and m["client_error"]["change"] == 0 and m["client_error"]["good"] is None
+    assert m["noindex"]["before"] == 1 and m["noindex"]["after"] == 0
+    assert m["findings"]["change"] > 0 and m["findings"]["good"] is False
+    assert m["page_kb"]["before"] > 0 and m["page_kb"]["after"] > 0      # page weight measured in both checks
+    assert d["rules"] and all({"rule", "label", "before", "after", "change"} <= set(r) for r in d["rules"])
+    assert abs(d["rules"][0]["change"]) >= abs(d["rules"][-1]["change"])
+    t = run(C.pages(pool, r1, r2, "title"))
+    assert t["total"] == 1 and t["pages"][0]["before"] == "Old title" and t["pages"][0]["after"] != "Old title"
+    ni = run(C.pages(pool, r1, r2, "new_issues"))
+    assert ni["pages"][0]["url"] == p1 and ni["pages"][0]["before"] == "0" and ni["pages"][0]["detail"]
+    assert run(C.pages(pool, r1, r2, "added", q="article/1"))["total"] == 1
+    assert run(C.pages(pool, r1, r2, "removed"))["pages"][0]["after"] is None
+    with pytest.raises(ValueError):
+        run(C.pages(pool, r1, r2, "nope"))
+
+    async def collect(kind):
+        return "".join([chunk async for chunk in C.csv_rows(pool, r1, r2, kind)])
+    lines = run(collect("slower")).strip().splitlines()
+    assert lines[0] == f"url,change,check {r1},check {r2}" and lines[1].endswith("100 ms,900 ms")

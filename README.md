@@ -109,7 +109,7 @@ qc6/            the application
   auth.py, scheduler.py, notify.py, tickets.py, recorder.py, ga4.py, facts.py
   db/             Postgres pool + migrations
   insights.py     Insights dashboard numbers;  presets.py  V5 speed presets + settings;  import_v5.py  V5 importer
-  metrics.py      Prometheus metrics;  inventory.py  All pages + compare;  linkgraph.py  depth, PageRank, canonicals,
+  metrics.py      Prometheus metrics;  inventory.py  All pages + compare;  compare.py  two checks side by side;  linkgraph.py  depth, PageRank, canonicals,
                   near-duplicates;  opportunity.py  opportunity score;  search_console.py  GSC/GA4 sync;
                   site_access.py  crawl scope, staging login, site-only headers;  report.py  executive PDF
 engine/qcv5/    the crawl engine used by the coverage check (only the modules V6 uses)
@@ -459,6 +459,28 @@ Where to see it:
   *Pages* (every page with its five heaviest files) and *Files*.
 - The `page_weight` and `assets` views in the Data explorer.
 - The inspector's Overview tab, as a bar split by type.
+
+## Compare two checks
+
+**All pages → Compare checks**: pick any two finished checks of the site (the older one is always "before").
+
+- **Side by side**: 21 site-wide measures for each check, with the change in green (better) or red (worse):
+  status codes, noindex, canonicals elsewhere, missing title / description / H1, thin pages, median words,
+  click depth, orphans, median response time, pages slower than 1 s, median page weight and JavaScript, and
+  issues (different issues, pages with issues, issue rows).
+- **What changed on pages**: for pages in both checks, how many changed their status code, title, description,
+  H1, canonical, noindex, page type, words (±20%), click depth, links in (lost half), page weight (±20%), speed
+  (twice as slow and +500 ms), and how many got new issues or had issues fixed; plus new pages and pages gone.
+  Click one to see the pages with the value before and after; search them; download them as CSV.
+- **Issues by type**: pages with each issue in each check, biggest change first.
+
+Description text, H1 text, response time and page weight are stored with each page from this version on. With an
+older check, those changes aren't counted (no claim without both values) and the measures show "—".
+The numbers are worked out in Postgres, the queries side by side (about 2.5 s for two 300K-page checks), and kept in
+memory, since finished checks don't change. A page list takes 0.3-2 s.
+
+API: `GET /api/v2/sites/{id}/compare?a=&b=` (all of the above), `GET /api/v2/sites/{id}/compare/pages?a=&b=&change=&q=&offset=`
+and `.../compare/pages.csv?a=&b=&change=`.
 
 ## HTML inspector (one page, 11 tabs)
 

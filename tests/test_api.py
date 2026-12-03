@@ -294,6 +294,10 @@ def test_inventory_endpoints(world):
     assert r.text.count("\n") == c.get(f"/api/v2/sites/{sid}/inventory", headers=H).json()["total"] + 1
     assert c.get(f"/api/v2/sites/{sid}/inventory?run=999999", headers=H).status_code == 404
     assert c.get(f"/api/v2/sites/{sid}/compare?a={world['run']}&b={world['run']}", headers=H).status_code == 400
+    rid = world["run"]
+    assert c.get(f"/api/v2/sites/{sid}/compare/pages?a={rid}&b=999999&change=title", headers=H).status_code == 404
+    assert c.get(f"/api/v2/sites/{sid}/compare/pages.csv?a={rid}&b={rid}&change=title", headers=H).status_code == 400
+    assert c.get(f"/api/v2/sites/{world['other_site']}/compare/pages?a={rid}&b=1&change=title", headers=H).status_code == 404
     assert c.get(f"/api/v2/sites/{world['other_site']}/inventory", headers=H).status_code == 404
 
 

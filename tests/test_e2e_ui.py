@@ -297,3 +297,66 @@ def test_html_inspector_tabs(app_url):
     assert bad == {}, bad
     assert not wide, "the inspector makes the page scroll sideways on a phone"
     assert errors == [], errors
+
+
+def test_compare_two_checks(app_url, migrated):
+    """Pages -> Compare checks: side by side, a change kind lists its pages, issues by type; axe clean; fits a phone.
+    The second check is a copy of the first with a few pages changed (a real second crawl adds nothing here)."""
+    import asyncpg
+    from playwright.async_api import async_playwright
+    shots = os.environ.get("QC6_SHOTS")
+
+    async def second_check():
+        c = await asyncpg.connect(migrated)
+        old = await c.fetchrow("SELECT * FROM runs WHERE status = 'completed' AND EXISTS (SELECT 1 FROM pages p WHERE p.run_id = runs.id) ORDER BY id DESC LIMIT 1")
+        new = await c.fetchval("""INSERT INTO runs (site_id, kind, status, options, summary, started_at, finished_at)
+                                  SELECT site_id, kind, status, options, summary, started_at, finished_at + interval '1 day' FROM runs WHERE id = $1
+                                  RETURNING id""", old["id"])
+        await c.execute("""INSERT INTO pages (run_id, url, path, template_id, http_status, final_url, title, facts, fetched_at)
+                           SELECT $2, url, path, template_id, http_status, final_url, title, facts, fetched_at FROM pages WHERE run_id = $1""",
+                        old["id"], new)
+        await c.execute("""INSERT INTO findings (run_id, fix_id, page_url, subject, evidence, source)
+                           SELECT $2, fix_id, page_url, subject, evidence, source FROM findings WHERE run_id = $1""", old["id"], new)
+        urls = [r["url"] for r in await c.fetch("SELECT url FROM pages WHERE run_id = $1 ORDER BY url LIMIT 3", new)]
+        await c.execute("UPDATE pages SET title = 'A new title for this page' WHERE run_id = $1 AND url = $2", new, urls[0])
+        await c.execute("UPDATE pages SET http_status = 404 WHERE run_id = $1 AND url = $2", new, urls[1])
+        with_issues = await c.fetchval("SELECT min(page_url) FROM findings WHERE run_id = $1 AND NOT page_url = ANY($2::text[])", new, urls[:2])
+        await c.execute("DELETE FROM findings WHERE run_id = $1 AND page_url = $2", new, with_issues)
+        await c.close()
+        return old["id"], new
+
+    async def go():
+        a, b = await second_check()
+        errors = []
+        async with async_playwright() as p:
+            br = await p.chromium.launch()
+            page = await br.new_page(viewport={"width": 1280, "height": 900})
+            page.on("pageerror", lambda e: errors.append(str(e)))
+            await page.goto(f"{app_url}/#/pages?tab=compare")
+            await page.wait_for_selector("#cmp-side")
+            side = await page.locator(".cmp-side").inner_text()
+            kinds = await page.locator(".cmp-kind").all_inner_texts()
+            await page.locator(".cmp-kind", has_text="Title changed").click()
+            await page.wait_for_selector("td.cmp-val >> text=A new title for this page")
+            await page.locator(".cmp-kind", has_text="Issues fixed").click()
+            await page.wait_for_timeout(400)
+            fixed_rows = await page.locator("[aria-label^='Pages: Issues fixed'] tbody tr").count()
+            csv = await page.locator("a", has_text="These pages as CSV").get_attribute("href")
+            bad = await _axe(page)
+            if shots:
+                await page.screenshot(path=os.path.join(shots, "compare.png"), full_page=True)
+            await page.set_viewport_size({"width": 390, "height": 844})
+            await page.wait_for_timeout(300)
+            wide = await page.evaluate("document.documentElement.scrollWidth > window.innerWidth + 1")
+            if shots:
+                await page.screenshot(path=os.path.join(shots, "compare-phone.png"), full_page=True)
+            await br.close()
+            return a, b, side, kinds, fixed_rows, csv, bad, wide, errors
+    a, b, side, kinds, fixed_rows, csv, bad, wide, errors = asyncio.run(go())
+    assert f"#{a}" in side and f"#{b}" in side and "Pages checked" in side and "Not found / 4xx" in side
+    k = {x.split("\n")[-1]: x.split("\n")[0] for x in kinds}
+    assert k["Title changed"] == "1" and k["Status code changed"] == "1" and k["Issues fixed"] == "1" and k["New pages"] == "0"
+    assert fixed_rows == 1 and f"a={a}" in csv and "change=fixed_issues" in csv
+    assert bad == [], bad
+    assert not wide, "compare makes the page scroll sideways on a phone"
+    assert errors == [], errors

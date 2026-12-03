@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, type Compare, type Site } from "../api";
+import { api, type Compare, type CompareMeasure, type ComparePages, type Site } from "../api";
 import { go } from "../main";
 import { useViewMotion } from "../motion";
 import { DownloadMenu, ErrorBox, Sev, count, day, useLoad } from "../ui";
@@ -174,6 +174,8 @@ function CompareChecks({ site }: { site: Site }) {
                   <span key={k} className="chip">{k} <b className={v > 0 ? "up" : "down"}>{v > 0 ? "+" : ""}{v}</b></span>)}</div></>
                 : <p className="dim">No health score for one of these checks.</p>}</div>
           </div>
+          <SideBySide d={d} />
+          <ChangedPages site={site} d={d} />
           <div className="grid g-2" style={{ marginTop: 16 }}>
             {(["new", "confirmed", "back"] as const).map((k) => d.fixes[k].count > 0 && (
               <div className="panel" data-reveal key={k}>
@@ -188,17 +190,127 @@ function CompareChecks({ site }: { site: Site }) {
                   <tbody>{d.page_types.map((t) => <tr key={t.name}><td className="title nowrap">{t.name}</td><td className="num">{count(t.before)}</td><td className="num">{count(t.after)}</td></tr>)}</tbody></table>
               </div>
             </div>
-            {d.samples.status_changed.length > 0 && (
-              <div className="panel" data-reveal>
-                <h2 style={{ marginBottom: 10 }}>Changed status</h2>
-                <ul className="reasons">{d.samples.status_changed.map((r) => <li key={r.url}><a className="mono" href={`#/page?url=${encodeURIComponent(r.url)}`}>{path(r.url)}</a>
-                  <b className="num">{r.before ?? "—"} → {r.after ?? "—"}</b></li>)}</ul>
-              </div>
-            )}
           </div>
+          <RuleChanges d={d} />
         </>
       )}
     </>
+  );
+}
+
+function signed(n: number | null, digits = 0) {
+  if (n === null) return "—";
+  const v = digits ? n.toFixed(digits) : count(n);
+  return n > 0 ? `+${v}` : v;
+}
+
+function Measure({ m }: { m: CompareMeasure }) {
+  const median = m.key === "words" || m.key.endsWith("_ms") || m.key.endsWith("_kb");
+  return (
+    <tr>
+      <td className="title nowrap">{m.label}</td>
+      <td className="num">{count(m.before)}</td>
+      <td className="num">{count(m.after)}</td>
+      <td className="num"><b className={m.good === true ? "up" : m.good === false ? "down" : "muted"}>
+        {m.change === 0 ? "same" : signed(m.change, median && m.change !== null && Math.abs(m.change) < 10 ? 1 : 0)}</b>
+        {m.good !== null && <span className="sr-only">{m.good ? " (better)" : " (worse)"}</span>}</td>
+    </tr>
+  );
+}
+
+function SideBySide({ d }: { d: Compare }) {
+  return (
+    <div className="panel" data-reveal style={{ marginTop: 16 }}>
+      <h2 id="cmp-side" style={{ marginBottom: 4 }}>Side by side</h2>
+      <p className="dim" style={{ marginTop: 0 }}>Green went the right way, red the wrong way. “—” means that check didn't measure it (older checks didn't record speed or page weight).</p>
+      <div className="table-wrap flat cmp-side" tabIndex={0} role="region" aria-labelledby="cmp-side">
+        <table>
+          <thead><tr><th>Measure</th><th className="num">#{d.a.id} <span className="th-sub">{day(d.a.finished_at)}</span></th><th className="num">#{d.b.id} <span className="th-sub">{day(d.b.finished_at)}</span></th><th className="num">Change</th></tr></thead>
+          <tbody>{d.measures.map((m) => <Measure key={m.key} m={m} />)}</tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+const ISSUE_KINDS = new Set(["new_issues", "fixed_issues"]);
+
+function ChangedPages({ site, d }: { site: Site; d: Compare }) {
+  const first = d.changes.find((c) => c.pages > 0)?.kind ?? "added";
+  const [kind, setKind] = useState(first);
+  const [q, setQ] = useState("");
+  const [query, setQuery] = useState("");
+  const [offset, setOffset] = useState(0);
+  useEffect(() => { setKind(first); setOffset(0); }, [d.a.id, d.b.id]);
+  useEffect(() => { const t = setTimeout(() => { setQuery(q.trim()); setOffset(0); }, 300); return () => clearTimeout(t); }, [q]);
+  const list = useLoad<ComparePages>(() => api.comparePages(site.id, d.a.id, d.b.id, kind, query, offset), [site.id, d.a.id, d.b.id, kind, query, offset]);
+  const x = list.data;
+  const issues = ISSUE_KINDS.has(kind);
+  return (
+    <div className="panel" data-reveal style={{ marginTop: 16 }}>
+      <h2 style={{ marginBottom: 4 }}>What changed on pages</h2>
+      <p className="dim" style={{ marginTop: 0 }}>Pages in both checks, by what changed. Pick one to see the pages with the value before and after.</p>
+      <div className="cmp-kinds" role="group" aria-label="Change">
+        {d.changes.map((c) => (
+          <button key={c.kind} className="cmp-kind" aria-pressed={kind === c.kind} disabled={c.pages === 0}
+            onClick={() => { setKind(c.kind); setOffset(0); }}>
+            <b className="num">{count(c.pages)}</b><span>{c.label}</span>
+          </button>
+        ))}
+      </div>
+      <div className="filters" style={{ marginTop: 14 }}>
+        <label htmlFor="cmp-q" className="grow"><span>Find a page</span>
+          <input id="cmp-q" className="input" value={q} onChange={(e) => setQ(e.target.value)} placeholder="part of the address" /></label>
+        <span className="row" style={{ alignSelf: "flex-end" }}>
+          <a className="btn quiet" href={api.compareCsv(site.id, d.a.id, d.b.id, kind, query)} download>These pages as CSV</a></span>
+      </div>
+      {list.error && <ErrorBox text={list.error} onRetry={list.reload} />}
+      <div className="table-wrap flat cmp-pages" tabIndex={0} role="region" aria-label={`Pages: ${x?.label ?? ""}`} style={{ marginTop: 10 }}>
+        <table>
+          <thead><tr><th>Page</th><th>{issues ? "Issues before" : "Before"}</th><th>{issues ? "Issues after" : "After"}</th>{issues && <th>{kind === "new_issues" ? "New" : "Fixed"}</th>}</tr></thead>
+          <tbody>
+            {x && x.pages.length === 0 && <tr><td colSpan={issues ? 4 : 3} className="empty">No pages.</td></tr>}
+            {x?.pages.map((p) => (
+              <tr key={p.url} className="click" tabIndex={0} onClick={() => go("page", { url: p.url })} onKeyDown={(e) => e.key === "Enter" && go("page", { url: p.url })}>
+                <td className="title"><span className="mono">{path(p.url)}</span></td>
+                <td className="cmp-val">{p.before ?? <span className="faint">—</span>}</td>
+                <td className="cmp-val">{p.after ?? <span className="faint">—</span>}</td>
+                {issues && <td className="cmp-val">{p.detail}</td>}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {x && x.total > 100 && (
+        <div className="row" style={{ marginTop: 12 }}>
+          <button className="btn" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - 100))}>Previous</button>
+          <span className="dim">{count(offset + 1)}–{count(Math.min(offset + 100, x.total))} of {count(x.total)}</span>
+          <button className="btn" disabled={offset + 100 >= x.total} onClick={() => setOffset(offset + 100)}>Next</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function RuleChanges({ d }: { d: Compare }) {
+  const [all, setAll] = useState(false);
+  if (d.rules.length === 0) return null;
+  const rows = all ? d.rules : d.rules.slice(0, 15);
+  return (
+    <div className="panel" data-reveal style={{ marginTop: 16 }}>
+      <h2 id="cmp-rules" style={{ marginBottom: 4 }}>Issues by type</h2>
+      <p className="dim" style={{ marginTop: 0 }}>Pages with each issue in each check, biggest change first.</p>
+      <div className="table-wrap flat" tabIndex={0} role="region" aria-labelledby="cmp-rules">
+        <table>
+          <thead><tr><th>Issue</th><th className="num">#{d.a.id}</th><th className="num">#{d.b.id}</th><th className="num">Change</th></tr></thead>
+          <tbody>{rows.map((r) => (
+            <tr key={r.rule}><td className="title"><Sev s={r.severity} /> {r.label}</td><td className="num">{count(r.before)}</td><td className="num">{count(r.after)}</td>
+              <td className="num"><b className={r.change < 0 ? "up" : r.change > 0 ? "down" : "muted"}>{r.change === 0 ? "same" : signed(r.change)}</b></td></tr>
+          ))}</tbody>
+        </table>
+      </div>
+      {d.rules.length > 15 && <button className="btn quiet" style={{ marginTop: 10 }} onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show all ${d.rules.length}`}</button>}
+    </div>
   );
 }
 
