@@ -134,7 +134,13 @@ export interface Compare { a: { id: number; finished_at: string }; b: { id: numb
     status_changed: { url: string; before: number | null; after: number | null }[] };
   fixes: Record<"new" | "confirmed" | "back", { count: number; items: { id: number; title: string; severity: Severity; pages: number }[] }>;
   score: { before: number; after: number; change: number; dimensions: Record<string, number> } | null;
-  page_types: { name: string; before: number; after: number }[] }
+  page_types: { name: string; before: number; after: number }[];
+  measures: CompareMeasure[]; changes: { kind: string; label: string; pages: number }[];
+  rules: { rule: string; label: string; severity: Severity; before: number; after: number; change: number }[] }
+export interface CompareMeasure { key: string; label: string; before: number | null; after: number | null; change: number | null;
+  better: "up" | "down" | ""; good: boolean | null }
+export interface ComparePages { kind: string; label: string; total: number;
+  pages: { url: string; before: string | null; after: string | null; detail?: string }[] }
 
 export interface Opportunity { url: string; template: string; score: number; bucket: string; reasons: string[];
   clicks: number | null; impressions: number | null; sessions: number | null; depth: number | null; authority: number | null;
@@ -204,6 +210,10 @@ export const api = {
     req<Inventory>("GET", `/api/v2/sites/${sid}/inventory?${new URLSearchParams(params)}`),
   inventoryCsv: (sid: number, params: Record<string, string>) => `/api/v2/sites/${sid}/inventory.csv?${new URLSearchParams(params)}`,
   compare: (sid: number, a: number, b: number) => req<Compare>("GET", `/api/v2/sites/${sid}/compare?a=${a}&b=${b}`),
+  comparePages: (sid: number, a: number, b: number, change: string, q = "", offset = 0) =>
+    req<ComparePages>("GET", `/api/v2/sites/${sid}/compare/pages?${new URLSearchParams({ a: String(a), b: String(b), change, q, offset: String(offset), limit: "100" })}`),
+  compareCsv: (sid: number, a: number, b: number, change: string, q = "") =>
+    `/api/v2/sites/${sid}/compare/pages.csv?${new URLSearchParams({ a: String(a), b: String(b), change, q })}`,
   opportunities: (sid: number, bucket = "", limit = 50, offset = 0, review = "") =>
     req<Opportunities>("GET", `/api/v2/sites/${sid}/growth/opportunities?${new URLSearchParams({ bucket, review, limit: String(limit), offset: String(offset) })}`),
   reviewOpportunity: (sid: number, url: string, status: ReviewStatus, note = "", score?: number) =>

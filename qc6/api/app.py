@@ -2257,14 +2257,53 @@ async def export_report(site_id: int, fmt: str, run: Optional[int] = None, me=De
 @app.get("/api/v2/sites/{site_id}/compare")
 async def compare_checks(site_id: int, a: int, b: int, me=Depends(current_member)):
     """Two checks side by side: pages added / gone / changed status, fixes new / confirmed / back again, score."""
+    from qc6 import compare as cmp
     from qc6.inventory import compare
     await site_for(site_id, me)
+    pool = await get_pool()
     try:
-        return await compare(await get_pool(), site_id, a, b)
+        out = await compare(pool, site_id, a, b)
     except ValueError as e:
         raise problem(400, str(e))
     except LookupError as e:
         raise problem(404, str(e))
+    return {**out, **await cmp.details(pool, site_id, out["a"]["id"], out["b"]["id"])}
+
+
+async def _compare_pair(site_id: int, a: int, b: int, pool) -> Tuple[int, int]:
+    if a == b:
+        raise problem(400, "Pick two different checks.")
+    a, b = min(a, b), max(a, b)
+    n = await pool.fetchval("SELECT count(*) FROM runs WHERE site_id = $1 AND id = ANY($2::bigint[]) AND status = 'completed'", site_id, [a, b])
+    if n != 2:
+        raise problem(404, "Both checks must be finished checks of this site.")
+    return a, b
+
+
+@app.get("/api/v2/sites/{site_id}/compare/pages")
+async def compare_pages(site_id: int, a: int, b: int, change: str, q: str = "", limit: int = Query(100, ge=1, le=500),
+                        offset: int = Query(0, ge=0), me=Depends(current_member)):
+    """The pages behind one change count (title changed, new issues, ...), with the value before and after."""
+    from qc6 import compare as cmp
+    await site_for(site_id, me)
+    pool = await get_pool()
+    a, b = await _compare_pair(site_id, a, b, pool)
+    if change not in cmp.LABELS:
+        raise problem(400, "Unknown change", f"Use one of: {', '.join(cmp.LABELS)}.")
+    return await cmp.pages(pool, a, b, change, q, limit, offset)
+
+
+@app.get("/api/v2/sites/{site_id}/compare/pages.csv")
+async def compare_pages_csv(site_id: int, a: int, b: int, change: str, q: str = "", me=Depends(current_member)):
+    from qc6 import compare as cmp
+    s = await site_for(site_id, me)
+    pool = await get_pool()
+    a, b = await _compare_pair(site_id, a, b, pool)
+    if change not in cmp.LABELS:
+        raise problem(400, "Unknown change", f"Use one of: {', '.join(cmp.LABELS)}.")
+    name = re.sub(r"[^a-z0-9.-]+", "-", s["primary_host"].lower())
+    return StreamingResponse(cmp.csv_rows(pool, a, b, change, q), media_type="text/csv; charset=utf-8",
+                             headers={"Content-Disposition": f'attachment; filename="compare-{name}-{a}-vs-{b}-{change}.csv"'})
 
 
 @app.get("/api/v2/sites/{site_id}/growth/opportunities")

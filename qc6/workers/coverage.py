@@ -407,12 +407,14 @@ async def import_coverage(pool, run_id: int, site: Dict[str, Any], db_path: str,
     c = sqlite3.connect(db_path)
     c.row_factory = sqlite3.Row
     pages = c.execute("""SELECT s.source_page_url AS url, s.http_status, s.final_url, s.page_title, s.page_type, s.business,
+                                s.response_time_ms, s.redirect_count, p.meta_description, p.h1_text,
                                 p.h1_count, p.title_length, p.meta_description_length, p.word_count, p.internal_links,
                                 p.external_links, p.noindex, p.canonical_url, p.schema_types, p.js_rendering_suspected
                            FROM on_page_source_pages s LEFT JOIN on_page_seo_pages p
                              ON p.job_id = s.job_id AND p.source_page_url = s.source_page_url
                           WHERE s.job_id = ?""", (job,)).fetchall() if _has_col(c, "on_page_seo_pages", "canonical_url") else \
         c.execute("""SELECT s.source_page_url AS url, s.http_status, s.final_url, s.page_title, s.page_type, s.business,
+                            s.response_time_ms, s.redirect_count, '' AS meta_description, '' AS h1_text,
                             p.h1_count, p.title_length,
                             p.meta_description_length, p.word_count, p.internal_links, p.external_links, p.noindex,
                             '' AS canonical_url, p.schema_types, p.js_rendering_suspected
@@ -472,6 +474,7 @@ async def import_coverage(pool, run_id: int, site: Dict[str, Any], db_path: str,
                 taken.add(tid)
                 db_tpl[t["id"]] = tid
                 names[tid] = tpl_name(t)
+            wpages = (weight or {}).get("pages") or {}
             await conn.executemany(
                 """INSERT INTO pages (run_id, url, path, template_id, http_status, final_url, title, facts, fetched_at)
                    VALUES ($1,$2,$3,$4,$5,$6,$7,$8, now()) ON CONFLICT (run_id, url) DO NOTHING""",
@@ -479,6 +482,7 @@ async def import_coverage(pool, run_id: int, site: Dict[str, Any], db_path: str,
                   db_tpl.get(page_tpl.get(r["url"], -1)), r["http_status"], r["final_url"], r["page_title"],
                   {**{k: r[k] for k in ("h1_count", "title_length", "meta_description_length", "word_count", "internal_links",
                                         "external_links", "noindex", "canonical_url", "schema_types", "js_rendering_suspected")},
+                   **_compare_facts(r, wpages),
                    **({"site_page_type": page_type_label(r["page_type"], r["business"])}
                       if page_type_label(r["page_type"], r["business"]) else {})})
                  for r in pages])
@@ -559,6 +563,18 @@ async def import_coverage(pool, run_id: int, site: Dict[str, Any], db_path: str,
                "score": sc.get("score"), "trust_gate": pkg.get("final_qc_status"), "zip": pkg.get("zip_path"),
                "links": stats.get("url_relationships_persisted"), "images": stats.get("image_relationships_persisted")}
     return summary
+
+
+def _compare_facts(r, wpages: Dict[str, Any]) -> Dict[str, Any]:
+    """What two checks are compared on, beyond the columns above: the texts (shortened), speed and page weight."""
+    out: Dict[str, Any] = {"meta_description": (r["meta_description"] or "")[:320], "h1_text": (r["h1_text"] or "")[:200],
+                           "redirect_count": r["redirect_count"] or 0}
+    if r["response_time_ms"]:
+        out["response_ms"] = int(r["response_time_ms"])
+    w = wpages.get(r["url"])
+    if w and w.get("total"):
+        out["page_bytes"], out["js_bytes"] = int(w["total"]), int(w.get("js") or 0)
+    return out
 
 
 async def _link_intelligence(pool, run_id: int, site: Dict[str, Any], pages, page_tpl: Dict[str, int], db_tpl: Dict[int, int],

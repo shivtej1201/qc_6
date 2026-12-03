@@ -658,3 +658,32 @@ ul.plain li { overflow-wrap: anywhere; }
 .weight-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
 .wk-image { background: #5b8def; } .wk-js { background: #e0a43a; } .wk-css { background: #3fb6a8; }
 .wk-font { background: #a77be0; } .wk-html { background: #8a8f98; }
+
+/* compare two checks */
+.cmp-side b.up, .panel b.up { color: var(--good); }
+.cmp-side b.down, .panel b.down { color: var(--critical); }
+.panel b.muted { color: var(--ink-3); font-weight: 500; }
+.cmp-kinds { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.cmp-kind { display: grid; gap: 2px; text-align: left; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line);
+  background: var(--surface-2); color: var(--ink); font: inherit; cursor: pointer; min-width: 0; }
+.cmp-kind b { font-size: 20px; }
+.cmp-kind span { font-size: 12px; color: var(--ink-2); overflow-wrap: anywhere; }
+.cmp-kind[aria-pressed="true"] { border-color: var(--measure); box-shadow: inset 0 0 0 1px var(--measure); }
+.cmp-kind:disabled { opacity: .45; cursor: default; }
+.cmp-kind:focus-visible { outline: 2px solid var(--measure); outline-offset: 2px; }
+.cmp-val { max-width: 360px; overflow-wrap: break-word; font-size: 13px; }
+@media (max-width: 640px) { .cmp-kinds { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 640px) {
+  .cmp-side td.title.nowrap { white-space: normal; }
+  .cmp-side th, .cmp-side td { padding-left: 6px; padding-right: 6px; font-size: 13px; }
+  .cmp-side th { letter-spacing: 0; }
+  .cmp-side table { table-layout: fixed; }
+  .cmp-side th:first-child { width: 40%; }
+  .cmp-side th, .cmp-pages th { white-space: normal; }
+  .cmp-side .th-sub { display: block; }
+  .cmp-pages table { table-layout: fixed; }
+  .cmp-pages th:first-child { width: 42%; }
+  .cmp-pages td.title { min-width: 0; overflow-wrap: anywhere; }
+  .cmp-pages td.title .mono { white-space: normal; }
+  .cmp-pages th, .cmp-pages td { padding-left: 6px; padding-right: 6px; font-size: 13px; }
+}
