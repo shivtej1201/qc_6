@@ -117,8 +117,10 @@ def test_challenge_detection():
 def test_score():
     s = score.compute(1000, [{"severity": "high", "dimension": "content", "pages_affected": 500},
                              {"severity": "critical", "dimension": "experience", "pages_affected": 2000}])
-    assert s["dimensions"]["content"] == 65.0 and s["dimensions"]["experience"] == 0.0
-    assert s["score"] == round(100 * 0.30 + 100 * 0.20 + 65 * 0.15 + 0 + 100 * 0.10 + 100 * 0.05, 1)
+    assert s["formula"] == "qcv6-health-2.0" and "experience" not in s["dimensions"]
+    assert s["dimensions"]["content"] == 65.0 and s["dimensions"]["performance"] == 0.0   # experience counts as performance
+    assert s["score"] == round(100 * 0.35 + 100 * 0.25 + 65 * 0.20 + 0 * 0.10 + 100 * 0.10, 1)
+    assert abs(sum(s["weights"].values()) - 1.0) < 1e-9
     assert score.compute(0, [])["score"] is None
 
 

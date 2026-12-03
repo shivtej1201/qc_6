@@ -375,6 +375,11 @@ Every crawled page goes through `qc6/schema_check.py`, in the parse step that al
   * AggregateRating: ratingValue within worst..best, ratingCount or reviewCount above 0.
   * BreadcrumbList: ListItems with positions 1..n in order, a name, and an item URL (the last may leave it out).
   * Organization: name, url, logo. WebPage: name or url. FAQPage: each Question has a name and acceptedAnswer.text.
+  * WebSite: name and url; a SearchAction needs a target with `{search_term_string}` and
+    `query-input: "required name=search_term_string"`.
+  * Recommended (not required) properties are reported separately, as low-severity `SCHEMA_RECOMMENDED_MISSING`:
+    Product brand and aggregateRating / review; Offer url, itemCondition, priceValidUntil (an ISO date when given);
+    Organization sameAs and contactPoint; WebSite SearchAction. They don't count as schema errors.
   * Unreadable JSON-LD is reported, not ignored.
   * Problems become `SCHEMA_FIELD_MISSING` / `SCHEMA_VALUE_INVALID` with the exact field (e.g. `Offer.price`),
     next to the existing `PRODUCT_*` checks.
@@ -398,6 +403,34 @@ Issue (e.g. *Broken link · Navigation · Site-wide*, *Invalid Offer.price · Of
 logical issue never gets two tickets and every affected URL stays in the attachment. A site that already raised
 tickets under the older one-per-issue grouping keeps it until it's switched on the Tickets screen, so no raised
 number disappears.
+
+## Images, pagination and robots.txt
+
+`qc6/page_checks.py` reads each page's HTML once in the parse step (scripts and templates skipped).
+`qc6/robots_check.py` reads the robots.txt the crawl already fetched, so nothing is downloaded twice.
+
+| Check | Rule | Severity |
+|---|---|---|
+| `<img>` without width + height (and no CSS aspect-ratio): the page jumps while it loads | `IMAGE_DIMENSIONS_MISSING` | medium |
+| Large image (≥ 300 px declared, or > 100 KB as fetched) with no srcset and no `<picture>` | `IMAGE_NOT_RESPONSIVE` | low |
+| Page 2+ of a series (`?page=2`, `?p=2`, `/page/2/`, or a rel=prev) with its canonical on page 1 | `PAGINATION_CANONICAL_TO_FIRST` | high |
+| Page 2+ is noindex | `PAGINATION_NOINDEX` | medium |
+| A's rel=next is B but B's rel=prev isn't A (only pages that were crawled are compared) | `PAGINATION_REL_NOT_RECIPROCAL` | low |
+| rel=next / prev points at the page itself or isn't a URL | `PAGINATION_REL_INVALID` | low |
+| robots.txt answers 5xx or not at all (a 404 is fine) | `ROBOTS_TXT_UNAVAILABLE` | critical |
+| `Disallow: /` for `User-agent: *` | `ROBOTS_TXT_BLOCKS_SITE` | critical |
+| CSS / JavaScript the pages load is disallowed | `ROBOTS_TXT_BLOCKS_ASSETS` | high |
+| Over 500 KiB (Google stops reading there) | `ROBOTS_TXT_TOO_BIG` | high |
+| Unknown directive, a line without ':', a rule before any User-agent, a non-numeric Crawl-delay | `ROBOTS_TXT_SYNTAX` | medium |
+| No Sitemap line, or one that isn't a full URL | `ROBOTS_TXT_SITEMAP` | low |
+
+Tracking pixels, SVG, icons under 48 px and `data:` images are left out of the image checks. Per-page results are in
+the check's database (`qc_page_checks`, the `page_checks` view in the Data explorer).
+
+**Health score `qcv6-health-2.0`.** The weights are Technical 35, Links 25, Content 20, Performance 10 and Security 10.
+There is no separate Experience area: layout shifts, slow taps, console errors and content shown only after
+JavaScript count under Performance. Scores already saved keep their formula (`qcv6-health-1.0`). Trends and
+comparisons don't show a change between two checks scored with different formulas.
 
 ## Non-Domain / environment URL audit (additional report)
 

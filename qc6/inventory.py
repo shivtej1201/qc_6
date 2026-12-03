@@ -230,9 +230,9 @@ async def compare(pool, site_id: int, a: int, b: int, sample: int = 25) -> Dict[
             seen[k].add(r["id"])
             fixes[k].append({"id": r["id"], "title": r["title"], "severity": r["severity"], "pages": r["pages_affected"]})
     sc = {r["run_id"]: dict(r) for r in await pool.fetch(
-        "SELECT run_id, score, dimensions FROM score_snapshots WHERE run_id = ANY($1::bigint[])", [a, b])}
+        "SELECT run_id, score, dimensions, formula FROM score_snapshots WHERE run_id = ANY($1::bigint[]) ORDER BY id", [a, b])}
     score = None
-    if a in sc and b in sc:
+    if a in sc and b in sc and sc[a]["formula"] == sc[b]["formula"]:
         da, db = sc[a]["dimensions"] or {}, sc[b]["dimensions"] or {}
         score = {"before": sc[a]["score"], "after": sc[b]["score"], "change": round(sc[b]["score"] - sc[a]["score"], 1),
                  "dimensions": {k: round(float(db.get(k, 0)) - float(da.get(k, 0)), 1) for k in db}}
