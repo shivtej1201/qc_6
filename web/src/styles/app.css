@@ -708,3 +708,41 @@ ul.plain li { overflow-wrap: anywhere; }
 /* Screen-reader-only text is position: absolute. Inside a sideways-scrolling box with no positioned ancestor it is
    placed against the page instead, and a card far to the right then makes the whole page scroll sideways. */
 .table-wrap, .film, .seg, .cmp-kinds, .explore-side { position: relative; }
+
+/* Schedules */
+.seg label { position: relative; padding: 7px 12px; cursor: pointer; color: var(--ink-2); font-size: 13px; }
+.seg label + label { border-left: 1px solid var(--line); }
+.seg label.on { background: var(--measure-soft); color: var(--ink); font-weight: 600; }
+.seg label input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+.seg label:has(input:focus-visible) { outline: 2px solid var(--measure); outline-offset: -2px; }
+.seg label:has(input:disabled) { opacity: 0.5; cursor: not-allowed; }
+.mail-form .seg { margin-bottom: 10px; flex-wrap: wrap; max-width: 100%; }
+.sched-rules-h { margin: 12px 0 0; font-size: 13px; color: var(--ink-2); }
+.sched-rules { display: grid; gap: 2px; }
+.sched-rule { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 8px; font-size: 13px; color: var(--ink-2); }
+.sched-rule label.check { margin-top: 0; }
+.sched-rule input[type="number"] { width: 76px; min-height: 32px; }
+.sched-list { display: grid; gap: 14px; margin-top: 18px; }
+.sched.off { opacity: 0.72; }
+.sched-top { display: flex; gap: 12px; align-items: flex-start; justify-content: space-between; }
+.sched-name { min-width: 0; display: grid; gap: 2px; }
+.sched-name h2 { margin: 0; font-size: 16px; overflow-wrap: anywhere; }
+.sched-name .faint { font-size: 13px; overflow-wrap: anywhere; }
+.sched-top .pill { flex: none; }
+.sched-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr)); gap: 8px 16px; margin: 12px 0 0; }
+.sched-facts div { min-width: 0; }
+.sched-facts dt { font-size: 12px; color: var(--ink-3); }
+.sched-facts dd { margin: 2px 0 0; font-size: 14px; overflow-wrap: break-word; }
+.sched-note { margin: 10px 0 0; padding: 8px 12px; border-radius: 8px; background: var(--surface-2); font-size: 13px; overflow-wrap: break-word; }
+.sched-note.bad { background: color-mix(in srgb, var(--critical) 9%, var(--surface)); }
+.sched-hist { margin-top: 10px; font-size: 13px; }
+.sched-hist summary { cursor: pointer; color: var(--ink-2); }
+.sched-hist ul { list-style: none; padding: 0; margin: 8px 0 0; display: grid; gap: 6px; }
+.sched-hist li { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.sched-hist li > span:nth-child(2) { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
+.sched-actions { margin-top: 12px; }
+@media (max-width: 560px) {
+  .sched-top { flex-direction: column; gap: 6px; }
+  .mail-form .seg { display: flex; flex-direction: column; width: 100%; }
+  .mail-form .seg label + label { border-left: 0; border-top: 1px solid var(--line); }
+}

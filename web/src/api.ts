@@ -273,6 +273,11 @@ export const api = {
   mail: () => req<MailSettings>("GET", "/api/v2/mail"),
   saveMail: (b: MailForm) => req<MailSettings>("PUT", "/api/v2/mail", b),
   testMail: (b: MailForm) => req<{ ok: boolean; to: string[] }>("POST", "/api/v2/mail/test", b),
+  schedules: () => req<Schedules>("GET", "/api/v2/schedules"),
+  createSchedule: (b: ScheduleForm) => req<{ id: number }>("POST", "/api/v2/schedules", b),
+  updateSchedule: (id: number, b: ScheduleForm) => req<{ ok: boolean }>("PATCH", `/api/v2/schedules/${id}`, b),
+  deleteSchedule: (id: number) => req<{ ok: boolean }>("DELETE", `/api/v2/schedules/${id}`),
+  runSchedule: (id: number) => req<{ started: boolean; run_id?: number; list?: number; note?: string }>("POST", `/api/v2/schedules/${id}/run`),
   sendSummary: (runId: number) => req<{ ok: boolean; to: number; subject: string; report_note: string }>("POST", `/api/v2/runs/${runId}/send-summary`),
   runReports: (runId: number) => req<{ reports: RunReport[] }>("GET", `/api/v2/runs/${runId}/reports`),
   buildReport: (runId: number) => req<{ building: boolean }>("POST", `/api/v2/runs/${runId}/reports`),
@@ -295,6 +300,18 @@ export interface ExploreSchema { views: { name: string; columns: string[] }[]; t
   examples: { name: string; sql: string }[]; limits: { timeout_s: number; page_max: number; export_max_rows: number } }
 export interface ExploreResult { columns: string[]; rows: (string | number | null)[][]; total: number | null; has_more: boolean;
   offset: number; limit: number; elapsed_ms: number }
+export interface ScheduleAlerts { score_drop: number; new_problems: boolean; broken_up: number; failed: boolean }
+export interface Schedule { id: number; label: string; source: "sitemap" | "list"; sitemap_url: string | null; url_count: number; host: string;
+  site_id: number; schedule: string; timezone: string; when: string; preset: string | null; email: "every" | "alerts" | "off";
+  recipients: string[]; alerts: ScheduleAlerts; enabled: boolean; next_at: string | null; last_fired_at: string | null;
+  last_status: string | null; last_note: string | null; reading: boolean;
+  last_run: { id: number; status: string | null; finished_at: string | null; score: number | null; pages: number | null } | null;
+  history: { run_id: number | null; kind: "summary" | "alert" | "failed"; subject: string; reasons: string[]; sent: boolean; error: string | null; created_at: string }[] }
+export interface Schedules { schedules: Schedule[]; mail: { ready: boolean; recipients: number };
+  lists: { id: number; source: string; label: string; url_count: number; primary_host: string }[];
+  presets: { id: string; label: string; rps: number }[]; defaults: ScheduleAlerts; max: number; can_edit: boolean }
+export interface ScheduleForm { sitemap_url?: string; list_id?: number; fixed_pages?: boolean; label?: string; schedule?: string;
+  timezone?: string; preset?: string | null; email?: Schedule["email"]; recipients?: string[]; alerts?: ScheduleAlerts; enabled?: boolean }
 export interface MailForm { enabled: boolean; host: string; port: number; security: "starttls" | "ssl" | "none"; username: string;
   password?: string | null; sender: string; recipients: string[]; attach_report: boolean }
 export interface MailSettings extends Partial<MailForm> { enabled: boolean; can_edit: boolean; password_set?: boolean;

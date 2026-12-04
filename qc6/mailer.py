@@ -296,8 +296,10 @@ def _dur(a: Optional[datetime], b: Optional[datetime]) -> str:
 
 
 def compose(run: Dict[str, Any], site: Dict[str, Any], source: str, nums: Optional[Dict[str, Any]],
-            report: Dict[str, Any], tickets: Dict[str, Any]) -> Tuple[str, str, str]:
-    """Subject, plain text and HTML of the summary e-mail."""
+            report: Dict[str, Any], tickets: Dict[str, Any], alerts: Optional[List[str]] = None,
+            schedule: Optional[str] = None) -> Tuple[str, str, str]:
+    """Subject, plain text and HTML of the summary e-mail. `alerts`: what got worse (a scheduled check), shown first."""
+    alerts = [a for a in (alerts or []) if a]
     host = site.get("primary_host") or site.get("name") or ""
     ok_run = run.get("status") == "completed"
     problems: List[str] = []
@@ -315,6 +317,10 @@ def compose(run: Dict[str, Any], site: Dict[str, Any], source: str, nums: Option
     verdict = "Completed successfully" if not problems else "Completed with problems" if ok_run else "Failed"
     broken = (nums["links"]["s4xx"] + nums["links"]["s5xx"]) if nums else 0
     subject = f"[QC] {host} - check {run['id']}: {verdict.lower()}" + (f", {_fmt(broken)} broken links" if nums else "")
+    if alerts:
+        subject = f"[QC alert] {host} - {alerts[0]}" + (f" (+{len(alerts) - 1} more)" if len(alerts) > 1 else "")
+    if len(subject) > 200:
+        subject = subject[:197] + "..."
 
     rows: List[Tuple[str, List[Tuple[str, Any]]]] = [("Check", [
         ("Crawl job ID", f"Check {run['id']} (job RUN{run['id']})"), ("Sitemap / source", source or site.get("base_url", "")),
@@ -344,6 +350,10 @@ def compose(run: Dict[str, Any], site: Dict[str, Any], source: str, nums: Option
         ("Ticket processing", tickets.get("note", "-"))]))
 
     text_lines = [f"QC crawl summary - {host}", verdict, ""]
+    if schedule:
+        text_lines[1:1] = [f"Scheduled check: {schedule}"]
+    if alerts:
+        text_lines += ["What got worse since the previous check:"] + [f"  - {a}" for a in alerts] + [""]
     if problems:
         text_lines += ["Needs attention:"] + [f"  - {p}" for p in problems] + [""]
     for title, items in rows:
@@ -355,6 +365,12 @@ def compose(run: Dict[str, Any], site: Dict[str, Any], source: str, nums: Option
     h = [f"""<div style="font-family:Segoe UI,Arial,sans-serif;font-size:14px;color:#1f1f1f;max-width:680px">
 <h2 style="margin:0 0 4px">QC crawl summary - {html.escape(host)}</h2>
 <p style="margin:0 0 14px;font-weight:600;color:{color}">{html.escape(verdict)}</p>"""]
+    if schedule:
+        h.append(f"<p style='margin:-8px 0 14px;color:#555'>Scheduled check: {html.escape(schedule)}</p>")
+    if alerts:
+        h.append("<div style='border:1px solid #F3B8B2;background:#FEF3F2;border-radius:6px;padding:10px 14px;margin:0 0 14px'>"
+                 "<p style='margin:0 0 4px;color:#B42318'><b>What got worse since the previous check</b></p>"
+                 "<ul style='margin:0'>" + "".join(f"<li>{html.escape(a)}</li>" for a in alerts) + "</ul></div>")
     if problems:
         h.append("<p style='margin:0 0 4px'><b>Needs attention</b></p><ul style='margin:0 0 14px'>" +
                  "".join(f"<li>{html.escape(p)}</li>" for p in problems) + "</ul>")
@@ -395,7 +411,8 @@ def verify_zip(path: str) -> bool:
         return False
 
 
-async def summary_for_run(pool, run_id: int, site: Dict[str, Any], attach: bool = True) -> Dict[str, Any]:
+async def summary_for_run(pool, run_id: int, site: Dict[str, Any], attach: bool = True, alerts: Optional[List[str]] = None,
+                          schedule: Optional[str] = None) -> Dict[str, Any]:
     """Everything the e-mail needs: numbers, the verified report (path), the ticket status."""
     run = dict(await pool.fetchrow("SELECT * FROM runs WHERE id = $1", run_id))
     lst = await pool.fetchrow("SELECT label, progress FROM url_lists WHERE run_id = $1 ORDER BY id DESC LIMIT 1", run_id)
@@ -457,13 +474,14 @@ async def summary_for_run(pool, run_id: int, site: Dict[str, Any], attach: bool 
                                           f"{_fmt(cnt.get('closed', 0))} closed)"}
     except Exception as e:                           # noqa: BLE001
         tickets = {"note": f"Failed ({e.__class__.__name__})"}
-    subject, text, html_body = compose(run, site, source, nums, report, tickets)
+    subject, text, html_body = compose(run, site, source, nums, report, tickets, alerts, schedule)
     return {"subject": subject, "text": text, "html": html_body, "report": report, "numbers": nums, "tickets": tickets,
             "file_name": f"QC-management-report-{(site.get('primary_host') or 'site').replace(':', '_')}-check{run_id}.xlsx"}
 
 
 async def send_summary(pool, run_id: int, site: Dict[str, Any], cfg: Optional[Dict[str, Any]] = None,
-                       to: Optional[List[str]] = None) -> Dict[str, Any]:
+                       to: Optional[List[str]] = None, alerts: Optional[List[str]] = None,
+                       schedule: Optional[str] = None) -> Dict[str, Any]:
     """Build and send the summary; records the outcome on the check's timeline and in mail_settings.last_result."""
     from qc6 import events
     if cfg is None:
@@ -473,7 +491,8 @@ async def send_summary(pool, run_id: int, site: Dict[str, Any], cfg: Optional[Di
     to = to or list(cfg.get("recipients") or [])
     if not to:
         raise MailError("Add at least one recipient.")
-    s = await summary_for_run(pool, run_id, site, attach=cfg.get("attach_report", True) is not False)
+    s = await summary_for_run(pool, run_id, site, attach=cfg.get("attach_report", True) is not False, alerts=alerts,
+                              schedule=schedule)
     files = [(s["report"]["path"], s["report"].get("name") or s["file_name"])] if s["report"]["status"] == "attached" else []
     result: Dict[str, Any] = {"run_id": run_id, "at": datetime.utcnow().isoformat() + "Z", "to": len(to),
                               "report": s["report"]["status"]}

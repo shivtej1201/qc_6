@@ -59,6 +59,7 @@ const PATHS: Record<string, string> = {
   pause: "M9 6v12M15 6v12",
   database: "M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3zM4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3",
   mail: "M3 6h18v12H3zM3 7l9 6 9-6",
+  calendar: "M4 6h16v14H4zM4 10h16M8 3v5M16 3v5M8 14h3v3H8z",
 };
 export function Icon({ name }: { name: string }) {
   return (

@@ -407,7 +407,75 @@ AUDIT_JS = r"""(phone) => {
   return out;
 }"""
 WIDTHS = (320, 360, 390, 768, 1024, 1440)
-EXTRA = ["fixes?layout=board", "links?d=anchors", "pages?tab=compare", "data", "queue", "email"]
+EXTRA = ["fixes?layout=board", "links?d=anchors", "pages?tab=compare", "data", "queue", "email", "schedules"]
+
+
+def test_schedules_screen(app_url):
+    """Schedules: the e-mail warning, a new weekly sitemap schedule made in the form, its card, pause / turn on, change;
+    axe clean; the open form and the cards fit a phone."""
+    from playwright.async_api import async_playwright
+    shots = os.environ.get("QC6_SHOTS")
+
+    async def go():
+        async with async_playwright() as p:
+            b = await p.chromium.launch()
+            page = await b.new_page(viewport={"width": 1280, "height": 900})
+            errors = []
+            page.on("pageerror", lambda e: errors.append(str(e)))
+            await page.goto(f"{app_url}/#/schedules")
+            await page.wait_for_selector("h1:has-text('Schedules')")
+            assert "E-mail isn't set up" in await page.inner_text("main")
+            assert "No schedules yet" in await page.inner_text("main")
+            base = await page.evaluate("fetch('/api/v2/sites').then(r => r.json()).then(j => (j.sites || j)[0].base_url)")
+            await page.get_by_role("button", name="New schedule").click()
+            await page.get_by_label("Sitemap address").fill(base.rstrip("/") + "/sitemap.xml")
+            await page.get_by_label("How often", exact=True).select_option("weekly")
+            await page.get_by_label("Day", exact=True).select_option("tuesdays")
+            await page.get_by_label("Time", exact=True).fill("07:45")
+            await page.get_by_label("Time zone").fill("Asia/Kolkata")
+            await page.locator(".seg label", has_text="Summary after every check").click()
+            await page.get_by_label("Recipients").fill("seo@e2e.test, lead@e2e.test")
+            await page.get_by_label("Points").fill("8")
+            for w in (320, 1024):
+                await page.set_viewport_size({"width": w, "height": 900})
+                await page.wait_for_timeout(300)
+                assert await page.evaluate(AUDIT_JS, w < 600) == [], f"form at {w}"
+                if shots:
+                    await page.screenshot(path=os.path.join(shots, f"schedules-form-{w}.png"), full_page=True)
+            assert await _axe(page) == []
+            await page.set_viewport_size({"width": 1280, "height": 900})
+            await page.get_by_role("button", name="Save schedule").click()
+            card = page.locator("article.sched").first
+            await card.wait_for()
+            text = await card.inner_text()
+            assert "Every Tuesday at 07:45 (Asia/Kolkata)" in text and "Summary after every check · 2 recipients" in text
+            assert "sitemap, read again each time" in text and "Not run yet" in text
+            assert "Tue" in await card.locator("dd").nth(1).inner_text()
+            await card.get_by_role("button", name="Pause").click()
+            await page.wait_for_selector("article.sched.off")
+            assert "Paused" in await card.inner_text()
+            await card.get_by_role("button", name="Turn on").click()
+            await page.wait_for_selector("article.sched:not(.off)")
+            await card.get_by_role("button", name="Change").click()
+            assert await page.get_by_label("Day", exact=True).input_value() == "tuesdays"
+            assert await page.get_by_label("Points").input_value() == "8"
+            await page.get_by_label("How often", exact=True).select_option("hours")
+            await page.get_by_label("Every (hours)").fill("12")
+            await page.get_by_role("button", name="Save schedule").click()
+            await page.wait_for_selector("article.sched:has-text('Every 12 hours')")
+            assert await _axe(page) == []
+            for w in (320, 390):
+                await page.set_viewport_size({"width": w, "height": 900})
+                await page.wait_for_timeout(300)
+                assert await page.evaluate(AUDIT_JS, w < 600) == [], f"cards at {w}"
+                if shots:
+                    await page.screenshot(path=os.path.join(shots, f"schedules-{w}.png"), full_page=True)
+            if shots:
+                await page.set_viewport_size({"width": 1280, "height": 900})
+                await page.screenshot(path=os.path.join(shots, "schedules-1280.png"), full_page=True)
+            assert errors == []
+            await b.close()
+    asyncio.run(go())
 
 
 def test_every_screen_is_responsive(app_url):

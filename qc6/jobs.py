@@ -355,11 +355,12 @@ async def cancel(pool, lid: int) -> None:
 async def recover(pool) -> None:
     """On start: a sitemap being read when the API stopped can't carry on."""
     await pool.execute("UPDATE url_lists SET status = 'failed', error = 'QC was restarted while reading this sitemap. Read it again.', "
-                       "updated_at = now() WHERE status = 'extracting'")
+                       "updated_at = now() WHERE status = 'extracting' AND NOT (note ? 'schedule_id')")
+    # a schedule's sitemap is read by the worker, not the API: the schedule itself gives up on it after a few hours
 
 
 async def start_crawl(pool, me: Dict[str, Any], lid: int, browser: bool = False, preset: Optional[str] = None,
-                      reuse: bool = True) -> int:
+                      reuse: bool = True, extra: Optional[Dict[str, Any]] = None) -> int:
     row = await pool.fetchrow("SELECT * FROM url_lists WHERE id = $1 AND workspace_id = $2", lid, me["workspace_id"])
     if row is None:
         raise LookupError("list")
@@ -383,6 +384,7 @@ async def start_crawl(pool, me: Dict[str, Any], lid: int, browser: bool = False,
         n = row["url_count"]
         opts["spot"] = {"label": row["label"] if n == 1 else f"{n:,} pages from {row['label']}", "source": row["source"],
                         "file": row["label"] if row["source"] == "sheet" else None, "count": n}
+    opts.update(extra or {})                    # e.g. which schedule started it
     rid = await services.start_run(pool, row["site_id"], "full" if browser else "coverage", opts, me["id"])
     await pool.execute("UPDATE url_lists SET run_id = $2, updated_at = now() WHERE id = $1", lid, rid)
     return rid

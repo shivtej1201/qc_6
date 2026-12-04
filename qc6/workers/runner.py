@@ -360,6 +360,11 @@ async def execute_run(pool, run_id: int, browser=None, fast_journeys: bool = Fal
         await events.record(pool, run_id, "failed", f"Stopped with an error: {type(e).__name__}: {e}"[:400])
         async with pool.acquire() as conn:
             await notify(conn, run_id, "failed", error=str(e)[:300])
+        try:
+            from qc6 import schedules
+            await schedules.on_failed(pool, run_id, f"{type(e).__name__}: {e}"[:300])
+        except Exception:
+            log.warning("schedule alert for run %s: %s", run_id, traceback.format_exc())
     finally:
         watcher.cancel()
         if own_pw is not None:
@@ -453,6 +458,13 @@ async def worker_loop(poll_s: float = 2.0) -> None:
                     log.info("schedule %s started run %s", st["key"], st["run_id"])
             except Exception:
                 log.warning("scheduler tick failed: %s", traceback.format_exc())
+            try:
+                from qc6 import schedules
+                for st in await schedules.tick(pool):
+                    if st.get("started"):
+                        log.info("scheduled check %s started run %s", st["schedule"], st["run_id"])
+            except Exception:
+                log.warning("scheduled checks tick failed: %s", traceback.format_exc())
         try:
             await worker_seen(pool)
             for r in await recover_stale(pool):

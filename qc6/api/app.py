@@ -845,6 +845,102 @@ async def send_run_summary(run_id: int, me=Depends(current_member)):
         raise problem(502, "The summary e-mail wasn't sent", str(e))
 
 
+# ------------------------------------------------------------------ scheduled checks (repeat a sitemap / list, e-mail alerts)
+class ScheduleIn(BaseModel):
+    sitemap_url: Optional[str] = Field(None, max_length=2000)
+    list_id: Optional[int] = None
+    fixed_pages: bool = False                 # a list read from a sitemap: check those same pages, not the sitemap again
+    label: Optional[str] = Field(None, max_length=200)
+    schedule: Optional[str] = Field(None, max_length=60)
+    timezone: Optional[str] = Field(None, max_length=64)
+    preset: Optional[str] = Field(None, max_length=40)
+    email: Optional[str] = Field(None, max_length=10)
+    recipients: Optional[List[str]] = Field(None, max_length=50)
+    alerts: Optional[Dict[str, Any]] = None
+    enabled: Optional[bool] = None
+
+
+def _sched_body(body: ScheduleIn) -> Dict[str, Any]:
+    return {k: v for k, v in body.model_dump().items() if v is not None or k == "preset" and "preset" in body.model_fields_set}
+
+
+@app.get("/api/v2/schedules")
+async def list_schedules(me=Depends(current_member)):
+    from qc6 import mailer, schedules
+    from qc6.presets import PRESETS
+    pool = await get_pool()
+    cfg = await mailer.load(pool, me["workspace_id"]) or {}
+    lists = await pool.fetch("""SELECT DISTINCT ON (l.label) l.id, l.source, l.label, l.url_count, s.primary_host
+                                FROM url_lists l JOIN sites s ON s.id = l.site_id
+                                WHERE l.workspace_id = $1 AND l.status = 'ready' AND l.url_count > 0 AND NOT (l.note ? 'schedule_id')
+                                ORDER BY l.label, l.id DESC""", me["workspace_id"])
+    return {"schedules": await schedules.listing(pool, me["workspace_id"]),
+            "mail": {"ready": bool(cfg.get("host") and cfg.get("sender")), "recipients": len(cfg.get("recipients") or [])},
+            "lists": sorted([dict(r) for r in lists], key=lambda r: -r["id"])[:30],
+            "presets": [{"id": k, "label": v["label"], "rps": v["target_rps"]} for k, v in PRESETS.items()],
+            "defaults": schedules.DEFAULT_ALERTS, "max": schedules.MAX_SCHEDULES, "can_edit": me["role"] in ("owner", "editor")}
+
+
+@app.post("/api/v2/schedules")
+async def create_schedule(body: ScheduleIn, me=Depends(current_member)):
+    can_edit(me)
+    from qc6 import schedules
+    pool = await get_pool()
+    try:
+        sid = await schedules.create(pool, me, _sched_body(body))
+    except schedules.ScheduleError as e:
+        raise problem(400, "The schedule wasn't saved", str(e))
+    except LookupError:
+        raise problem(404, "URL list not found")
+    await services.log(pool, me["workspace_id"], me["id"], "schedule.create", f"check_schedule:{sid}", {"schedule": body.schedule})
+    return {"id": sid}
+
+
+@app.patch("/api/v2/schedules/{sid}")
+async def update_schedule(sid: int, body: ScheduleIn, me=Depends(current_member)):
+    can_edit(me)
+    from qc6 import schedules
+    pool = await get_pool()
+    try:
+        await schedules.update(pool, me, sid, _sched_body(body))
+    except schedules.ScheduleError as e:
+        raise problem(400, "The schedule wasn't saved", str(e))
+    except LookupError:
+        raise problem(404, "Schedule not found")
+    await services.log(pool, me["workspace_id"], me["id"], "schedule.update", f"check_schedule:{sid}",
+                       {k: v for k, v in _sched_body(body).items() if k != "recipients"})
+    return {"ok": True}
+
+
+@app.delete("/api/v2/schedules/{sid}")
+async def delete_schedule(sid: int, me=Depends(current_member)):
+    can_edit(me)
+    from qc6 import schedules
+    pool = await get_pool()
+    try:
+        await schedules.delete(pool, me, sid)
+    except LookupError:
+        raise problem(404, "Schedule not found")
+    await services.log(pool, me["workspace_id"], me["id"], "schedule.delete", f"check_schedule:{sid}", {})
+    return {"ok": True}
+
+
+@app.post("/api/v2/schedules/{sid}/run")
+async def run_schedule_now(sid: int, me=Depends(current_member)):
+    """Start the schedule's check now. A daily / weekly schedule keeps its usual time; "every N hours" counts from now."""
+    can_edit(me)
+    from qc6 import schedules
+    pool = await get_pool()
+    try:
+        out = await schedules.run_now(pool, me, sid)
+    except schedules.ScheduleError as e:
+        raise problem(409, "Not started", str(e))
+    except LookupError:
+        raise problem(404, "Schedule not found")
+    await services.log(pool, me["workspace_id"], me["id"], "schedule.run", f"check_schedule:{sid}", {})
+    return out
+
+
 # ------------------------------------------------------------------ runs + live stream
 class RunIn(BaseModel):
     kind: str = "full"

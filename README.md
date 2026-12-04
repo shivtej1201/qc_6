@@ -613,6 +613,37 @@ Security: the password is encrypted with `QC6_SECRET_KEY` (AES-256-GCM) and neve
 only shows that one is saved). Line breaks are refused in every field (no header injection). Only owners can change
 or test the settings. Changes are written to the audit log.
 
+## Scheduled checks with e-mail alerts
+
+**Schedules** (URL QC menu; owners and editors change them, everyone can look) repeats a check on a timetable:
+
+- **What:** a sitemap (read again before every check, so new pages come in and removed ones drop out) or one of your
+  earlier lists (a sheet or typed pages: the same pages every time; a list read from a sitemap can also be kept fixed).
+- **When:** every day, Monday to Friday, Saturday and Sunday, once a week, or every N hours (at most once an hour), at a
+  time in your time zone. Turning a schedule back on, or changing it, counts from then: missed runs aren't fired at once.
+- **Speed:** the usual one for the number of pages, or a preset.
+- **Only one check per site at a time:** when another check of the site is running, the schedule waits and starts as soon
+  as the site is free.
+
+The worker fires schedules (it looks once a minute), so a worker must be running. **Run now** starts one at once.
+
+After the check, once its report is built, the schedule compares it with its own previous check (for a sitemap
+schedule's first check: the site's previous full check) and e-mails according to its setting:
+
+| E-mail setting | Sends |
+|---|---|
+| Only when something got worse (default) | an alert, with the full summary and report below it |
+| Summary after every check | the usual summary e-mail; alerts at the top when something got worse |
+| No e-mail | nothing (the checks still run and show in QC) |
+
+Alert rules (each can be turned off): the health score fell by N points (5); new critical / high problems, or fixed
+problems that came back; broken pages or broken links up by N (10); the check failed or the sitemap couldn't be read.
+An alert's subject reads `[QC alert] host - Health score fell from 82 to 74 (-8 points) (+1 more)`.
+
+It uses the SMTP settings from **Email summary** (the "send after every check" switch there doesn't need to be on), and
+the schedule's own recipients, or else the ones in the e-mail settings. Each card shows the next run, the last check, what
+got worse (or "Nothing got worse") and the last five e-mails, including ones that weren't sent and why.
+
 ## AI drafts (free, on your own machine)
 
 1. Install Ollama from https://ollama.com and start it.
