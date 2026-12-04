@@ -203,6 +203,7 @@ td .sub { display: block; font-weight: 400; font-size: 12.5px; color: var(--ink-
 }
 .th-sort { border: 0; background: none; font: inherit; color: inherit; letter-spacing: inherit; text-transform: inherit; padding: 0; cursor: pointer; }
 .th-sort:hover { color: var(--ink); }
+@media (max-width: 640px) { .th-sort { min-height: 28px; padding: 6px 0; } }    /* big enough to tap (WCAG 2.2: 24 px) */
 
 /* ---------- Growth ---------- */
 .score-cell { font: 600 16px var(--mono); }
@@ -274,7 +275,8 @@ td.nowrap { white-space: nowrap; }
 .seen-before { display: block; font-size: 12px; color: var(--ink-2); margin: 1px 0 4px; }
 .menu { position: relative; }
 .menu > summary { list-style: none; } .menu > summary::-webkit-details-marker { display: none; }
-.menu ul { position: absolute; right: 0; top: calc(100% + 6px); z-index: 25; list-style: none; margin: 0; padding: 6px; min-width: 260px;
+.menu ul { position: absolute; right: 0; top: calc(100% + 6px); z-index: 25; list-style: none; margin: 0; padding: 6px;
+  min-width: min(260px, calc(100vw - 24px)); max-width: calc(100vw - 24px);
   background: var(--surface); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow); }
 .menu li a { display: grid; padding: 8px 10px; border-radius: 8px; color: var(--ink); text-decoration: none; }
 .menu li a:hover, .menu li a:focus-visible { background: var(--measure-soft); }
@@ -473,13 +475,13 @@ table.jobs tr[aria-current="true"] td { background: var(--measure-soft); }
 .impact h3 { margin: 0 0 10px; }
 
 /* Fix board */
-.board { display: grid; grid-template-columns: repeat(5, minmax(220px, 1fr)); gap: 12px; overflow-x: auto; padding-bottom: 8px; }
+.board { display: grid; grid-template-columns: repeat(5, minmax(220px, 1fr)); gap: 12px; overflow-x: auto; padding-bottom: 8px; position: relative; }
 .board-col { background: var(--surface-2); border-radius: 12px; padding: 12px; min-height: 160px; transition: outline-color .15s; outline: 2px dashed transparent; }
 .board-col.over { outline-color: var(--measure); }
 .board-col h2 { font: 600 14px var(--body); margin: 2px 4px 10px; display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
 .board-col h2 b { font: 600 20px var(--display); }
 .board-col ul { list-style: none; margin: 0; padding: 0 2px 2px 0; display: grid; gap: 8px; max-height: 72vh; overflow-y: auto; align-content: start; }
-.board-card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; display: grid; gap: 6px; cursor: grab; }
+.board-card { position: relative; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; display: grid; gap: 6px; cursor: grab; }
 .board-card:active { cursor: grabbing; }
 .board-title { color: var(--ink); text-decoration: none; font-weight: 500; font-size: 14px; line-height: 1.35; }
 .board-title:hover { text-decoration: underline; }
@@ -492,7 +494,7 @@ table.jobs tr[aria-current="true"] td { background: var(--measure-soft); }
 .score-how summary { list-style: none; cursor: pointer; }
 .score-how summary::-webkit-details-marker { display: none; }
 .score-how summary .score-cell { border-bottom: 1px dotted var(--ink-3); }
-.score-pop { position: absolute; z-index: 5; left: 0; top: calc(100% + 6px); width: 280px; text-align: left; background: var(--surface);
+.score-pop { position: absolute; z-index: 5; left: 0; top: calc(100% + 6px); width: min(280px, calc(100vw - 48px)); text-align: left; background: var(--surface);
   border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; box-shadow: var(--shadow); font-size: 13px; white-space: normal; }
 .score-pop ul { list-style: none; margin: 8px 0; padding: 0; display: grid; gap: 4px; }
 .score-pop li { display: flex; justify-content: space-between; gap: 10px; }
@@ -561,11 +563,11 @@ ul.plain li { overflow-wrap: anywhere; }
 .raise-form input { width: 160px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
 .template-editor textarea, .template-editor input { width: 100%; box-sizing: border-box; }
 .placeholders summary { cursor: pointer; font-size: 13px; font-weight: 600; color: var(--ink-2); margin: 8px 0; }
-.placeholders dl { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 4px 16px; margin: 0 0 10px; font-size: 13px; }
+.placeholders dl { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr)); gap: 4px 16px; margin: 0 0 10px; font-size: 13px; }
 .placeholders dl div { display: flex; gap: 8px; } .placeholders dt { font-weight: 600; } .placeholders dd { margin: 0; color: var(--ink-2); }
 @media (max-width: 900px) {
   .ticket-head { grid-template-columns: auto minmax(0, 1fr) auto; }
-  .ticket-head .sev { display: none; }
+  .ticket-head .sev, .ticket-head .hide-phone { display: none; }
   .ticket-title { white-space: normal; }
   .raise-form { margin-left: 0; }
 }
@@ -590,12 +592,13 @@ ul.plain li { overflow-wrap: anywhere; }
 .mail-form { display: grid; gap: 14px; max-width: 860px; }
 .mail-form fieldset { border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; margin: 0; }
 .mail-form legend { font-weight: 600; padding: 0 6px; }
-.mail-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px 14px; }
+.mail-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 10px 14px; }
 .mail-grid label { display: grid; gap: 4px; font-size: 13px; color: var(--ink-2); }
 .mail-grid label.wide { grid-column: 1 / -1; }
 .mail-grid input, .mail-grid select, .mail-grid textarea { font-size: 14px; color: var(--ink); }
 .mail-form label.check { display: flex; gap: 8px; align-items: center; font-size: 13px; margin-top: 8px; }
 .switch-row { display: flex; gap: 10px; align-items: flex-start; }
+.switch-row > span { min-width: 0; overflow-wrap: break-word; }
 .switch-row span { display: grid; }
 .switch-row small { color: var(--ink-3); }
 
@@ -687,3 +690,21 @@ ul.plain li { overflow-wrap: anywhere; }
   .cmp-pages td.title .mono { white-space: normal; }
   .cmp-pages th, .cmp-pages td { padding-left: 6px; padding-right: 6px; font-size: 13px; }
 }
+
+/* narrow phones: rows that put text between two things stack instead of squeezing the text */
+@media (max-width: 480px) {
+  .need { grid-template-columns: auto minmax(0, 1fr); gap: 10px 12px; }
+  .need > .btn { grid-column: 2; justify-self: start; }
+  .ticket-head { grid-template-columns: minmax(0, 1fr) auto; }
+  .ticket-head .ticket-title { grid-column: 1 / -1; order: 3; }
+}
+/* phones: everything you tap is at least 28 px (WCAG 2.2 asks for 24) */
+@media (max-width: 640px) {
+  .link-btn { min-height: 28px; min-width: 28px; padding: 4px 2px; }
+  select { min-height: 36px; }
+  select, input, textarea { max-width: 100%; }
+}
+
+/* Screen-reader-only text is position: absolute. Inside a sideways-scrolling box with no positioned ancestor it is
+   placed against the page instead, and a card far to the right then makes the whole page scroll sideways. */
+.table-wrap, .film, .seg, .cmp-kinds, .explore-side { position: relative; }

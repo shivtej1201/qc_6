@@ -172,7 +172,7 @@ const W = 560, H = 200, PAD = { l: 34, r: 14, t: 14, b: 26 };
 
 function Tip({ at, children }: { at: { x: number; y: number } | null; children: ReactNode }) {
   if (!at) return null;
-  return <div className="viz-tip" role="status" style={{ left: `${(at.x / W) * 100}%`, top: `${(at.y / H) * 100}%` }}>{children}</div>;
+  return <div className="viz-tip" role="status" style={{ left: `clamp(90px, ${(at.x / W) * 100}%, calc(100% - 90px))`, top: `${(at.y / H) * 100}%` }}>{children}</div>;
 }
 
 function ScoreLine({ points }: { points: Insights["score"]["points"] }) {

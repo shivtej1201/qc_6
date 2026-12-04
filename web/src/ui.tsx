@@ -136,6 +136,17 @@ export function Spark({ values }: { values: number[] }) {
 
 
 /* Report downloads in one menu: PDF summary, Excel (one sheet), CSV, ZIP (the CSV, compressed). */
+/* A drop-down opened near the left of a narrow screen would hang off it: move it back inside, 12 px from the edges. */
+export function fitToScreen(el: HTMLElement, gap = 12) {
+  el.style.left = ""; el.style.right = "";
+  const w = document.documentElement.clientWidth;
+  let r = el.getBoundingClientRect();
+  if (r.left < gap) { el.style.right = "auto"; el.style.left = "0px"; r = el.getBoundingClientRect(); }
+  if (r.right > w - gap) el.style.left = `${parseFloat(el.style.left || "0") - (r.right - (w - gap))}px`;
+  r = el.getBoundingClientRect();
+  if (r.left < gap) el.style.left = `${parseFloat(el.style.left || "0") + (gap - r.left)}px`;
+}
+
 export function DownloadMenu({ siteId, run }: { siteId: number; run?: number | null }) {
   const q = run ? `?run=${run}` : "";
   const items: [string, string, string][] = [
@@ -148,10 +159,11 @@ export function DownloadMenu({ siteId, run }: { siteId: number; run?: number | n
     ...(run ? [[`/api/v2/runs/${run}/non-domain.xlsx`, "Non-domain URL audit (Excel)", "URLs on other hosts: QA / UAT / dev / staging, other subdomains, external, with template and component"] as [string, string, string]] : []),
     ...(run ? [[`/api/v2/runs/${run}/report.zip`, "Complete report (ZIP)", "summary Excel files and every link, unique URL, image, SEO fact and issue as CSV"] as [string, string, string]] : []),
   ];
+  const list = useRef<HTMLUListElement>(null);
   return (
-    <details className="menu">
+    <details className="menu" onToggle={(e) => (e.currentTarget as HTMLDetailsElement).open && list.current && fitToScreen(list.current)}>
       <summary className="btn"><Icon name="page" />Download report</summary>
-      <ul role="list">
+      <ul role="list" ref={list}>
         {items.filter(([u]) => !(run && u.endsWith("report.pdf"))).map(([u, l, d]) => (
           <li key={u}><a href={u} download><b>{l}</b><span>{d}</span></a></li>
         ))}

@@ -360,3 +360,139 @@ def test_compare_two_checks(app_url, migrated):
     assert bad == [], bad
     assert not wide, "compare makes the page scroll sideways on a phone"
     assert errors == [], errors
+
+
+AUDIT_JS = r"""(phone) => {
+  const W = document.documentElement.clientWidth, out = [];
+  const name = (el) => {
+    let s = el.tagName.toLowerCase();
+    if (el.id) return s + '#' + el.id;
+    const c = (el.getAttribute('class') || '').trim().split(/\s+/).filter(Boolean).slice(0, 2).join('.');
+    if (c) s += '.' + c;
+    const p = el.parentElement;
+    return (p && p !== document.body ? name(p).split(' > ').slice(-1)[0] + ' > ' : '') + s;
+  };
+  const clipped = (el) => {                 // inside something that scrolls or clips on purpose
+    for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
+      const o = getComputedStyle(p).overflowX;
+      if (o === 'auto' || o === 'scroll' || o === 'hidden' || o === 'clip') return true;
+    }
+    return false;
+  };
+  const closed = (el) => { const d = el.parentElement && el.parentElement.closest('details'); return d && !d.open && el.closest('summary') === null; };
+  const visible = (el, r) => r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden'
+                             && !el.closest('[inert], [aria-hidden=true], .sr-only, .skip, svg') && !closed(el);
+  const seen = new Set();
+  for (const el of document.querySelectorAll('main *, .topbar *, .tabbar *')) {
+    const r = el.getBoundingClientRect();
+    if (!visible(el, r)) continue;
+    if ((r.right > W + 1 || r.left < -1) && !clipped(el) && getComputedStyle(el).position !== 'fixed') {
+      const n = 'off-screen ' + name(el);
+      if (!seen.has(n)) { seen.add(n); out.push(n + ' (' + Math.round(r.left) + '..' + Math.round(r.right) + ' of ' + W + ')'); }
+    }
+    const cs = getComputedStyle(el);
+    if (el.children.length === 0 && el.textContent.trim() && cs.overflowX === 'visible' && cs.textOverflow !== 'ellipsis'
+        && el.scrollWidth > el.clientWidth + 2 && el.clientWidth > 0 && cs.display !== 'inline' && !clipped(el)) {
+      const n = 'text spills ' + name(el);
+      if (!seen.has(n)) { seen.add(n); out.push(n + ' (' + el.scrollWidth + ' > ' + el.clientWidth + ')'); }
+    }
+    if (phone && el.matches('button, a.btn, select, input:not([type=hidden]):not([type=checkbox]):not([type=radio]), [role=tab]')
+        && (r.height < 24 || r.width < 24)) {
+      const n = 'small target ' + name(el);
+      if (!seen.has(n)) { seen.add(n); out.push(n + ' (' + Math.round(r.width) + 'x' + Math.round(r.height) + ')'); }
+    }
+  }
+  const sw = document.documentElement.scrollWidth - W;
+  if (sw > 0) out.unshift('page scrolls sideways by ' + sw + 'px');
+  return out;
+}"""
+WIDTHS = (320, 360, 390, 768, 1024, 1440)
+EXTRA = ["fixes?layout=board", "links?d=anchors", "pages?tab=compare", "data", "queue", "email"]
+
+
+def test_every_screen_is_responsive(app_url):
+    """Every screen at 320-1440 px: nothing off screen (outside a scroll area), no text spilling out of its box, no
+    sideways page scroll; on phones, nothing to tap smaller than 24 px (WCAG 2.2 target size)."""
+    from playwright.async_api import async_playwright
+    shots = os.environ.get("QC6_SHOTS")
+
+    async def go():
+        found = {}
+        async with async_playwright() as p:
+            b = await p.chromium.launch()
+            page = await b.new_page(viewport={"width": 1280, "height": 900})
+            await page.goto(f"{app_url}/#/page")
+            await page.wait_for_selector("tr.click")
+            await page.locator("tr.click").first.click()
+            await page.wait_for_selector("#insp-h")
+            page_route = (await page.evaluate("location.hash"))[2:]
+            for w in WIDTHS:
+                await page.set_viewport_size({"width": w, "height": 900})
+                for v in [s for s in SCREENS] + EXTRA + [page_route]:
+                    await page.goto(f"{app_url}/#/{v}")
+                    await page.wait_for_selector("h1")
+                    await page.wait_for_timeout(450)
+                    bad = await page.evaluate(AUDIT_JS, w < 600)
+                    if bad:                                   # the screen may still be swapping in: look again once settled
+                        await page.wait_for_timeout(1200)
+                        bad = await page.evaluate(AUDIT_JS, w < 600)
+                    if bad and "sideways" in bad[0]:          # name what makes it wide: hide children until it fits
+                        bad += await page.evaluate("""() => { const W = document.documentElement.clientWidth;
+                          const sw = () => document.documentElement.scrollWidth; const out = [];
+                          let el = document.body, path = [];
+                          while (true) { let culprit = null;
+                            for (const c of el.children) { const d = c.style.display; c.style.display = 'none'; const ok = sw() <= W; c.style.display = d; if (ok) { culprit = c; break; } }
+                            if (!culprit) break;
+                            const r = culprit.getBoundingClientRect(), cs = getComputedStyle(culprit);
+                            path.push(culprit.tagName + '.' + culprit.className + ' [' + Math.round(r.left) + '..' + Math.round(r.right) + ' ox=' + cs.overflowX + ' pos=' + cs.position + ' w=' + cs.width + ']');
+                            el = culprit; }
+                          return path.length ? ['caused by ' + path[path.length - 1]] : []; }""")
+                    for i in range(await page.locator("details.menu").count()):      # drop-downs, opened
+                        await page.locator("details.menu > summary").nth(i).click()
+                        await page.wait_for_timeout(100)
+                        bad += [f"open menu: {x}" for x in await page.evaluate(AUDIT_JS, w < 600)]
+                        await page.locator("details.menu > summary").nth(i).click()
+                    if bad:
+                        found[f"{w}:{v.split('?')[0] if v == page_route else v}"] = sorted(set(bad))
+                    if shots and w in (320, 768):
+                        await page.screenshot(path=os.path.join(shots, f"resp-{w}-{v.split('?')[0].replace('/', '_')}-{EXTRA.index(v) if v in EXTRA else ''}.png"), full_page=True)
+                # the fix drawer
+                await page.goto(f"{app_url}/#/fixes")
+                await page.locator("tr[data-fix]").first.click()
+                await page.wait_for_selector("#fix-title")
+                await page.wait_for_timeout(400)
+                bad = await page.evaluate(AUDIT_JS.replace("'main *, .topbar *, .tabbar *'", "'[role=dialog] *'"), w < 600)
+                if bad:
+                    found[f"{w}:fix drawer"] = bad
+                await page.keyboard.press("Escape")
+                # dialogs: ticket template, quick jump
+                dialog_js = AUDIT_JS.replace("'main *, .topbar *, .tabbar *'", "'[role=dialog] *'")
+                await page.goto(f"{app_url}/#/tickets")
+                await page.get_by_role("button", name="Ticket template").click()
+                await page.wait_for_selector("#tpl-h")
+                await page.wait_for_timeout(300)
+                for d in await page.locator("details.placeholders").all():
+                    await d.evaluate("d => d.open = true")
+                bad = await page.evaluate(AUDIT_JS, w < 600)
+                if bad:
+                    found[f"{w}:ticket template"] = bad
+                if shots and w == 320:
+                    await page.screenshot(path=os.path.join(shots, "resp-320-ticket-template.png"), full_page=True)
+                await page.goto(f"{app_url}/#/today")
+                await page.wait_for_selector("h1")
+                await page.keyboard.press("Control+k")
+                await page.wait_for_selector("[role=dialog][aria-label='Quick jump']")
+                await page.keyboard.type("p")
+                await page.wait_for_timeout(300)
+                bad = await page.evaluate(dialog_js, w < 600)
+                if bad:
+                    found[f"{w}:quick jump"] = bad
+                await page.keyboard.press("Escape")
+            await b.close()
+        return found
+    found = asyncio.run(go())
+    if shots:
+        import json
+        with open(os.path.join(shots, "responsive.json"), "w") as f:
+            json.dump(found, f, indent=1)
+    assert found == {}, "\n".join(f"{k}: {v[:6]}" for k, v in found.items())
