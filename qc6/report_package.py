@@ -528,8 +528,9 @@ async def process_one(pool, worker_id: str) -> Optional[int]:
         log.warning("report package for run %s failed", row["run_id"], exc_info=True)
     if row["send_mail"]:
         try:
-            from qc6 import mailer
-            await mailer.after_run(pool, row["run_id"], site)
+            from qc6 import mailer, schedules
+            if not await schedules.after_report(pool, row["run_id"], site):     # a scheduled check e-mails by its own rules
+                await mailer.after_run(pool, row["run_id"], site)
         except Exception:
             log.warning("summary e-mail after run %s failed", row["run_id"], exc_info=True)
     return row["id"]
