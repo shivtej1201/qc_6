@@ -424,8 +424,8 @@ def test_schedules_screen(app_url):
             page.on("pageerror", lambda e: errors.append(str(e)))
             await page.goto(f"{app_url}/#/schedules")
             await page.wait_for_selector("h1:has-text('Schedules')")
+            await page.wait_for_selector(".sched-list .empty:has-text('No schedules yet')", state="visible")   # after the reveal
             assert "E-mail isn't set up" in await page.inner_text("main")
-            assert "No schedules yet" in await page.inner_text("main")
             base = await page.evaluate("fetch('/api/v2/sites').then(r => r.json()).then(j => (j.sites || j)[0].base_url)")
             await page.get_by_role("button", name="New schedule").click()
             await page.get_by_label("Sitemap address").fill(base.rstrip("/") + "/sitemap.xml")
