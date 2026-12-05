@@ -279,6 +279,9 @@ def test_html_inspector_tabs(app_url):
                 await page.locator("[aria-label=Inspector] [role=tab]").nth(i).click()
                 await page.wait_for_timeout(150)
                 assert await page.locator("#insp-panel").inner_text(), names[i]
+                if names[i].startswith("Head & meta"):            # the search-result preview with pixel widths
+                    await page.wait_for_selector("#insp-panel .serp .serp-title", timeout=5000)
+                    assert " px)" in await page.locator("#insp-panel").inner_text()
                 v = await _axe(page)
                 if v:
                     bad[names[i]] = v
@@ -407,7 +410,50 @@ AUDIT_JS = r"""(phone) => {
   return out;
 }"""
 WIDTHS = (320, 360, 390, 768, 1024, 1440)
-EXTRA = ["fixes?layout=board", "links?d=anchors", "pages?tab=compare", "data", "queue", "email", "schedules"]
+EXTRA = ["fixes?layout=board", "links?d=anchors", "pages?tab=compare", "data", "queue", "email", "schedules", "custom"]
+
+
+def test_custom_search_screen(app_url):
+    """Custom search: start from the examples, save, the rules are kept; a broken regex is refused in plain words."""
+    from playwright.async_api import async_playwright
+    shots = os.environ.get("QC6_SHOTS")
+
+    async def go():
+        async with async_playwright() as p:
+            b = await p.chromium.launch()
+            page = await b.new_page(viewport={"width": 1280, "height": 900})
+            errors = []
+            page.on("pageerror", lambda e: errors.append(str(e)))
+            await page.goto(f"{app_url}/#/custom")
+            await page.wait_for_selector("h1:has-text('Custom search')")
+            await page.get_by_role("button", name="Start from examples").click()
+            assert await page.locator("fieldset.cs-rule").count() == 3
+            await page.locator("fieldset.cs-rule").nth(2).locator("input").nth(1).fill("out of (stock")
+            await page.get_by_role("button", name="Save").click()
+            await page.wait_for_selector("[role=alert]:has-text('regular expression')")
+            await page.locator("fieldset.cs-rule").nth(2).locator("input").nth(1).fill("out of stock|sold out")
+            await page.get_by_role("button", name="Save").click()
+            await page.wait_for_selector("text=The next check runs these searches")
+            assert await _axe(page) == []
+            for w in (320, 1024):
+                await page.set_viewport_size({"width": w, "height": 900})
+                await page.wait_for_timeout(300)
+                assert await page.evaluate(AUDIT_JS, w < 600) == [], f"custom search at {w}"
+                if shots:
+                    await page.screenshot(path=os.path.join(shots, f"custom-{w}.png"), full_page=True)
+            await page.reload()
+            await page.wait_for_selector("fieldset.cs-rule")
+            assert await page.locator("fieldset.cs-rule").count() == 3
+            st = await page.evaluate("fetch('/api/v2/sites').then(r => r.json()).then(j => (j.sites || j)[0].settings.custom_search)")
+            assert [r["name"] for r in st] == ["Old phone number", "Missing analytics tag", "Out of stock"]
+            await page.get_by_role("button", name="Remove search Old phone number").click()
+            await page.get_by_role("button", name="Remove search Missing analytics tag").click()
+            await page.get_by_role("button", name="Remove search Out of stock").click()
+            await page.get_by_role("button", name="Save").click()
+            await page.wait_for_selector("text=No custom searches.")
+            assert errors == []
+            await b.close()
+    asyncio.run(go())
 
 
 def test_schedules_screen(app_url):

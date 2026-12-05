@@ -302,6 +302,7 @@ class SitePatch(BaseModel):
     max_pages: Optional[int] = Field(default=None, ge=1, le=1_000_000)
     read_timeout: Optional[float] = Field(default=None, ge=2, le=120)
     max_retries: Optional[int] = Field(default=None, ge=0, le=5)
+    custom_search: Optional[List[Dict[str, Any]]] = Field(default=None, max_length=50)
 
 
 @app.patch("/api/v2/sites/{site_id}")
@@ -334,6 +335,12 @@ async def patch_site(site_id: int, body: SitePatch, me=Depends(current_member)):
         if "on" in body.alerts:
             al["on"] = [k for k in body.alerts["on"] if k in ("summary", "regressed", "journey_failed", "access")]
         st["alerts"] = al
+    if body.custom_search is not None:
+        from qc6.seo_checks import validate_custom
+        try:
+            st["custom_search"] = validate_custom(body.custom_search)
+        except ValueError as e:
+            raise problem(400, "Check the custom search", str(e))
     if body.tickets is not None:
         from qc6.tickets import clean_config
         try:

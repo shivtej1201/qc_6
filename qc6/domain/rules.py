@@ -268,6 +268,153 @@ _r("LAB_ACCESSIBILITY", "template", "medium", "experience",
    "Fix the failed checks listed in the Lighthouse report: {subject}",
    "The lab score reaches 90 or more.")
 
+# ---- search snippet, head, headings, links, content, URL (qc6.seo_checks) ----------------------------------------
+_r("TITLE_OVER_PIXELS", "page", "low", "content",
+   "{n_pages} {template} have titles cut off in search results",
+   "Google shows about 561 px of a title (20 px Arial); the rest becomes '...': {value}.",
+   "Shorten the title so the main words come first and it fits in about 50-60 characters.",
+   "The next check finds these titles under 561 px.")
+_r("DESCRIPTION_OVER_PIXELS", "page", "low", "content",
+   "{n_pages} {template} have meta descriptions cut off in search results",
+   "Google shows about 985 px of a description; the rest is cut: {value}.",
+   "Shorten the description to about 150 characters, with the offer and a reason to click first.",
+   "The next check finds these descriptions under 985 px.")
+_r("TITLE_SAME_AS_H1", "page", "low", "content",
+   "{n_pages} {template} use the same text for the title and the H1",
+   "The title and the main heading say the same thing, so a second phrasing people search for isn't used: {value}.",
+   "Keep the H1 for the page's visitors and write the title for search results (a close variant, with the brand).",
+   "The next check finds a title different from the H1.")
+_r("TITLE_OUTSIDE_HEAD", "template", "high", "technical",
+   "{n_pages} {template} have the <title> outside <head>",
+   "Browsers move it and search engines may ignore it, so the page can show without its title: {value}.",
+   "Put the <title> inside <head>, before any element that only belongs in <body> (images, divs, iframes).",
+   "The next check finds the title inside <head>.")
+_r("DESCRIPTION_OUTSIDE_HEAD", "template", "medium", "technical",
+   "{n_pages} {template} have the meta description outside <head>",
+   "Search engines may ignore it and write their own snippet: {value}.",
+   "Move the meta description into <head>.",
+   "The next check finds it inside <head>.")
+_r("ROBOTS_OUTSIDE_HEAD", "template", "high", "technical",
+   "{n_pages} {template} have the meta robots tag outside <head>",
+   "A noindex / nofollow outside <head> may or may not be obeyed, so indexing becomes unpredictable: {value}.",
+   "Move the meta robots tag into <head> (or send an X-Robots-Tag header).",
+   "The next check finds it inside <head>.")
+_r("SNIPPET_BLOCKED", "template", "medium", "content",
+   "{n_pages} {template} forbid a search snippet",
+   "nosnippet / max-snippet:0 means search results show no description under the title, which lowers clicks: {value}.",
+   "Remove nosnippet / max-snippet:0 unless the text really must not appear in results.",
+   "The next check finds no nosnippet on these pages.")
+_r("H1_TOO_LONG", "page", "low", "content",
+   "{n_pages} {template} have an H1 over 70 characters",
+   "A long main heading is hard to scan and dilutes the main phrase: {value}.",
+   "Keep the H1 short (under 70 characters) and move the rest into the first paragraph.",
+   "The next check finds a shorter H1.")
+_r("H2_MISSING", "template", "low", "content",
+   "{n_pages} {template} have no H2 subheadings",
+   "Without subheadings the page is harder to scan and search engines see less of its structure.",
+   "Break the content into sections with H2 subheadings that describe each one.",
+   "The next check finds H2s on these pages.")
+_r("H2_TOO_LONG", "page", "low", "content",
+   "{n_pages} {template} have H2s over 70 characters",
+   "Long subheadings are hard to scan: {value}.",
+   "Shorten the subheadings to a few words each.",
+   "The next check finds these H2s under 70 characters.")
+_r("CANONICAL_RELATIVE", "template", "medium", "technical",
+   "{n_pages} {template} have a relative canonical URL",
+   "A relative canonical is easy to get wrong (on a copy or staging host it points at that host): {value}.",
+   "Use the full address in the canonical, https:// and the host included.",
+   "The next check finds absolute canonicals.")
+_r("CANONICAL_HAS_FRAGMENT", "template", "medium", "technical",
+   "{n_pages} {template} have a canonical with a #part",
+   "Search engines ignore everything after #, so the canonical may not say what was meant: {value}.",
+   "Remove the #part from the canonical URL.",
+   "The next check finds canonicals without #.")
+_r("CANONICAL_INVALID", "template", "high", "technical",
+   "{n_pages} {template} have a canonical that isn't a web address",
+   "Search engines ignore it, so they pick the main version of the page themselves: {value}.",
+   "Set the canonical to the page's full https:// address.",
+   "The next check finds a valid canonical.")
+_r("IMAGE_ALT_TOO_LONG", "page", "low", "experience",
+   "{n_pages} {template} have image alt text over 100 characters",
+   "Screen readers read all of it, and long alt text often means keyword stuffing: {value}.",
+   "Describe each image in one short sentence (under 100 characters).",
+   "The next check finds shorter alt text.")
+_r("UNSAFE_CROSS_ORIGIN_LINK", "template", "low", "security",
+   "{n_pages} {template} open other sites in a new tab without rel=noopener",
+   "In older browsers the other site can change this page (reverse tabnabbing): {value}.",
+   "Add rel=\"noopener\" (or \"noopener noreferrer\") to links with target=\"_blank\".",
+   "The next check finds rel=noopener on these links.")
+_r("PROTOCOL_RELATIVE_URL", "template", "low", "security",
+   "{n_pages} {template} load files with //-addresses",
+   "Addresses starting with // follow the page's protocol; on http they load insecurely, and they're an old pattern: {value}.",
+   "Use full https:// addresses for scripts, styles, images and frames.",
+   "The next check finds https:// addresses instead.")
+_r("FORM_INSECURE", "template", "high", "security",
+   "{n_pages} {template} send form data without encryption",
+   "What people type (names, phone numbers, passwords) travels unencrypted and browsers warn them: {value}.",
+   "Post forms to https:// addresses and serve pages with forms over https.",
+   "The next check finds these forms on https.")
+_r("LINK_TO_LOCALHOST", "template", "high", "links",
+   "{n_pages} {template} link to a development address",
+   "Links to localhost / 127.0.0.1 work only on a developer's computer, so visitors get an error: {value}.",
+   "Replace them with the live address (or a relative link).",
+   "The next check finds no localhost links.")
+_r("LINK_NO_ANCHOR_TEXT", "template", "medium", "links",
+   "{n_pages} {template} have internal links with no text",
+   "Search engines and screen readers can't tell where these links go: {value}.",
+   "Give each link visible text, or an alt on its image, or an aria-label.",
+   "The next check finds text on these links.")
+_r("ANCHOR_NOT_DESCRIPTIVE", "template", "low", "links",
+   "{n_pages} {template} have links like 'click here' or 'read more'",
+   "The link text says nothing about the page it opens, which wastes the strongest internal-linking signal: {value}.",
+   "Use link text that names the destination, e.g. 'personal loan interest rates' instead of 'click here'.",
+   "The next check finds descriptive link text.")
+_r("BROKEN_BOOKMARK", "page", "low", "links",
+   "{n_pages} {template} link to a part of the page that doesn't exist",
+   "Clicking jumps nowhere: nothing on the page has that id: {value}.",
+   "Fix the #part to match an element's id, or add the id to the section.",
+   "The next check finds the ids present.")
+_r("HIGH_INTERNAL_OUTLINKS", "template", "low", "links",
+   "{n_pages} {template} have over 500 internal links",
+   "So many links split the page's value thinly and make important links harder to find: {value}.",
+   "Trim mega-menus and footers to the links people use; link to hub pages instead of every page.",
+   "The next check finds fewer links on these pages.")
+_r("HIGH_EXTERNAL_OUTLINKS", "template", "low", "links",
+   "{n_pages} {template} have over 100 links to other sites",
+   "Many outgoing links can look like a link farm and send visitors away: {value}.",
+   "Keep the external links that help visitors; mark paid or user links rel=\"sponsored\" / \"ugc\".",
+   "The next check finds fewer external links.")
+_r("PLACEHOLDER_TEXT", "page", "high", "content",
+   "{n_pages} {template} show 'lorem ipsum' placeholder text",
+   "Placeholder text left on a live page looks unfinished to visitors and search engines: {value}.",
+   "Replace the placeholder with the real content.",
+   "The next check finds no lorem ipsum.")
+_r("READABILITY_DIFFICULT", "page", "low", "content",
+   "{n_pages} {template} are very hard to read",
+   "Long sentences and long words make the text hard for most readers: {value}.",
+   "Use shorter sentences (under 20 words) and everyday words; break up long paragraphs.",
+   "The next check finds a reading ease of 30 or more.")
+_r("URL_NON_ASCII", "page", "low", "technical",
+   "{n_pages} {template} have characters outside A-Z and 0-9 in their address",
+   "They're encoded as %XX in links and shares, which is error-prone and hard to read: {value}.",
+   "Use lowercase a-z, 0-9 and hyphens in addresses; redirect the old ones.",
+   "The next check finds plain addresses.")
+_r("URL_HAS_SPACE", "page", "medium", "technical",
+   "{n_pages} {template} have a space in their address",
+   "Spaces become %20 or +, and links copied by people often break: {value}.",
+   "Use hyphens instead of spaces; redirect the old addresses.",
+   "The next check finds no spaces.")
+_r("URL_REPETITIVE_PATH", "page", "medium", "technical",
+   "{n_pages} {template} repeat a folder in their address",
+   "/shop/shop/ usually comes from a relative link gone wrong and can make endless duplicate addresses: {value}.",
+   "Fix the link that makes these addresses (usually a relative href missing a leading /) and redirect them.",
+   "The next check finds no repeated folders.")
+_r("CUSTOM_SEARCH", "subject", "medium", "content",
+   "Custom search '{subject}': {n_pages} pages",
+   "Your own rule '{subject}' matched these pages: {value}.",
+   "Fix what the rule looks for, or change the rule on the Custom search screen.",
+   "The next check finds no pages for this rule.")
+
 # ---- images (qc6.page_checks) -----------------------------------------------------------------------------------
 _r("IMAGE_DIMENSIONS_MISSING", "template", "medium", "performance",
    "{n_pages} {template} have images without width and height",

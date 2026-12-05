@@ -263,6 +263,8 @@ def analyse(html: str, url: str, *, status: Optional[int] = None, final_url: Opt
     head = {"title": title, "title_length": len(title), "titles": w.titles, "description": desc, "description_length": len(desc),
             "charset": charset, "viewport": viewport, "lang": lang, "dir": w.html_attrs.get("dir", ""), "base": w.base,
             "metas": w.metas[:500], "misplaced": len(misplaced)}
+    from qc6.seo_checks import snippet
+    head["snippet"] = snippet(title, desc)
 
     # ---------------- indexing
     robots_meta = [m["content"] for m in w.metas if (m["name"] or "").lower() in ("robots", "googlebot", "bingbot")]

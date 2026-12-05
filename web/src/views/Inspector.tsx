@@ -129,12 +129,21 @@ export function Inspector({ site, url }: { site: Site; url: string }) {
       case "head": { const h = d.head; return (<>
         <Problems items={o.problems} tab="head" />
         <dl className="kv insp-kv">
-          <dt>Title</dt><dd>{h.title || "—"} <span className="faint">({h.title_length} characters)</span></dd>
-          <dt>Description</dt><dd>{h.description || "—"} <span className="faint">({h.description_length} characters)</span></dd>
+          <dt>Title</dt><dd>{h.title || "—"} <span className="faint">({h.title_length} characters{h.snippet ? `, ${h.snippet.title_px} of ${h.snippet.title_max_px} px` : ""})</span></dd>
+          <dt>Description</dt><dd>{h.description || "—"} <span className="faint">({h.description_length} characters{h.snippet ? `, ${h.snippet.description_px} of ${h.snippet.description_max_px} px` : ""})</span></dd>
           <dt>Language</dt><dd>{h.lang || "—"}{h.dir ? ` · ${h.dir}` : ""}</dd>
           <dt>Charset</dt><dd>{yes(h.charset)}</dd><dt>Viewport</dt><dd className="mono">{h.viewport || "—"}</dd>
           {h.base && <><dt>Base</dt><dd><Url u={h.base} /></dd></>}
         </dl>
+        {h.snippet && <div className="serp" aria-label="How it may look in Google">
+          <p className="section-label">How it may look in Google (estimate)</p>
+          <small className="serp-url insp-url">{o.final_url || ""}</small>
+          <b className={h.snippet.title_px > h.snippet.title_max_px ? "serp-title cut" : "serp-title"}>{h.snippet.title_shown || "No title"}</b>
+          <span className="serp-desc">{h.snippet.description_shown || "No meta description: Google writes one from the page."}</span>
+          {(h.snippet.title_px > h.snippet.title_max_px || h.snippet.description_px > h.snippet.description_max_px) &&
+            <p className="faint" style={{ fontSize: 13, margin: "6px 0 0" }}>Cut off: {[h.snippet.title_px > h.snippet.title_max_px && "title",
+              h.snippet.description_px > h.snippet.description_max_px && "description"].filter(Boolean).join(" and ")} {""}too wide for the result.</p>}
+        </div>}
         <Table cols={["Meta", "Kind", "Content", "Where", "Line"]} empty="No meta tags."
           rows={h.metas.map((m: any) => [<span className="mono">{m.name || "—"}</span>, m.kind, <span className="insp-url">{m.content}</span>,
             m.where === "body" ? <span className="pill warn">body</span> : "head", m.line])} />

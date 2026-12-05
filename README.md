@@ -463,6 +463,38 @@ Where to see it:
 - The `page_weight` and `assets` views in the Data explorer.
 - The inspector's Overview tab, as a bar split by type.
 
+## SEO spider checks (what a desktop SEO crawler reports, built in and free)
+
+QC covers the checks a desktop SEO spider such as Screaming Frog reports, from the pages it already crawls (no extra
+requests). They show up in **Problems**, grouped by page type, with why it matters and how to fix it.
+
+| Area | What QC checks |
+|---|---|
+| Response codes | 3xx / 4xx / 5xx pages, links and images; redirect chains and loops; soft 404; blocked by robots.txt or a firewall; DNS / timeout / SSL failures |
+| Page titles | missing, duplicate, several, too short / long (characters), **wider than 561 px** (cut off in results), **same as the H1**, **outside `<head>`** |
+| Meta description | missing, duplicate, several, too short / long, **wider than 985 px**, **outside `<head>`** |
+| Headings | H1 missing / empty / several / duplicate, **H1 over 70 characters**, skipped levels, **no H2**, **H2 over 70 characters** |
+| Content | thin, exact and near duplicates, **"lorem ipsum" placeholder**, **very hard to read (Flesch under 30, English)**, spelling and grammar (LanguageTool) |
+| Images | broken, redirected, missing alt, **alt over 100 characters**, over 100 KB, no width / height, no srcset |
+| Canonicals | missing, several, outside `<head>`, cross-domain, to a redirect / broken / noindex page, chains, **relative**, **with a #part**, **not a web address** |
+| Directives | noindex / nofollow, conflicts, noindex in the sitemap, **meta robots outside `<head>`**, **nosnippet / max-snippet:0** |
+| Pagination, hreflang | rel next / prev, page 2+ canonical or noindex; hreflang codes, return links, x-default, self-reference |
+| Links | broken, redirected, nofollow internal, orphan pages, depth, **no anchor text**, **"click here" / "read more"**, **#bookmark to nothing**, **over 500 internal / 100 external links**, **links to localhost** |
+| Security | mixed content, HTTP links, **target=_blank without rel=noopener**, **//-addresses**, **forms posting to http://**, TLS certificate |
+| URL | too long, uppercase, underscores, double slashes, parameters in the sitemap, **non-ASCII**, **spaces**, **a repeated folder** |
+| Structured data | JSON-LD errors, schema fields, Product / Offer, EMI |
+| Sitemaps, robots.txt | sitemap errors, lastmod, redirects, non-canonical URLs; robots.txt syntax, blocked assets |
+| Speed, mobile, accessibility | response time, page weight, heavy JS / images, lab scores (Lighthouse), viewport |
+| Search Console / GA4 | clicks, striking-distance queries, cannibalisation |
+| Compare, schedules | two checks side by side; scheduled checks with alerts |
+
+(**Bold**: added in this release.) The page inspector's **Head** tab shows how the title and description may look in
+Google, with their pixel widths.
+
+**Custom search** (URL QC menu): up to 20 of your own checks per site, "contains", "does not contain", "matches regex"
+or "doesn't match regex", on the page's visible text or its HTML: an old phone number, a missing analytics tag,
+"out of stock". Matching pages show up in Problems as `Custom search '<name>'` on the next check.
+
 ## Compare two checks
 
 **All pages → Compare checks**: pick any two finished checks of the site (the older one is always "before").
