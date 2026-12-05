@@ -80,6 +80,8 @@ async def _compute(pool, site_id: int, run_id: int, min_impressions: int) -> Dic
     fx = await pool.fetch("""SELECT fd.page_url,
                                     min(array_position(ARRAY['critical','high','medium','low'], f.severity)) AS worst,
                                     array_agg(DISTINCT CASE WHEN f.rule = 'NEAR_DUPLICATE' THEN 'near-duplicate text'
+                                                            WHEN f.rule = 'TITLE_DUPLICATE' THEN 'duplicate title'
+                                                            WHEN f.rule = 'DESCRIPTION_DUPLICATE' THEN 'duplicate meta description'
                                                             WHEN f.rule = 'PAGE_CHECK' AND f.subject = ANY($3::text[])
                                                             THEN lower(replace(f.subject, '_', ' ')) END) AS content
                              FROM findings fd JOIN fixes f ON f.id = fd.fix_id

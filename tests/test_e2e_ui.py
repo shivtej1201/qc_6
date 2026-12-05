@@ -879,7 +879,12 @@ def test_log_files_and_login_screens(app_url, tmp_path):
             assert "404" in st_text and "301" in st_text and "NaN" not in st_text
             await page.get_by_role("tab", name="Errors (4xx/5xx)").click()
             await page.wait_for_selector(f"td:has-text('{site['base_url'].rstrip('/')}/old')")
-            assert await page.locator("[aria-label='Addresses from the logs'] tbody tr").count() == 1
+            rows = page.locator("[aria-label='Addresses from the logs'] tbody tr")
+            for _ in range(50):                                   # the list reloads after the tab switch
+                if await rows.count() == 1:
+                    break
+                await page.wait_for_timeout(100)
+            assert await rows.count() == 1
             assert await _axe(page) == []
             for w in (320, 1024):
                 await page.set_viewport_size({"width": w, "height": 900})
