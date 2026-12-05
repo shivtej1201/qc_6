@@ -21,6 +21,8 @@ RULE_PREFIX = [
     ("H2_", "Headings"), ("IMAGE_ALT_", "Images"), ("UNSAFE_CROSS_ORIGIN", "Links"), ("LINK_", "Links"), ("ANCHOR_", "Links"),
     ("BROKEN_BOOKMARK", "Links"), ("HIGH_", "Links"), ("PROTOCOL_RELATIVE", "Page resources"), ("FORM_", "Form"),
     ("PLACEHOLDER_TEXT", "Content"), ("READABILITY_", "Content"), ("CUSTOM_SEARCH", "Custom search"), ("CUSTOM_JS", "Custom JavaScript"), ("SEMANTIC_", "Content"),
+    ("SECURITY_", "Security headers"), ("PAGE_NOT_HTTPS", "Security headers"), ("HTTP_NOT_REDIRECTED", "Security headers"),
+    ("REDIRECT_CHAIN", "Links"), ("REDIRECT_LOOP", "Links"), ("PAGE_CO2", "Page weight"),
     ("H1_", "Headings"), ("MULTIPLE_H1", "Headings"), ("DUPLICATE_H1", "Headings"), ("HEADING_", "Headings"),
     ("MISSING_CANONICAL", "Canonical"), ("MULTIPLE_CANONICALS", "Canonical"), ("CANONICAL", "Canonical"),
     ("HREFLANG", "Hreflang"), ("OPEN_GRAPH", "Open Graph / social meta"),

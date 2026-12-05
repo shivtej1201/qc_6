@@ -53,7 +53,12 @@ class FingerprintEngine(OnPageAuditEngine):
         self.extractor = None                          # per-site custom extraction (qc6.extraction.Extractor)
         self.page_checks: Dict[str, Any] = {}         # images + pagination per page (qc6.page_checks)
         self.embed_left = semantic.embed_max()         # pages whose text is kept for AI embeddings
+        self.sec_headers: Dict[str, Dict[str, str]] = {}  # security response headers per page (qc6.security_checks)
         self._fp_lock = threading.Lock()
+
+    def on_source_fetched(self, src_url, fetch_res):
+        with self._fp_lock:
+            self.sec_headers[src_url] = dict(fetch_res.get("security_headers") or {})
 
     def _parse_and_classify(self, src_url, final_url, html, seo_ctx=None):
         out = super()._parse_and_classify(src_url, final_url, html, seo_ctx)
@@ -67,6 +72,9 @@ class FingerprintEngine(OnPageAuditEngine):
                     "currency": sch["currency"], "problems": sch["problems"][:40], "emi": sch["emi"]}
             pchk = page_checks.slim(page_checks.scan(html, final_url or src_url))
             pchk["html_bytes"] = len(html.encode("utf-8", "replace"))
+            with self._fp_lock:
+                if src_url in self.sec_headers:
+                    pchk["hdr"] = self.sec_headers.pop(src_url)
             try:
                 pchk["seo"] = seo_checks.scan(html, final_url or src_url, custom=self.custom_search)
             except Exception:                          # noqa: BLE001  an odd page never stops the crawl
@@ -137,7 +145,13 @@ DIRECT = {"H1_MISSING": "H1_MISSING", "MISSING_TITLE": "TITLE_MISSING", "META_DE
           "NOINDEX_IN_SITEMAP": "NOINDEX_IN_SITEMAP", "SITEMAP_URL_NOT_CANONICAL": "CANONICAL_ELSEWHERE",
           "SLOW_RESPONSE": "SLOW_SERVER", "MIXED_CONTENT": "MIXED_CONTENT", "MIXED_CONTENT_IMAGE": "MIXED_CONTENT",
           "SOURCE_NOT_FOUND": "PAGE_NOT_FOUND", "SOURCE_SERVER_ERROR": "PAGE_SERVER_ERROR",
-          "DUPLICATE_TITLE": "TITLE_DUPLICATE", "SOURCE_WAF_BLOCKED": "ACCESS_CHALLENGED"}
+          "DUPLICATE_TITLE": "TITLE_DUPLICATE", "SOURCE_WAF_BLOCKED": "ACCESS_CHALLENGED",
+          # named problems for checks the V5 engine makes (they used to arrive as generic page checks)
+          "MULTIPLE_H1": "H1_MULTIPLE", "TITLE_TOO_SHORT": "TITLE_TOO_SHORT", "META_DESCRIPTION_TOO_SHORT": "DESCRIPTION_TOO_SHORT",
+          "MISSING_ALT": "IMAGE_ALT_MISSING", "URL_HAS_UPPERCASE": "URL_UPPERCASE", "URL_TOO_LONG": "URL_TOO_LONG",
+          "URL_HAS_UNDERSCORES": "URL_UNDERSCORES", "DUPLICATE_META_DESCRIPTION": "DESCRIPTION_DUPLICATE",
+          "DUPLICATE_H1": "H1_DUPLICATE"}
+BY_TEXT = {"TITLE_DUPLICATE", "DESCRIPTION_DUPLICATE", "H1_DUPLICATE"}       # one problem per shared text, site-wide
 SKIP = {"CLASSIFICATION_NEEDS_REVIEW"}       # internal bookkeeping, not a site problem
 
 
@@ -153,17 +167,26 @@ def map_issue(r: sqlite3.Row, template_id: Optional[int], host: str) -> Optional
         return None
     ev = {"v5_rule": code, "detail": (r["detail"] or "")[:300], "status": r["http_status"],
           "component": component_of(code, el, (r["location"] if "location" in r.keys() else "") or "")}
+    if code == "REDIRECT_LOOP" and r["category"] != "SOURCE_PAGE" and target:
+        return Item("REDIRECT_LOOP", page, "coverage", template_id, target, {"value": (r["detail"] or "a redirect loop")[:120]}, ev)
+    if code in ("REDIRECT_CHAIN", "IMAGE_REDIRECT_CHAIN") and target:
+        hops = r["hop_count"] if "hop_count" in r.keys() and r["hop_count"] else None
+        return Item("REDIRECT_CHAIN", page, "coverage", template_id, target,
+                    {"value": f"{hops} redirects" if hops else (r["detail"] or "2 or more redirects")[:120],
+                     "subject": r["final_url"] or "the final address"}, ev)
     if code in LINK_BROKEN and r["category"] != "SOURCE_PAGE":
         rule = "BROKEN_IMAGE" if "IMAGE" in el or r["category"] in ("IMAGE", "BROKEN_IMAGE") else "BROKEN_LINK"
         return Item(rule, page, "coverage", template_id, target, {"value": r["http_status"] or code}, ev)
-    if code in ("REDIRECTED", "REDIRECT_CHAIN", "IMAGE_REDIRECTED"):
+    if code in ("REDIRECTED", "IMAGE_REDIRECTED"):
         return Item("REDIRECTED_LINK", page, "coverage", template_id, target, {"value": r["final_url"] or "the final address"}, ev)
     if code in DIRECT:
         rule = DIRECT[code]
-        subject = {"TITLE_DUPLICATE": (r["anchor_or_alt_text"] or target)[:200], "ACCESS_CHALLENGED": host}.get(rule, "")
+        subject = (r["anchor_or_alt_text"] or target)[:200] if rule in BY_TEXT else {"ACCESS_CHALLENGED": host}.get(rule, "")
         value = {"PAGE_NOT_FOUND": r["http_status"] or 404, "PAGE_SERVER_ERROR": r["http_status"] or 500,
                  "CANONICAL_ELSEWHERE": target, "SLOW_SERVER": (r["detail"] or "over 3 s")[:40]}.get(rule, "")
-        return Item(rule, page, "coverage", template_id if rule not in ("TITLE_DUPLICATE",) else None, subject, {"value": value}, ev)
+        if rule in ("TITLE_TOO_SHORT", "DESCRIPTION_TOO_SHORT", "H1_MULTIPLE", "URL_TOO_LONG"):
+            value = (r["detail"] or "")[:120]
+        return Item(rule, page, "coverage", template_id if rule not in BY_TEXT else None, subject, {"value": value}, ev)
     action = ACTIONS.get(code) or (r["detail"] or human(code))
     if r["category"] in ("LINK", "INTERNAL", "EXTERNAL", "IMAGE", "BROKEN_LINK", "REDIRECT") and target:
         return Item("LINK_CHECK", page, "coverage", template_id, f"{code}|{target}", {"value": human(code), "subject": action}, ev)
@@ -596,6 +619,34 @@ async def import_coverage(pool, run_id: int, site: Dict[str, Any], db_path: str,
             items.append(Item(rule, url, "coverage", db_tpl.get(page_tpl.get(url, -1)), subject, {"value": fields["value"]},
                               {"component": "Page weight", "detail": fields["value"],
                                "weight": {k: w.get(k) for k in ("total", "html", "image", "js", "css", "font")} if w else None}))
+    if weight:                                         # CO2 per page view (qc6.carbon): the heaviest ratings only
+        from qc6 import carbon
+        for url, w in (weight.get("pages") or {}).items():
+            st = ok_status.get(url)
+            co2 = carbon.page(int(w.get("total") or 0)) if st and 200 <= st < 300 else None
+            if co2 and co2[1] in carbon.HIGH_RATINGS:
+                items.append(Item("PAGE_CO2_HIGH", url, "coverage", db_tpl.get(page_tpl.get(url, -1)), "",
+                                  {"value": f"{co2[0]:.2f} g CO2e per view (rating {co2[1]})"},
+                                  {"component": "Page weight", "co2_g": co2[0], "rating": co2[1], "bytes": w.get("total")}))
+    if page_scans:                                     # security headers and HTTPS, per page (qc6.security_checks)
+        from qc6 import security_checks
+        for url, res in page_scans.items():
+            st = ok_status.get(url)
+            if not isinstance(res, dict) or "hdr" not in res or not st or not 200 <= st < 300:
+                continue
+            for rule, value in security_checks.page_findings(url, res["hdr"]):
+                items.append(Item(rule, url, "coverage", db_tpl.get(page_tpl.get(url, -1)), "", {"value": value},
+                                  {"component": component_of(rule), "detail": value}))
+    if spot is None:                                   # http:// of the home page moves to https://? (one request)
+        try:
+            from qc6 import security_checks
+            got = await security_checks.http_redirect(site, settings.allow_private_targets)
+            if got:
+                home = site.get("base_url") or f"https://{site['primary_host']}/"
+                items.append(Item(got[0], home, "coverage", None, site["primary_host"], {"value": got[1]},
+                                  {"component": component_of(got[0]), "detail": got[1]}))
+        except Exception:
+            log.warning("http -> https check failed (the check goes on): %s", traceback.format_exc())
     if robots_raw:                                     # the site's own robots.txt (qc6.robots_check)
         try:
             items.extend(await asyncio.to_thread(_robots_items, db_path, job, robots_raw))
@@ -639,6 +690,10 @@ def _compare_facts(r, wpages: Dict[str, Any]) -> Dict[str, Any]:
     w = wpages.get(r["url"])
     if w and w.get("total"):
         out["page_bytes"], out["js_bytes"] = int(w["total"]), int(w.get("js") or 0)
+        from qc6 import carbon
+        co2 = carbon.page(int(w["total"]))
+        if co2:
+            out["co2_g"], out["co2_rating"] = co2
     return out
 
 

@@ -211,6 +211,9 @@ def public_site(s: Dict[str, Any]) -> Dict[str, Any]:
     if st.get("staging"):
         from qc6.site_access import public_staging
         st["staging"] = public_staging(st["staging"])          # never the login itself, not even encrypted
+    if st.get("login"):
+        from qc6.form_login import public as public_login
+        st["login"] = public_login(st["login"])
     if st.get("alerts"):
         al = dict(st["alerts"])
         for ch in ("slack", "teams"):
@@ -299,6 +302,7 @@ class SitePatch(BaseModel):
     ga4_property_id: Optional[str] = Field(default=None, max_length=20)
     scope: Optional[Dict[str, List[str]]] = None
     staging: Optional[Dict[str, Any]] = None
+    login: Optional[Dict[str, Any]] = None
     max_pages: Optional[int] = Field(default=None, ge=1, le=1_000_000)
     read_timeout: Optional[float] = Field(default=None, ge=2, le=120)
     max_retries: Optional[int] = Field(default=None, ge=0, le=5)
@@ -389,6 +393,16 @@ async def patch_site(site_id: int, body: SitePatch, me=Depends(current_member)):
                 st["staging"] = stg
     except AccessError as e:
         raise problem(400, "Check the crawl scope / staging access", str(e))
+    if body.login is not None:
+        from qc6 import form_login
+        try:
+            lg = form_login.clean(body.login, st.get("login"), s)
+        except (form_login.LoginError, AccessError) as e:
+            raise problem(400, "Check the login", str(e))
+        if lg is None:
+            st.pop("login", None)
+        else:
+            st["login"] = lg
     if body.gsc_property is not None:
         g = body.gsc_property.strip()
         if g and not (g.startswith("sc-domain:") or re.match(r"^https?://[^/\s]+/$", g)):
@@ -413,8 +427,9 @@ async def patch_site(site_id: int, body: SitePatch, me=Depends(current_member)):
     pool = await get_pool()
     await pool.execute("UPDATE sites SET settings = $2, name = COALESCE($3, name) WHERE id = $1", site_id, st, body.name)
     await services.log(pool, me["workspace_id"], me["id"], "site.update", f"site:{site_id}",
-                       {k: v for k, v in body.model_dump(exclude_none=True).items() if k not in ("alerts", "tickets", "staging")}
-                       | ({"staging": "changed"} if body.staging is not None else {}))
+                       {k: v for k, v in body.model_dump(exclude_none=True).items() if k not in ("alerts", "tickets", "staging", "login")}
+                       | ({"staging": "changed"} if body.staging is not None else {})
+                       | ({"login": "changed"} if body.login is not None else {}))
     return public_site(await site_for(site_id, me))
 
 

@@ -88,7 +88,7 @@ def make_route_guard(site: Dict[str, Any], budget: Optional[HostBudget]):
     metadata addresses (same SSRF guard as the crawler, checked for every request, including redirects the page
     triggers); every request to the site's own hosts takes a token from the shared per-host budget."""
     from qcv5.crawler.url_normalizer import URLNormalizer
-    from qc6.site_access import private_headers
+    from qc6.site_access import headers_for, private_headers
     private = private_headers(site)
     primary = site.get("primary_host") or urllib.parse.urlsplit(site.get("base_url", "")).hostname or ""
 
@@ -107,7 +107,9 @@ def make_route_guard(site: Dict[str, Any], budget: Optional[HostBudget]):
                     except Paused:
                         return await route.abort("blockedbyclient")
                 # the allow-token and any staging login go to the site's own hosts only, never to third parties
-                return await route.continue_(headers={**req.headers, **private})
+                mine = headers_for(req.url, private)
+                base = {k: v for k, v in req.headers.items() if not ("Cookie" in private and k.lower() == "cookie" and "Cookie" not in mine)}
+                return await route.continue_(headers={**base, **mine})
         await route.continue_()
     return guard
 
