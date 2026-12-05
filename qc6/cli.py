@@ -7,6 +7,7 @@
     python -m qc6.cli status 42
     python -m qc6.cli problems www.example.com --severity critical
     python -m qc6.cli page https://www.example.com/pricing
+    python -m qc6.cli problem 17 --status in_progress --owner dev@example.com --comment "On it"
     python -m qc6.cli export 42 --as-file report --out reports/
     python -m qc6.cli export 42 --as-file crawl --out archive/       # save the check as a .qccrawl file
     python -m qc6.cli open archive/www.example.com-check42.qccrawl   # open a saved check (here or on another machine)
@@ -56,6 +57,12 @@ def _parser() -> argparse.ArgumentParser:
     e.add_argument("check", type=int)
     e.add_argument("--as-file", dest="kind", choices=A.EXPORTS, default="report")
     e.add_argument("--out", default=".", help="a file name or a folder")
+    u = sub.add_parser("problem", help="change a problem: status, owner, comment or ticket")
+    u.add_argument("problem", type=int)
+    u.add_argument("--status", choices=A.PROBLEM_STATES)
+    u.add_argument("--owner", help="a member's e-mail, or nobody")
+    u.add_argument("--comment")
+    u.add_argument("--ticket", dest="ticket_url")
     o = sub.add_parser("open", help="open a saved .qccrawl file as a check")
     o.add_argument("file")
     return p
@@ -139,6 +146,11 @@ async def main(argv) -> int:
             text = [f"{got['url']}  {got['status']}  (check {got['check']})", f"  Title: {got['title'] or '-'}"]
             text += [f"  [{r['severity']:<8}] {r['title']}" for r in got["problems"]] or ["  No open problems on this page."]
             _out(args, got, "\n".join(text))
+        elif args.cmd == "problem":
+            got = await A.update_problem(pool, me, args.problem, status=args.status, owner=args.owner,
+                                         comment=args.comment, ticket_url=args.ticket_url)
+            _out(args, got, f"Problem {got['problem']} ({got['title']}): {got['status'].replace('_', ' ')}"
+                            + (f", owner {got['owner']}" if got["owner"] else ", nobody assigned"))
         elif args.cmd == "open":
             got = await A.open_crawl(pool, me, args.file)
             _out(args, got, f"Opened as check {got['run_id']} of {got['site']}: {got['pages']} pages, {got['findings']} findings "

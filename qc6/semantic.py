@@ -9,14 +9,23 @@ crawl those become TF-IDF vectors (hashed into 512 dimensions), which are
   the same topic, which splits rankings between them. Pages that are near-duplicates by text fingerprint are
   already reported as such and are left out here.
 
+* pages whose text is far from everything else on the site (the bottom tail of similarity to the site's centre,
+  with at least 30 pages analysed) are reported as low relevance: off-topic, thin or misplaced.
+
+Optional AI embeddings (QC6_EMBED_MODEL, with QC6_EMBED_PROVIDER = ollama (default, local), openai or gemini): the
+first QC6_EMBED_MAX pages' main text (default 20,000 pages, 800 characters each) is embedded instead of the word
+vectors; the similar threshold becomes QC6_EMBED_SIMILAR_AT (default 0.95). With a cloud provider that text is sent
+to it. If the service fails, QC falls back to the word vectors and says so in the check's summary.
+
 Deterministic: the same pages give the same topics.
 """
 from __future__ import annotations
 
 import math
+import os
 import zlib
 from collections import Counter, defaultdict
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
@@ -27,6 +36,63 @@ MIN_WORDS_SIMILAR = 50
 SIMILAR_AT = 0.92
 MAX_TOPICS = 30
 SAMPLE = 40_000
+LOW_MIN_PAGES = 30
+LOW_Z = 2.5
+EMBED_TEXT = 800
+
+
+def embed_config() -> Optional[Dict[str, str]]:
+    model = os.environ.get("QC6_EMBED_MODEL", "").strip()
+    if not model:
+        return None
+    prov = os.environ.get("QC6_EMBED_PROVIDER", "ollama").strip().lower()
+    if prov not in ("ollama", "openai", "gemini"):
+        prov = "ollama"
+    return {"provider": prov, "model": model, "max": os.environ.get("QC6_EMBED_MAX", "20000")}
+
+
+def embed_max() -> int:
+    c = embed_config()
+    try:
+        return int(c["max"]) if c else 0
+    except ValueError:
+        return 20_000
+
+
+async def embed(texts: Sequence[str], batch: int = 64) -> np.ndarray:
+    """Vectors (normalised) for texts from the configured embedding service. Raises on any failure."""
+    from qc6 import ai
+    c = embed_config()
+    if not c:
+        raise RuntimeError("no embedding model configured")
+    out: List[List[float]] = []
+    async with ai._client(120) as cl:
+        for i in range(0, len(texts), batch):
+            part = [t[:EMBED_TEXT * 2] for t in texts[i:i + batch]]
+            if c["provider"] == "ollama":
+                base = os.environ.get("QC6_OLLAMA_URL", "http://127.0.0.1:11434").rstrip("/")
+                r = await cl.post(f"{base}/api/embed", json={"model": c["model"], "input": part})
+                r.raise_for_status()
+                out.extend(r.json()["embeddings"])
+            elif c["provider"] == "openai":
+                base = os.environ.get("QC6_OPENAI_BASE_URL", "https://api.openai.com/v1").rstrip("/")
+                r = await cl.post(f"{base}/embeddings", json={"model": c["model"], "input": part},
+                                  headers={"Authorization": f"Bearer {ai._key('openai')}"})
+                r.raise_for_status()
+                out.extend(d["embedding"] for d in sorted(r.json()["data"], key=lambda d: d["index"]))
+            else:
+                m = c["model"] if c["model"].startswith("models/") else "models/" + c["model"]
+                r = await cl.post(f"https://generativelanguage.googleapis.com/v1beta/{m}:batchEmbedContents",
+                                  json={"requests": [{"model": m, "content": {"parts": [{"text": t}]}} for t in part]},
+                                  headers={"x-goog-api-key": ai._key("gemini")})
+                r.raise_for_status()
+                out.extend(e["values"] for e in r.json()["embeddings"])
+    X = np.asarray(out, dtype=np.float32)
+    if X.ndim != 2 or len(X) != len(texts):
+        raise RuntimeError("the embedding service answered with the wrong number of vectors")
+    n = np.linalg.norm(X, axis=1, keepdims=True)
+    n[n == 0] = 1.0
+    return X / n
 BLOCK = 4_000
 
 STOP = set("""a about above after again against all also am an and any are aren as at be because been before being below
@@ -91,16 +157,18 @@ def _kmeans(X: np.ndarray, k: int, it: int = 20) -> np.ndarray:
     return C
 
 
-def analyse(terms: Dict[str, str], text_fps: Optional[Dict[str, int]] = None, near_bits: int = 3) -> Dict[str, Any]:
-    urls = [u for u, t in terms.items() if t]
+def analyse(terms: Dict[str, str], text_fps: Optional[Dict[str, int]] = None, near_bits: int = 3,
+            vectors: Optional[Dict[str, np.ndarray]] = None, similar_at: float = SIMILAR_AT) -> Dict[str, Any]:
+    """vectors: AI embeddings per page; when given, only pages that have one are analysed."""
+    urls = [u for u, t in terms.items() if t and (vectors is None or u in vectors)]
     docs = [terms[u].replace(" !", "").split() for u in urls]
     long_ = np.array([terms[u].endswith(" !") for u in urls], dtype=bool)
     n = len(urls)
     if n < 6:
-        return {"pages": n, "topics": [], "page_topic": {}, "similar": {}}
+        return {"pages": n, "topics": [], "page_topic": {}, "similar": {}, "low_relevance": {}}
     df = Counter(t for d in docs for t in set(d))
     idf = {t: math.log((1 + n) / (1 + c)) + 1.0 for t, c in df.items() if c >= 2 and c <= 0.6 * n}
-    X = _vectors(docs, idf)
+    X = np.stack([vectors[u] for u in urls]).astype(np.float32) if vectors is not None else _vectors(docs, idf)
     k = max(2, min(MAX_TOPICS, int(round(math.sqrt(n / 4)))))
     sample = X[:: max(1, n // SAMPLE)] if n > SAMPLE else X
     C = _kmeans(sample, min(k, len(sample)))
@@ -137,11 +205,23 @@ def analyse(terms: Dict[str, str], text_fps: Optional[Dict[str, int]] = None, ne
         best = np.argmax(S, axis=1)
         for a, b in enumerate(best):
             s = float(S[a, b])
-            if s < SIMILAR_AT:
+            if s < similar_at:
                 continue
             ua, ub = urls[idx[a]], urls[idx[b]]
             fa, fb = fps.get(ua), fps.get(ub)
             if fa is not None and fb is not None and bin(int(fa) ^ int(fb)).count("1") <= near_bits:
                 continue                                    # a near-duplicate, reported as such
             similar[ua] = (ub, round(s, 3))
-    return {"pages": n, "topics": topics, "page_topic": {urls[i]: names[int(c)] for i, c in enumerate(lab)}, "similar": similar}
+    # low relevance: far below the site's usual similarity to its own centre
+    low: Dict[str, float] = {}
+    if n >= LOW_MIN_PAGES:
+        centre = X.mean(axis=0)
+        nc = float(np.linalg.norm(centre))
+        if nc > 0:
+            sims = X @ (centre / nc)
+            mu, sd = float(sims.mean()), float(sims.std())
+            if sd > 0:
+                for i in np.where((sims < mu - LOW_Z * sd) & long_)[0]:
+                    low[urls[int(i)]] = round(float(sims[int(i)]), 3)
+    return {"pages": n, "topics": topics, "page_topic": {urls[i]: names[int(c)] for i, c in enumerate(lab)}, "similar": similar,
+            "low_relevance": low}

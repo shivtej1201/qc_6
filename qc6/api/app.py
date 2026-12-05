@@ -306,6 +306,8 @@ class SitePatch(BaseModel):
     custom_extract: Optional[List[Dict[str, Any]]] = Field(default=None, max_length=50)
     segments: Optional[List[Dict[str, Any]]] = Field(default=None, max_length=50)
     custom_js: Optional[List[Dict[str, Any]]] = Field(default=None, max_length=50)
+    custom_js_scope: Optional[str] = None
+    js_max_pages: Optional[int] = Field(default=None, ge=1, le=1_000_000)
 
 
 @app.patch("/api/v2/sites/{site_id}")
@@ -362,6 +364,13 @@ async def patch_site(site_id: int, body: SitePatch, me=Depends(current_member)):
             st["custom_js"] = validate_js(body.custom_js)
         except SnippetError as e:
             raise problem(400, "Check the JavaScript snippets", str(e))
+    if body.custom_js_scope is not None:
+        from qc6.custom_js import SCOPES
+        if body.custom_js_scope not in SCOPES:
+            raise problem(400, "Run snippets on the visited pages or on every page", "custom_js_scope is visits or all.")
+        st["custom_js_scope"] = body.custom_js_scope
+    if body.js_max_pages is not None:
+        st["js_max_pages"] = body.js_max_pages
     if body.tickets is not None:
         from qc6.tickets import clean_config
         try:
@@ -2137,13 +2146,20 @@ async def extract_csv(site_id: int, run: Optional[int] = None, me=Depends(curren
 
 async def _custom_js_rows(site: Dict[str, Any], run: Optional[int]):
     pool = await get_pool()
-    rid = run or await pool.fetchval("""SELECT max(v.run_id) FROM visits v JOIN runs r ON r.id = v.run_id
-                                        WHERE r.site_id = $1 AND v.render_diff ? 'custom_js'""", site["id"])
+    rid = run or await pool.fetchval("""SELECT max(x) FROM (
+                                          SELECT max(v.run_id) AS x FROM visits v JOIN runs r ON r.id = v.run_id
+                                          WHERE r.site_id = $1 AND v.render_diff ? 'custom_js'
+                                          UNION ALL
+                                          SELECT max(p.run_id) FROM pages p JOIN runs r ON r.id = p.run_id
+                                          WHERE r.site_id = $1 AND p.facts ? 'custom_js') t""", site["id"])
     if run and not await pool.fetchval("SELECT 1 FROM runs WHERE id = $1 AND site_id = $2", run, site["id"]):
         raise problem(404, "No such check for this site")
     rows = [] if rid is None else await pool.fetch(
         """SELECT page_url, device, render_diff->'custom_js' AS js FROM visits
-           WHERE run_id = $1 AND render_diff ? 'custom_js' ORDER BY page_url, device""", rid)
+           WHERE run_id = $1 AND render_diff ? 'custom_js'
+           UNION ALL
+           SELECT url, 'every page', facts->'custom_js' FROM pages WHERE run_id = $1 AND facts ? 'custom_js'
+           ORDER BY 1, 2""", rid)
     names = [r["name"] for r in (site["settings"] or {}).get("custom_js") or []]
     for r in rows:
         for n in r["js"] or {}:
@@ -2365,8 +2381,67 @@ async def site_structure(site_id: int, run: Optional[int] = None, me=Depends(cur
         SELECT (p.facts->>'depth')::int AS depth, {agg}
         FROM pages p LEFT JOIN fc ON fc.page_url = p.url WHERE p.run_id = $1 GROUP BY 1 ORDER BY 1 NULLS LAST""", rid, site_id)
     summ = await pool.fetchval("SELECT summary FROM runs WHERE id = $1", rid) or {}
-    topics = ((summ.get("link_graph") or {}).get("topics") or []) if isinstance(summ, dict) else []
-    return {"run_id": rid, "tree": finish(root), "depth": [dict(r) for r in depth], "topics": topics}
+    lg = (summ.get("link_graph") or {}) if isinstance(summ, dict) else {}
+    return {"run_id": rid, "tree": finish(root), "depth": [dict(r) for r in depth], "topics": lg.get("topics") or [],
+            "semantic_method": lg.get("semantic_method"), "low_relevance": lg.get("low_relevance"),
+            "semantic_similar": lg.get("semantic_similar")}
+
+
+@app.get("/api/v2/sites/{site_id}/crawl-graph")
+async def crawl_graph(site_id: int, run: Optional[int] = None, nodes: int = Query(150, ge=10, le=400), me=Depends(current_member)):
+    """The pages that matter most in a check (the home page and the strongest by internal links) and the internal links
+    between them, for the crawl diagrams. Each page also names its parent in the crawl tree: a page that links to it,
+    one step closer to the home page (the first page listed)."""
+    from qc6 import facts as facts_mod, linkgraph
+    from qc6.inventory import OPEN
+    await site_for(site_id, me)
+    pool = await get_pool()
+    try:
+        rid = await _inventory_run(site_id, run, pool)
+    except HTTPException:
+        return {"run_id": None, "root": None, "nodes": [], "edges": [], "total_pages": 0}
+    rows = await pool.fetch(f"""
+        WITH fc AS (SELECT fd.page_url, count(DISTINCT fd.fix_id) AS n FROM findings fd JOIN fixes x ON x.id = fd.fix_id
+                    WHERE fd.run_id = $1 AND x.site_id = $2 AND x.status IN {OPEN} GROUP BY fd.page_url)
+        SELECT p.url, p.path, p.final_url, p.http_status, t.name AS template, (p.facts->>'depth')::int AS depth,
+               (p.facts->>'authority')::float AS authority, (p.facts->>'inlinks')::int AS inlinks, coalesce(fc.n, 0) AS problems,
+               p.facts->>'topic' AS topic
+        FROM pages p LEFT JOIN templates t ON t.id = p.template_id LEFT JOIN fc ON fc.page_url = p.url
+        WHERE p.run_id = $1""", rid, site_id)
+    ranked = sorted(rows, key=lambda r: (r["depth"] != 0, -(r["authority"] or 0), -(r["inlinks"] or 0), r["depth"] if r["depth"] is not None else 99, r["url"]))
+    chosen = ranked[:nodes]
+    index = {r["url"]: i for i, r in enumerate(chosen)}
+    final_of = {r["url"]: r["final_url"] for r in rows if r["final_url"]}
+    links = os.path.join(facts_mod.facts_dir(rid), "links.parquet")
+    src, dst = await asyncio.to_thread(linkgraph.load_edges, links, index, final_of)
+    edges = [[int(a), int(b)] for a, b in zip(src.tolist(), dst.tolist())]
+    # The crawl tree: breadth first from the home page along the links between the pages shown, so each page hangs
+    # under a page that links to it, one step closer to the root. Without the home page in the check, the root is the
+    # strong page that reaches the most of the others.
+    out_links: Dict[int, List[int]] = {}
+    for a, b in edges:
+        out_links.setdefault(a, []).append(b)
+
+    def bfs(root: int) -> Dict[int, int]:
+        par, seen, frontier = {}, {root}, [root]
+        while frontier:
+            nxt = []
+            for a in frontier:
+                for b in sorted(out_links.get(a, ())):
+                    if b not in seen:
+                        seen.add(b)
+                        par[b] = a
+                        nxt.append(b)
+            frontier = nxt
+        return par
+    root = next((i for i, r in enumerate(chosen) if r["depth"] == 0), None)
+    if root is None and chosen:
+        root = max(range(min(len(chosen), 25)), key=lambda i: (len(bfs(i)), -i))
+    parent: Dict[int, int] = bfs(root) if root is not None else {}
+    out = [{"id": i, "url": r["url"], "path": r["path"], "status": r["http_status"], "template": r["template"],
+            "depth": r["depth"], "authority": r["authority"], "inlinks": r["inlinks"], "problems": r["problems"],
+            "topic": r["topic"], "parent": parent.get(i)} for i, r in enumerate(chosen)]
+    return {"run_id": rid, "root": root, "nodes": out, "edges": edges[:4000], "total_pages": len(rows), "total_edges": len(edges)}
 
 
 @app.get("/api/v2/sites/{site_id}/sitemap.xml")

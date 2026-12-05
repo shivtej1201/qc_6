@@ -426,6 +426,12 @@ _r("SEMANTIC_SIMILAR", "template", "low", "content",
    "competes with it.",
    "Merge the two, make each page answer a different question, or point the weaker one's canonical at the stronger.",
    "The next check finds no closely similar pages.")
+_r("LOW_RELEVANCE", "template", "low", "content",
+   "{n_pages} {template} are off-topic for the rest of the site",
+   "Their main text is far from what the rest of the site is about ({value}): misplaced, thin or spam content dilutes "
+   "what search engines think the site covers.",
+   "Check each page: remove or move what doesn't belong, or write it for the site's topic.",
+   "The next check finds no off-topic pages.")
 _r("CUSTOM_JS_FLAG", "subject", "medium", "content",
    "Custom JavaScript '{subject}': {n_pages} pages",
    "Your own snippet '{subject}' flagged these pages in a real browser: {value}.",

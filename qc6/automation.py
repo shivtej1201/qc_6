@@ -41,9 +41,9 @@ async def member(pool, email: Optional[str] = None) -> Dict[str, Any]:
     return dict(m)
 
 
-def _can_edit(me: Dict[str, Any]) -> None:
+def _can_edit(me: Dict[str, Any], doing: str = "starting a check") -> None:
     if me.get("_read_only") or me.get("role") == "viewer":
-        raise AutomationError(f"{me['email']} can only view; starting a check needs an editor or owner.")
+        raise AutomationError(f"{me['email']} can only view; {doing} needs an editor or owner.")
 
 
 async def _site(pool, me: Dict[str, Any], site: Any) -> Dict[str, Any]:
@@ -119,6 +119,45 @@ async def problems(pool, me: Dict[str, Any], site: Any, severity: Optional[str] 
     total = await pool.fetchval(f"SELECT count(*) FROM fixes WHERE site_id = $1 AND status IN {OPEN} AND ($2::text IS NULL OR severity = $2)",
                                 s["id"], severity)
     return {"site": s["primary_host"], "total": total, "problems": [dict(r) for r in rows]}
+
+
+PROBLEM_STATES = ("open", "in_progress", "fixed_pending_check", "wont_fix")
+
+
+async def update_problem(pool, me: Dict[str, Any], problem: int, *, status: Optional[str] = None,
+                         owner: Optional[str] = None, comment: Optional[str] = None,
+                         ticket_url: Optional[str] = None) -> Dict[str, Any]:
+    """Move a problem along (open, in progress, fixed - waiting for a check, won't fix), assign it, comment on it or
+    link a ticket. The same rules as the Fixes screen: only a check can mark a problem verified, and nothing is deleted.
+    owner is a member's e-mail, or "" / "nobody" to unassign."""
+    from qc6 import services
+    _can_edit(me, "changing a problem")
+    row = await pool.fetchrow("SELECT f.id FROM fixes f JOIN sites s ON s.id = f.site_id WHERE f.id = $1 AND s.workspace_id = $2",
+                              int(problem), me["workspace_id"])
+    if row is None:
+        raise AutomationError(f"No problem {problem} in this workspace. See them with list_problems.")
+    if status is not None and status not in PROBLEM_STATES:
+        raise AutomationError("Status is open, in_progress, fixed_pending_check or wont_fix. Only a check can mark a problem verified.")
+    if ticket_url and not str(ticket_url).lower().startswith(("https://", "http://")):
+        raise AutomationError("The ticket link starts with https://.")
+    owner_id, unassign = None, False
+    if owner is not None:
+        if owner.strip().lower() in ("", "nobody", "none"):
+            unassign = True
+        else:
+            owner_id = await pool.fetchval("SELECT id FROM members WHERE workspace_id = $1 AND lower(email) = lower($2)",
+                                           me["workspace_id"], owner.strip())
+            if owner_id is None:
+                raise AutomationError(f"No member with e-mail {owner} in this workspace.")
+    if status is None and owner is None and not comment and not ticket_url:
+        raise AutomationError("Say what to change: status, owner, comment or ticket_url.")
+    try:
+        f = await services.update_fix(pool, int(problem), me["id"], status=status, owner_id=owner_id, unassign=unassign,
+                                      comment=(comment or None), ticket_url=(ticket_url or None))
+    except services.NotAllowed as e:
+        raise AutomationError(str(e))
+    who = await pool.fetchval("SELECT email FROM members WHERE id = $1", f["owner_id"]) if f.get("owner_id") else None
+    return {"problem": f["id"], "title": f["title"], "status": f["status"], "owner": who, "ticket_url": f.get("ticket_url")}
 
 
 async def page(pool, me: Dict[str, Any], url: str, site: Any = None) -> Dict[str, Any]:

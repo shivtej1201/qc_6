@@ -320,6 +320,10 @@ def test_compare_two_checks(app_url, migrated):
                         old["id"], new)
         await c.execute("""INSERT INTO findings (run_id, fix_id, page_url, subject, evidence, source)
                            SELECT $2, fix_id, page_url, subject, evidence, source FROM findings WHERE run_id = $1""", old["id"], new)
+        import shutil
+        from qc6 import facts as facts_mod                  # the copy keeps the link facts too, like a real check
+        if os.path.isdir(facts_mod.facts_dir(old["id"])):
+            shutil.copytree(facts_mod.facts_dir(old["id"]), facts_mod.facts_dir(new), dirs_exist_ok=True)
         urls = [r["url"] for r in await c.fetch("SELECT url FROM pages WHERE run_id = $1 ORDER BY url LIMIT 3", new)]
         await c.execute("UPDATE pages SET title = 'A new title for this page' WHERE run_id = $1 AND url = $2", new, urls[0])
         await c.execute("UPDATE pages SET http_status = 404 WHERE run_id = $1 AND url = $2", new, urls[1])
@@ -766,6 +770,19 @@ def test_structure_and_javascript_screens(app_url, tmp_path):
             await page.wait_for_selector("#st-folders")
             assert await page.locator(".st-tree .st-row").count() >= 3
             await page.wait_for_selector("#st-depth")
+            # the crawl diagrams: links (force layout) and the crawl tree, dots open their page
+            await page.wait_for_selector("#st-diagram")
+            dots = page.locator(".cd-svg a.cd-node")
+            assert await dots.count() >= 5 and await page.locator(".cd-lines line").count() > 0
+            await dots.first.hover()
+            assert " · " in await page.locator(".cd-tip").inner_text()
+            await page.get_by_role("button", name="Crawl tree").click()
+            await page.wait_for_selector(".cd-ring")
+            assert await page.get_by_role("button", name="Crawl tree").get_attribute("aria-pressed") == "true"
+            if shots:
+                await page.locator("section[aria-labelledby=st-diagram]").screenshot(path=os.path.join(shots, "crawl-tree.png"))
+            await page.get_by_role("button", name="Links", exact=True).click()
+            assert await page.locator(".cd-ring").count() == 0
             assert await _axe(page) == []
             for w in (320, 1024):
                 await page.set_viewport_size({"width": w, "height": 900})
@@ -809,6 +826,12 @@ def test_structure_and_javascript_screens(app_url, tmp_path):
             await page.get_by_role("button", name="Remove snippet Broken").click()
             await page.get_by_role("button", name="Save").click()
             await page.wait_for_selector("text=The next full check runs these")
+            # every page: the page limit shows, and the act-first example is there
+            await page.get_by_label("Run on").select_option("all")
+            await page.get_by_label("At most this many pages").fill("500")
+            assert await page.locator("fieldset.cs-rule select[aria-label=Answer]").first.input_value() == "action"
+            await page.get_by_role("button", name="Save").click()
+            await page.wait_for_selector("text=The next check opens every page in a browser")
             assert await _axe(page) == []
             for w in (320, 1024):
                 await page.set_viewport_size({"width": w, "height": 900})
@@ -816,8 +839,9 @@ def test_structure_and_javascript_screens(app_url, tmp_path):
                 bad = await page.evaluate(AUDIT_JS, w < 600)
                 assert bad == [], f"javascript at {w}: {bad}"
             await page.set_viewport_size({"width": 1280, "height": 900})
-            for n in ("Data layer events", "Images without alt", "No H1 after JavaScript"):
+            for n in ("Load more", "Data layer events", "Images without alt", "No H1 after JavaScript"):
                 await page.get_by_role("button", name=f"Remove snippet {n}").click()
+            await page.get_by_label("Run on").select_option("visits")
             await page.get_by_role("button", name="Save").click()
             await page.wait_for_selector("text=Saved. No snippets.")
             assert errors == []

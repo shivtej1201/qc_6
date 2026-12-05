@@ -56,6 +56,72 @@ def test_page_terms_and_topics():
     assert S.analyse(terms)["page_topic"] == pt                              # deterministic
 
 
+def test_low_relevance_and_vectors():
+    terms = {}
+    for topic in ("loan", "trip"):
+        for i in range(20):
+            terms[f"https://x.test/{topic}/{i}"] = S.page_terms(words_for(topic, i, f"u{topic}{i}"))
+    odd = "https://x.test/odd"
+    terms[odd] = S.page_terms(words_for("pan", 0, "volcano lava magma eruption crater geology"))
+    res = S.analyse(terms)
+    assert odd in res["low_relevance"] and len(res["low_relevance"]) <= 3
+    assert S.analyse(dict(list(terms.items())[:10]))["low_relevance"] == {}         # too few pages to say
+    # vectors from an embedding service replace the word vectors
+    import numpy as np
+    urls = list(terms)
+    rng = np.random.default_rng(1)
+    centre = {"loan": rng.normal(size=16), "trip": rng.normal(size=16)}
+    vec = {}
+    for u in urls:
+        base = centre["loan"] if "/loan/" in u else centre["trip"] if "/trip/" in u else rng.normal(size=16) * 3
+        v = base + rng.normal(size=16) * 0.05
+        vec[u] = v / np.linalg.norm(v)
+    rv = S.analyse(terms, vectors=vec, similar_at=0.97)
+    pt = rv["page_topic"]
+    assert len({pt[f"https://x.test/loan/{i}"] for i in range(20)}) == 1 != len({pt[u] for u in urls if "/odd" not in u})
+    assert rv["similar"] and all(s >= 0.97 for _, s in rv["similar"].values())
+
+
+def test_embedding_services(monkeypatch):
+    import httpx
+    import numpy as np
+    from qc6 import ai
+    seen = []
+
+    def handler(req: httpx.Request):
+        body = json.loads(req.content)
+        seen.append((str(req.url), dict(req.headers), body))
+        if req.url.path == "/api/embed":
+            return httpx.Response(200, json={"embeddings": [[1.0, 0.0], [0.0, 2.0]]})
+        if req.url.path.endswith("/embeddings"):
+            return httpx.Response(200, json={"data": [{"index": 1, "embedding": [0, 3]}, {"index": 0, "embedding": [4, 0]}]})
+        if "batchEmbedContents" in req.url.path:
+            return httpx.Response(200, json={"embeddings": [{"values": [5, 0]}, {"values": [0, 6]}]})
+        return httpx.Response(500)
+    ai.set_transport(httpx.MockTransport(handler))
+    try:
+        for k in ("QC6_EMBED_MODEL", "QC6_EMBED_PROVIDER"):
+            monkeypatch.delenv(k, raising=False)
+        assert S.embed_config() is None
+        monkeypatch.setenv("QC6_EMBED_MODEL", "an-embedding-model")
+        for prov, key_env in (("ollama", None), ("openai", "QC6_OPENAI_API_KEY"), ("gemini", "QC6_GEMINI_API_KEY")):
+            monkeypatch.setenv("QC6_EMBED_PROVIDER", prov)
+            if key_env:
+                monkeypatch.setenv(key_env, "test-key")
+            X = asyncio.run(S.embed(["first page", "second page"]))
+            assert X.shape == (2, 2) and np.allclose(X, [[1, 0], [0, 1]]), prov
+            url, headers, body = seen[-1]
+            if prov == "openai":
+                assert headers["authorization"] == "Bearer test-key" and body["input"] == ["first page", "second page"]
+            if prov == "gemini":
+                assert headers["x-goog-api-key"] == "test-key" and len(body["requests"]) == 2
+        ai.set_transport(httpx.MockTransport(lambda r: httpx.Response(503)))
+        with pytest.raises(Exception):
+            asyncio.run(S.embed(["x"]))
+    finally:
+        ai.set_transport(None)
+
+
 def test_snippet_validation():
     for bad, word in (([{"name": "", "code": "return 1"}], "name and some"), ([{"name": "a", "code": "1 + 1"}], "must return"),
                       ([{"name": "a", "code": "return 1", "mode": "x"}], "flags a problem"),
@@ -66,6 +132,8 @@ def test_snippet_validation():
             J.validate(bad)
         assert word in str(e.value), (bad, e.value)
     assert J.validate([{"name": " Price  count ", "code": " return 1 ", "junk": 1}]) == [{"name": "Price count", "code": "return 1", "mode": "value"}]
+    acts = J.validate([{"name": "v", "code": "return 1"}, {"name": "click", "code": "document.body.click()", "mode": "action"}])
+    assert [a["mode"] for a in acts] == ["value", "action"]
     assert [J.flagged(v) for v in (True, 0, 3, "", " no ", "yes", [], [1], {}, None)] == \
         [True, False, True, False, False, True, False, True, False, False]
 
@@ -211,6 +279,77 @@ def test_crawl_structure_topics_js_and_crawl_file(env, tmp_path):
         r = c.post("/api/v2/crawl-files", files={"file": ("x.qccrawl", content, "application/zip")}, headers=H)
         assert r.status_code == 400 and word in r.json()["detail"], (word, r.text)
     assert c.get(f"/api/v2/sites/{sid}/runs/999999/crawl-file").status_code == 404
+
+    # the crawl diagrams: the home page first, the strongest pages, links between them, parents one click closer
+    g = c.get(f"/api/v2/sites/{sid}/crawl-graph", params={"run": rid, "nodes": 40}).json()
+    assert g["run_id"] == rid and len(g["nodes"]) == 40 and g["total_pages"] >= 90 and g["edges"]
+    root = g["root"]                                    # the home page, or (none in this sitemap) the page reaching the most
+    assert root is not None and g["nodes"][root]["parent"] is None
+    auth = [x["authority"] or 0 for x in g["nodes"]]
+    assert auth[0] == max(auth)                         # strongest first
+    n = len(g["nodes"])
+    assert all(0 <= a < n and 0 <= b < n and a != b for a, b in g["edges"])
+    for x in g["nodes"]:
+        if x["parent"] is not None:
+            assert [x["parent"], x["id"]] in g["edges"]
+            seen, p = set(), x["id"]                     # every chain leads back to the root, without loops
+            while g["nodes"][p]["parent"] is not None:
+                assert p not in seen
+                seen.add(p)
+                p = g["nodes"][p]["parent"]
+            assert p == root
+    assert sum(1 for x in g["nodes"] if x["parent"] is not None) > 10
+    assert c.get(f"/api/v2/sites/{sid}/crawl-graph", params={"nodes": 5}).status_code == 422
+    env_state["sid"], env_state["list"] = sid, j["id"]
+
+
+env_state = {}
+
+
+def test_javascript_on_every_page(env):
+    """custom_js_scope = all: every HTML page (up to js_max_pages) opens in a browser after the crawl; actions run first."""
+    import asyncpg
+    from qc6.db.pool import _init
+    from qc6.workers.runner import execute_run
+    c, site, dsn = env
+    sid = env_state["sid"]
+    snip = [{"name": "No H1", "code": "return !document.querySelector('h1')", "mode": "flag"},
+            {"name": "Marker", "code": "return document.body.dataset.qc || null"},
+            {"name": "Mark", "code": "document.body.dataset.qc = 'acted'", "mode": "action"}]
+    bad = c.patch(f"/api/v2/sites/{sid}", json={"custom_js_scope": "sometimes"}, headers=H)
+    assert bad.status_code == 400
+    r = c.patch(f"/api/v2/sites/{sid}", json={"custom_js": snip, "custom_js_scope": "all", "js_max_pages": 12}, headers=H)
+    assert r.status_code == 200, r.text
+    assert [x["name"] for x in r.json()["settings"]["custom_js"]][0] == "No H1"
+    j = c.post("/api/v2/lists", json={"source": "sitemap", "url": site.base + "/sitemap.xml"}, headers=H).json()
+    for _ in range(100):
+        j = c.get(f"/api/v2/lists/{j['id']}").json()
+        if j["status"] != "extracting":
+            break
+        time.sleep(0.1)
+    rid = c.post(f"/api/v2/lists/{j['id']}/start", json={}, headers=H).json()["run_id"]
+
+    async def go():
+        pool = await asyncpg.create_pool(dsn, min_size=1, max_size=4, init=_init)
+        await execute_run(pool, rid)
+        rows = await pool.fetch("SELECT url, facts->'custom_js' AS js FROM pages WHERE run_id = $1 AND facts ? 'custom_js'", rid)
+        run = await pool.fetchrow("SELECT status, summary FROM runs WHERE id = $1", rid)
+        fixes = await pool.fetch("SELECT status, pages_affected FROM fixes WHERE site_id = $1 AND rule = 'CUSTOM_JS_FLAG'", sid)
+        await pool.close()
+        return rows, run, fixes
+    rows, run, fixes = asyncio.run(go())
+    assert run["status"] == "completed", run
+    assert len(rows) == 12
+    for r in rows:
+        js = r["js"]
+        assert js["Mark"] == {"done": True} and js["Marker"] == {"value": "acted"}, js      # the action ran first
+        has_h1 = "/product/" not in r["url"]
+        assert js["No H1"]["flag"] is (not has_h1), (r["url"], js)
+    flagged = sum(1 for r in rows if r["js"]["No H1"]["flag"])
+    assert flagged and fixes and sum(f["pages_affected"] for f in fixes if f["status"] == "open") == flagged
+    res = c.get(f"/api/v2/sites/{sid}/custom-js").json()
+    assert res["run_id"] == rid and res["total"] == 12 and res["flagged"]["No H1"] == flagged
+    assert {x["device"] for x in res["rows"]} == {"every page"}
 
 
 def _zip(files):

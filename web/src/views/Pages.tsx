@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { CrawlDiagram } from "./CrawlDiagram";
 import { api, type Compare, type CompareMeasure, type ComparePages, type SegmentRule, type Site, type TreeNode } from "../api";
 import { go } from "../main";
 import { useViewMotion } from "../motion";
@@ -432,6 +433,7 @@ function StructureView({ site }: { site: Site }) {
           <span className="st-legend" aria-hidden="true"><i className="ok" />Fine <i className="redirect" />Redirect <i className="error" />Error</span></div>
         <ul className="st-tree" role="list"><TreeRow node={x.tree} total={x.tree.pages} base={site.base_url.replace(/\/$/, "")} open /></ul>
       </section>
+      <CrawlDiagram site={site} />
       <div className="st-grid">
         <section className="panel" aria-labelledby="st-depth" data-reveal>
           <div className="panel-head"><h2 id="st-depth">Clicks from the home page</h2></div>
@@ -451,7 +453,14 @@ function StructureView({ site }: { site: Site }) {
             <ul className="st-topics" role="list">{x.topics.map((t) => (
               <li key={t.topic}><button type="button" className="linkish" onClick={() => go("pages", { topic: t.topic })}>{t.topic}</button>
                 <span className="num">{count(t.pages)} page{t.pages === 1 ? "" : "s"}</span></li>))}</ul>}
-          <p className="faint">Grouped by the words each page's main text uses most. Pages too alike within a topic are listed under Problems.</p>
+          {x.topics.length > 0 && <p className="faint">{x.semantic_method === "embeddings"
+            ? "Grouped by meaning, using the embedding service set on the QC machine."
+            : x.semantic_method?.startsWith("words (")
+              ? `Grouped by the words each page's main text uses most. The embedding service didn't answer, so words were used.`
+              : "Grouped by the words each page's main text uses most."}
+            {" "}{x.semantic_similar ? `${count(x.semantic_similar)} pages are very alike in meaning` : "Pages very alike in meaning"}
+            {x.low_relevance ? ` and ${count(x.low_relevance)} are far from the site's main subject;` : ", and pages far from the site's main subject, are"}
+            {" "}listed under <button type="button" className="linkish" onClick={() => go("fixes", {})}>Problems</button>.</p>}
         </section>
       </div>
     </>}

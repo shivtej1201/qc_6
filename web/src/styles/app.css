@@ -822,3 +822,22 @@ ul.plain li { overflow-wrap: anywhere; }
   .head .seg { flex-wrap: wrap; max-width: 100%; }
 }
 .mail-grid select, .mail-grid textarea { max-width: 100%; min-width: 0; }
+
+/* Crawl diagrams (Structure tab) */
+.cd-wrap { position: relative; }
+.cd-svg { width: 100%; height: auto; max-height: 70vh; display: block; background: var(--surface-2); border-radius: 10px; touch-action: manipulation; }
+.cd-ring { fill: none; stroke: var(--line); stroke-dasharray: 3 4; }
+.cd-lines line { stroke: var(--ink-3, var(--ink-2)); stroke-opacity: .22; stroke-width: 1; }
+.cd-lines line.hot { stroke: var(--measure, var(--ink)); stroke-opacity: .9; stroke-width: 1.6; }
+.cd-lines line.dim { stroke-opacity: .06; }
+.cd-node { cursor: pointer; outline: none; }
+.cd-node circle { stroke: var(--surface); stroke-width: 1.5; transition: opacity .15s; }
+.cd-node.ok circle:first-child { fill: var(--good); }
+.cd-node.redirect circle:first-child { fill: var(--medium); }
+.cd-node.error circle:first-child { fill: var(--critical); }
+.cd-node .cd-prob { fill: none; stroke: var(--critical); stroke-width: 1.5; stroke-dasharray: 2 2; }
+.cd-node.dim circle { opacity: .25; }
+.cd-node:focus-visible circle:first-child, .cd-node:hover circle:first-child { stroke: var(--ink); stroke-width: 3; }
+.cd-tip { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; min-height: 2.6em; padding: 8px 2px 0; font-size: 13px; }
+.cd-tip b { overflow-wrap: anywhere; }
+.panel-head .seg { flex: none; }

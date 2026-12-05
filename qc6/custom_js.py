@@ -5,7 +5,12 @@ Each snippet is the body of an async function, run in the page: `return document
 
 * mode "value": what it returns is kept per page (shown on the Custom search screen, JavaScript tab, and in its CSV);
 * mode "flag":  a truthy answer (true, a non-empty text or list, a number other than 0) is reported as a problem named
-                after the snippet, on that page.
+                after the snippet, on that page;
+* mode "action": runs first, to change the page before the others read it (click a tab, open a menu, scroll to the
+                end); it needs no return, and only an error is kept.
+
+Where: by default on the pages a full check opens in its real-visitor browser (a sample per page type); with the
+site setting custom_js_scope = "all", on every page of every check (qc6.workers.js_stage).
 
 A snippet gets 5 seconds; an error or timeout is kept as that page's answer, and never stops the check. Snippets run
 with the page's own permissions in the visitor's browser and can't reach QC. Only editors can save them.
@@ -26,6 +31,9 @@ class SnippetError(ValueError):
     pass
 
 
+SCOPES = ("visits", "all")
+
+
 def validate(rules: Any) -> List[Dict[str, str]]:
     if not isinstance(rules, list):
         raise SnippetError("Snippets must be a list.")
@@ -42,9 +50,9 @@ def validate(rules: Any) -> List[Dict[str, str]]:
             raise SnippetError("Each snippet needs a name and some JavaScript.")
         if len(code) > MAX_CODE:
             raise SnippetError(f"{name}: keep a snippet under {MAX_CODE:,} characters.")
-        if mode not in ("value", "flag"):
-            raise SnippetError(f"{name}: a snippet keeps a value or flags a problem.")
-        if "return" not in code:
+        if mode not in ("value", "flag", "action"):
+            raise SnippetError(f"{name}: a snippet keeps a value, flags a problem or acts on the page.")
+        if mode != "action" and "return" not in code:
             raise SnippetError(f"{name}: the snippet must return something, e.g. return document.title")
         out.append({"name": name, "code": code, "mode": mode})
     if len({r["name"].lower() for r in out}) != len(out):
@@ -72,9 +80,13 @@ def flagged(v: Any) -> bool:
 async def run(page, rules: List[Dict[str, str]]) -> Dict[str, Dict[str, Any]]:
     """{name: {"value": ...} | {"error": "..."}} for one open Playwright page."""
     out: Dict[str, Dict[str, Any]] = {}
-    for r in rules or []:
+    ordered = [r for r in rules or [] if r.get("mode") == "action"] + [r for r in rules or [] if r.get("mode") != "action"]
+    for r in ordered:
         try:
             v = await asyncio.wait_for(page.evaluate("async () => {\n" + r["code"] + "\n}"), TIMEOUT_S)
+            if r.get("mode") == "action":
+                out[r["name"]] = {"done": True}
+                continue
             out[r["name"]] = {"value": _norm(v)}
             if r.get("mode") == "flag":
                 out[r["name"]]["flag"] = flagged(v)

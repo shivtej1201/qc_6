@@ -164,6 +164,8 @@ python -m pytest -q
 | `QC6_SECRET_KEY` | any long random text; encrypts staging logins (set with `PATCH /api/v2/sites/{id}`). Keep it: changing it makes saved logins unreadable |
 | `GOOGLE_SERVICE_ACCOUNT_FILE` | Search Console + GA4 for Growth (property entered on the Growth screen). Free; see Growth, Search queries for the steps |
 | `QC6_DB_PASSWORD` | database password on its own, so symbols like `@` need no escaping in `QC6_DATABASE_URL` |
+| `QC6_EMBED_MODEL`, `QC6_EMBED_PROVIDER` | optional embeddings for topics, similar and off-topic pages (`ollama`, `openai` or `gemini`; see Structure) |
+| `QC6_JS_TABS` | browser tabs for custom JavaScript on every page (default 4) |
 
 Every site runs on standard settings (12 requests a second, 6 visitors, up to 300,000 pages), so there is nothing to set up. To change them, use `PATCH /api/v2/sites/{id}`: speed preset (Careful 8 / Standard 12 / Fast 14 /
 Large site 16→18 requests a second, from V5), speed limit, most pages per check, page timeout, retries, visitors, cookie answer, sitemap,
@@ -528,15 +530,34 @@ page (image sitemap). Over 50,000 addresses it downloads a ZIP of sitemap files 
 * **All pages › Structure** draws the site from the latest check: a folder tree three levels deep (each folder's pages,
   the share that answered fine / redirected / failed, and how many have open problems; **Pages** lists a folder's pages,
   **Open** shows one page), pages per number of clicks from the home page, and the **topics** in the text.
+* **Crawl diagrams** (same tab): the 150 strongest pages of the check (the home page first) as a **Links** map (a
+  force-directed layout, where pages that link to each other pull together) and as a **Crawl tree** (the home page in
+  the middle, each page under a page that links to it, one ring per click). Dot size is link strength, colour is the
+  answer (fine, redirect, error), a dotted ring marks open problems, and every dot opens its page. The data is
+  `GET /api/v2/sites/{id}/crawl-graph?nodes=150` (10 to 400).
 * **Topics and similar pages.** While reading each page, QC keeps the 24 words its main text uses most. After the crawl
   those become TF-IDF vectors, grouped with k-means into up to 30 topics named by their strongest words (free and local:
   no AI service). Each page's topic is a filter and a column in All pages. Pages with at least 50 words whose text
   points the same way as another page in the same topic (cosine 0.92 or more) are reported as *cover the same topic as
   another page*; near-duplicates by text fingerprint stay under their own rule.
+* **Low relevance.** On a site of 30 or more text pages, a page whose text is far from the site's overall subject
+  (similarity to the site's average more than 2.5 standard deviations below the mean) is reported as *Far from the
+  site's main subject*: often an off-topic post, a placeholder or a page of another site's text.
+* **Embeddings (optional).** Set `QC6_EMBED_MODEL` (and `QC6_EMBED_PROVIDER` = `ollama`, the default, `openai` or
+  `gemini`) to group topics and find similar or off-topic pages by meaning instead of by words. QC sends the first 800
+  characters of each page's main text (up to `QC6_EMBED_MAX` pages, default 20,000) to that service; with Ollama it
+  stays on this machine. The OpenAI and Gemini keys are the ones in the AI section, and `QC6_OPENAI_BASE_URL` points at
+  any OpenAI-compatible service. Pages count as similar at `QC6_EMBED_SIMILAR_AT` (default 0.95). If the service
+  fails, the check carries on with words, and Structure says so.
 * **Custom JavaScript** (Custom search › JavaScript): up to 10 snippets that run in the real browser on every page a full
-  check opens, after it has loaded and been scrolled. A snippet is the body of an async function and returns its answer
+  check opens, after it has loaded and been scrolled. With **Run on › Every page of every check**
+  (`custom_js_scope: "all"`), after the crawl every page that answered 2xx with HTML (up to `js_max_pages`, default
+  10,000) is opened in a headless browser instead. This runs at the site's crawl speed and follows robots.txt
+  Crawl-delay; images, media and fonts aren't downloaded; it uses `QC6_JS_TABS` tabs (default 4), so allow about an
+  hour per 10,000 pages. A paused check carries on where it stopped. A snippet is the body of an async function and returns its answer
   (`return document.querySelectorAll('.price').length`). *Keep the value* stores it per page (listed there and as CSV);
-  *Flag as a problem* reports the page when the answer is true or a non-empty list. Each snippet gets 5 seconds; an error
+  *Flag as a problem* reports the page when the answer is true or a non-empty list. *Act on the page first* runs before
+  the others and needs no answer: click a tab, press "Load more", close a banner. Each snippet gets 5 seconds; an error
   is kept as that page's answer and never stops the check.
 * **Save & open crawls.** Download report › *Crawl file (.qccrawl)* saves a check: every page with its facts, every
   problem on every page, and the summary, in one ZIP of JSON lines. **Structure › Open a saved crawl** (or
@@ -755,6 +776,9 @@ With Ollama nothing leaves your machine.
   check: pages, OK / redirect / error pages, health score, problems found by severity), `problems.csv` (open problems) and
   `segments.csv`. In Google Sheets put `=IMPORTDATA("<checks link>")` in A1 and add the sheet to Looker Studio as a data source.
   The link is the key (no sign-in), so it is shown once; QC keeps only its SHA-256. Replace it or turn it off any time.
+* **Looker Studio connector.** `looker/` holds a Looker Studio Community Connector (Apps Script). Deploy it once and
+  paste a feed link into it; Looker Studio then gets the feed as typed fields (dates, numbers, links, sums and
+  averages), with no sheet in between. The steps are in [looker/README.md](looker/README.md).
 * **Command line** (for cron, CI and scripts; on the QC machine, from the project folder):
 
   ```bash
@@ -763,13 +787,17 @@ With Ollama nothing leaves your machine.
 
   `check` takes `--sitemap`, `--url` (repeatable) or `--urls-file` (`-` for stdin), `--browser`, `--speed`, and either `--wait`
   (for the worker) or `--run-here` (runs it in this process, no worker needed). Also `sites`, `status <check> [--wait]`,
-  `problems <site> [--severity high]`, `page <url>` and `export <check> --as-file report|csv|xlsx|workbook --out <folder>`.
+  `problems <site> [--severity high]`, `page <url>`,
+  `problem <id> [--status in_progress|fixed_pending_check|wont_fix|open] [--owner email|nobody] [--comment …] [--ticket https://…]`,
+  `export <check> --as-file report|csv|xlsx|workbook|crawl --out <folder>` and `open <file.qccrawl>`.
   `--json` prints data; the exit code is 0 when done, 1 when the check failed or found problems at the `--fail-on` level, 2 for
   bad input. `--as you@example.com` (or `QC6_AS`) picks who it acts as; viewers can read but not start checks.
 * **MCP server** for Claude Desktop, Claude Code, Cursor and other assistants: a stdio server started with
   `python -m qc6.mcp_server` (working folder: this project; `QC6_DATABASE_URL`, and `QC6_AS` with several workspaces). Its tools:
-  `list_sites`, `start_check`, `check_status`, `list_problems` and `page_info`. Nothing it offers deletes anything, and what it
-  does is in the audit log under that member.
+  `list_sites`, `start_check`, `check_status`, `list_problems`, `page_info`, and `update_problem`: set a problem's status,
+  assign it, comment on it or link a ticket. Only an editor or owner can do that, and only a check can mark a problem
+  verified. Nothing it offers deletes anything. What it does goes in the problem's history and in the audit log under
+  that member.
 
 Both use the database directly, like the worker, so they run only where QC runs; there is no API key to leak.
 
