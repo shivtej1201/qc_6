@@ -434,6 +434,19 @@ async def patch_site(site_id: int, body: SitePatch, me=Depends(current_member)):
     return public_site(await site_for(site_id, me))
 
 
+@app.post("/api/v2/sites/{site_id}/login-test")
+async def test_login(site_id: int, me=Depends(current_member)):
+    """Sign in with the saved login form details, the way a check would, and say whether it worked."""
+    can_edit(me)
+    s = await site_for(site_id, me)
+    from qc6 import form_login
+    try:
+        cookie = await form_login.sign_in(dict(s))
+    except form_login.LoginError as e:
+        raise problem(400, "Signing in didn't work", str(e))
+    return {"ok": True, "cookies": len([x for x in cookie.split("; ") if x])}
+
+
 @app.post("/api/v2/sites/{site_id}/alerts/test")
 async def test_alert(site_id: int, me=Depends(current_member)):
     can_edit(me)
@@ -2302,8 +2315,15 @@ async def upload_logs(site_id: int, request: Request, me=Depends(current_member)
             aid = await conn.fetchval("""INSERT INTO log_analyses (site_id, run_id, file_names, summary, created_by)
                                          VALUES ($1,$2,$3,$4,$5) RETURNING id""",
                                       site_id, rid, [n for _, n in saved], got["summary"], me["id"])
-            await conn.copy_records_to_table("log_urls", columns=["analysis_id", "url", "bot", "hits", "last_at", "statuses", "last_status"],
-                                             records=[(aid, u, b, h, t, st, ls) for u, b, h, t, st, ls in got["rows"]])
+            rows = got["rows"]
+            for i in range(0, len(rows), 5000):
+                part = rows[i:i + 5000]
+                await conn.execute("""INSERT INTO log_urls (analysis_id, url, bot, hits, last_at, statuses, last_status)
+                                      SELECT $1, x.u, x.b, x.h, x.t, x.s::jsonb, x.l
+                                      FROM unnest($2::text[], $3::text[], $4::int[], $5::timestamptz[], $6::text[], $7::int[])
+                                           AS x(u, b, h, t, s, l)""",
+                                   aid, [r[0] for r in part], [r[1] for r in part], [r[2] for r in part], [r[3] for r in part],
+                                   [json.dumps(r[4]) for r in part], [r[5] for r in part])
     await services.log(pool, me["workspace_id"], me["id"], "logs.upload", f"site:{site_id}",
                        {"files": len(saved), "bot_requests": got["summary"]["bot_requests"]})
     return await log_summary(site_id, aid, me)
