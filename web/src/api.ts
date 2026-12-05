@@ -273,6 +273,11 @@ export const api = {
   mail: () => req<MailSettings>("GET", "/api/v2/mail"),
   saveMail: (b: MailForm) => req<MailSettings>("PUT", "/api/v2/mail", b),
   testMail: (b: MailForm) => req<{ ok: boolean; to: string[] }>("POST", "/api/v2/mail/test", b),
+  extractResults: (sid: number, q = "", offset = 0) =>
+    req<ExtractResults>("GET", `/api/v2/sites/${sid}/extract?${new URLSearchParams({ q, offset: String(offset) })}`),
+  extractTest: (sid: number, url: string, rules: ExtractRule[]) =>
+    req<{ url: string; final_url: string; status: number | null; values: Record<string, string[]> }>("POST", `/api/v2/sites/${sid}/extract/test`, { url, rules }),
+  extractCsvUrl: (sid: number, run: number) => `/api/v2/sites/${sid}/extract.csv?run=${run}`,
   schedules: () => req<Schedules>("GET", "/api/v2/schedules"),
   createSchedule: (b: ScheduleForm) => req<{ id: number }>("POST", "/api/v2/schedules", b),
   updateSchedule: (id: number, b: ScheduleForm) => req<{ ok: boolean }>("PATCH", `/api/v2/schedules/${id}`, b),
@@ -300,6 +305,9 @@ export interface ExploreSchema { views: { name: string; columns: string[] }[]; t
   examples: { name: string; sql: string }[]; limits: { timeout_s: number; page_max: number; export_max_rows: number } }
 export interface ExploreResult { columns: string[]; rows: (string | number | null)[][]; total: number | null; has_more: boolean;
   offset: number; limit: number; elapsed_ms: number }
+export interface ExtractRule { name: string; kind: "css" | "xpath" | "regex"; expr: string; value: "text" | "html" | "attr" | "count"; attr?: string }
+export interface ExtractResults { run_id: number | null; names: string[]; total: number; pages?: number; filled: Record<string, number>;
+  rows: { url: string; http_status: number | null; values: Record<string, string[]> }[] }
 export interface ScheduleAlerts { score_drop: number; new_problems: boolean; broken_up: number; failed: boolean }
 export interface Schedule { id: number; label: string; source: "sitemap" | "list"; sitemap_url: string | null; url_count: number; host: string;
   site_id: number; schedule: string; timezone: string; when: string; preset: string | null; email: "every" | "alerts" | "off";

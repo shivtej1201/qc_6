@@ -410,7 +410,7 @@ AUDIT_JS = r"""(phone) => {
   return out;
 }"""
 WIDTHS = (320, 360, 390, 768, 1024, 1440)
-EXTRA = ["fixes?layout=board", "links?d=anchors", "pages?tab=compare", "data", "queue", "email", "schedules", "custom"]
+EXTRA = ["fixes?layout=board", "links?d=anchors", "pages?tab=compare", "data", "queue", "email", "schedules", "custom", "custom?tab=extract"]
 
 
 def test_custom_search_screen(app_url):
@@ -451,6 +451,51 @@ def test_custom_search_screen(app_url):
             await page.get_by_role("button", name="Remove search Out of stock").click()
             await page.get_by_role("button", name="Save").click()
             await page.wait_for_selector("text=No custom searches.")
+            assert errors == []
+            await b.close()
+    asyncio.run(go())
+
+
+def test_extraction_screen(app_url):
+    """Custom extraction: the Extract tab, examples, try a rule on a real page, save; axe clean; fits a phone."""
+    from playwright.async_api import async_playwright
+    shots = os.environ.get("QC6_SHOTS")
+
+    async def go():
+        async with async_playwright() as p:
+            b = await p.chromium.launch()
+            page = await b.new_page(viewport={"width": 1280, "height": 900})
+            errors = []
+            page.on("pageerror", lambda e: errors.append(str(e)))
+            await page.goto(f"{app_url}/#/custom")
+            await page.get_by_role("tab", name="Extract").click()
+            await page.wait_for_selector("section[aria-label='Extracted data']")
+            assert "tab=extract" in page.url
+            await page.get_by_role("button", name="Start from examples").click()
+            assert await page.locator("fieldset.cs-rule").count() == 4
+            await page.locator("fieldset.cs-rule").nth(0).locator("input.mono").fill("h1")
+            await page.get_by_role("button", name="Try", exact=True).click()
+            await page.wait_for_selector("text=Tried on")
+            assert await page.locator(".ex-test").count() == 4
+            await page.locator("fieldset.cs-rule").nth(1).locator("input.mono").fill("//p[@")
+            await page.get_by_role("button", name="Save").click()
+            await page.wait_for_selector("[role=alert]:has-text('XPath')")
+            await page.locator("fieldset.cs-rule").nth(1).locator("input.mono").fill("//meta[@name='author']/@content")
+            await page.get_by_role("button", name="Save").click()
+            await page.wait_for_selector("text=The next check extracts these values")
+            assert await _axe(page) == []
+            for w in (320, 1024):
+                await page.set_viewport_size({"width": w, "height": 900})
+                await page.wait_for_timeout(300)
+                assert await page.evaluate(AUDIT_JS, w < 600) == [], f"extraction at {w}"
+                if shots:
+                    await page.screenshot(path=os.path.join(shots, f"extract-{w}.png"), full_page=True)
+            st = await page.evaluate("fetch('/api/v2/sites').then(r => r.json()).then(j => (j.sites || j)[0].settings.custom_extract)")
+            assert [r["name"] for r in st] == ["Price", "Author", "Breadcrumb", "GTM container"] and st[0]["expr"] == "h1"
+            for n in ("Price", "Author", "Breadcrumb", "GTM container"):
+                await page.get_by_role("button", name=f"Remove extraction {n}").click()
+            await page.get_by_role("button", name="Save").click()
+            await page.wait_for_selector("text=No extraction.")
             assert errors == []
             await b.close()
     asyncio.run(go())

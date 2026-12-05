@@ -495,6 +495,14 @@ Google, with their pixel widths.
 or "doesn't match regex", on the page's visible text or its HTML: an old phone number, a missing analytics tag,
 "out of stock". Matching pages show up in Problems as `Custom search '<name>'` on the next check.
 
+**Custom extraction** (Custom search, Extract tab): up to 20 rules per site that pull values out of every crawled page:
+prices, authors, publish dates, SKUs, breadcrumbs, tag IDs. Each rule uses a **CSS selector** (`.price`,
+`meta[property='og:title']`), an **XPath** (`//meta[@name='author']/@content`, `count(//a)`) or a **regular expression**
+(`GTM-[A-Z0-9]+`; a `(group)` is kept on its own), and reads the element's text, its HTML, one attribute, or how many
+matched. Up to 10 values per rule and page (500 characters each). **Try** runs the rules on one live page before you save.
+After the next check the tab lists the values per page (searchable by URL or value) with a **Download CSV**
+(`GET /api/v2/sites/{id}/extract.csv`). It runs on the HTML the crawl already fetches, so it adds no requests.
+
 ## Compare two checks
 
 **All pages → Compare checks**: pick any two finished checks of the site (the older one is always "before").
