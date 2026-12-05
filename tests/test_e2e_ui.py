@@ -320,6 +320,10 @@ def test_compare_two_checks(app_url, migrated):
                         old["id"], new)
         await c.execute("""INSERT INTO findings (run_id, fix_id, page_url, subject, evidence, source)
                            SELECT $2, fix_id, page_url, subject, evidence, source FROM findings WHERE run_id = $1""", old["id"], new)
+        import shutil
+        from qc6 import facts as facts_mod                  # the copy keeps the link facts too, like a real check
+        if os.path.isdir(facts_mod.facts_dir(old["id"])):
+            shutil.copytree(facts_mod.facts_dir(old["id"]), facts_mod.facts_dir(new), dirs_exist_ok=True)
         urls = [r["url"] for r in await c.fetch("SELECT url FROM pages WHERE run_id = $1 ORDER BY url LIMIT 3", new)]
         await c.execute("UPDATE pages SET title = 'A new title for this page' WHERE run_id = $1 AND url = $2", new, urls[0])
         await c.execute("UPDATE pages SET http_status = 404 WHERE run_id = $1 AND url = $2", new, urls[1])

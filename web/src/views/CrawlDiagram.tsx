@@ -114,6 +114,8 @@ export function CrawlDiagram({ site }: { site: Site }) {
           ? `The ${count(g.nodes.length)} strongest pages of ${count(g.total_pages)} and the links between them. Pages that link to each other pull together.`
           : "The home page in the middle; each page hangs under a page that links to it, one ring per click. Pages these links don't reach sit on the outer ring."}
         {" "}Bigger dots get more link strength; a ring means open problems. Select a dot to open the page.</p>
+      {!g.total_edges && <p className="warn-note">This check has no link data (it was opened from a crawl file, or its link data was
+        cleared to save disk space), so the diagram shows the pages without their links.</p>}
       <div className="cd-wrap">
         <svg className="cd-svg" viewBox={`0 0 ${W} ${H}`} role="group" aria-label={view === "links" ? "Internal links diagram" : "Crawl tree diagram"}>
           {view === "tree" && Array.from({ length: layout.rings }, (_, i) => (
