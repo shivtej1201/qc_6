@@ -57,13 +57,16 @@ class _Book:
 
     def __init__(self) -> None:
         import openpyxl
-        from openpyxl.styles import Font, PatternFill
+        from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
         self.wb = openpyxl.Workbook(write_only=True)
-        self.bold = Font(bold=True)
-        self.title_font = Font(bold=True, size=14)
-        self.fill = PatternFill("solid", fgColor="DDF1EF")
+        self.bold = Font(bold=True, color="14202A")
+        self.title_font = Font(bold=True, size=16, color="FFFFFF")
+        self.title_fill = PatternFill("solid", fgColor="14202A")
+        self.fill = PatternFill("solid", fgColor="E6ECEF")
+        self.head_border = Border(bottom=Side(style="medium", color="14202A"))
+        self.head_align = Alignment(vertical="center", wrap_text=True)
 
-    def _cells(self, ws, values: Sequence[Any], font=None, fill=None):
+    def _cells(self, ws, values: Sequence[Any], font=None, fill=None, head: bool = False):
         from openpyxl.cell import WriteOnlyCell
         out = []
         for v in values:
@@ -72,6 +75,9 @@ class _Book:
                 c.font = font
             if fill is not None:
                 c.fill = fill
+            if head:
+                c.border = self.head_border
+                c.alignment = self.head_align
             out.append(c)
         return out
 
@@ -81,7 +87,8 @@ class _Book:
         for i, w in enumerate(widths or [], start=1):
             ws.column_dimensions[_col(i)].width = w
         ws.freeze_panes = "A2"
-        ws.append(self._cells(ws, header, self.bold, self.fill))
+        ws.row_dimensions[1].height = 30
+        ws.append(self._cells(ws, header, self.bold, self.fill, head=True))
         n = 0
         for r in rows:
             if n >= EXCEL_MAX_ROWS - 2:
@@ -99,11 +106,13 @@ class _Book:
         ws = self.wb.create_sheet(name[:31])
         ws.column_dimensions["A"].width = 62
         ws.column_dimensions["B"].width = 48
-        ws.append(self._cells(ws, [title], self.title_font))
+        ws.sheet_view.showGridLines = False
+        ws.row_dimensions[1].height = 32
+        ws.append(self._cells(ws, [title, ""], self.title_font, self.title_fill))
         for k, v in head:
             ws.append([k, _cell(v)])
         ws.append([])
-        ws.append(self._cells(ws, ["Metric", "Measured Value"], self.bold, self.fill))
+        ws.append(self._cells(ws, ["Metric", "Measured Value"], self.bold, self.fill, head=True))
         for k, v in metrics:
             ws.append(self._cells(ws, [k], self.bold) if v is None else [k, _cell(v)])
 
