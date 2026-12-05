@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import zipfile
 import os
 import io
 import re
@@ -211,6 +212,9 @@ def public_site(s: Dict[str, Any]) -> Dict[str, Any]:
     if st.get("staging"):
         from qc6.site_access import public_staging
         st["staging"] = public_staging(st["staging"])          # never the login itself, not even encrypted
+    if st.get("login"):
+        from qc6.form_login import public as public_login
+        st["login"] = public_login(st["login"])
     if st.get("alerts"):
         al = dict(st["alerts"])
         for ch in ("slack", "teams"):
@@ -299,6 +303,7 @@ class SitePatch(BaseModel):
     ga4_property_id: Optional[str] = Field(default=None, max_length=20)
     scope: Optional[Dict[str, List[str]]] = None
     staging: Optional[Dict[str, Any]] = None
+    login: Optional[Dict[str, Any]] = None
     max_pages: Optional[int] = Field(default=None, ge=1, le=1_000_000)
     read_timeout: Optional[float] = Field(default=None, ge=2, le=120)
     max_retries: Optional[int] = Field(default=None, ge=0, le=5)
@@ -389,6 +394,16 @@ async def patch_site(site_id: int, body: SitePatch, me=Depends(current_member)):
                 st["staging"] = stg
     except AccessError as e:
         raise problem(400, "Check the crawl scope / staging access", str(e))
+    if body.login is not None:
+        from qc6 import form_login
+        try:
+            lg = form_login.clean(body.login, st.get("login"), s)
+        except (form_login.LoginError, AccessError) as e:
+            raise problem(400, "Check the login", str(e))
+        if lg is None:
+            st.pop("login", None)
+        else:
+            st["login"] = lg
     if body.gsc_property is not None:
         g = body.gsc_property.strip()
         if g and not (g.startswith("sc-domain:") or re.match(r"^https?://[^/\s]+/$", g)):
@@ -413,9 +428,23 @@ async def patch_site(site_id: int, body: SitePatch, me=Depends(current_member)):
     pool = await get_pool()
     await pool.execute("UPDATE sites SET settings = $2, name = COALESCE($3, name) WHERE id = $1", site_id, st, body.name)
     await services.log(pool, me["workspace_id"], me["id"], "site.update", f"site:{site_id}",
-                       {k: v for k, v in body.model_dump(exclude_none=True).items() if k not in ("alerts", "tickets", "staging")}
-                       | ({"staging": "changed"} if body.staging is not None else {}))
+                       {k: v for k, v in body.model_dump(exclude_none=True).items() if k not in ("alerts", "tickets", "staging", "login")}
+                       | ({"staging": "changed"} if body.staging is not None else {})
+                       | ({"login": "changed"} if body.login is not None else {}))
     return public_site(await site_for(site_id, me))
+
+
+@app.post("/api/v2/sites/{site_id}/login-test")
+async def test_login(site_id: int, me=Depends(current_member)):
+    """Sign in with the saved login form details, the way a check would, and say whether it worked."""
+    can_edit(me)
+    s = await site_for(site_id, me)
+    from qc6 import form_login
+    try:
+        cookie = await form_login.sign_in(dict(s))
+    except form_login.LoginError as e:
+        raise problem(400, "Signing in didn't work", str(e))
+    return {"ok": True, "cookies": len([x for x in cookie.split("; ") if x])}
 
 
 @app.post("/api/v2/sites/{site_id}/alerts/test")
@@ -2241,11 +2270,211 @@ async def open_crawl_file(request: Request, me=Depends(current_member)):
                 os.unlink(p)
 
 
+# ------------------------------------------------------------------ log file analysis
+LOG_VIEWS = ("all", "not_in_check", "not_crawled", "errors", "redirects")
+
+
+async def _log_analysis(site_id: int, aid: int, pool) -> Dict[str, Any]:
+    row = await pool.fetchrow("SELECT * FROM log_analyses WHERE id = $1 AND site_id = $2", aid, site_id)
+    if row is None:
+        raise problem(404, "No such log analysis")
+    return dict(row)
+
+
+@app.post("/api/v2/sites/{site_id}/logs", status_code=201)
+async def upload_logs(site_id: int, request: Request, me=Depends(current_member)):
+    """Upload server access logs (Apache / Nginx combined, IIS / W3C; plain, .gz or .zip). Counts what search engine
+    bots requested and compares it with the site's latest check. Only the counts are kept, not the log."""
+    from qc6 import log_files
+    can_edit(me)
+    site = await site_for(site_id, me)
+    saved = await _save_uploads(request)
+    form = await request.form()
+    verify = str(form.get("verify") or "").lower() in ("1", "true", "on", "yes")
+    pool = await get_pool()
+    try:
+        try:
+            got = await asyncio.to_thread(log_files.analyse, saved, site, verify)
+        except log_files.LogError as e:
+            raise problem(400, "That log can't be read", str(e))
+        except (zipfile.BadZipFile, OSError, EOFError) as e:
+            raise problem(400, "That log can't be read", f"The file is damaged or not a log ({type(e).__name__}).")
+    finally:
+        for p_, _ in saved:
+            if os.path.exists(p_):
+                os.unlink(p_)
+    if not got["rows"]:
+        raise problem(400, "No search engine bot requests in that log",
+                      f"QC read {got['summary']['lines']:,} lines and found no requests from known bots to {site['primary_host']}.")
+    try:
+        rid = await _inventory_run(site_id, None, pool)
+    except HTTPException:
+        rid = None
+    async with pool.acquire() as conn:
+        async with conn.transaction():
+            aid = await conn.fetchval("""INSERT INTO log_analyses (site_id, run_id, file_names, summary, created_by)
+                                         VALUES ($1,$2,$3,$4,$5) RETURNING id""",
+                                      site_id, rid, [n for _, n in saved], got["summary"], me["id"])
+            rows = got["rows"]
+            for i in range(0, len(rows), 5000):
+                part = rows[i:i + 5000]
+                await conn.execute("""INSERT INTO log_urls (analysis_id, url, bot, hits, last_at, statuses, last_status)
+                                      SELECT $1, x.u, x.b, x.h, x.t, x.s::jsonb, x.l
+                                      FROM unnest($2::text[], $3::text[], $4::int[], $5::timestamptz[], $6::text[], $7::int[])
+                                           AS x(u, b, h, t, s, l)""",
+                                   aid, [r[0] for r in part], [r[1] for r in part], [r[2] for r in part], [r[3] for r in part],
+                                   [json.dumps(r[4]) for r in part], [r[5] for r in part])
+    await services.log(pool, me["workspace_id"], me["id"], "logs.upload", f"site:{site_id}",
+                       {"files": len(saved), "bot_requests": got["summary"]["bot_requests"]})
+    return await log_summary(site_id, aid, me)
+
+
+@app.get("/api/v2/sites/{site_id}/logs")
+async def list_logs(site_id: int, me=Depends(current_member)):
+    await site_for(site_id, me)
+    pool = await get_pool()
+    rows = await pool.fetch("""SELECT id, run_id, file_names, summary, created_at FROM log_analyses WHERE site_id = $1
+                               ORDER BY id DESC LIMIT 50""", site_id)
+    return {"analyses": [dict(r) for r in rows]}
+
+
+def _log_where(view: str) -> str:
+    return {"all": "TRUE",
+            "not_in_check": "p.url IS NULL",
+            "errors": "l.last_status >= 400",
+            "redirects": "l.last_status BETWEEN 300 AND 399"}.get(view, "TRUE")
+
+
+@app.get("/api/v2/sites/{site_id}/logs/{aid}")
+async def log_summary(site_id: int, aid: int, me=Depends(current_member)):
+    """An analysis: bots, statuses, requests per day, and how the log compares with the check."""
+    await site_for(site_id, me)
+    pool = await get_pool()
+    a = await _log_analysis(site_id, aid, pool)
+    rid = a["run_id"]
+    cmp = {"run_id": rid}
+    if rid:
+        from qc6.log_files import SEARCH_BOTS
+        bots = list(SEARCH_BOTS)
+        cmp.update(dict(await pool.fetchrow("""
+            WITH lu AS (SELECT url, sum(hits) AS hits FROM log_urls WHERE analysis_id = $1 GROUP BY url),
+                 g AS (SELECT DISTINCT url FROM log_urls WHERE analysis_id = $1 AND bot = ANY($3::text[])),
+                 pg AS (SELECT url, coalesce(final_url, url) AS f FROM pages WHERE run_id = $2)
+            SELECT (SELECT count(*) FROM lu WHERE NOT EXISTS (SELECT 1 FROM pg WHERE pg.url = lu.url OR pg.f = lu.url)) AS not_in_check,
+                   (SELECT count(*) FROM pages p WHERE p.run_id = $2 AND p.http_status BETWEEN 200 AND 299
+                      AND NOT EXISTS (SELECT 1 FROM g WHERE g.url = p.url OR g.url = p.final_url)) AS not_crawled,
+                   (SELECT count(*) FROM pages p WHERE p.run_id = $2 AND p.http_status BETWEEN 200 AND 299) AS check_pages""",
+            aid, rid, bots)))
+    cmp["errors"] = await pool.fetchval("SELECT count(DISTINCT url) FROM log_urls WHERE analysis_id = $1 AND last_status >= 400", aid)
+    cmp["redirects"] = await pool.fetchval("SELECT count(DISTINCT url) FROM log_urls WHERE analysis_id = $1 AND last_status BETWEEN 300 AND 399", aid)
+    return {**{k: a[k] for k in ("id", "run_id", "file_names", "summary", "created_at")}, "compare": cmp}
+
+
+async def _log_rows(site_id: int, aid: int, view: str, bot: Optional[str], limit: int, offset: int, pool):
+    a = await _log_analysis(site_id, aid, pool)
+    rid = a["run_id"] or 0
+    if view == "not_crawled":
+        from qc6.log_files import SEARCH_BOTS
+        rows = await pool.fetch("""SELECT p.url, p.http_status AS check_status, NULL::text AS bot, 0 AS hits, NULL::timestamptz AS last_at,
+                                          NULL::int AS last_status
+                                   FROM pages p WHERE p.run_id = $1 AND p.http_status BETWEEN 200 AND 299
+                                     AND NOT EXISTS (SELECT 1 FROM log_urls l WHERE l.analysis_id = $2 AND l.bot = ANY($3::text[])
+                                                     AND (l.url = p.url OR l.url = p.final_url))
+                                   ORDER BY p.url LIMIT $4 OFFSET $5""", rid, aid, list(SEARCH_BOTS), limit, offset)
+        total = await pool.fetchval("""SELECT count(*) FROM pages p WHERE p.run_id = $1 AND p.http_status BETWEEN 200 AND 299
+                                         AND NOT EXISTS (SELECT 1 FROM log_urls l WHERE l.analysis_id = $2 AND l.bot = ANY($3::text[])
+                                                         AND (l.url = p.url OR l.url = p.final_url))""", rid, aid, list(SEARCH_BOTS))
+        return total, [dict(r) for r in rows]
+    where = _log_where(view)
+    q = f"""FROM log_urls l LEFT JOIN LATERAL (SELECT url, http_status FROM pages WHERE run_id = $2 AND (url = l.url OR final_url = l.url)
+                                              LIMIT 1) p ON TRUE
+            WHERE l.analysis_id = $1 AND ($3::text IS NULL OR l.bot = $3) AND {where}"""
+    rows = await pool.fetch(f"""SELECT l.url, l.bot, l.hits, l.last_at, l.last_status, l.statuses, p.http_status AS check_status {q}
+                                ORDER BY l.hits DESC, l.url LIMIT $4 OFFSET $5""", aid, rid, bot, limit, offset)
+    total = await pool.fetchval(f"SELECT count(*) {q}", aid, rid, bot)
+    return total, [dict(r) for r in rows]
+
+
+@app.get("/api/v2/sites/{site_id}/logs/{aid}/urls")
+async def log_urls(site_id: int, aid: int, view: str = "all", bot: Optional[str] = None,
+                   limit: int = Query(100, ge=1, le=500), offset: int = Query(0, ge=0), me=Depends(current_member)):
+    if view not in LOG_VIEWS:
+        raise problem(400, "Unknown view", ", ".join(LOG_VIEWS))
+    await site_for(site_id, me)
+    pool = await get_pool()
+    total, rows = await _log_rows(site_id, aid, view, bot or None, limit, offset, pool)
+    return {"total": total, "rows": rows}
+
+
+@app.get("/api/v2/sites/{site_id}/logs/{aid}/urls.csv")
+async def log_urls_csv(site_id: int, aid: int, view: str = "all", bot: Optional[str] = None, me=Depends(current_member)):
+    if view not in LOG_VIEWS:
+        raise problem(400, "Unknown view", ", ".join(LOG_VIEWS))
+    await site_for(site_id, me)
+    pool = await get_pool()
+    _, rows = await _log_rows(site_id, aid, view, bot or None, 1_000_000, 0, pool)
+    import csv
+    import io
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(["URL", "Bot", "Requests", "Last request", "Last status", "Status in the check"])
+    for r in rows:
+        w.writerow([r["url"], r["bot"] or "", r["hits"], r["last_at"].isoformat() if r["last_at"] else "", r["last_status"] or "",
+                    r["check_status"] or ""])
+    return Response("\ufeff" + buf.getvalue(), media_type="text/csv; charset=utf-8",
+                    headers={"Content-Disposition": f'attachment; filename="log-{aid}-{view}.csv"'})
+
+
+@app.delete("/api/v2/sites/{site_id}/logs/{aid}")
+async def delete_log(site_id: int, aid: int, me=Depends(current_member)):
+    can_edit(me)
+    await site_for(site_id, me)
+    pool = await get_pool()
+    await _log_analysis(site_id, aid, pool)
+    await pool.execute("DELETE FROM log_analyses WHERE id = $1", aid)
+    await services.log(pool, me["workspace_id"], me["id"], "logs.delete", f"log:{aid}", {})
+    return {"deleted": aid}
+
+
 @app.get("/api/v2/connections")
 async def connections(me=Depends(current_member)):
     """Which optional services this QC machine is set up for (switched on by the person running it, in its settings)."""
+    from qc6 import backlinks
     from qc6.workers import extras
-    return {"checks": extras.configured()}
+    return {"checks": extras.configured(), "backlinks": backlinks.configured(), "backlinks_provider": backlinks.provider()}
+
+
+class BacklinksIn(BaseModel):
+    pages: int = Field(default=100, ge=1, le=5000)
+
+
+@app.post("/api/v2/sites/{site_id}/backlinks")
+async def get_backlinks(site_id: int, body: BacklinksIn, me=Depends(current_member)):
+    """Ask the configured backlink service (Moz, Majestic or Ahrefs) about the strongest pages of the latest check and
+    keep the numbers on those pages (All pages shows them, sortable)."""
+    from qc6 import backlinks
+    can_edit(me)
+    await site_for(site_id, me)
+    pool = await get_pool()
+    rid = await _inventory_run(site_id, None, pool)
+    urls = [r["url"] for r in await pool.fetch("""SELECT url FROM pages WHERE run_id = $1 AND http_status BETWEEN 200 AND 299
+                                                   ORDER BY (facts->>'depth')::int = 0 DESC NULLS LAST,
+                                                            (facts->>'authority')::float DESC NULLS LAST, url LIMIT $2""",
+                                               rid, body.pages)]
+    if not urls:
+        raise problem(404, "No pages to ask about", "The latest check has no page that answered 200.")
+    try:
+        got = await backlinks.fetch(urls)
+    except backlinks.BacklinkError as e:
+        raise problem(400, "The backlink service didn't answer", str(e))
+    except httpx.HTTPError as e:
+        raise problem(502, "The backlink service can't be reached", type(e).__name__)
+    await pool.execute("""UPDATE pages p SET facts = p.facts || jsonb_build_object('backlinks', x.v::jsonb)
+                          FROM unnest($2::text[], $3::text[]) AS x(url, v) WHERE p.run_id = $1 AND p.url = x.url""",
+                       rid, list(got), [json.dumps(v) for v in got.values()])
+    await services.log(pool, me["workspace_id"], me["id"], "backlinks.fetch", f"site:{site_id}",
+                       {"pages": len(got), "provider": backlinks.provider()})
+    return {"run_id": rid, "pages": len(got), "provider": backlinks.provider()}
 
 
 @app.get("/api/v2/sites/{site_id}/feed")

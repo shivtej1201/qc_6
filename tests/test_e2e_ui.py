@@ -414,7 +414,7 @@ AUDIT_JS = r"""(phone) => {
   return out;
 }"""
 WIDTHS = (320, 360, 390, 768, 1024, 1440)
-EXTRA = ["fixes?layout=board", "links?d=anchors", "pages?tab=compare", "data", "queue", "email", "schedules", "custom", "custom?tab=extract", "pages?tab=segments", "connections", "pages?tab=structure", "custom?tab=js"]
+EXTRA = ["logs", "fixes?layout=board", "links?d=anchors", "pages?tab=compare", "data", "queue", "email", "schedules", "custom", "custom?tab=extract", "pages?tab=segments", "connections", "pages?tab=structure", "custom?tab=js"]
 
 
 def test_custom_search_screen(app_url):
@@ -844,6 +844,73 @@ def test_structure_and_javascript_screens(app_url, tmp_path):
             await page.get_by_label("Run on").select_option("visits")
             await page.get_by_role("button", name="Save").click()
             await page.wait_for_selector("text=Saved. No snippets.")
+            assert errors == []
+            await b.close()
+    asyncio.run(go())
+
+
+def test_log_files_and_login_screens(app_url, tmp_path):
+    """Log files: upload an access log, read the summary, switch views; Connections: the login-form panel refuses an
+    address on another site in plain words, and the backlink services are listed."""
+    from playwright.async_api import async_playwright
+    shots = os.environ.get("QC6_SHOTS")
+    os.environ.setdefault("QC6_SECRET_KEY", "e2e-secret-key-for-sealing-logins")
+
+    async def go():
+        async with async_playwright() as p:
+            b = await p.chromium.launch()
+            page = await b.new_page(viewport={"width": 1280, "height": 900})
+            errors = []
+            page.on("pageerror", lambda e: errors.append(str(e)))
+            await page.goto(f"{app_url}/#/logs")
+            await page.wait_for_selector("h1:has-text('Log files')")
+            site = await page.evaluate("fetch('/api/v2/sites').then(r => r.json()).then(j => (j.sites || j)[0])")
+            log = tmp_path / "access.log"
+            ua = "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)"
+            log.write_text("".join(f'66.249.66.1 - - [0{d}/Dec/2026:10:00:01 +0000] "GET {u} HTTP/1.1" {s} 5 "-" "{ua}"\n'
+                                   for d, u, s in ((1, "/product/1", 200), (2, "/old", 404), (3, "/product/2", 200), (3, "/moved", 301))))
+            await page.locator("input[type=file]").set_input_files(str(log))
+            await page.get_by_role("checkbox").uncheck()
+            await page.get_by_role("button", name="Read the logs").click()
+            await page.wait_for_selector("text=bot requests")
+            await page.wait_for_selector("table[aria-label], [aria-label='Addresses from the logs']")
+            assert "Googlebot desktop" in await page.locator("[aria-label='Requests per bot']").inner_text()
+            st_text = await page.locator("[aria-label='Status codes bots got']").inner_text()
+            assert "404" in st_text and "301" in st_text and "NaN" not in st_text
+            await page.get_by_role("tab", name="Errors (4xx/5xx)").click()
+            await page.wait_for_selector(f"td:has-text('{site['base_url'].rstrip('/')}/old')")
+            rows = page.locator("[aria-label='Addresses from the logs'] tbody tr")
+            for _ in range(50):                                   # the list reloads after the tab switch
+                if await rows.count() == 1:
+                    break
+                await page.wait_for_timeout(100)
+            assert await rows.count() == 1
+            assert await _axe(page) == []
+            for w in (320, 1024):
+                await page.set_viewport_size({"width": w, "height": 900})
+                await page.wait_for_timeout(300)
+                assert await page.evaluate(AUDIT_JS, w < 600) == [], f"log files at {w}"
+                if shots:
+                    await page.screenshot(path=os.path.join(shots, f"logs-{w}.png"), full_page=True)
+            await page.set_viewport_size({"width": 1280, "height": 900})
+            await page.goto(f"{app_url}/#/connections")
+            await page.wait_for_selector("h2:has-text('Pages behind a login form')")
+            await page.wait_for_selector("text=Majestic (Trust Flow)")
+            form = page.get_by_role("form", name="Login form")
+            await form.locator("input[type=url]").fill("https://elsewhere.example/login")
+            await form.get_by_label("User name or email").fill("qa@example.com")
+            await form.get_by_label("Password").fill("pw")
+            await form.get_by_role("button", name="Save").click()
+            await page.wait_for_selector("[role=alert]:has-text('must be an address on')")
+            await form.locator("input[type=url]").fill(site["base_url"].rstrip("/") + "/login")
+            await form.get_by_role("button", name="Save").click()
+            await page.wait_for_selector("text=Saved. Checks sign in first.")
+            st = await page.evaluate("fetch('/api/v2/sites').then(r => r.json()).then(j => (j.sites || j)[0].settings.login)")
+            assert st["username"] == "qa@example.com" and st["has_password"] and "password" not in st
+            assert await _axe(page) == []
+            page.on("dialog", lambda d: asyncio.ensure_future(d.accept()))
+            await form.get_by_role("button", name="Remove").click()
+            await page.wait_for_selector("text=Login removed.")
             assert errors == []
             await b.close()
     asyncio.run(go())

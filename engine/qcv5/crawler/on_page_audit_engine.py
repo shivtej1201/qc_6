@@ -57,6 +57,8 @@ TYPE_PRIORITY = {
 # URL categories that are recorded but never requested: a GET on a form endpoint is not a valid check
 # (it may have side effects or answer 405 for a working POST target).
 NOT_REQUESTED_TYPES = frozenset({"FORM"})
+SECURITY_HEADERS = ("strict-transport-security", "content-security-policy", "x-content-type-options", "x-frame-options",
+                    "referrer-policy", "permissions-policy")
 # URL category groups used by reports and the link/resource split
 NAVIGATION_TYPES = frozenset({"ANCHOR", "AREA", "IFRAME", "META_REFRESH", "EMBED"})
 SEO_SIGNAL_TYPES = frozenset({"CANONICAL", "HREFLANG", "LINK_META", "SOCIAL_URL", "JSONLD_URL"})
@@ -1797,6 +1799,8 @@ class OnPageAuditEngine:
             "html_truncated": html_truncated,
             "content_length": int(resp_headers.get("content-length")) if str(resp_headers.get("content-length", "")).isdigit() else None,
             "x_robots_tag": str(resp_headers.get("x-robots-tag", "") or "")[:300],
+            # the response's security headers, for the per-page security checks (names lower-case, values clipped)
+            "security_headers": {k: str(resp_headers.get(k))[:500] for k in SECURITY_HEADERS if resp_headers.get(k) is not None},
         }
 
     def _exec_with_retry(self, fn):
@@ -3456,6 +3460,12 @@ class OnPageAuditEngine:
                         page_title = ""
                         seo_row = None
                         excl = {"urls": [], "images": [], "found_urls": 0, "found_images": 0}
+                        hook = getattr(self, "on_source_fetched", None)
+                        if hook is not None:
+                            try:
+                                hook(src_url, fetch_res)
+                            except Exception:            # noqa: BLE001  a hook never stops the crawl
+                                pass
                         if html:
                             ctype = str(fetch_res.get("content_type") or "").lower()
                             seo_ctx = None

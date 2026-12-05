@@ -146,7 +146,19 @@ def private_headers(site: Dict[str, Any]) -> Dict[str, str]:
         out.update(s.get("headers") or {})
         if s.get("username") or s.get("password"):
             out["Authorization"] = "Basic " + base64.b64encode(f"{s.get('username', '')}:{s.get('password', '')}".encode()).decode()
+    if site.get("_session_cookie"):                  # signed in through the site's login form (qc6.form_login)
+        out["Cookie"] = "; ".join(x for x in (out.get("Cookie"), site["_session_cookie"]) if x)
     return out
+
+
+def headers_for(url: str, headers: Dict[str, str]) -> Dict[str, str]:
+    """The private headers for one request: a sign-out address never gets the session cookie (so the crawl can't end
+    the session by following a Sign out link)."""
+    if "Cookie" in headers:
+        from qc6.form_login import is_logout
+        if is_logout(url):
+            return {k: v for k, v in headers.items() if k != "Cookie"}
+    return headers
 
 
 def httpx_hook(site: Dict[str, Any]):
@@ -157,8 +169,11 @@ def httpx_hook(site: Dict[str, Any]):
 
     async def hook(request):
         if is_site_host(request.url.host, primary):
-            for k, v in headers.items():
+            mine = headers_for(str(request.url), headers)
+            for k, v in mine.items():
                 request.headers[k] = v
+            if "Cookie" in headers and "Cookie" not in mine:
+                request.headers.pop("Cookie", None)
         else:
             for k in headers:
                 request.headers.pop(k, None)

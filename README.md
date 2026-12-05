@@ -166,6 +166,8 @@ python -m pytest -q
 | `QC6_DB_PASSWORD` | database password on its own, so symbols like `@` need no escaping in `QC6_DATABASE_URL` |
 | `QC6_EMBED_MODEL`, `QC6_EMBED_PROVIDER` | optional embeddings for topics, similar and off-topic pages (`ollama`, `openai` or `gemini`; see Structure) |
 | `QC6_JS_TABS` | browser tabs for custom JavaScript on every page (default 4) |
+| `QC6_MOZ_ACCESS_ID` + `QC6_MOZ_SECRET_KEY`, `QC6_MAJESTIC_API_KEY`, `QC6_AHREFS_API_KEY` | backlink numbers per page (Connections › Backlink numbers); paid services, credits are used per page |
+| `QC6_BACKLINKS` | `moz`, `majestic` or `ahrefs`: which backlink service to use when more than one key is set |
 
 Every site runs on standard settings (12 requests a second, 6 visitors, up to 300,000 pages), so there is nothing to set up. To change them, use `PATCH /api/v2/sites/{id}`: speed preset (Careful 8 / Standard 12 / Fast 14 /
 Large site 16→18 requests a second, from V5), speed limit, most pages per check, page timeout, retries, visitors, cookie answer, sitemap,
@@ -476,7 +478,7 @@ requests). They show up in **Problems**, grouped by page type, with why it matte
 
 | Area | What QC checks |
 |---|---|
-| Response codes | 3xx / 4xx / 5xx pages, links and images; redirect chains and loops; soft 404; blocked by robots.txt or a firewall; DNS / timeout / SSL failures |
+| Response codes | 3xx / 4xx / 5xx pages, links and images; **redirect chains (with the hop count and final address) and loops as their own problems**; soft 404; blocked by robots.txt or a firewall; DNS / timeout / SSL failures |
 | Page titles | missing, duplicate, several, too short / long (characters), **wider than 561 px** (cut off in results), **same as the H1**, **outside `<head>`** |
 | Meta description | missing, duplicate, several, too short / long, **wider than 985 px**, **outside `<head>`** |
 | Headings | H1 missing / empty / several / duplicate, **H1 over 70 characters**, skipped levels, **no H2**, **H2 over 70 characters** |
@@ -486,7 +488,7 @@ requests). They show up in **Problems**, grouped by page type, with why it matte
 | Directives | noindex / nofollow, conflicts, noindex in the sitemap, **meta robots outside `<head>`**, **nosnippet / max-snippet:0** |
 | Pagination, hreflang | rel next / prev, page 2+ canonical or noindex; hreflang codes, return links, x-default, self-reference |
 | Links | broken, redirected, nofollow internal, orphan pages, depth, **no anchor text**, **"click here" / "read more"**, **#bookmark to nothing**, **over 500 internal / 100 external links**, **links to localhost** |
-| Security | mixed content, HTTP links, **target=_blank without rel=noopener**, **//-addresses**, **forms posting to http://**, TLS certificate |
+| Security | **page not on HTTPS, http:// not redirected to https://, missing HSTS (or under 180 days), no Content-Security-Policy, no X-Content-Type-Options: nosniff, no clickjacking protection (X-Frame-Options or CSP frame-ancestors), no or unsafe Referrer-Policy**, mixed content, HTTP links, **target=_blank without rel=noopener**, **//-addresses**, **forms posting to http://**, TLS certificate |
 | URL | too long, uppercase, underscores, double slashes, parameters in the sitemap, **non-ASCII**, **spaces**, **a repeated folder** |
 | Structured data | JSON-LD errors, schema fields, Product / Offer, EMI |
 | Sitemaps, robots.txt | sitemap errors, lastmod, redirects, non-canonical URLs; robots.txt syntax, blocked assets |
@@ -494,7 +496,14 @@ requests). They show up in **Problems**, grouped by page type, with why it matte
 | Search Console / GA4 | clicks, striking-distance queries, cannibalisation |
 | Compare, schedules | two checks side by side; scheduled checks with alerts |
 
-(**Bold**: added in this release.) The page inspector's **Head** tab shows how the title and description may look in
+| Sustainability | **CO₂ per page view** from the measured page weight (Sustainable Web Design model v4, global grid average, every view a first view), rated A+ to F; E and F pages are listed as a problem |
+
+(**Bold**: added in this release.) Checks the V5 engine used to report as a generic "page check" now arrive as named
+problems with their own why and how-to-fix: several H1s, title or description too short, images without alt, uppercase /
+underscores / overlong URLs, and duplicate descriptions and H1s (grouped by the shared text). After upgrading, the old
+generic entries are verified as gone on the next complete check and the named ones open in their place.
+
+The page inspector's **Head** tab shows how the title and description may look in
 Google, with their pixel widths.
 
 **Custom search** (URL QC menu): up to 20 of your own checks per site, "contains", "does not contain", "matches regex"
@@ -524,6 +533,29 @@ problems per segment (`GET /api/v2/sites/{id}/segments`).
 indexable and canonical to themselves, with the check date as lastmod; `?images=true` adds the images found on each
 page (image sitemap). Over 50,000 addresses it downloads a ZIP of sitemap files with a `sitemap_index.xml`
 (`GET /api/v2/sites/{id}/sitemap.xml`).
+
+## Pages behind a login form, log files, backlinks
+
+* **Login form** (Connections › Pages behind a login form). Give the login page (an address on the site), a test
+  account's user name and password, and, if QC can't find the form by itself, CSS selectors for the boxes and button
+  and a text that appears only when signed in. Before each check QC signs in with a headless browser and keeps the
+  session cookies the site sets; every request to the site's own hosts then carries them (never to other sites), so
+  the crawl, the browser visits and custom JavaScript see what a signed-in member sees. Addresses that look like
+  signing out (logout, sign-out, log-off…) are requested without the session, so following "Sign out" can't end it.
+  The password is stored encrypted with `QC6_SECRET_KEY` and never shown again. **Test sign-in** tries it now
+  (`POST /api/v2/sites/{id}/login-test`). Use a read-only account: a crawl requests every link it finds.
+* **Log files** (More tools). Upload access logs: Apache / Nginx combined format or IIS W3C, plain, `.gz` or a `.zip`
+  of them. QC keeps only requests from known bots (Googlebot smartphone / desktop, Bingbot, other search engines, AI
+  crawlers such as GPTBot and ClaudeBot), and can check each bot's address by reverse and forward DNS to drop fake
+  Googlebots. It shows requests per bot and per day, the status codes bots got, and compares with the latest check:
+  addresses bots asked for that the check never found, good pages Googlebot never asked for, and addresses answered
+  with errors or redirects, each as a list with a CSV (`/api/v2/sites/{id}/logs…`). Visitors' requests and IP
+  addresses are not stored.
+* **Backlink numbers** (Connections). With a Moz, Majestic or Ahrefs key set, **Get backlink numbers** asks the
+  service about the strongest pages of the latest check (by internal link strength; 100 by default, up to 5,000) and
+  adds linking domains, backlinks and the service's page / domain score to All pages (sortable "Linking domains"
+  column, and the CSV). These connectors follow the services' published API formats but have not been run against the
+  live services here; check the first result against the service's own site.
 
 ## Structure, topics, custom JavaScript and crawl files
 

@@ -137,7 +137,12 @@ async def rows(pool, site: Dict[str, Any], run_id: int, max_rows: Optional[int] 
     probs = await problem_rows(pool, run_id)
     room = None
     if max_rows is not None:
-        room = max_rows - (len(summ) + 4 + len(probs) + 4 + 3)
+        fixed = len(summ) + 4 + 4 + 3 + 1                 # summary, its headings, the note, the two section headings
+        if fixed + len(probs) > max_rows:                 # even the problem list doesn't fit: keep what does
+            keep = max(0, max_rows - fixed - 1)
+            dropped = len(probs) - keep
+            probs = probs[:keep] + [[f"… and {dropped:,} more problems: the CSV or ZIP download has them all."]]
+        room = max(0, max_rows - fixed - len(probs))
         if detail_total > room:
             summ.insert(1, [f"NOTE: this sheet shows the first {room:,} of {detail_total:,} page rows (Excel's limit per sheet). "
                             "The CSV or ZIP download has every row."])

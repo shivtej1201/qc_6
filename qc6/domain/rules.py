@@ -589,6 +589,87 @@ class _Default(dict):
         return "{" + key + "}"
 
 
+
+# ---- named checks the V5 engine makes, redirects, security headers, CO2 (batch 5) ------------------------------
+_r("H1_MULTIPLE", "template", "low", "content",
+   "{n_pages} {template} have more than one H1",
+   "Several main headings make it unclear what the page is about ({value}).",
+   "Keep one H1 for the page's main topic in the {template} template and make the others H2 or H3.",
+   "The next check finds one H1 per page.")
+_r("TITLE_TOO_SHORT", "template", "low", "content",
+   "{n_pages} {template} have a very short title",
+   "A short title wastes the space search results give it and often misses the words people search for ({value}).",
+   "Write titles of about 30 to 60 characters that say what the page offers.")
+_r("DESCRIPTION_TOO_SHORT", "template", "low", "content",
+   "{n_pages} {template} have a very short meta description",
+   "A short description gives searchers little reason to click, and search engines may replace it ({value}).",
+   "Write descriptions of about 70 to 155 characters that sum up the page.")
+_r("IMAGE_ALT_MISSING", "template", "medium", "experience",
+   "{n_pages} {template} have images with no alt attribute",
+   "Screen readers read out the file name instead, and image search can't tell what the picture shows.",
+   "Give each image an alt text that says what it shows, or alt=\"\" when it is decoration.")
+_r("URL_UPPERCASE", "template", "low", "technical",
+   "{n_pages} {template} have capital letters in their address",
+   "Web addresses are case-sensitive on most servers, so /Shoes and /shoes can become two copies of one page.",
+   "Use lower-case addresses and redirect the capitalised ones.")
+_r("URL_TOO_LONG", "template", "low", "technical",
+   "{n_pages} {template} have a very long address",
+   "Long addresses are hard to share and read, and are cut off in search results ({value}).",
+   "Keep addresses short: a few meaningful words, no repeated folders or session values.")
+_r("URL_UNDERSCORES", "template", "low", "technical",
+   "{n_pages} {template} use underscores in their address",
+   "Search engines treat hyphens as word breaks but may read words joined by underscores as one word.",
+   "Use hyphens between words in new addresses. Change existing ones only with redirects.")
+_r("DESCRIPTION_DUPLICATE", "subject", "low", "content",
+   "{n_pages} pages share the meta description \"{subject}\"",
+   "Search results show the same text for different pages, so people can't tell which one they want.",
+   "Write a meta description for each page that says what makes it different.")
+_r("H1_DUPLICATE", "subject", "low", "content",
+   "{n_pages} pages share the H1 \"{subject}\"",
+   "Pages with the same main heading look like the same page to visitors and search engines.",
+   "Give each page an H1 that names what is specific to it.")
+_r("REDIRECT_CHAIN", "subject", "medium", "links",
+   "{n_pages} pages link to an address that redirects more than once",
+   "Each extra redirect adds a delay, and search engines may stop following after a few hops ({value}).",
+   "Link straight to {subject}, and make the old address redirect there in one step.")
+_r("REDIRECT_LOOP", "subject", "high", "links",
+   "{n_pages} pages link to an address that redirects in a loop",
+   "The address never reaches a page: browsers show an error and search engines give up ({value}).",
+   "Fix the redirect rules for {subject} so it ends on a real page, then update the links.")
+_r("PAGE_NOT_HTTPS", "template", "high", "security",
+   "{n_pages} {template} are served over plain http://",
+   "Browsers mark these pages Not secure, anything typed in them can be read on the way, and HTTPS is a ranking signal.",
+   "Serve the pages over https:// and redirect the http:// addresses there.")
+_r("HTTP_NOT_REDIRECTED", "subject", "high", "security",
+   "The http:// address of {subject} doesn't move visitors to https://",
+   "People who type the address or follow old links stay on an insecure copy of the site ({value}).",
+   "Redirect every http:// address to the same https:// address with a 301.")
+_r("SECURITY_NO_HSTS", "template", "medium", "security",
+   "{n_pages} {template} don't tell browsers to always use https",
+   "Without Strict-Transport-Security a visitor's first request can go over http://, where it can be intercepted ({value}).",
+   "Send Strict-Transport-Security: max-age=31536000 (add includeSubDomains once every subdomain is on https).")
+_r("SECURITY_NO_CSP", "template", "low", "security",
+   "{n_pages} {template} have no Content-Security-Policy",
+   "A Content-Security-Policy limits which scripts can run, so an injected script does far less harm.",
+   "Add a Content-Security-Policy header. Start in report-only mode, then enforce it.")
+_r("SECURITY_NO_NOSNIFF", "template", "low", "security",
+   "{n_pages} {template} let browsers guess file types",
+   "Without X-Content-Type-Options: nosniff a browser may run an uploaded file as a script.",
+   "Send X-Content-Type-Options: nosniff on every response.")
+_r("SECURITY_NO_FRAME_PROTECTION", "template", "medium", "security",
+   "{n_pages} {template} can be shown inside another site",
+   "Another site can load these pages in a hidden frame and trick visitors into clicking (clickjacking).",
+   "Send X-Frame-Options: SAMEORIGIN, or frame-ancestors 'self' in the Content-Security-Policy.")
+_r("SECURITY_NO_REFERRER_POLICY", "template", "low", "security",
+   "{n_pages} {template} share full page addresses with other sites",
+   "Full addresses, with any search terms or IDs in them, go to every site the page links to or loads from ({value}).",
+   "Send Referrer-Policy: strict-origin-when-cross-origin.")
+_r("PAGE_CO2_HIGH", "template", "low", "performance",
+   "{n_pages} {template} have a high carbon footprint per view",
+   "Heavy pages take more energy to send and show: an estimated {value}, rated E or F on the Sustainable Web Design scale.",
+   "Make the {template} pages lighter: compress and resize images, drop unused scripts and fonts.",
+   "The next check rates these pages D or better.")
+
 def render(code: str, **fields) -> Dict[str, str]:
     """Format a rule's four texts. Missing fields stay visible as {name} so tests catch them."""
     r = RULES[code]

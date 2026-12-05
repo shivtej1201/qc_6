@@ -296,6 +296,13 @@ async def execute_run(pool, run_id: int, browser=None, fast_journeys: bool = Fal
                 await events.record(pool, run_id, "crawl_delay",
                                     f"The site's robots.txt asks for {d:g} s between requests; QC waits at least that long "
                                     f"(about {3600 / d:,.0f} pages an hour)", seconds=d)
+        if (site.get("settings") or {}).get("login") and kind in ("coverage", "full", "visit", "journey"):
+            from qc6 import form_login                   # pages behind a login form: sign in first, keep the cookie
+            try:
+                site["_session_cookie"] = await form_login.sign_in(site, browser)
+            except form_login.LoginError as e:
+                raise RuntimeError(f"Signing in to the site failed: {e}")
+            await events.record(pool, run_id, "signed_in", f"Signed in as {site['settings']['login'].get('username')}")
         from qc6.workers import js_stage
         js_all = kind in ("coverage", "full") and js_stage.wanted(site)
         need_browser = kind in ("visit", "journey", "full") or js_all

@@ -2,10 +2,17 @@ import { useState } from "react";
 import { api, type Site } from "../api";
 import { useViewMotion } from "../motion";
 import { copyText, ErrorBox, useLoad, useToast } from "../ui";
+import { SiteLoginPanel } from "./SiteLogin";
 
 /* Connections: the AI service, the optional page checks (PageSpeed / Lighthouse, Nu HTML checker, LanguageTool),
    the Looker Studio / Sheets data feed, and how to drive QC from the command line or an AI assistant (MCP). Services
    are switched on in the QC machine's settings, so this screen shows their state and how to turn them on. */
+
+const BACKLINKS: [string, string, string][] = [
+  ["moz", "Moz (Page / Domain Authority)", "QC6_MOZ_ACCESS_ID=<access id>  QC6_MOZ_SECRET_KEY=<secret key>"],
+  ["majestic", "Majestic (Trust Flow)", "QC6_MAJESTIC_API_KEY=<API key>"],
+  ["ahrefs", "Ahrefs", "QC6_AHREFS_API_KEY=<API v3 key>"],
+];
 
 const CHECKS: [string, string, string][] = [
   ["psi", "PageSpeed Insights", "QC6_PSI_API_KEY=<your Google API key>   (or QC6_PSI=1 for the keyless quota)"],
@@ -33,6 +40,9 @@ export function ConnectionsView({ site }: { site: Site; params: URLSearchParams 
   const [links, setLinks] = useState<Record<string, string> | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const [blPages, setBlPages] = useState(100);
+  const [blBusy, setBlBusy] = useState(false);
+  const [blErr, setBlErr] = useState<string | null>(null);
   const ref = useViewMotion<HTMLDivElement>([]);
 
   const make = async () => {
@@ -50,6 +60,12 @@ export function ConnectionsView({ site }: { site: Site; params: URLSearchParams 
     finally { setBusy(false); }
   };
 
+  const getBacklinks = async () => {
+    setBlBusy(true); setBlErr(null);
+    try { const r = await api.fetchBacklinks(site.id, blPages); toast(`Backlink numbers added to ${r.pages} pages of check ${r.run_id}. See All pages.`); }
+    catch (e: any) { setBlErr([e.title, e.detail || e.message].filter(Boolean).join(": ")); }
+    finally { setBlBusy(false); }
+  };
   const a = ai.data;
   const checks = conn.data?.checks || {};
   return (
@@ -57,7 +73,7 @@ export function ConnectionsView({ site }: { site: Site; params: URLSearchParams 
       <div className="head">
         <div>
           <h1>Connections</h1>
-          <p className="lede">The AI service that drafts fixes, extra page checks, a live data feed for Looker Studio or Google Sheets,
+          <p className="lede">The AI service that drafts fixes, extra page checks, signing in to the site, backlink numbers, a live data feed for Looker Studio or Google Sheets,
             and running QC from scripts or an AI assistant.</p>
         </div>
       </div>
@@ -83,6 +99,32 @@ export function ConnectionsView({ site }: { site: Site; params: URLSearchParams 
                 <td><code className="wrap">{how}</code></td></tr>))}</tbody>
           </table></div>)}
         <p className="faint">PageSpeed Insights adds real-visitor speed (Chrome UX Report) to the lab scores. When Lighthouse runs on this machine, it's used instead.</p>
+      </section>
+
+      <section className="panel conn" data-reveal aria-labelledby="c-login">
+        <h2 id="c-login">Pages behind a login form</h2>
+        <p>To check pages only signed-in people see, QC can sign in to {site.primary_host} before each check.</p>
+        <SiteLoginPanel site={site} />
+      </section>
+
+      <section className="panel conn" data-reveal aria-labelledby="c-bl">
+        <h2 id="c-bl">Backlink numbers</h2>
+        <p>Linking domains and backlinks per page from one backlink service, added to All pages for the strongest pages of the latest check.
+          Each page costs API credits with the service.</p>
+        {conn.data && <div className="table-wrap" tabIndex={0} role="region" aria-label="Backlink services"><table>
+          <thead><tr><th scope="col">Service</th><th scope="col">State</th><th scope="col">To turn it on, set</th></tr></thead>
+          <tbody>{BACKLINKS.map(([k, name, how]) => (
+            <tr key={k}><td>{name}</td><td><span className={conn.data?.backlinks?.[k] ? "pill good" : "pill"}>
+              {conn.data?.backlinks?.[k] ? (conn.data?.backlinks_provider === k ? "In use" : "On") : "Off"}</span></td>
+              <td><code className="wrap">{how}</code></td></tr>))}</tbody>
+        </table></div>}
+        <p className="faint">With more than one key set, QC6_BACKLINKS = moz, majestic or ahrefs picks the one to use.</p>
+        {conn.data?.backlinks_provider && <div className="conn-actions">
+          <label>Pages<input type="number" min={1} max={5000} value={blPages} style={{ width: 100, marginLeft: 8 }}
+            onChange={(e) => setBlPages(Math.min(5000, Math.max(1, Number(e.target.value) || 1)))} /></label>
+          <button type="button" className="btn primary" disabled={blBusy} onClick={getBacklinks}>{blBusy ? "Asking…" : "Get backlink numbers"}</button>
+        </div>}
+        {blErr && <p className="error-box" role="alert">{blErr}</p>}
       </section>
 
       <section className="panel conn" data-reveal aria-labelledby="c-feed">

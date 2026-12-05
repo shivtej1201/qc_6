@@ -45,7 +45,7 @@ def world(migrated, tmp_path_factory):
         sid = await services.create_site(pool, ws["workspace_id"], "AI", site.base, {"rate_rps": 40})
         rid = await services.start_run(pool, sid, "coverage", {"urls": site.urls(2), "images": False})
         await execute_run(pool, rid)
-        title_fix = await pool.fetchval("SELECT id FROM fixes WHERE site_id = $1 AND subject IN ('TITLE_TOO_SHORT','TITLE_TOO_LONG') LIMIT 1", sid)
+        title_fix = await pool.fetchval("SELECT id FROM fixes WHERE site_id = $1 AND (subject IN ('TITLE_TOO_SHORT','TITLE_TOO_LONG') OR rule IN ('TITLE_TOO_SHORT','TITLE_TOO_LONG')) LIMIT 1", sid)
         other_fix = await pool.fetchval("SELECT id FROM fixes WHERE site_id = $1 AND rule = 'H1_MISSING' LIMIT 1", sid)
         await pool.close()
         return sid, title_fix, other_fix
