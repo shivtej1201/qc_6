@@ -252,7 +252,8 @@ async def execute_run(pool, run_id: int, browser=None, fast_journeys: bool = Fal
 
     from qc6 import events
     STAGE_TEXT = {"coverage": "Every page read and checked", "visits": "Sample pages opened in a real browser",
-                  "extras": "Extra checks done", "journeys": "Journeys run", "render": "JavaScript pages rendered and compared"}
+                  "extras": "Extra checks done", "journeys": "Journeys run", "render": "JavaScript pages rendered and compared",
+                  "javascript": "Your JavaScript run on every page"}
 
     async def stage_done(name: str, part: Dict[str, Any]):
         await events.record(pool, run_id, "stage", STAGE_TEXT.get(name, f"{name} finished"), stage=name)
@@ -295,7 +296,9 @@ async def execute_run(pool, run_id: int, browser=None, fast_journeys: bool = Fal
                 await events.record(pool, run_id, "crawl_delay",
                                     f"The site's robots.txt asks for {d:g} s between requests; QC waits at least that long "
                                     f"(about {3600 / d:,.0f} pages an hour)", seconds=d)
-        need_browser = kind in ("visit", "journey", "full")
+        from qc6.workers import js_stage
+        js_all = kind in ("coverage", "full") and js_stage.wanted(site)
+        need_browser = kind in ("visit", "journey", "full") or js_all
         if need_browser and browser is None:
             from playwright.async_api import async_playwright
             own_pw = await async_playwright().start()
@@ -313,6 +316,13 @@ async def execute_run(pool, run_id: int, browser=None, fast_journeys: bool = Fal
             if part.get("paused") or control["pause"]:
                 return await paused()
             await stage_done("coverage", {**part, "scope_excluded": int(opts.get("_scope_excluded") or 0)})
+        if js_all and "javascript" not in done_stages:     # before the visits: they close the same kind of problems
+            if control["pause"]:
+                return await paused()
+            part = await js_stage.run_js_stage(pool, browser, run_id, site, opts, control)
+            if part.get("paused") or control["pause"]:
+                return await paused()
+            await stage_done("javascript", part)
         if kind in ("visit", "full") and "visits" not in done_stages:
             from qc6.workers.visit_stage import run_visit_stage
             if kind == "visit":       # visit the pages of the site's latest coverage run

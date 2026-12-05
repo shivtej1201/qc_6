@@ -52,6 +52,7 @@ class FingerprintEngine(OnPageAuditEngine):
         self.custom_search: List[Dict[str, Any]] = []  # per-site custom search rules (qc6.seo_checks)
         self.extractor = None                          # per-site custom extraction (qc6.extraction.Extractor)
         self.page_checks: Dict[str, Any] = {}         # images + pagination per page (qc6.page_checks)
+        self.embed_left = semantic.embed_max()         # pages whose text is kept for AI embeddings
         self._fp_lock = threading.Lock()
 
     def _parse_and_classify(self, src_url, final_url, html, seo_ctx=None):
@@ -81,6 +82,10 @@ class FingerprintEngine(OnPageAuditEngine):
                 sem = semantic.page_terms(words)
                 if sem:
                     pchk["sem"] = sem
+                    if self.embed_left > 0:            # main text for AI embeddings (qc6.semantic), first N pages
+                        with self._fp_lock:
+                            self.embed_left -= 1
+                        pchk["text"] = " ".join(words)[:semantic.EMBED_TEXT]
             except Exception:                          # noqa: BLE001
                 pass
             if self.extractor:
@@ -607,7 +612,8 @@ async def import_coverage(pool, run_id: int, site: Dict[str, Any], db_path: str,
     steps.done("pages_and_problems")
     graph = await _link_intelligence(pool, run_id, site, pages, page_tpl, db_tpl, text_fps or {}, items, spot=spot is not None,
                                      signals={u: r["sig"] for u, r in (page_scans or {}).items() if isinstance(r, dict) and r.get("sig")},
-                                     sem={u: r["sem"] for u, r in (page_scans or {}).items() if isinstance(r, dict) and r.get("sem")})
+                                     sem={u: r["sem"] for u, r in (page_scans or {}).items() if isinstance(r, dict) and r.get("sem")},
+                                     texts={u: r["text"] for u, r in (page_scans or {}).items() if isinstance(r, dict) and r.get("text")})
     steps.done("link_intelligence")
     applied = await apply(pool, run_id, site["id"], items, template_names=names, spot=spot is not None)
     steps.done("fixes")
@@ -638,7 +644,8 @@ def _compare_facts(r, wpages: Dict[str, Any]) -> Dict[str, Any]:
 
 async def _link_intelligence(pool, run_id: int, site: Dict[str, Any], pages, page_tpl: Dict[str, int], db_tpl: Dict[int, int],
                              text_fps: Dict[str, int], items: List[Item], spot: bool = False,
-                             signals: Optional[Dict[str, Any]] = None, sem: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
+                             signals: Optional[Dict[str, Any]] = None, sem: Optional[Dict[str, str]] = None,
+                             texts: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
     """Click depth, link strength and inlinks into each page's facts; deep / unreachable pages, canonical targets and
     near-duplicates become fixes like any other finding. Uses the links already exported to Parquet."""
     from qc6 import facts, linkgraph
@@ -680,8 +687,19 @@ async def _link_intelligence(pool, run_id: int, site: Dict[str, Any], pages, pag
     if sem:                                            # topics and semantically similar pages (qc6.semantic)
         try:
             ok = {r["url"] for r in rows if r["http_status"] and 200 <= r["http_status"] < 300}
-            sres = await asyncio.to_thread(semantic.analyse, {u: t for u, t in sem.items() if u in ok}, text_fps,
-                                           linkgraph.NEAR_DUP_BITS)
+            terms = {u: t for u, t in sem.items() if u in ok}
+            vectors, sim_at = None, semantic.SIMILAR_AT
+            if texts and semantic.embed_config():
+                keep = [u for u in terms if u in texts]
+                try:
+                    X = await semantic.embed([texts[u] for u in keep])
+                    vectors = {u: X[i] for i, u in enumerate(keep)}
+                    sim_at = float(os.environ.get("QC6_EMBED_SIMILAR_AT", "0.95"))
+                    res["semantic_method"] = "embeddings"
+                except Exception as e:                     # noqa: BLE001  fall back to the word vectors
+                    log.warning("embeddings failed for run %s: %s", run_id, e)
+                    res["semantic_method"] = f"words (embeddings failed: {str(e)[:120]})"
+            sres = await asyncio.to_thread(semantic.analyse, terms, text_fps, linkgraph.NEAR_DUP_BITS, vectors, sim_at)
             pt = sres["page_topic"]
             if pt:
                 tu = list(pt)
@@ -692,11 +710,17 @@ async def _link_intelligence(pool, run_id: int, site: Dict[str, Any], pages, pag
                 items.append(Item("SEMANTIC_SIMILAR", url, "coverage", db_tpl.get(page_tpl.get(url, -1)), other,
                                   {"value": f"{int(score * 100)} % alike: {other}"}, {"target": other, "similarity": score,
                                                                                     "topic": pt.get(url)}))
+            for url, score in sres["low_relevance"].items():
+                items.append(Item("LOW_RELEVANCE", url, "coverage", db_tpl.get(page_tpl.get(url, -1)), "",
+                                  {"value": f"{int(max(score, 0) * 100)} % like the rest of the site"},
+                                  {"similarity": score, "topic": pt.get(url)}))
+            res["low_relevance"] = len(sres["low_relevance"])
             res["topics"] = sres["topics"][:40]
             res["semantic_similar"] = len(sres["similar"])
         except Exception:                              # noqa: BLE001
             log.warning("topic analysis failed for run %s", run_id, exc_info=True)
-    return {k: res[k] for k in ("home_found", "edges", "near_duplicate_groups", "hreflang_pages", "topics", "semantic_similar")
+    return {k: res[k] for k in ("home_found", "edges", "near_duplicate_groups", "hreflang_pages", "topics", "semantic_similar",
+                                "low_relevance", "semantic_method")
             if k in res} \
         | {"problems": len(res["problems"])}
 

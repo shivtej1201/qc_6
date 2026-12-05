@@ -212,7 +212,7 @@ class Visitor:
             facts = await page.evaluate(RENDERED_FACTS_JS)
             res.render_diff = self._diff(target.raw, facts)
             snippets = (self.site.get("settings") or {}).get("custom_js")
-            if snippets:                                  # your own JavaScript (qc6.custom_js)
+            if snippets and (self.site.get("settings") or {}).get("custom_js_scope") != "all":   # else: every page, own stage                                  # your own JavaScript (qc6.custom_js)
                 from qc6 import custom_js
                 res.render_diff["custom_js"] = await custom_js.run(page, snippets)
             res.console = console[:20]

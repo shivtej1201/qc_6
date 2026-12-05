@@ -139,15 +139,15 @@ async def spot_pages(pool, run_id: int) -> Optional[set]:
 
 
 async def close_run(pool, run_id: int, site_id: int, sources: List[str], complete: bool = True,
-                    pages: Optional[set] = None) -> Dict[str, int]:
+                    pages: Optional[set] = None, rules: Optional[List[str]] = None) -> Dict[str, int]:
     """Lifecycle for fixes of the given sources after a run. Only a complete run can verify a fix.
     pages: for a spot check, the URLs it covered; a fix it didn't see is verified only if every page the fix was last
     found on is among them (a check of 3 URLs says nothing about the other 3,00,000 pages)."""
     moved = defaultdict(int)
     async with pool.acquire() as conn:
         async with conn.transaction():
-            rows = await conn.fetch("SELECT id, status, last_seen_run, rule, subject FROM fixes WHERE site_id = $1 AND source = ANY($2::text[])",
-                                    site_id, sources)
+            rows = await conn.fetch("SELECT id, status, last_seen_run, rule, subject FROM fixes WHERE site_id = $1 AND source = ANY($2::text[]) "
+                                    "AND ($3::text[] IS NULL OR rule = ANY($3::text[]))", site_id, sources, rules)
             seen_ids = {r["fix_id"] for r in await conn.fetch("SELECT DISTINCT fix_id FROM findings WHERE run_id = $1", run_id)}
             covered: Dict[int, bool] = {}
             if pages is not None:
