@@ -181,6 +181,10 @@ export const api = {
   runs: (sid: number) => req<{ runs: Run[] }>("GET", `/api/v2/sites/${sid}/runs`),
   aiStatus: () => req<{ ready: boolean; reachable: boolean; model: string; models: string[]; help: string | null;
     provider?: string; provider_name?: string; local?: boolean }>("GET", "/api/v2/ai/status"),
+  connections: () => req<{ checks: Record<string, boolean> }>("GET", "/api/v2/connections"),
+  feed: (sid: number) => req<{ enabled: boolean; hint: string | null; created_at: string | null }>("GET", `/api/v2/sites/${sid}/feed`),
+  makeFeed: (sid: number) => req<{ token: string; urls: Record<string, string> }>("POST", `/api/v2/sites/${sid}/feed`, {}),
+  stopFeed: (sid: number) => req<{ ok: boolean }>("DELETE", `/api/v2/sites/${sid}/feed`),
   aiDrafts: (fixId: number) => req<{ suggestions: AIDraft[] }>("GET", `/api/v2/fixes/${fixId}/ai`),
   aiDraft: (fixId: number) => req<AIDraft>("POST", `/api/v2/fixes/${fixId}/ai`, {}),
   aiDecide: (id: number, status: "approved" | "rejected", final?: Partial<AIText>) => req<AIDraft>("PATCH", `/api/v2/ai/${id}`, { status, final }),

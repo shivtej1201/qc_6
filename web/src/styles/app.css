@@ -767,3 +767,17 @@ ul.plain li { overflow-wrap: anywhere; }
 .ex-test { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 0; font-size: 13px; }
 .ex-test code { background: var(--measure-soft); border-radius: 6px; padding: 2px 8px; overflow-wrap: anywhere; max-width: 100%; }
 .ex-cell { max-width: 320px; overflow-wrap: anywhere; font-size: 13px; }
+
+/* Connections */
+.panel.conn { margin-bottom: 16px; }
+.panel.conn h2 { margin: 0 0 10px; }
+.panel.conn p { margin: 0 0 10px; }
+.conn-code { display: flex; gap: 8px; align-items: center; margin: 6px 0 10px; min-width: 0; }
+.conn-code code, .panel.conn code.wrap { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 13px; padding: 8px 10px;
+  border: 1px solid var(--line); border-radius: 8px; background: var(--surface-2); }
+.panel.conn code.wrap { display: block; padding: 4px 8px; }
+.conn-code .btn { min-height: 40px; flex: none; }
+.conn-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.conn-actions .btn { min-height: 40px; }
+.warn-note { padding: 10px 14px; border-radius: 8px; border: 1px solid color-mix(in srgb, var(--medium) 40%, var(--line)); }
+.panel.conn code { overflow-wrap: anywhere; word-break: break-word; }

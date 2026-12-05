@@ -410,7 +410,7 @@ AUDIT_JS = r"""(phone) => {
   return out;
 }"""
 WIDTHS = (320, 360, 390, 768, 1024, 1440)
-EXTRA = ["fixes?layout=board", "links?d=anchors", "pages?tab=compare", "data", "queue", "email", "schedules", "custom", "custom?tab=extract", "pages?tab=segments"]
+EXTRA = ["fixes?layout=board", "links?d=anchors", "pages?tab=compare", "data", "queue", "email", "schedules", "custom", "custom?tab=extract", "pages?tab=segments", "connections"]
 
 
 def test_custom_search_screen(app_url):
@@ -704,3 +704,47 @@ def test_every_screen_is_responsive(app_url):
         with open(os.path.join(shots, "responsive.json"), "w") as f:
             json.dump(found, f, indent=1)
     assert found == {}, "\n".join(f"{k}: {v[:6]}" for k, v in found.items())
+
+
+def test_connections_screen(app_url):
+    """Connections: AI and extra-check state, make a feed link (shown once, works without sign-in), replace, turn off."""
+    from playwright.async_api import async_playwright
+    shots = os.environ.get("QC6_SHOTS")
+
+    async def go():
+        async with async_playwright() as p:
+            b = await p.chromium.launch()
+            page = await b.new_page(viewport={"width": 1280, "height": 900})
+            errors = []
+            page.on("pageerror", lambda e: errors.append(str(e)))
+            page.on("dialog", lambda d: asyncio.ensure_future(d.accept()))
+            await page.goto(f"{app_url}/#/connections")
+            await page.wait_for_selector("h1:has-text('Connections')")
+            await page.wait_for_selector("text=PageSpeed Insights")
+            await page.wait_for_selector("text=python -m qc6.mcp_server")
+            await page.get_by_role("button", name="Make a feed link").click()
+            region = page.get_by_role("region", name="Feed links (shown once)")
+            await region.wait_for()
+            urls = await region.locator("code").all_inner_texts()
+            feed = [u for u in urls if u.startswith("http") and "/api/v2/feed/" in u]
+            assert len(feed) == 3 and feed[0].endswith("checks.csv")
+            r = await page.evaluate("u => fetch(u, {credentials: 'omit'}).then(async r => [r.status, (await r.text()).split('\\n')[0]])", feed[0])
+            assert r[0] == 200 and r[1].startswith("check,date"), r
+            await page.wait_for_selector("text=The link ends in")
+            assert await _axe(page) == []
+            for w in (320, 1024):
+                await page.set_viewport_size({"width": w, "height": 900})
+                await page.wait_for_timeout(300)
+                assert await page.evaluate(AUDIT_JS, w < 600) == [], f"connections at {w}"
+                if shots:
+                    await page.screenshot(path=os.path.join(shots, f"connections-{w}.png"), full_page=True)
+            await page.set_viewport_size({"width": 1280, "height": 900})
+            await page.get_by_role("button", name="Replace the link").click()
+            await page.wait_for_function("u => ![...document.querySelectorAll('code')].some(c => c.textContent === u)", arg=feed[0])
+            old = await page.evaluate("u => fetch(u).then(r => r.status)", feed[0])
+            assert old == 404
+            await page.get_by_role("button", name="Turn the feed off").click()
+            await page.wait_for_selector("[role=status]:has-text('Off.')")
+            assert errors == []
+            await b.close()
+    asyncio.run(go())

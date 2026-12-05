@@ -2128,6 +2128,13 @@ async def extract_csv(site_id: int, run: Optional[int] = None, me=Depends(curren
                              headers={"Content-Disposition": f'attachment; filename="extraction-{host}-check{rid}.csv"'})
 
 
+@app.get("/api/v2/connections")
+async def connections(me=Depends(current_member)):
+    """Which optional services this QC machine is set up for (switched on by the person running it, in its settings)."""
+    from qc6.workers import extras
+    return {"checks": extras.configured()}
+
+
 @app.get("/api/v2/sites/{site_id}/feed")
 async def feed_info(site_id: int, me=Depends(current_member)):
     """Is the Looker Studio / Sheets data feed on? (The secret link is shown only when it is made.)"""
