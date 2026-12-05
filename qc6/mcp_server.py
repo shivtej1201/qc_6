@@ -1,12 +1,13 @@
 """A Model Context Protocol server over stdio, so an AI assistant (Claude Desktop, Claude Code, Cursor, ...) can use QC:
-list sites, start a check, follow it, read the open problems and what a page's check found.
+list sites, start a check, follow it, read the open problems and what a page's check found, and move a problem
+along (status, owner, comment, ticket).
 
     python -m qc6.mcp_server            # speaks JSON-RPC 2.0, one message per line, on stdin / stdout
 
 Register it in the assistant's MCP settings with that command, the working directory of this project and
 QC6_DATABASE_URL (and QC6_AS=you@example.com when there is more than one workspace). It runs on the QC machine with
 the same trust as the worker; what it does is recorded in the audit log under that member. Checks it starts are
-queued for the worker as usual. Nothing here deletes anything.
+queued for the worker as usual. Nothing here deletes anything; a viewer can only read.
 """
 from __future__ import annotations
 
@@ -43,6 +44,18 @@ TOOLS = [
     {"name": "page_info", "description": "What the latest check saw on one page (status, title, facts) and its open problems.",
      "inputSchema": {"type": "object", "properties": {"url": {"type": "string"}}, "required": ["url"]},
      "annotations": {"readOnlyHint": True}},
+    {"name": "update_problem",
+     "description": "Change one open problem (its id comes from list_problems): set its status (open, in_progress, "
+                    "fixed_pending_check, wont_fix), assign it to a member by e-mail (\"nobody\" to unassign), add a comment "
+                    "or link a ticket. Only a later check can mark a problem verified. Nothing is deleted; the change is in the "
+                    "problem's history and the audit log.",
+     "inputSchema": {"type": "object", "properties": {
+         "problem": {"type": "integer", "description": "The problem's id"},
+         "status": {"type": "string", "enum": list(A.PROBLEM_STATES)},
+         "owner": {"type": "string", "description": "A member's e-mail, or nobody"},
+         "comment": {"type": "string", "maxLength": 4000},
+         "ticket_url": {"type": "string", "description": "https://... link to the ticket"}}, "required": ["problem"]},
+     "annotations": {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False}},
 ]
 
 
@@ -65,6 +78,9 @@ class Server:
             return await A.problems(p, me, args["site"], args.get("severity"), int(args.get("limit") or 25))
         if name == "page_info":
             return await A.page(p, me, str(args["url"]))
+        if name == "update_problem":
+            return await A.update_problem(p, me, int(args["problem"]), status=args.get("status"), owner=args.get("owner"),
+                                          comment=args.get("comment"), ticket_url=args.get("ticket_url"))
         raise KeyError(name)
 
     async def handle(self, msg: Dict[str, Any]) -> Optional[Dict[str, Any]]:

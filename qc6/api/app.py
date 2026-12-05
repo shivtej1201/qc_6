@@ -2381,15 +2381,17 @@ async def site_structure(site_id: int, run: Optional[int] = None, me=Depends(cur
         SELECT (p.facts->>'depth')::int AS depth, {agg}
         FROM pages p LEFT JOIN fc ON fc.page_url = p.url WHERE p.run_id = $1 GROUP BY 1 ORDER BY 1 NULLS LAST""", rid, site_id)
     summ = await pool.fetchval("SELECT summary FROM runs WHERE id = $1", rid) or {}
-    topics = ((summ.get("link_graph") or {}).get("topics") or []) if isinstance(summ, dict) else []
-    return {"run_id": rid, "tree": finish(root), "depth": [dict(r) for r in depth], "topics": topics}
+    lg = (summ.get("link_graph") or {}) if isinstance(summ, dict) else {}
+    return {"run_id": rid, "tree": finish(root), "depth": [dict(r) for r in depth], "topics": lg.get("topics") or [],
+            "semantic_method": lg.get("semantic_method"), "low_relevance": lg.get("low_relevance"),
+            "semantic_similar": lg.get("semantic_similar")}
 
 
 @app.get("/api/v2/sites/{site_id}/crawl-graph")
 async def crawl_graph(site_id: int, run: Optional[int] = None, nodes: int = Query(150, ge=10, le=400), me=Depends(current_member)):
     """The pages that matter most in a check (the home page and the strongest by internal links) and the internal links
-    between them, for the crawl diagrams. Each page also names its parent in the crawl tree: a page one click closer
-    to the home page that links to it."""
+    between them, for the crawl diagrams. Each page also names its parent in the crawl tree: a page that links to it,
+    one step closer to the home page (the first page listed)."""
     from qc6 import facts as facts_mod, linkgraph
     from qc6.inventory import OPEN
     await site_for(site_id, me)
@@ -2397,7 +2399,7 @@ async def crawl_graph(site_id: int, run: Optional[int] = None, nodes: int = Quer
     try:
         rid = await _inventory_run(site_id, run, pool)
     except HTTPException:
-        return {"run_id": None, "nodes": [], "edges": [], "total_pages": 0}
+        return {"run_id": None, "root": None, "nodes": [], "edges": [], "total_pages": 0}
     rows = await pool.fetch(f"""
         WITH fc AS (SELECT fd.page_url, count(DISTINCT fd.fix_id) AS n FROM findings fd JOIN fixes x ON x.id = fd.fix_id
                     WHERE fd.run_id = $1 AND x.site_id = $2 AND x.status IN {OPEN} GROUP BY fd.page_url)
@@ -2413,15 +2415,33 @@ async def crawl_graph(site_id: int, run: Optional[int] = None, nodes: int = Quer
     links = os.path.join(facts_mod.facts_dir(rid), "links.parquet")
     src, dst = await asyncio.to_thread(linkgraph.load_edges, links, index, final_of)
     edges = [[int(a), int(b)] for a, b in zip(src.tolist(), dst.tolist())]
-    parent: Dict[int, int] = {}
+    # The crawl tree: breadth first from the home page along the links between the pages shown, so each page hangs
+    # under a page that links to it, one step closer to the root. Without the home page in the check, the root is the
+    # strong page that reaches the most of the others.
+    out_links: Dict[int, List[int]] = {}
     for a, b in edges:
-        da, db = chosen[a]["depth"], chosen[b]["depth"]
-        if da is not None and db is not None and da == db - 1 and b not in parent:
-            parent[b] = a
+        out_links.setdefault(a, []).append(b)
+
+    def bfs(root: int) -> Dict[int, int]:
+        par, seen, frontier = {}, {root}, [root]
+        while frontier:
+            nxt = []
+            for a in frontier:
+                for b in sorted(out_links.get(a, ())):
+                    if b not in seen:
+                        seen.add(b)
+                        par[b] = a
+                        nxt.append(b)
+            frontier = nxt
+        return par
+    root = next((i for i, r in enumerate(chosen) if r["depth"] == 0), None)
+    if root is None and chosen:
+        root = max(range(min(len(chosen), 25)), key=lambda i: (len(bfs(i)), -i))
+    parent: Dict[int, int] = bfs(root) if root is not None else {}
     out = [{"id": i, "url": r["url"], "path": r["path"], "status": r["http_status"], "template": r["template"],
             "depth": r["depth"], "authority": r["authority"], "inlinks": r["inlinks"], "problems": r["problems"],
             "topic": r["topic"], "parent": parent.get(i)} for i, r in enumerate(chosen)]
-    return {"run_id": rid, "nodes": out, "edges": edges[:4000], "total_pages": len(rows), "total_edges": len(edges)}
+    return {"run_id": rid, "root": root, "nodes": out, "edges": edges[:4000], "total_pages": len(rows), "total_edges": len(edges)}
 
 
 @app.get("/api/v2/sites/{site_id}/sitemap.xml")

@@ -126,7 +126,7 @@ def test_mcp_server_over_stdio(env):
     assert len(got) == 11 and by[None]["error"]["code"] == -32700          # 10 answers (no answer to the notification) + parse error
     assert by[1]["result"]["protocolVersion"] == "2025-06-18" and "tools" in by[1]["result"]["capabilities"]
     names = {t["name"] for t in by[2]["result"]["tools"]}
-    assert names == {"list_sites", "start_check", "check_status", "list_problems", "page_info"}
+    assert names == {"list_sites", "start_check", "check_status", "list_problems", "page_info", "update_problem"}
     assert by[3]["result"]["isError"] is False and by[3]["result"]["structuredContent"]["items"][0]["primary_host"] == "127.0.0.1"
     assert len(by[4]["result"]["structuredContent"]["problems"]) == 2
     assert by[5]["result"]["structuredContent"]["status"] == 200
@@ -136,3 +136,47 @@ def test_mcp_server_over_stdio(env):
     assert by[9]["result"]["isError"] is True and "at a time" in by[9]["result"]["content"][0]["text"], by[9]
     assert not by[9]["result"]["content"][0]["text"].startswith("Check the arguments")
     assert by[10]["result"] == {}
+
+
+def test_update_problem(env, capsys):
+    """Move a problem along from the command line or MCP: status, owner, comment, ticket; never verified, never by a viewer."""
+    from qc6 import automation as A
+    from qc6.mcp_server import Server
+    site, dsn = env
+
+    async def go():
+        from qc6.db.pool import close_pool, get_pool
+        pool = await get_pool(dsn)
+        try:
+            owner = await A.member(pool, "owner@example.com")
+            viewer = await A.member(pool, "viewer@example.com")
+            fid = await pool.fetchval("SELECT id FROM fixes WHERE status = 'open' ORDER BY id LIMIT 1")
+            srv = Server(pool, owner)
+            ok = await srv.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "update_problem", "arguments": {
+                "problem": fid, "status": "in_progress", "owner": "viewer@example.com", "comment": "Looking at it",
+                "ticket_url": "https://tracker.example.com/T-1"}}})
+            res = ok["result"]
+            assert res["isError"] is False, res
+            assert res["structuredContent"]["status"] == "in_progress" and res["structuredContent"]["owner"] == "viewer@example.com"
+            kinds = [r["kind"] for r in await pool.fetch("SELECT kind FROM fix_events WHERE fix_id = $1 ORDER BY id", fid)]
+            assert {"status", "assigned", "comment", "ticket"} <= set(kinds)
+            assert await pool.fetchval("SELECT count(*) FROM audit_log WHERE action = 'fix.update' AND target = $1", f"fix:{fid}") == 1
+            errs = []
+            for who, args in ((owner, {"problem": fid, "status": "verified"}), (owner, {"problem": fid}),
+                              (owner, {"problem": fid, "owner": "nobody@else.com"}), (owner, {"problem": 99999999, "status": "open"}),
+                              (owner, {"problem": fid, "ticket_url": "javascript:alert(1)"}), (viewer, {"problem": fid, "status": "open"})):
+                r = (await Server(pool, who).handle({"jsonrpc": "2.0", "id": 2, "method": "tools/call",
+                                                     "params": {"name": "update_problem", "arguments": args}}))["result"]
+                assert r["isError"] is True, args
+                errs.append(r["content"][0]["text"])
+            assert "Only a check" in errs[0] and "Say what to change" in errs[1] and "No member" in errs[2]
+            assert "No problem" in errs[3] and "https://" in errs[4] and "can only view" in errs[5]
+            return fid
+        finally:
+            await close_pool()
+    fid = asyncio.run(go())
+    capsys.readouterr()
+    assert cli("--as", "owner@example.com", "--json", "problem", str(fid), "--status", "wont_fix", "--owner", "nobody") == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["status"] == "wont_fix" and out["owner"] is None
+    assert cli("--as", "viewer@example.com", "problem", str(fid), "--status", "open") == 2

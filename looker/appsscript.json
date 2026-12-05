@@ -1,0 +1,17 @@
+{
+  "timeZone": "Etc/UTC",
+  "runtimeVersion": "V8",
+  "exceptionLogging": "STACKDRIVER",
+  "oauthScopes": ["https://www.googleapis.com/auth/script.external_request"],
+  "dataStudio": {
+    "name": "QC website checks",
+    "company": "QC",
+    "logoUrl": "https://www.gstatic.com/images/branding/product/1x/data_studio_48dp.png",
+    "addonUrl": "https://github.com/shivtej1201/qc_6/tree/main/looker",
+    "supportUrl": "https://github.com/shivtej1201/qc_6/tree/main/looker",
+    "description": "Your QC check history, open problems and pages per segment, read from the site's secret feed link.",
+    "authType": ["NONE"],
+    "feeds": [],
+    "sources": []
+  }
+}

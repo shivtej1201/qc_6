@@ -689,6 +689,7 @@ async def _link_intelligence(pool, run_id: int, site: Dict[str, Any], pages, pag
             ok = {r["url"] for r in rows if r["http_status"] and 200 <= r["http_status"] < 300}
             terms = {u: t for u, t in sem.items() if u in ok}
             vectors, sim_at = None, semantic.SIMILAR_AT
+            res["semantic_method"] = "words"
             if texts and semantic.embed_config():
                 keep = [u for u in terms if u in texts]
                 try:

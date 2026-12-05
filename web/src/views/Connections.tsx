@@ -98,6 +98,8 @@ export function ConnectionsView({ site }: { site: Site; params: URLSearchParams 
             {Object.entries(links).map(([n, u]) => <div key={n}><strong>{n}.csv</strong><Code text={u} /></div>)}
             <p className="faint">In Google Sheets put <code>=IMPORTDATA("{links.checks}")</code> in cell A1, then add the sheet
               as a Looker Studio data source. Excel: Data › From Web.</p>
+            <p className="faint">For Looker Studio directly, with typed dates and numbers, deploy the QC connector from the
+              project's <code>looker</code> folder once (its README has the steps) and paste a link into it.</p>
           </div>}
           {err && <p className="error-box" role="alert">{err}</p>}
           <div className="conn-actions">
@@ -112,12 +114,14 @@ export function ConnectionsView({ site }: { site: Site; params: URLSearchParams 
         <p>On the QC machine, from the project folder (it uses the same database address as QC):</p>
         <Code text={`python -m qc6.cli check --sitemap https://${site.primary_host}/sitemap.xml --wait --fail-on critical`} />
         <Code text={`python -m qc6.cli problems ${site.primary_host} --severity high`} />
-        <p className="faint">Also: sites, status, page and export (report ZIP, CSV, XLSX or workbook). --json prints data for scripts;
+        <p className="faint">Also: sites, status, page, problem (status, owner, comment, ticket), export (report ZIP, CSV, XLSX, workbook or
+          crawl file) and open (a crawl file). --json prints data for scripts;
           the exit code is 1 when the check fails or finds problems at the --fail-on level.</p>
         <p>For Claude Desktop, Claude Code, Cursor and other MCP clients, add a stdio server with this command:</p>
         <Code text="python -m qc6.mcp_server" />
         <p className="faint">Set its working folder to this project and QC6_DATABASE_URL (and QC6_AS=you@example.com if there's more than one workspace).
-          The assistant can list sites, start a check, follow it, and read problems and pages. It can't delete anything.</p>
+          The assistant can list sites, start a check, follow it, read problems and pages, and move a problem along (status, owner,
+          comment, ticket) when the member is an editor. It can't delete anything, and only a check can mark a problem verified.</p>
       </section>
     </div>
   );
