@@ -2128,6 +2128,57 @@ async def extract_csv(site_id: int, run: Optional[int] = None, me=Depends(curren
                              headers={"Content-Disposition": f'attachment; filename="extraction-{host}-check{rid}.csv"'})
 
 
+@app.get("/api/v2/sites/{site_id}/feed")
+async def feed_info(site_id: int, me=Depends(current_member)):
+    """Is the Looker Studio / Sheets data feed on? (The secret link is shown only when it is made.)"""
+    from qc6 import feed
+    site = await site_for(site_id, me)
+    return feed.public_meta(site["settings"])
+
+
+@app.post("/api/v2/sites/{site_id}/feed")
+async def feed_create(site_id: int, request: Request, me=Depends(current_member)):
+    """Make (or replace) the site's secret feed link. Returned once."""
+    from qc6 import feed
+    can_edit(me)
+    await site_for(site_id, me)
+    pool = await get_pool()
+    token = await feed.create(pool, site_id)
+    await services.log(pool, me["workspace_id"], me["id"], "feed.create", f"site:{site_id}", {})
+    base = str(request.base_url).rstrip("/")
+    return {"token": token, "urls": {n: f"{base}/api/v2/feed/{token}/{n}.csv" for n in feed.FILES}}
+
+
+@app.delete("/api/v2/sites/{site_id}/feed")
+async def feed_delete(site_id: int, me=Depends(current_member)):
+    from qc6 import feed
+    can_edit(me)
+    await site_for(site_id, me)
+    pool = await get_pool()
+    await feed.remove(pool, site_id)
+    await services.log(pool, me["workspace_id"], me["id"], "feed.remove", f"site:{site_id}", {})
+    return {"ok": True}
+
+
+@app.get("/api/v2/feed/{token}/{name}.csv")
+async def feed_csv(token: str, name: str):
+    """The feed itself: no sign-in, the secret link is the key (for Looker Studio, Google Sheets IMPORTDATA, Excel)."""
+    from qc6 import feed
+    if name not in feed.FILES:
+        raise problem(404, "No such feed file", "checks.csv, problems.csv or segments.csv")
+    pool = await get_pool()
+    site = await feed.site_for_token(pool, token)
+    if site is None:
+        raise problem(404, "This feed link doesn't work", "It was replaced or turned off. Ask an editor for the new link.")
+
+    async def gen():
+        async for chunk in feed.rows(pool, site, name):
+            yield chunk.encode("utf-8")
+    return StreamingResponse(gen(), media_type="text/csv; charset=utf-8",
+                             headers={"Content-Disposition": f'inline; filename="{name}.csv"', "Cache-Control": "no-store",
+                                      "X-Robots-Tag": "noindex"})
+
+
 @app.get("/api/v2/sites/{site_id}/segments")
 async def segments_summary(site_id: int, run: Optional[int] = None, me=Depends(current_member)):
     """Per segment of the latest (or a given) check: pages, OK / redirect / error pages, noindex pages and open problems."""

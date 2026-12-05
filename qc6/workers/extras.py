@@ -4,6 +4,9 @@
     QC6_LANGUAGETOOL_URL   self-hosted LanguageTool server, e.g. http://lt:8010   (docker: erikvl87/languagetool)
     QC6_LIGHTHOUSE_CMD     path to the Lighthouse CLI (npm i lighthouse), run locally against Chromium
     QC6_CHROME_PATH        Chromium for Lighthouse (defaults to Playwright's)
+    QC6_PSI=1 or QC6_PSI_API_KEY   Google PageSpeed Insights API (free; a key raises the daily quota). Lab scores
+                           from Google's servers plus field data from real Chrome users (CrUX). Google fetches the
+                           page itself, so it works for public pages only. Used when no local Lighthouse is set.
 
 These services run inside your own network, so their URLs are trusted configuration (not user input). The pages
 they look at are fetched by QC with its honest identity and the SSRF guard, like every other request.
@@ -33,7 +36,8 @@ def set_transport(t) -> None:
 
 def configured() -> Dict[str, bool]:
     return {"nu": bool(os.environ.get("QC6_NU_URL")), "languagetool": bool(os.environ.get("QC6_LANGUAGETOOL_URL")),
-            "lighthouse": bool(os.environ.get("QC6_LIGHTHOUSE_CMD"))}
+            "lighthouse": bool(os.environ.get("QC6_LIGHTHOUSE_CMD")),
+            "psi": bool(os.environ.get("QC6_PSI_API_KEY") or os.environ.get("QC6_PSI", "").lower() in ("1", "true", "yes"))}
 
 
 _TAGS = re.compile(r"<(script|style|noscript|svg)[^>]*>.*?</\1>", re.S | re.I)
@@ -130,6 +134,43 @@ async def lighthouse(url: str, device: str = "mobile") -> Dict[str, Any]:
             "version": d.get("lighthouseVersion")}
 
 
+PSI_URL = "https://www.googleapis.com/pagespeedonline/v5/runPagespeed"
+# real-visitor (CrUX) metrics PSI reports, and how they're named here
+FIELD = {"LARGEST_CONTENTFUL_PAINT_MS": "main content (LCP)", "INTERACTION_TO_NEXT_PAINT": "response to taps (INP)",
+         "CUMULATIVE_LAYOUT_SHIFT_SCORE": "layout shift (CLS)"}
+
+
+async def pagespeed(url: str, strategy: str = "mobile") -> Dict[str, Any]:
+    """Google PageSpeed Insights: the same shape as lighthouse() plus field data from real Chrome users."""
+    params = [("url", url), ("strategy", strategy), ("category", "performance"), ("category", "accessibility"), ("category", "seo")]
+    if os.environ.get("QC6_PSI_API_KEY"):
+        params.append(("key", os.environ["QC6_PSI_API_KEY"]))
+    async with await _client(120) as c:
+        r = await c.get(PSI_URL, params=params)
+    if r.status_code == 429:
+        raise ValueError("PageSpeed Insights quota used up: set QC6_PSI_API_KEY for a larger free quota")
+    if r.status_code != 200:
+        raise ValueError(f"PageSpeed Insights answered HTTP {r.status_code}")
+    data = r.json()
+    d = data.get("lighthouseResult") or {}
+    cats = {k: round((v.get("score") or 0) * 100) for k, v in d.get("categories", {}).items()}
+    audits = d.get("audits", {})
+    opps = sorted(((a.get("title", k), (a.get("details") or {}).get("overallSavingsMs") or 0) for k, a in audits.items()
+                   if (a.get("details") or {}).get("type") == "opportunity"), key=lambda x: -x[1])
+    failed_a11y = [audits[x["id"]]["title"] for x in d.get("categories", {}).get("accessibility", {}).get("auditRefs", [])
+                   if audits.get(x["id"], {}).get("score") == 0][:3]
+    le = data.get("loadingExperience") or {}
+    scope = "page"
+    if not le.get("metrics"):
+        le, scope = data.get("originLoadingExperience") or {}, "site"
+    field = {FIELD[k]: {"p75": v.get("percentile"), "rating": (v.get("category") or "").lower()}
+             for k, v in (le.get("metrics") or {}).items() if k in FIELD}
+    return {"scores": cats, "lcp_ms": (audits.get("largest-contentful-paint") or {}).get("numericValue"),
+            "opportunities": [f"{t} (~{round(ms)} ms)" for t, ms in opps[:3] if ms > 0], "a11y_failed": failed_a11y,
+            "version": d.get("lighthouseVersion"), "source": "pagespeed", "field": field, "field_scope": scope if field else None,
+            "field_overall": (le.get("overall_category") or "").lower() or None}
+
+
 async def _playwright_chromium() -> str:
     """Playwright's own Chromium, so Lighthouse needs no separate browser install."""
     from playwright.async_api import async_playwright
@@ -172,9 +213,9 @@ async def run_extras(pool, run_id: int, site: Dict[str, Any], max_templates: int
                                       {"value": lt["mistakes"], "subject": ", ".join(lt["examples"])}, {"languagetool": lt}))
             except (httpx.HTTPError, ValueError) as e:
                 entry["languagetool_error"] = type(e).__name__
-        if cfg["lighthouse"]:
+        if cfg["lighthouse"] or cfg["psi"]:
             try:
-                lh = await lighthouse(r["url"])
+                lh = await (lighthouse(r["url"]) if cfg["lighthouse"] else pagespeed(r["url"]))
                 entry["lighthouse"] = lh
                 perf, a11y = lh["scores"].get("performance"), lh["scores"].get("accessibility")
                 if perf is not None and perf < 90:
@@ -183,8 +224,14 @@ async def run_extras(pool, run_id: int, site: Dict[str, Any], max_templates: int
                 if a11y is not None and a11y < 90:
                     items.append(Item("LAB_ACCESSIBILITY", r["url"], "integration", r["template_id"], "",
                                       {"value": a11y, "subject": "; ".join(lh["a11y_failed"]) or "see the report"}, {"lighthouse": lh["scores"]}))
-            except (asyncio.TimeoutError, OSError, ValueError, KeyError) as e:
-                entry["lighthouse_error"] = type(e).__name__
+                slow = [f"{k} {'needs work' if v['rating'] == 'average' else 'poor'}"
+                        f" ({v['p75'] / 100 if 'CLS' in k else v['p75']}{'' if 'CLS' in k else ' ms'} at the 75th percentile)"
+                        for k, v in (lh.get("field") or {}).items() if v["rating"] in ("slow", "average") and v["p75"] is not None]
+                if slow and lh.get("field_scope") == "page":
+                    items.append(Item("FIELD_EXPERIENCE_POOR", r["url"], "integration", r["template_id"], "",
+                                      {"value": "; ".join(slow)}, {"pagespeed_field": lh["field"]}))
+            except (asyncio.TimeoutError, OSError, ValueError, KeyError, httpx.HTTPError) as e:
+                entry["lighthouse_error"] = str(e)[:200] if isinstance(e, ValueError) else type(e).__name__
         report["pages"].append(entry)
     from qc6.workers.analysis import apply, close_run
     tpl = {r["template_id"]: r for r in rows}

@@ -211,12 +211,13 @@ function AISection({ fixId, onChanged }: { fixId: number; onChanged: () => void 
   return (
     <section className="ai-box" aria-labelledby="ai-h">
       <div className="row" style={{ justifyContent: "space-between" }}>
-        <h3 id="ai-h">Draft with local AI</h3>
+        <h3 id="ai-h">Draft with {st.data && !st.data.local ? "AI" : "local AI"}</h3>
         <button className="btn small" disabled={busy || !st.data?.ready} onClick={make}>{busy ? "Writing… (can take a minute)" : drafts.length ? "Another draft" : "Write a draft"}</button>
       </div>
       <p className="faint" style={{ fontSize: 12.5, margin: "4px 0 0" }}>
-        {st.data?.ready ? `Uses ${st.data.model} on your own machine through Ollama. A draft is only a suggestion: approve, edit or reject it.`
-          : st.data?.help || "Checking for Ollama…"}</p>
+        {st.data?.ready ? (st.data.local ? `Uses ${st.data.model} on your own machine through Ollama. A draft is only a suggestion: approve, edit or reject it.`
+          : `Uses ${st.data.model} from ${st.data.provider_name}: this fix's evidence and some of the page's text go to that service. A draft is only a suggestion: approve, edit or reject it.`)
+          : st.data?.help || "Checking the AI model…"}</p>
       {err && <div className="error-box" style={{ marginTop: 8 }}>{err}</div>}
       {drafts.map((a) => {
         const t = a.final || a.draft;

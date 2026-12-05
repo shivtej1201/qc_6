@@ -161,3 +161,35 @@ def test_crawl_segments_and_sitemap(env):
     assert z.headers["content-type"] == "application/zip"
     names = zipfile.ZipFile(io.BytesIO(z.content)).namelist()
     assert "sitemap_index.xml" in names and "sitemap-1.xml" in names and len(names) == 1 + -(-len(locs) // 25)
+
+
+def test_looker_studio_feed(env):
+    """After the crawl above: make a feed link, read the three CSVs without signing in, replace it, turn it off."""
+    import csv as _csv
+    c, site, dsn = env
+    sid = c.get("/api/v2/sites").json()
+    sid = (sid.get("sites") if isinstance(sid, dict) else sid)[0]["id"]
+    assert c.get(f"/api/v2/sites/{sid}/feed").json()["enabled"] is False
+    made = c.post(f"/api/v2/sites/{sid}/feed", headers=H).json()
+    tok = made["token"]
+    assert tok.startswith("qcf_") and set(made["urls"]) == {"checks", "problems", "segments"}
+    info = c.get(f"/api/v2/sites/{sid}/feed").json()
+    assert info["enabled"] and info["hint"] == tok[-4:]
+    assert tok not in str(c.get("/api/v2/sites").json())                  # only the hash is kept
+    anon = c                                                               # the feed route asks for no sign-in (no current_member)
+    checks = list(_csv.DictReader(anon.get(f"/api/v2/feed/{tok}/checks.csv").text.splitlines()))
+    assert len(checks) == 1 and int(checks[0]["pages"]) == 90 and int(checks[0]["ok_pages"]) == 90
+    assert checks[0]["health_score"] != "" and sum(int(checks[0][f"{s}_found"]) for s in ("critical", "high", "medium", "low")) > 0
+    probs = list(_csv.DictReader(anon.get(f"/api/v2/feed/{tok}/problems.csv").text.splitlines()))
+    assert probs and {"problem", "severity", "pages_affected"} <= set(probs[0]) and probs[0]["severity"] in ("critical", "high")
+    segs = list(_csv.DictReader(anon.get(f"/api/v2/feed/{tok}/segments.csv").text.splitlines()))
+    assert {s["segment"] for s in segs} >= {"Products", "(none)"} and sum(int(s["pages"]) for s in segs) == 90
+    r = anon.get(f"/api/v2/feed/{tok}/checks.csv")
+    assert r.headers["x-robots-tag"] == "noindex" and r.headers["content-type"].startswith("text/csv")
+    assert anon.get(f"/api/v2/feed/{tok}/secrets.csv").status_code == 404
+    assert anon.get(f"/api/v2/feed/qcf_{'x' * 32}/checks.csv").status_code == 404
+    new = c.post(f"/api/v2/sites/{sid}/feed", headers=H).json()["token"]
+    assert anon.get(f"/api/v2/feed/{tok}/checks.csv").status_code == 404    # replaced: the old link stops working
+    assert anon.get(f"/api/v2/feed/{new}/checks.csv").status_code == 200
+    assert c.delete(f"/api/v2/sites/{sid}/feed", headers=H).json()["ok"]
+    assert anon.get(f"/api/v2/feed/{new}/checks.csv").status_code == 404

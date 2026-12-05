@@ -262,6 +262,11 @@ _r("LAB_PERFORMANCE", "template", "medium", "performance",
    "A slow lab score usually means visitors on mid-range phones wait too long for the page.",
    "Open the Lighthouse report for one page of this type and start with the largest savings: {subject}",
    "The lab score reaches 90 or more.")
+_r("FIELD_EXPERIENCE_POOR", "template", "high", "performance",
+   "Real visitors find {template} slow",
+   "Chrome users' own measurements (PageSpeed Insights field data, the numbers search uses for page experience): {value}.",
+   "Start with the worst measure: a slow main content usually means a heavy hero image or slow server; slow taps mean long scripts.",
+   "Field data updates over 28 days; the 75th percentile reaches 'good' for every measure.")
 _r("LAB_ACCESSIBILITY", "template", "medium", "experience",
    "{template} score {value} out of 100 for accessibility in a lab test",
    "Parts of the page are hard or impossible to use with a screen reader, keyboard or low vision.",

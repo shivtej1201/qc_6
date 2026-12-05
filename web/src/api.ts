@@ -179,7 +179,8 @@ export const api = {
     events: { kind: string; detail: any; created_at: string; actor: string | null }[]; page_history?: Record<string, string> }>("GET", `/api/v2/fixes/${id}`),
   patchFix: (id: number, b: Record<string, unknown>) => req<Fix>("PATCH", `/api/v2/fixes/${id}`, b),
   runs: (sid: number) => req<{ runs: Run[] }>("GET", `/api/v2/sites/${sid}/runs`),
-  aiStatus: () => req<{ ready: boolean; reachable: boolean; model: string; models: string[]; help: string | null }>("GET", "/api/v2/ai/status"),
+  aiStatus: () => req<{ ready: boolean; reachable: boolean; model: string; models: string[]; help: string | null;
+    provider?: string; provider_name?: string; local?: boolean }>("GET", "/api/v2/ai/status"),
   aiDrafts: (fixId: number) => req<{ suggestions: AIDraft[] }>("GET", `/api/v2/fixes/${fixId}/ai`),
   aiDraft: (fixId: number) => req<AIDraft>("POST", `/api/v2/fixes/${fixId}/ai`, {}),
   aiDecide: (id: number, status: "approved" | "rejected", final?: Partial<AIText>) => req<AIDraft>("PATCH", `/api/v2/ai/${id}`, { status, final }),
