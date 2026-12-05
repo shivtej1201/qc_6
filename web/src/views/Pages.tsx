@@ -67,6 +67,7 @@ function Explorer({ site, segment, topic, find }: { site: Site; segment: string;
   );
   if (d.error) return <ErrorBox text={d.error} onRetry={d.reload} />;
   const x = d.data;
+  const hasBl = !!x?.pages.some((p) => p.ref_domains != null) || sort[0] === "ref_domains";
   const csvParams = Object.fromEntries(Object.entries({ ...f, run: x ? String(x.run_id) : "" }).filter(([, v]) => v));
   return (
     <>
@@ -116,9 +117,10 @@ function Explorer({ site, segment, topic, find }: { site: Site; segment: string;
       <div className="table-wrap" tabIndex={0} role="region" aria-label="Pages">
         <table>
           <thead><tr>{head("url", "Page")}{head("status", "Answer", true)}{head("type", "Page type")}<th>Search engines</th>
-            {head("depth", "Clicks from home", true)}{head("authority", "Link strength", true)}{head("fixes", "Open fixes", true)}<th>Change</th></tr></thead>
+            {head("depth", "Clicks from home", true)}{head("authority", "Link strength", true)}{head("fixes", "Open fixes", true)}{head("co2", "CO₂ per view", true)}
+            {hasBl && head("ref_domains", "Linking domains", true)}<th>Change</th></tr></thead>
           <tbody>
-            {x && x.pages.length === 0 && <tr><td colSpan={8} className="empty">No pages match these filters.</td></tr>}
+            {x && x.pages.length === 0 && <tr><td colSpan={hasBl ? 10 : 9} className="empty">No pages match these filters.</td></tr>}
             {x?.pages.map((p) => (
               <tr key={p.url} className="click" tabIndex={0} onClick={() => go("page", { url: p.url })} onKeyDown={(e) => e.key === "Enter" && go("page", { url: p.url })}>
                 <td className="title"><span className="mono">{path(p.url)}</span>{p.title && <span className="sub">{p.title}</span>}</td>
@@ -131,6 +133,9 @@ function Explorer({ site, segment, topic, find }: { site: Site; segment: string;
                 <td className="num">{p.depth ?? "—"}</td>
                 <td className="num">{p.authority != null ? p.authority.toFixed(1) : "—"}</td>
                 <td className="num">{p.open_fixes ?? "—"}</td>
+                <td className="num">{p.co2_g != null ? <span title={`Rating ${p.co2_rating} (Sustainable Web Design model)`}>{p.co2_g.toFixed(2)} g
+                  <span className={`chip co2-${(p.co2_rating || "").replace("+", "p")}`}>{p.co2_rating}</span></span> : "—"}</td>
+                {hasBl && <td className="num" title={p.backlinks ? `${count(p.backlinks.backlinks)} backlinks · ${p.backlinks.provider}` : ""}>{p.ref_domains != null ? count(p.ref_domains) : "—"}</td>}
                 <td>{p.change ? <span className={`pill ${p.change === "gone" ? "bad" : "new"}`}>{CHANGE[p.change]}{p.change === "status" ? ` ${p.previous_status ?? "?"} → ${p.http_status ?? "?"}` : ""}</span> : null}</td>
               </tr>
             ))}

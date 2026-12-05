@@ -18,6 +18,7 @@ import { MailView } from "./views/Mail";
 import { ConnectionsView } from "./views/Connections";
 import { SchedulesView } from "./views/Schedules";
 import { CustomSearchView } from "./views/CustomSearch";
+import { LogsView } from "./views/Logs";
 import { QueueView } from "./views/Queue";
 import { PageView } from "./views/Page";
 import { JourneysView } from "./views/Journeys";
@@ -48,6 +49,7 @@ const NAV_GROUPS: { label: string; more?: boolean; items: [string, string, strin
   { label: "More tools", more: true, items: [["today", "today", "Today", "home dashboard needs"], ["insights", "up", "Insights", "trends charts"],
     ["growth", "growth", "Growth", "opportunities search console queries"], ["pages", "layers", "All pages", "inventory urls compare"],
     ["journeys", "journey", "Journeys", "flows paths"], ["live", "live", "Live run", "check running progress"],
+    ["logs", "database", "Log files", "server access logs googlebot bingbot crawl budget bots apache nginx iis"],
     ["connections", "link", "Connections", "integrations ai openai gemini anthropic ollama pagespeed lighthouse looker data studio feed sheets cli command line mcp api"]] },
 ];
 const NAV = NAV_GROUPS.flatMap((g) => g.items);
@@ -123,7 +125,7 @@ function App({ local }: { local: boolean }) {
     const p = { site, params: route.params };
     body = {
       today: <TodayView {...p} />, insights: <InsightsView {...p} />, growth: <GrowthView {...p} />, live: <LiveView {...p} />, fixes: <FixesView {...p} />, pages: <PagesView {...p} />, tickets: <TicketsView {...p} />, page: <PageView {...p} />,
-      journeys: <JourneysView {...p} />, links: <LinksView {...p} />, data: <DataView {...p} />, email: <MailView {...p} />, connections: <ConnectionsView {...p} />, schedules: <SchedulesView {...p} />, custom: <CustomSearchView {...p} onSaved={sites.reload} />, queue: <QueueView {...p} />,
+      journeys: <JourneysView {...p} />, links: <LinksView {...p} />, data: <DataView {...p} />, email: <MailView {...p} />, connections: <ConnectionsView {...p} />, schedules: <SchedulesView {...p} />, custom: <CustomSearchView {...p} onSaved={sites.reload} />, queue: <QueueView {...p} />, logs: <LogsView {...p} />,
     }[route.view] || <TodayView {...p} />;
   }
 

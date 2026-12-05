@@ -125,7 +125,9 @@ export interface Insights {
 
 export interface InvPage { url: string; http_status: number | null; title: string | null; template_name: string | null; noindex?: boolean;
   canonical?: string; canonical_url?: string; depth?: number | null; inlinks?: number | null; authority?: number | null; words?: number | null;
-  open_fixes?: number; segment?: string | null; topic?: string | null; change: string | null; previous_status: number | null }
+  open_fixes?: number; co2_g?: number | null; co2_rating?: string | null; ref_domains?: number | null;
+  backlinks?: { ref_domains: number | null; backlinks: number | null; page_score: number | null; domain_score: number | null; provider: string } | null;
+  segment?: string | null; topic?: string | null; change: string | null; previous_status: number | null }
 export interface SegmentRule { name: string; match: "contains" | "starts" | "regex"; value: string }
 export interface TreeNode { name: string; path: string | null; page?: boolean; pages: number; ok: number; redirects: number; errors: number;
   with_problems: number; children: TreeNode[] }
@@ -193,7 +195,7 @@ export const api = {
   runs: (sid: number) => req<{ runs: Run[] }>("GET", `/api/v2/sites/${sid}/runs`),
   aiStatus: () => req<{ ready: boolean; reachable: boolean; model: string; models: string[]; help: string | null;
     provider?: string; provider_name?: string; local?: boolean }>("GET", "/api/v2/ai/status"),
-  connections: () => req<{ checks: Record<string, boolean> }>("GET", "/api/v2/connections"),
+  connections: () => req<{ checks: Record<string, boolean>; backlinks?: Record<string, boolean>; backlinks_provider?: string | null }>("GET", "/api/v2/connections"),
   feed: (sid: number) => req<{ enabled: boolean; hint: string | null; created_at: string | null }>("GET", `/api/v2/sites/${sid}/feed`),
   makeFeed: (sid: number) => req<{ token: string; urls: Record<string, string> }>("POST", `/api/v2/sites/${sid}/feed`, {}),
   stopFeed: (sid: number) => req<{ ok: boolean }>("DELETE", `/api/v2/sites/${sid}/feed`),
@@ -327,9 +329,26 @@ export const api = {
   convertRecording: (sid: number, code: string, name: string, device: string) =>
     req<{ yaml: string; skipped: string[]; origin: string }>("POST", `/api/v2/sites/${sid}/journeys/convert`, { code, name, device }),
   createTicket: (fixId: number) => req<{ url: string; key: string }>("POST", `/api/v2/fixes/${fixId}/ticket`),
+  logs: (sid: number) => req<{ analyses: LogAnalysis[] }>("GET", `/api/v2/sites/${sid}/logs`),
+  log: (sid: number, aid: number) => req<LogAnalysis>("GET", `/api/v2/sites/${sid}/logs/${aid}`),
+  uploadLogs: (sid: number, files: File[], verify: boolean) => { const f = new FormData(); files.forEach((x) => f.append("file", x));
+    f.append("verify", verify ? "true" : "false"); return req<LogAnalysis>("POST", `/api/v2/sites/${sid}/logs`, f); },
+  logUrls: (sid: number, aid: number, view: string, bot: string, offset: number, limit = 100) =>
+    req<{ total: number; rows: LogRow[] }>("GET", `/api/v2/sites/${sid}/logs/${aid}/urls?${new URLSearchParams({ view, offset: String(offset), limit: String(limit), ...(bot ? { bot } : {}) })}`),
+  logCsvUrl: (sid: number, aid: number, view: string, bot: string) =>
+    `/api/v2/sites/${sid}/logs/${aid}/urls.csv?${new URLSearchParams({ view, ...(bot ? { bot } : {}) })}`,
+  deleteLog: (sid: number, aid: number) => req<{ ok: boolean }>("DELETE", `/api/v2/sites/${sid}/logs/${aid}`),
+  loginTest: (sid: number) => req<{ ok: boolean; cookies: number }>("POST", `/api/v2/sites/${sid}/login-test`),
+  fetchBacklinks: (sid: number, pages: number) => req<{ run_id: number; pages: number; provider: string }>("POST", `/api/v2/sites/${sid}/backlinks`, { pages }),
   syncTickets: (sid: number) => req<{ moved_to_waiting: number }>("POST", `/api/v2/sites/${sid}/tickets/sync`),
 };
 
+export interface LogSummary { lines: number; bot_requests: number; files_skipped: number; first_day: string | null; last_day: string | null;
+  bots: Record<string, number>; statuses: Record<string, Record<string, number>>; by_day: Record<string, Record<string, number>>;
+  verified: boolean; unverified_dropped: number; addresses?: number }
+export interface LogAnalysis { id: number; run_id: number | null; file_names: string[]; summary: LogSummary; created_at: string;
+  compare?: { run_id: number | null; not_in_check?: number; not_crawled?: number; check_pages?: number; errors: number; redirects: number } }
+export interface LogRow { url: string; bot: string | null; hits: number; last_at: string | null; last_status: number | null; check_status: number | null }
 export interface ExploreSchema { views: { name: string; columns: string[] }[]; tables: { name: string; columns: string[] }[];
   examples: { name: string; sql: string }[]; limits: { timeout_s: number; page_max: number; export_max_rows: number } }
 export interface ExploreResult { columns: string[]; rows: (string | number | null)[][]; total: number | null; has_more: boolean;
