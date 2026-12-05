@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
-import { api, type Compare, type CompareMeasure, type ComparePages, type Site } from "../api";
+import { api, type Compare, type CompareMeasure, type ComparePages, type SegmentRule, type Site } from "../api";
 import { go } from "../main";
 import { useViewMotion } from "../motion";
-import { DownloadMenu, ErrorBox, Sev, count, day, useLoad } from "../ui";
+import { DownloadMenu, ErrorBox, Icon, Sev, count, day, useLoad, useToast } from "../ui";
 import { SpotCheckButton } from "./SpotCheck";
 
 /* All pages of a check, filterable, with what changed since the check before; and two checks side by side. */
@@ -17,7 +17,9 @@ const FILTERS: { key: string; label: string; options: [string, string][] }[] = [
 const CHANGE: Record<string, string> = { new: "New", gone: "Gone", status: "Status changed" };
 
 export function PagesView({ site, params }: { site: Site; params: URLSearchParams }) {
-  const [tab, setTab] = useState(params.get("tab") === "compare" ? "compare" : "pages");
+  const pick = (t: string | null) => (t === "compare" || t === "segments" ? t : "pages");
+  const [tab, setTab] = useState(pick(params.get("tab")));
+  useEffect(() => { setTab(pick(params.get("tab"))); }, [params.toString()]);
   const ref = useViewMotion<HTMLDivElement>([tab]);
   return (
     <div className="view" ref={ref}>
@@ -29,17 +31,20 @@ export function PagesView({ site, params }: { site: Site; params: URLSearchParam
         <div className="row"><SpotCheckButton site={site} />
         <div className="seg" role="group" aria-label="Show">
           <button aria-pressed={tab === "pages"} onClick={() => setTab("pages")}>Pages</button>
+          <button aria-pressed={tab === "segments"} onClick={() => setTab("segments")}>Segments</button>
           <button aria-pressed={tab === "compare"} onClick={() => setTab("compare")}>Compare checks</button>
         </div>
         </div>
       </div>
-      {tab === "pages" ? <Explorer site={site} /> : <CompareChecks site={site} />}
+      {tab === "pages" ? <Explorer key={params.get("segment") || ""} site={site} segment={params.get("segment") || ""} />
+        : tab === "segments" ? <Segments site={site} /> : <CompareChecks site={site} />}
     </div>
   );
 }
 
-function Explorer({ site }: { site: Site }) {
-  const [f, setF] = useState<Record<string, string>>({});
+function Explorer({ site, segment }: { site: Site; segment: string }) {
+  const [f, setF] = useState<Record<string, string>>(segment ? { segment } : {});
+  const segRules: SegmentRule[] = (site.settings?.segments as SegmentRule[]) || [];
   const [q, setQ] = useState("");
   const [offset, setOffset] = useState(0);
   const [sort, setSort] = useState<[string, boolean]>(["url", false]);
@@ -83,6 +88,11 @@ function Explorer({ site }: { site: Site }) {
           <select className="input" value={f.template || ""} onChange={(e) => set("template", e.target.value)}>
             <option value="">Any</option>
             {(tpl.data?.templates || []).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></label>
+        {segRules.length > 0 && <label><span>Segment</span>
+          <select className="input" value={f.segment || ""} onChange={(e) => set("segment", e.target.value)}>
+            <option value="">Any</option>
+            {segRules.map((r) => <option key={r.name} value={r.name}>{r.name}</option>)}
+            <option value="none">In no segment</option></select></label>}
         <label><span>Check</span>
           <select className="input" value={f.run || ""} onChange={(e) => set("run", e.target.value)}>
             <option value="">Latest</option>
@@ -94,6 +104,7 @@ function Explorer({ site }: { site: Site }) {
         <span className="dim">{!x ? "Loading…" : f.change === "gone" ? `${count(x.total)} page${x.total === 1 ? "" : "s"} in check #${x.previous_run_id} but not in check #${x.run_id}`
           : `${count(x.total)} page${x.total === 1 ? "" : "s"} in check #${x.run_id}`}</span>
         <span className="row"><a className="btn quiet" href={api.inventoryCsv(site.id, csvParams)} download>This list as CSV</a>
+          {x && <a className="btn quiet" href={api.sitemapUrl(site.id, x.run_id)} download title="Pages that answered 200, are indexable and canonical to themselves">XML sitemap</a>}
           {x && <DownloadMenu siteId={site.id} run={x.run_id} />}</span>
       </div>
       <div className="table-wrap" tabIndex={0} role="region" aria-label="Pages">
@@ -106,7 +117,8 @@ function Explorer({ site }: { site: Site }) {
               <tr key={p.url} className="click" tabIndex={0} onClick={() => go("page", { url: p.url })} onKeyDown={(e) => e.key === "Enter" && go("page", { url: p.url })}>
                 <td className="title"><span className="mono">{path(p.url)}</span>{p.title && <span className="sub">{p.title}</span>}</td>
                 <td className="num">{p.http_status ?? (p.change === "gone" ? "—" : "no answer")}</td>
-                <td>{p.template_name ? <span className="chip">{p.template_name}</span> : <span className="faint">—</span>}</td>
+                <td>{p.template_name ? <span className="chip">{p.template_name}</span> : <span className="faint">—</span>}
+                  {p.segment && <span className="chip seg-chip">{p.segment}</span>}</td>
                 <td>{p.change === "gone" ? "—" : p.noindex ? <span className="pill warn">Not indexed</span> : p.canonical === "other" ? <span className="pill warn">Canonical elsewhere</span>
                   : p.canonical === "missing" ? <span className="faint">No canonical</span> : <span className="faint">OK</span>}</td>
                 <td className="num">{p.depth ?? "—"}</td>
@@ -127,6 +139,74 @@ function Explorer({ site }: { site: Site }) {
       )}
     </>
   );
+}
+
+const MATCH: Record<SegmentRule["match"], string> = { starts: "Path starts with", contains: "Address contains", regex: "Matches regex" };
+
+/* Your own named groups of pages ("Blog" = /blog/...). Every check stores each page's segment; the Pages list filters by
+   it and this table sums each segment up. The first matching rule wins. */
+function Segments({ site }: { site: Site }) {
+  const toast = useToast();
+  const saved: SegmentRule[] = (site.settings?.segments as SegmentRule[]) || [];
+  const [rules, setRules] = useState<SegmentRule[]>(saved);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<{ title: string; detail: string } | null>(null);
+  const sum = useLoad(() => api.segments(site.id), [site.id]);
+  const changed = JSON.stringify(rules) !== JSON.stringify(saved);
+  const set = (i: number, patch: Partial<SegmentRule>) => setRules(rules.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+  const save = async () => {
+    setBusy(true); setErr(null);
+    try {
+      const out = await api.patchSite(site.id, { segments: rules });
+      site.settings = out.settings;
+      toast(rules.length ? "Saved. The next check puts every page in its segment." : "Saved. No segments.");
+      sum.reload();
+    } catch (e: any) { setErr({ title: e.title || "Not saved", detail: e.detail || e.message }); } finally { setBusy(false); }
+  };
+  const d = sum.data;
+  return (<>
+    <form className="panel mail-form" data-reveal onSubmit={(e) => { e.preventDefault(); save(); }} aria-label="Segments">
+      <p className="faint" style={{ marginTop: 0 }}>Group pages your way, for example Blog, Products, Help. The first rule a page matches wins.</p>
+      {rules.length === 0 && <p className="faint">No segments yet.</p>}
+      {rules.map((r, i) => (
+        <fieldset key={i} className="cs-rule">
+          <legend>Segment {i + 1}</legend>
+          <div className="mail-grid">
+            <label>Name<input value={r.name} maxLength={40} required placeholder="e.g. Blog" onChange={(e) => set(i, { name: e.target.value })} /></label>
+            <label>Rule
+              <select aria-label="Rule" value={r.match} onChange={(e) => set(i, { match: e.target.value as SegmentRule["match"] })}>
+                {(Object.keys(MATCH) as SegmentRule["match"][]).map((m) => <option key={m} value={m}>{MATCH[m]}</option>)}</select></label>
+            <label>Value<input className="mono" value={r.value} maxLength={300} required placeholder={r.match === "regex" ? "/product/\\d+$" : "/blog/"}
+              onChange={(e) => set(i, { value: e.target.value })} /></label>
+          </div>
+          <button type="button" className="btn small quiet" onClick={() => setRules(rules.filter((_, j) => j !== i))} aria-label={`Remove segment ${r.name || i + 1}`}>Remove</button>
+        </fieldset>
+      ))}
+      {err && <div className="error-box" role="alert"><b>{err.title}</b><p>{err.detail}</p></div>}
+      <div className="row">
+        <button type="button" className="btn" disabled={rules.length >= 30} onClick={() => setRules([...rules, { name: "", match: "starts", value: "" }])}>
+          <Icon name="layers" />Add a segment</button>
+        <button className="btn primary" disabled={busy || !changed}>{busy ? "Saving…" : "Save"}</button>
+      </div>
+    </form>
+    <section className="panel" aria-label="Pages per segment" style={{ marginTop: 18 }} data-reveal>
+      <div className="panel-head"><h2>Pages per segment{d?.run_id ? ` · check ${d.run_id}` : ""}</h2></div>
+      {!d ? <p className="faint">Loading…</p> : !d.run_id ? <p className="faint">Segments appear here after the next check.</p> :
+        <div className="table-wrap" tabIndex={0} role="region" aria-label="Segment totals">
+          <table>
+            <thead><tr><th>Segment</th><th className="num">Pages</th><th className="num">Fine</th><th className="num">Redirects</th>
+              <th className="num">Errors</th><th className="num">Not indexed</th><th className="num">Pages with problems</th></tr></thead>
+            <tbody>{d.segments.map((r) => (
+              <tr key={r.segment ?? ""} className="click" tabIndex={0} onClick={() => go("pages", { segment: r.segment ?? "none" })}
+                onKeyDown={(e) => e.key === "Enter" && go("pages", { segment: r.segment ?? "none" })}>
+                <td>{r.segment ?? <span className="faint">In no segment</span>}</td><td className="num">{count(r.pages)}</td>
+                <td className="num">{count(r.ok)}</td><td className="num">{count(r.redirects)}</td><td className="num">{count(r.errors)}</td>
+                <td className="num">{count(r.noindex)}</td><td className="num">{count(r.pages_with_problems)}</td></tr>))}
+            </tbody>
+          </table>
+        </div>}
+    </section>
+  </>);
 }
 
 function CompareChecks({ site }: { site: Site }) {

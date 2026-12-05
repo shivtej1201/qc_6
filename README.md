@@ -503,6 +503,22 @@ matched. Up to 10 values per rule and page (500 characters each). **Try** runs t
 After the next check the tab lists the values per page (searchable by URL or value) with a **Download CSV**
 (`GET /api/v2/sites/{id}/extract.csv`). It runs on the HTML the crawl already fetches, so it adds no requests.
 
+**hreflang targets and mobile viewport** (qc6.site_checks). The V5 engine already reports invalid hreflang codes,
+a missing self-reference or x-default, conflicts, missing return links, a missing viewport and exact duplicate
+content. On top of that, every check now flags hreflang links that point at a broken page, a redirect, a noindex page
+or a page whose canonical is elsewhere, relative hreflang addresses, a fixed-width viewport and a viewport that blocks
+zoom.
+
+**Segments** (All pages, Segments tab): name your own groups of pages (path starts with, address contains, or a
+regex; the first match wins, up to 30). Every check stores each page's segment; the Pages list filters by it (and
+its CSV has a segment column), and the Segments tab totals pages, errors, redirects, noindex pages and pages with
+problems per segment (`GET /api/v2/sites/{id}/segments`).
+
+**XML sitemap from a check** (All pages, "XML sitemap"): the pages that answered 200 without a redirect, are
+indexable and canonical to themselves, with the check date as lastmod; `?images=true` adds the images found on each
+page (image sitemap). Over 50,000 addresses it downloads a ZIP of sitemap files with a `sitemap_index.xml`
+(`GET /api/v2/sites/{id}/sitemap.xml`).
+
 ## Compare two checks
 
 **All pages → Compare checks**: pick any two finished checks of the site (the older one is always "before").

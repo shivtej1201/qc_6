@@ -304,6 +304,7 @@ class SitePatch(BaseModel):
     max_retries: Optional[int] = Field(default=None, ge=0, le=5)
     custom_search: Optional[List[Dict[str, Any]]] = Field(default=None, max_length=50)
     custom_extract: Optional[List[Dict[str, Any]]] = Field(default=None, max_length=50)
+    segments: Optional[List[Dict[str, Any]]] = Field(default=None, max_length=50)
 
 
 @app.patch("/api/v2/sites/{site_id}")
@@ -348,6 +349,12 @@ async def patch_site(site_id: int, body: SitePatch, me=Depends(current_member)):
             st["custom_extract"] = validate_extract(body.custom_extract)
         except ExtractError as e:
             raise problem(400, "Check the custom extraction", str(e))
+    if body.segments is not None:
+        from qc6.site_checks import SegmentError, validate_segments
+        try:
+            st["segments"] = validate_segments(body.segments)
+        except SegmentError as e:
+            raise problem(400, "Check the segments", str(e))
     if body.tickets is not None:
         from qc6.tickets import clean_config
         try:
@@ -1980,7 +1987,7 @@ async def pages(site_id: int, q: str = "", limit: int = Query(50, le=500), me=De
     return {"pages": [dict(r) for r in rows]}
 
 
-INVENTORY_FILTERS = ("status", "template", "indexable", "canonical", "depth_min", "fixes", "change", "q")
+INVENTORY_FILTERS = ("status", "template", "segment", "indexable", "canonical", "depth_min", "fixes", "change", "q")
 
 
 async def _inventory_run(site_id: int, run: Optional[int], pool) -> int:
@@ -2119,6 +2126,82 @@ async def extract_csv(site_id: int, run: Optional[int] = None, me=Depends(curren
     host = (site["primary_host"] or "site").replace(":", "_")
     return StreamingResponse(gen(), media_type="text/csv; charset=utf-8",
                              headers={"Content-Disposition": f'attachment; filename="extraction-{host}-check{rid}.csv"'})
+
+
+@app.get("/api/v2/sites/{site_id}/segments")
+async def segments_summary(site_id: int, run: Optional[int] = None, me=Depends(current_member)):
+    """Per segment of the latest (or a given) check: pages, OK / redirect / error pages, noindex pages and open problems."""
+    site = await site_for(site_id, me)
+    pool = await get_pool()
+    rules = (site["settings"] or {}).get("segments") or []
+    try:
+        rid = await _inventory_run(site_id, run, pool)
+    except HTTPException:
+        return {"run_id": None, "segments": [], "rules": rules}
+    from qc6.inventory import OPEN
+    rows = await pool.fetch(f"""
+        WITH fc AS (SELECT fd.page_url, count(DISTINCT fd.fix_id) AS n FROM findings fd JOIN fixes x ON x.id = fd.fix_id
+                    WHERE fd.run_id = $1 AND x.site_id = $2 AND x.status IN {OPEN} GROUP BY fd.page_url)
+        SELECT coalesce(p.facts->>'segment', '') AS segment, count(*) AS pages,
+               count(*) FILTER (WHERE p.http_status BETWEEN 200 AND 299) AS ok,
+               count(*) FILTER (WHERE p.http_status BETWEEN 300 AND 399) AS redirects,
+               count(*) FILTER (WHERE p.http_status >= 400 OR p.http_status IS NULL) AS errors,
+               count(*) FILTER (WHERE (p.facts->>'noindex') IN ('1', 'true')) AS noindex,
+               count(*) FILTER (WHERE coalesce(fc.n, 0) > 0) AS pages_with_problems, coalesce(sum(fc.n), 0) AS problems
+        FROM pages p LEFT JOIN fc ON fc.page_url = p.url WHERE p.run_id = $1 GROUP BY 1""", rid, site_id)
+    by = {r["segment"]: dict(r) for r in rows}
+    order = [r["name"] for r in rules] + sorted(k for k in by if k and k not in {r["name"] for r in rules}) + [""]
+    out = [{**by[k], "segment": k or None} for k in order if k in by]
+    return {"run_id": rid, "segments": out, "rules": rules}
+
+
+@app.get("/api/v2/sites/{site_id}/sitemap.xml")
+async def generate_sitemap(site_id: int, run: Optional[int] = None, images: bool = False, me=Depends(current_member)):
+    """An XML sitemap made from a check: pages that answered 200 without a redirect, are indexable and canonical to
+    themselves. Over 50,000 addresses: a ZIP of sitemap files plus a sitemap index."""
+    from qc6 import site_checks
+    site = await site_for(site_id, me)
+    pool = await get_pool()
+    rid = await _inventory_run(site_id, run, pool)
+    rows = await pool.fetch("""SELECT url, http_status, final_url, coalesce(facts->>'noindex', '0') IN ('1', 'true') AS noindex,
+                                      facts->>'canonical_url' AS canonical_url FROM pages WHERE run_id = $1""", rid)
+    urls = site_checks.sitemap_urls([dict(r) for r in rows])
+    if not urls:
+        raise problem(404, "No pages for a sitemap", "The check found no page that answered 200, is indexable and canonical to itself.")
+    fin = await pool.fetchval("SELECT coalesce(finished_at, started_at) FROM runs WHERE id = $1", rid)
+    lastmod = fin.date().isoformat() if fin else None
+    imgs = None
+    if images:
+        from qc6 import facts
+        path = os.path.join(facts.facts_dir(rid), "images.parquet")
+        if os.path.exists(path):
+            def load():
+                import duckdb
+                con = duckdb.connect()
+                try:
+                    return con.execute(f"""SELECT source_page_url, list(DISTINCT url) FROM read_parquet('{path.replace("'", "''")}')
+                                           WHERE http_status = 200 AND url IS NOT NULL GROUP BY 1""").fetchall()
+                finally:
+                    con.close()
+            want = set(urls)
+            imgs = {u: list(v)[:1000] for u, v in await asyncio.to_thread(load) if u in want}
+    host = re.sub(r"[^a-z0-9.-]+", "-", (site["primary_host"] or "site").lower())
+    if len(urls) <= site_checks.SITEMAP_MAX:
+        return Response(site_checks.sitemap_xml(urls, lastmod, imgs), media_type="application/xml",
+                        headers={"Content-Disposition": f'attachment; filename="sitemap-{host}-check{rid}.xml"'})
+    import io
+    import zipfile
+    buf = io.BytesIO()
+    base = site["base_url"].rstrip("/")
+    names = []
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        for i in range(0, len(urls), site_checks.SITEMAP_MAX):
+            name = f"sitemap-{i // site_checks.SITEMAP_MAX + 1}.xml"
+            names.append(name)
+            z.writestr(name, site_checks.sitemap_xml(urls[i:i + site_checks.SITEMAP_MAX], lastmod, imgs))
+        z.writestr("sitemap_index.xml", site_checks.sitemap_index([f"{base}/{n}" for n in names], lastmod))
+    return Response(buf.getvalue(), media_type="application/zip",
+                    headers={"Content-Disposition": f'attachment; filename="sitemaps-{host}-check{rid}.zip"'})
 
 
 @app.get("/api/v2/sites/{site_id}/inspect")

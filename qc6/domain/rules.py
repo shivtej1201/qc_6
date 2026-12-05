@@ -415,6 +415,43 @@ _r("CUSTOM_SEARCH", "subject", "medium", "content",
    "Fix what the rule looks for, or change the rule on the Custom search screen.",
    "The next check finds no pages for this rule.")
 
+# ---- hreflang targets, mobile viewport (qc6.site_checks) -------------------------------------------------------
+_r("HREFLANG_TO_BROKEN", "template", "high", "technical",
+   "{n_pages} {template} name a broken page as a language version",
+   "Search engines ignore a language version that doesn't load, so visitors in that country may get the wrong page.",
+   "Point the hreflang link at the working address of that language version, or fix {subject}.",
+   "The next check finds every hreflang link pointing at a page that loads.")
+_r("HREFLANG_TO_REDIRECT", "template", "medium", "technical",
+   "{n_pages} {template} name a redirecting address as a language version",
+   "hreflang links must point at the final address; a redirect can make search engines drop the pairing.",
+   "Use the address {subject} redirects to in the hreflang link.",
+   "The next check finds no hreflang link that redirects.")
+_r("HREFLANG_TO_NOINDEX", "template", "high", "technical",
+   "{n_pages} {template} name a noindex page as a language version",
+   "A language version that asks not to be indexed can't be shown in search, so the hreflang set breaks.",
+   "Remove noindex from {subject}, or drop it from the hreflang set.",
+   "The next check finds every language version indexable.")
+_r("HREFLANG_TO_NON_CANONICAL", "template", "medium", "technical",
+   "{n_pages} {template} name a non-canonical page as a language version",
+   "hreflang and canonical disagree: {subject} says another address is the main version, so search engines may ignore the pairing.",
+   "Point the hreflang link at the canonical address of that language version.",
+   "The next check finds hreflang links pointing at canonical pages only.")
+_r("HREFLANG_RELATIVE", "template", "medium", "technical",
+   "{n_pages} {template} use relative addresses in hreflang links",
+   "Search engines expect full addresses (with https:// and the host) in hreflang links: {value}.",
+   "Write each hreflang href as a full address.",
+   "The next check finds full addresses in every hreflang link.")
+_r("VIEWPORT_NOT_RESPONSIVE", "template", "high", "experience",
+   "{n_pages} {template} have a fixed-width viewport",
+   "Phones show the page zoomed out instead of fitting the screen, and search engines rate it as not mobile friendly: {value}.",
+   "Use <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"> and a layout that fits narrow screens.",
+   "The next check finds width=device-width on these pages.")
+_r("VIEWPORT_BLOCKS_ZOOM", "template", "medium", "experience",
+   "{n_pages} {template} stop visitors from zooming",
+   "People with low vision zoom to read; the viewport turns that off (accessibility rule WCAG 1.4.4): {value}.",
+   "Remove user-scalable=no and any maximum-scale below 2 from the viewport.",
+   "The next check finds zoom allowed on these pages.")
+
 # ---- images (qc6.page_checks) -----------------------------------------------------------------------------------
 _r("IMAGE_DIMENSIONS_MISSING", "template", "medium", "performance",
    "{n_pages} {template} have images without width and height",

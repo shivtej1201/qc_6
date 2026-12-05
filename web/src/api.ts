@@ -125,7 +125,10 @@ export interface Insights {
 
 export interface InvPage { url: string; http_status: number | null; title: string | null; template_name: string | null; noindex?: boolean;
   canonical?: string; canonical_url?: string; depth?: number | null; inlinks?: number | null; authority?: number | null; words?: number | null;
-  open_fixes?: number; change: string | null; previous_status: number | null }
+  open_fixes?: number; segment?: string | null; change: string | null; previous_status: number | null }
+export interface SegmentRule { name: string; match: "contains" | "starts" | "regex"; value: string }
+export interface SegmentRow { segment: string | null; pages: number; ok: number; redirects: number; errors: number; noindex: number;
+  pages_with_problems: number; problems: number }
 export interface Inventory { run_id: number; previous_run_id: number | null; total: number; pages: InvPage[];
   changes: { new?: number; status_changed?: number; gone?: number }; checks: { id: number; finished_at: string; pages: number | null; imported: string | null; spot: string | null }[] }
 export interface Compare { a: { id: number; finished_at: string }; b: { id: number; finished_at: string };
@@ -293,6 +296,9 @@ export const api = {
   presets: (sid: number) => req<{ current: string; rate_rps: number | null; pages: number | null; presets: { id: string; label: string;
     description: string; target_rps: number; max_rps: number; estimate: { minutes: number; pages: number } | null }[] }>("GET", `/api/v2/sites/${sid}/presets`),
   patchSite: (sid: number, b: Record<string, unknown>) => req<Site>("PATCH", `/api/v2/sites/${sid}`, b),
+  segments: (sid: number) => req<{ run_id: number | null; segments: SegmentRow[]; rules: SegmentRule[] }>("GET", `/api/v2/sites/${sid}/segments`),
+  sitemapUrl: (sid: number, run?: number, images = false) =>
+    `/api/v2/sites/${sid}/sitemap.xml?${new URLSearchParams({ ...(run ? { run: String(run) } : {}), ...(images ? { images: "true" } : {}) })}`,
   site: (sid: number) => req<Site>("GET", `/api/v2/sites/${sid}`),
   testAlert: (sid: number) => req<{ sent: { channel: string; ok: boolean; status?: number; error?: string }[] }>("POST", `/api/v2/sites/${sid}/alerts/test`),
   convertRecording: (sid: number, code: string, name: string, device: string) =>

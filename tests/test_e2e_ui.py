@@ -410,7 +410,7 @@ AUDIT_JS = r"""(phone) => {
   return out;
 }"""
 WIDTHS = (320, 360, 390, 768, 1024, 1440)
-EXTRA = ["fixes?layout=board", "links?d=anchors", "pages?tab=compare", "data", "queue", "email", "schedules", "custom", "custom?tab=extract"]
+EXTRA = ["fixes?layout=board", "links?d=anchors", "pages?tab=compare", "data", "queue", "email", "schedules", "custom", "custom?tab=extract", "pages?tab=segments"]
 
 
 def test_custom_search_screen(app_url):
@@ -496,6 +496,55 @@ def test_extraction_screen(app_url):
                 await page.get_by_role("button", name=f"Remove extraction {n}").click()
             await page.get_by_role("button", name="Save").click()
             await page.wait_for_selector("text=No extraction.")
+            assert errors == []
+            await b.close()
+    asyncio.run(go())
+
+
+def test_segments_screen(app_url):
+    """Segments: add two, a broken regex is refused, save; the Pages filter offers them; the XML sitemap downloads."""
+    from playwright.async_api import async_playwright
+    shots = os.environ.get("QC6_SHOTS")
+
+    async def go():
+        async with async_playwright() as p:
+            b = await p.chromium.launch()
+            page = await b.new_page(viewport={"width": 1280, "height": 900})
+            errors = []
+            page.on("pageerror", lambda e: errors.append(str(e)))
+            await page.goto(f"{app_url}/#/pages?tab=segments")
+            await page.wait_for_selector("form[aria-label=Segments]")
+            for name, rule, value in (("Products", "starts", "/product/"), ("Odd", "regex", "((")):
+                await page.get_by_role("button", name="Add a segment").click()
+                fs = page.locator("fieldset.cs-rule").last
+                await fs.get_by_label("Name").fill(name)
+                await fs.get_by_label("Rule").select_option(rule)
+                await fs.get_by_label("Value").fill(value)
+            await page.get_by_role("button", name="Save").click()
+            await page.wait_for_selector("[role=alert]:has-text('regular expression')")
+            await page.get_by_role("button", name="Remove segment Odd").click()
+            await page.get_by_role("button", name="Save").click()
+            await page.wait_for_selector("text=The next check puts every page in its segment")
+            await page.wait_for_selector("section[aria-label='Pages per segment']")
+            assert await _axe(page) == []
+            for w in (320, 1024):
+                await page.set_viewport_size({"width": w, "height": 900})
+                await page.wait_for_timeout(300)
+                assert await page.evaluate(AUDIT_JS, w < 600) == [], f"segments at {w}"
+                if shots:
+                    await page.screenshot(path=os.path.join(shots, f"segments-{w}.png"), full_page=True)
+            await page.set_viewport_size({"width": 1280, "height": 900})
+            await page.get_by_role("button", name="Pages", exact=True).click()
+            await page.wait_for_selector("#page-filters label:has-text('Segment') select")
+            opts = await page.locator("#page-filters label:has-text('Segment') option").all_inner_texts()
+            assert opts == ["Any", "Products", "In no segment"]
+            href = await page.get_by_role("link", name="XML sitemap").get_attribute("href")
+            r = await page.evaluate("u => fetch(u).then(r => [r.status, r.headers.get('content-type')])", href)
+            assert r[0] == 200 and r[1].startswith("application/xml")
+            await page.get_by_role("button", name="Segments", exact=True).click()
+            await page.get_by_role("button", name="Remove segment Products").click()
+            await page.get_by_role("button", name="Save").click()
+            await page.wait_for_selector("text=No segments.")
             assert errors == []
             await b.close()
     asyncio.run(go())
