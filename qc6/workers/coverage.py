@@ -24,8 +24,8 @@ from qcv5.reports.on_page_csv_packager import build_on_page_csv_package
 
 from qc6.sqlite_ro import ro_uri
 from qc6.domain import templates as T
-from qc6 import site_checks
-from qc6.linkgraph import text_simhash
+from qc6 import semantic, site_checks
+from qc6.linkgraph import main_text_words, text_simhash
 from qc6 import schema_check
 from qc6 import page_checks
 from qc6 import seo_checks
@@ -58,7 +58,8 @@ class FingerprintEngine(OnPageAuditEngine):
         out = super()._parse_and_classify(src_url, final_url, html, seo_ctx)
         if html:
             fp = T.simhash(html)
-            tfp = text_simhash(html)
+            words = main_text_words(html)
+            tfp = text_simhash(html, words=words)
             prod = product_extract(html)
             sch = schema_check.check(html, final_url or src_url, self.emi_cfg)
             slim = {"types": sch["types"][:20], "product": sch["product"], "offer": sch["offer"], "price": sch["price"],
@@ -74,6 +75,12 @@ class FingerprintEngine(OnPageAuditEngine):
                 pchk["seo"].extend(sprobs)
                 if sig:
                     pchk["sig"] = sig
+            except Exception:                          # noqa: BLE001
+                pass
+            try:                                       # topic words (qc6.semantic)
+                sem = semantic.page_terms(words)
+                if sem:
+                    pchk["sem"] = sem
             except Exception:                          # noqa: BLE001
                 pass
             if self.extractor:
@@ -599,7 +606,8 @@ async def import_coverage(pool, run_id: int, site: Dict[str, Any], db_path: str,
         log.warning("environment URL audit failed (the check goes on): %s", traceback.format_exc())
     steps.done("pages_and_problems")
     graph = await _link_intelligence(pool, run_id, site, pages, page_tpl, db_tpl, text_fps or {}, items, spot=spot is not None,
-                                     signals={u: r["sig"] for u, r in (page_scans or {}).items() if isinstance(r, dict) and r.get("sig")})
+                                     signals={u: r["sig"] for u, r in (page_scans or {}).items() if isinstance(r, dict) and r.get("sig")},
+                                     sem={u: r["sem"] for u, r in (page_scans or {}).items() if isinstance(r, dict) and r.get("sem")})
     steps.done("link_intelligence")
     applied = await apply(pool, run_id, site["id"], items, template_names=names, spot=spot is not None)
     steps.done("fixes")
@@ -630,7 +638,7 @@ def _compare_facts(r, wpages: Dict[str, Any]) -> Dict[str, Any]:
 
 async def _link_intelligence(pool, run_id: int, site: Dict[str, Any], pages, page_tpl: Dict[str, int], db_tpl: Dict[int, int],
                              text_fps: Dict[str, int], items: List[Item], spot: bool = False,
-                             signals: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+                             signals: Optional[Dict[str, Any]] = None, sem: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
     """Click depth, link strength and inlinks into each page's facts; deep / unreachable pages, canonical targets and
     near-duplicates become fixes like any other finding. Uses the links already exported to Parquet."""
     from qc6 import facts, linkgraph
@@ -669,7 +677,27 @@ async def _link_intelligence(pool, run_id: int, site: Dict[str, Any], pages, pag
             res["hreflang_pages"] = sres["hreflang_pages"]
         except Exception:                              # noqa: BLE001
             log.warning("site checks failed for run %s", run_id, exc_info=True)
-    return {k: res[k] for k in ("home_found", "edges", "near_duplicate_groups", "hreflang_pages") if k in res} \
+    if sem:                                            # topics and semantically similar pages (qc6.semantic)
+        try:
+            ok = {r["url"] for r in rows if r["http_status"] and 200 <= r["http_status"] < 300}
+            sres = await asyncio.to_thread(semantic.analyse, {u: t for u, t in sem.items() if u in ok}, text_fps,
+                                           linkgraph.NEAR_DUP_BITS)
+            pt = sres["page_topic"]
+            if pt:
+                tu = list(pt)
+                await pool.execute("""UPDATE pages p SET facts = p.facts || jsonb_build_object('topic', x.topic)
+                                      FROM unnest($2::text[], $3::text[]) AS x(url, topic) WHERE p.run_id = $1 AND p.url = x.url""",
+                                   run_id, tu, [pt[u] for u in tu])
+            for url, (other, score) in sres["similar"].items():
+                items.append(Item("SEMANTIC_SIMILAR", url, "coverage", db_tpl.get(page_tpl.get(url, -1)), other,
+                                  {"value": f"{int(score * 100)} % alike: {other}"}, {"target": other, "similarity": score,
+                                                                                    "topic": pt.get(url)}))
+            res["topics"] = sres["topics"][:40]
+            res["semantic_similar"] = len(sres["similar"])
+        except Exception:                              # noqa: BLE001
+            log.warning("topic analysis failed for run %s", run_id, exc_info=True)
+    return {k: res[k] for k in ("home_found", "edges", "near_duplicate_groups", "hreflang_pages", "topics", "semantic_similar")
+            if k in res} \
         | {"problems": len(res["problems"])}
 
 

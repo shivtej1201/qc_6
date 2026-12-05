@@ -51,6 +51,8 @@ def _filters(f: Dict[str, Any], args: List[Any]) -> List[str]:
         where.append("coalesce(p.facts->>'canonical_url', '') NOT IN ('', p.url, coalesce(p.final_url, p.url))")
     elif f.get("canonical") == "self":
         where.append("p.facts->>'canonical_url' IN (p.url, coalesce(p.final_url, p.url))")
+    if f.get("topic"):
+        where.append(f"p.facts->>'topic' = {bind(str(f['topic'])[:200])}")
     if f.get("segment") == "none":
         where.append("NOT (p.facts ? 'segment')")
     elif f.get("segment"):
@@ -86,7 +88,7 @@ def _query(f: Dict[str, Any], run_id: int, prev: Optional[int], site_id: int, wi
              p.facts->>'canonical_url' AS canonical_url,
              (p.facts->>'depth')::int AS depth, (p.facts->>'authority')::float AS authority, (p.facts->>'inlinks')::int AS inlinks,
              (p.facts->>'word_count')::int AS words,
-             p.facts->>'segment' AS segment,
+             p.facts->>'segment' AS segment, p.facts->>'topic' AS topic,
              {"coalesce(fc.n, 0)" if with_fc else "NULL::bigint"} AS open_fixes,
              CASE WHEN $3::bigint IS NULL THEN NULL WHEN prev.url IS NULL THEN 'new'
                   WHEN prev.http_status IS DISTINCT FROM p.http_status THEN 'status' ELSE NULL END AS change,
@@ -157,7 +159,7 @@ async def _gone(pool, run_id: int, prev: Optional[int], f: Dict[str, Any], limit
             "changes": {"gone": total}}
 
 
-CSV_COLUMNS = ["url", "http_status", "template_name", "segment", "title", "noindex", "canonical", "canonical_url", "depth", "inlinks",
+CSV_COLUMNS = ["url", "http_status", "template_name", "segment", "topic", "title", "noindex", "canonical", "canonical_url", "depth", "inlinks",
                "authority", "words", "open_fixes", "change", "previous_status"]
 
 

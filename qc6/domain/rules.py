@@ -420,6 +420,18 @@ _r("CUSTOM_SEARCH", "subject", "medium", "content",
    "Fix what the rule looks for, or change the rule on the Custom search screen.",
    "The next check finds no pages for this rule.")
 
+_r("SEMANTIC_SIMILAR", "template", "low", "content",
+   "{n_pages} {template} cover the same topic as another page",
+   "Their main text points the same way as another page's ({value}); search engines then pick one and the other "
+   "competes with it.",
+   "Merge the two, make each page answer a different question, or point the weaker one's canonical at the stronger.",
+   "The next check finds no closely similar pages.")
+_r("CUSTOM_JS_FLAG", "subject", "medium", "content",
+   "Custom JavaScript '{subject}': {n_pages} pages",
+   "Your own snippet '{subject}' flagged these pages in a real browser: {value}.",
+   "Fix what the snippet looks for, or change it on the Custom search screen (JavaScript tab).",
+   "The next full check flags no pages for this snippet.")
+
 # ---- hreflang targets, mobile viewport (qc6.site_checks) -------------------------------------------------------
 _r("HREFLANG_TO_BROKEN", "template", "high", "technical",
    "{n_pages} {template} name a broken page as a language version",

@@ -305,6 +305,7 @@ class SitePatch(BaseModel):
     custom_search: Optional[List[Dict[str, Any]]] = Field(default=None, max_length=50)
     custom_extract: Optional[List[Dict[str, Any]]] = Field(default=None, max_length=50)
     segments: Optional[List[Dict[str, Any]]] = Field(default=None, max_length=50)
+    custom_js: Optional[List[Dict[str, Any]]] = Field(default=None, max_length=50)
 
 
 @app.patch("/api/v2/sites/{site_id}")
@@ -355,6 +356,12 @@ async def patch_site(site_id: int, body: SitePatch, me=Depends(current_member)):
             st["segments"] = validate_segments(body.segments)
         except SegmentError as e:
             raise problem(400, "Check the segments", str(e))
+    if body.custom_js is not None:
+        from qc6.custom_js import SnippetError, validate as validate_js
+        try:
+            st["custom_js"] = validate_js(body.custom_js)
+        except SnippetError as e:
+            raise problem(400, "Check the JavaScript snippets", str(e))
     if body.tickets is not None:
         from qc6.tickets import clean_config
         try:
@@ -1987,7 +1994,7 @@ async def pages(site_id: int, q: str = "", limit: int = Query(50, le=500), me=De
     return {"pages": [dict(r) for r in rows]}
 
 
-INVENTORY_FILTERS = ("status", "template", "segment", "indexable", "canonical", "depth_min", "fixes", "change", "q")
+INVENTORY_FILTERS = ("status", "template", "segment", "topic", "indexable", "canonical", "depth_min", "fixes", "change", "q")
 
 
 async def _inventory_run(site_id: int, run: Optional[int], pool) -> int:
@@ -2128,6 +2135,96 @@ async def extract_csv(site_id: int, run: Optional[int] = None, me=Depends(curren
                              headers={"Content-Disposition": f'attachment; filename="extraction-{host}-check{rid}.csv"'})
 
 
+async def _custom_js_rows(site: Dict[str, Any], run: Optional[int]):
+    pool = await get_pool()
+    rid = run or await pool.fetchval("""SELECT max(v.run_id) FROM visits v JOIN runs r ON r.id = v.run_id
+                                        WHERE r.site_id = $1 AND v.render_diff ? 'custom_js'""", site["id"])
+    if run and not await pool.fetchval("SELECT 1 FROM runs WHERE id = $1 AND site_id = $2", run, site["id"]):
+        raise problem(404, "No such check for this site")
+    rows = [] if rid is None else await pool.fetch(
+        """SELECT page_url, device, render_diff->'custom_js' AS js FROM visits
+           WHERE run_id = $1 AND render_diff ? 'custom_js' ORDER BY page_url, device""", rid)
+    names = [r["name"] for r in (site["settings"] or {}).get("custom_js") or []]
+    for r in rows:
+        for n in r["js"] or {}:
+            if n not in names:
+                names.append(n)
+    return rid, names, [{"url": r["page_url"], "device": r["device"], "values": dict(r["js"] or {})} for r in rows]
+
+
+@app.get("/api/v2/sites/{site_id}/custom-js")
+async def custom_js_results(site_id: int, run: Optional[int] = None, me=Depends(current_member)):
+    """What your JavaScript snippets returned on each page the last full check opened in a browser."""
+    site = await site_for(site_id, me)
+    rid, names, rows = await _custom_js_rows(site, run)
+    flagged = {n: sum(1 for r in rows if (r["values"].get(n) or {}).get("flag")) for n in names}
+    errors = {n: sum(1 for r in rows if "error" in (r["values"].get(n) or {})) for n in names}
+    return {"run_id": rid, "names": names, "rows": rows[:2000], "total": len(rows), "flagged": flagged, "errors": errors}
+
+
+@app.get("/api/v2/sites/{site_id}/custom-js.csv")
+async def custom_js_csv(site_id: int, run: Optional[int] = None, me=Depends(current_member)):
+    import csv as _csv
+    import io as _io
+    from qc6.inventory import _cell
+    site = await site_for(site_id, me)
+    rid, names, rows = await _custom_js_rows(site, run)
+    if rid is None:
+        raise problem(404, "No JavaScript results yet", "Run a full check (with the browser) after saving a snippet.")
+    buf = _io.StringIO()
+    w = _csv.writer(buf)
+    w.writerow(["URL", "Device"] + names)
+    for r in rows:
+        cells = []
+        for n in names:
+            v = r["values"].get(n) or {}
+            x = ("Error: " + v["error"]) if "error" in v else v.get("value")
+            cells.append(_cell(x if isinstance(x, str) or x is None else json.dumps(x, ensure_ascii=False)))
+        w.writerow([_cell(r["url"]), r["device"]] + cells)
+    host = (site["primary_host"] or "site").replace(":", "_")
+    return Response("\ufeff" + buf.getvalue(), media_type="text/csv; charset=utf-8",
+                    headers={"Content-Disposition": f'attachment; filename="javascript-{host}-check{rid}.csv"'})
+
+
+@app.get("/api/v2/sites/{site_id}/runs/{run_id}/crawl-file")
+async def save_crawl_file(site_id: int, run_id: int, me=Depends(current_member)):
+    """The check as one .qccrawl file (pages, problems on each page, the summary), to keep or open elsewhere."""
+    from starlette.background import BackgroundTask
+    from qc6 import crawl_file
+    site = await site_for(site_id, me)
+    pool = await get_pool()
+    st = await pool.fetchval("SELECT status FROM runs WHERE id = $1 AND site_id = $2", run_id, site_id)
+    if st is None:
+        raise problem(404, "No such check for this site")
+    if st not in ("completed", "cancelled", "paused"):
+        raise problem(409, "This check hasn't finished", "Save it once it has finished.")
+    path = await crawl_file.save(pool, site, run_id)
+    host = (site["primary_host"] or "site").replace(":", "_")
+    return FileResponse(path, filename=f"{host}-check{run_id}{crawl_file.EXT}", media_type="application/zip",
+                        background=BackgroundTask(os.unlink, path))
+
+
+@app.post("/api/v2/crawl-files")
+async def open_crawl_file(request: Request, me=Depends(current_member)):
+    """Open a saved .qccrawl file: it becomes a check of its site (made if new), with its own results."""
+    from qc6 import crawl_file
+    can_edit(me)
+    saved = await _save_uploads(request)
+    pool = await get_pool()
+    try:
+        path, name = saved[0]
+        try:
+            return await crawl_file.open_file(pool, me, path, name)
+        except crawl_file.CrawlFileError as e:
+            raise problem(400, "That crawl file can't be opened", str(e))
+        except (ValueError, KeyError, TypeError) as e:
+            raise problem(400, "That crawl file can't be opened", f"Part of it is damaged ({type(e).__name__}).")
+    finally:
+        for p, _ in saved:
+            if os.path.exists(p):
+                os.unlink(p)
+
+
 @app.get("/api/v2/connections")
 async def connections(me=Depends(current_member)):
     """Which optional services this QC machine is set up for (switched on by the person running it, in its settings)."""
@@ -2211,6 +2308,61 @@ async def segments_summary(site_id: int, run: Optional[int] = None, me=Depends(c
     order = [r["name"] for r in rules] + sorted(k for k in by if k and k not in {r["name"] for r in rules}) + [""]
     out = [{**by[k], "segment": k or None} for k in order if k in by]
     return {"run_id": rid, "segments": out, "rules": rules}
+
+
+@app.get("/api/v2/sites/{site_id}/structure")
+async def site_structure(site_id: int, run: Optional[int] = None, me=Depends(current_member)):
+    """The site's shape in the latest (or a given) check: a folder tree three levels deep (pages, OK / redirect / error
+    pages and pages with open problems per folder), pages per click depth, and the topics found in the text."""
+    site = await site_for(site_id, me)
+    pool = await get_pool()
+    try:
+        rid = await _inventory_run(site_id, run, pool)
+    except HTTPException:
+        return {"run_id": None, "tree": None, "depth": [], "topics": []}
+    from qc6.inventory import OPEN
+    fc = f"""WITH fc AS (SELECT DISTINCT fd.page_url FROM findings fd JOIN fixes x ON x.id = fd.fix_id
+                         WHERE fd.run_id = $1 AND x.site_id = $2 AND x.status IN {OPEN})"""
+    agg = """count(*) AS pages, count(*) FILTER (WHERE p.http_status BETWEEN 200 AND 299) AS ok,
+             count(*) FILTER (WHERE p.http_status BETWEEN 300 AND 399) AS redirects,
+             count(*) FILTER (WHERE p.http_status >= 400 OR p.http_status IS NULL) AS errors,
+             count(fc.page_url) AS with_problems"""
+    rows = await pool.fetch(f"""{fc}
+        SELECT split_part(split_part(p.path, '?', 1), '/', 2) AS a, split_part(split_part(p.path, '?', 1), '/', 3) AS b,
+               split_part(split_part(p.path, '?', 1), '/', 4) AS c, {agg}
+        FROM pages p LEFT JOIN fc ON fc.page_url = p.url WHERE p.run_id = $1 GROUP BY 1, 2, 3""", rid, site_id)
+    keys = ("pages", "ok", "redirects", "errors", "with_problems")
+
+    def node(name, path):
+        return {"name": name, "path": path, **{k: 0 for k in keys}, "children": {}}
+    root = node("/", "/")
+    for r in rows:
+        cur, path = root, "/"
+        for k in keys:
+            cur[k] += r[k]
+        for part in (r["a"], r["b"], r["c"]):
+            if not part:
+                break
+            path = path + part + "/"
+            cur = cur["children"].setdefault(part, node(part, path))
+            for k in keys:
+                cur[k] += r[k]
+
+    def finish(n, level=0):
+        kids = sorted(n["children"].values(), key=lambda x: (-x["pages"], x["name"]))
+        shown = [finish(k, level + 1) for k in kids[:25]]
+        rest = kids[25:]
+        if rest:
+            shown.append({"name": f"{len(rest)} more folders", "path": None, "children": [],
+                          **{k: sum(x[k] for x in rest) for k in keys}})
+        n["children"] = shown
+        return n
+    depth = await pool.fetch(f"""{fc}
+        SELECT (p.facts->>'depth')::int AS depth, {agg}
+        FROM pages p LEFT JOIN fc ON fc.page_url = p.url WHERE p.run_id = $1 GROUP BY 1 ORDER BY 1 NULLS LAST""", rid, site_id)
+    summ = await pool.fetchval("SELECT summary FROM runs WHERE id = $1", rid) or {}
+    topics = ((summ.get("link_graph") or {}).get("topics") or []) if isinstance(summ, dict) else []
+    return {"run_id": rid, "tree": finish(root), "depth": [dict(r) for r in depth], "topics": topics}
 
 
 @app.get("/api/v2/sites/{site_id}/sitemap.xml")

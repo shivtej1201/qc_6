@@ -208,7 +208,7 @@ async def wait(pool, me: Dict[str, Any], run_id: int, timeout: float = 0, on_pro
 
 
 # ------------------------------------------------------------------ files
-EXPORTS = ("report", "csv", "xlsx", "workbook")
+EXPORTS = ("report", "csv", "xlsx", "workbook", "crawl")
 
 
 async def export(pool, me: Dict[str, Any], run_id: int, kind: str, out: str) -> str:
@@ -220,7 +220,7 @@ async def export(pool, me: Dict[str, Any], run_id: int, kind: str, out: str) -> 
     if st["status"] not in ("completed", "cancelled", "paused"):
         raise AutomationError(f"Check {run_id} is {st['status']}; export it once it has finished.")
     site = dict(await pool.fetchrow("SELECT * FROM sites WHERE id = $1", st["site_id"]))
-    ext = {"report": "zip", "csv": "csv", "xlsx": "xlsx", "workbook": "xlsx"}[kind]
+    ext = {"report": "zip", "csv": "csv", "xlsx": "xlsx", "workbook": "xlsx", "crawl": "qccrawl"}[kind]
     name = f"{site['primary_host']}-check{run_id}" + ("-workbook" if kind == "workbook" else "-report" if kind == "report" else "")
     path = os.path.join(out, f"{name}.{ext}") if os.path.isdir(out) or out.endswith(os.sep) else out
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
@@ -229,7 +229,10 @@ async def export(pool, me: Dict[str, Any], run_id: int, kind: str, out: str) -> 
             async for chunk in ex.csv_stream(pool, site, run_id):
                 f.write(chunk)
     else:
-        if kind == "report":
+        if kind == "crawl":
+            from qc6 import crawl_file
+            src, keep = await crawl_file.save(pool, site, run_id), False
+        elif kind == "report":
             from qc6 import report_package
             src, keep = (await report_package.build_for_run(pool, run_id, site))["path"], True
         else:
@@ -237,3 +240,13 @@ async def export(pool, me: Dict[str, Any], run_id: int, kind: str, out: str) -> 
         (shutil.copyfile if keep else shutil.move)(src, path)
     await services.log(pool, me["workspace_id"], me["id"], "run.export_automation", f"run:{run_id}", {"kind": kind})
     return os.path.abspath(path)
+
+
+async def open_crawl(pool, me: Dict[str, Any], path: str) -> Dict[str, Any]:
+    """Open a saved .qccrawl file as a check of its site."""
+    from qc6 import crawl_file
+    _can_edit(me)
+    try:
+        return await crawl_file.open_file(pool, me, path, os.path.basename(path))
+    except crawl_file.CrawlFileError as e:
+        raise AutomationError(str(e))

@@ -8,6 +8,8 @@
     python -m qc6.cli problems www.example.com --severity critical
     python -m qc6.cli page https://www.example.com/pricing
     python -m qc6.cli export 42 --as-file report --out reports/
+    python -m qc6.cli export 42 --as-file crawl --out archive/       # save the check as a .qccrawl file
+    python -m qc6.cli open archive/www.example.com-check42.qccrawl   # open a saved check (here or on another machine)
 
 --as you@example.com (or QC6_AS) picks the member to act as; with one workspace it defaults to its owner.
 --json prints machine-readable output. Exit codes: 0 done, 1 the check failed or --fail-on found problems, 2 bad input.
@@ -54,6 +56,8 @@ def _parser() -> argparse.ArgumentParser:
     e.add_argument("check", type=int)
     e.add_argument("--as-file", dest="kind", choices=A.EXPORTS, default="report")
     e.add_argument("--out", default=".", help="a file name or a folder")
+    o = sub.add_parser("open", help="open a saved .qccrawl file as a check")
+    o.add_argument("file")
     return p
 
 
@@ -135,6 +139,10 @@ async def main(argv) -> int:
             text = [f"{got['url']}  {got['status']}  (check {got['check']})", f"  Title: {got['title'] or '-'}"]
             text += [f"  [{r['severity']:<8}] {r['title']}" for r in got["problems"]] or ["  No open problems on this page."]
             _out(args, got, "\n".join(text))
+        elif args.cmd == "open":
+            got = await A.open_crawl(pool, me, args.file)
+            _out(args, got, f"Opened as check {got['run_id']} of {got['site']}: {got['pages']} pages, {got['findings']} findings "
+                            f"({got['new_problems']} problems QC didn't track yet).")
         elif args.cmd == "export":
             path = await A.export(pool, me, args.check, args.kind, args.out)
             _out(args, {"path": path}, f"Saved {path}")
