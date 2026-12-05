@@ -181,31 +181,133 @@ async def csv_stream(pool, site: Dict[str, Any], run_id: int) -> AsyncIterator[b
     yield buf.getvalue().encode()
 
 
+SEV_COLOURS = {"Critical": ("#F8D7D0", "#8A1F11"), "High": ("#FBE1CF", "#8A3A0C"), "Medium": ("#F7EBC6", "#6B4700"),
+               "Low": ("#D6E8F5", "#1D5578")}
+INK, MIST, LINE = "#14202A", "#E6ECEF", "#D3DCE1"
+
+
 async def xlsx_file(pool, site: Dict[str, Any], run_id: int) -> str:
-    """One worksheet, written in streaming mode to a temporary file (deleted by the caller after sending)."""
-    import openpyxl
-    from openpyxl.cell import WriteOnlyCell
-    from openpyxl.styles import Font
-    wb = openpyxl.Workbook(write_only=True)
-    ws = wb.create_sheet("QC report")
-    for col, width in zip("ABCDEFGHIJ", (60, 12, 22, 12, 10, 50, 30, 18, 60, 40)):
-        ws.column_dimensions[col].width = width
-    bold = Font(bold=True)
-    heads = {tuple(PROBLEM_HEADER), tuple(DETAIL_HEADER)}
-    async for r in rows(pool, site, run_id, max_rows=EXCEL_MAX_ROWS):
-        vals = [cell(v) for v in r]
-        if (len(r) == 1 and isinstance(r[0], str) and (r[0].isupper() or r[0].startswith("QC "))) or tuple(r) in heads:
-            out = []
-            for v in vals:
-                c = WriteOnlyCell(ws, value=v)
-                c.font = bold
-                out.append(c)
-            ws.append(out)
-        else:
-            ws.append(vals)
+    """One worksheet, styled like a report: a title band, a summary card with a severity chart beside it, section bands,
+    table headers with filters, severity colours and wrapped long texts. Written row by row in XlsxWriter's
+    constant-memory mode to a temporary file (deleted by the caller after sending), so 3,00,000 page rows stay cheap."""
+    import xlsxwriter
     fd, path = tempfile.mkstemp(suffix=".xlsx")
     os.close(fd)
-    wb.save(path)
+    wb = xlsxwriter.Workbook(path, {"constant_memory": True, "strings_to_urls": False, "strings_to_formulas": False,
+                                    "strings_to_numbers": False})
+    wb.set_properties({"title": f"QC report: {site.get('name') or ''}", "subject": f"Check #{run_id}", "company": "QC V6",
+                       "comments": "Made by QC V6"})
+    ws = wb.add_worksheet("QC report")
+    ncol = 10
+    widths = (60, 14, 22, 12, 12, 50, 30, 30, 60, 40)
+    for i, w in enumerate(widths):
+        ws.set_column(i, i, w)
+    ws.hide_gridlines(2)
+    ws.set_landscape()
+    ws.set_paper(9)
+    ws.fit_to_pages(1, 0)
+    ws.set_margins(left=0.4, right=0.4, top=0.5, bottom=0.5)
+    ws.set_footer("&L&8QC V6 site quality report&R&8Page &P of &N")
+    base = {"font_name": "Calibri", "font_size": 10, "valign": "top"}
+
+    def F(**k):
+        return wb.add_format({**base, **k})
+    f_title = F(bold=True, font_size=18, font_color="#FFFFFF", bg_color=INK, valign="vcenter", indent=1)
+    f_note = F(bold=True, font_color="#6B4700", bg_color="#FFF4D6", text_wrap=True, valign="vcenter", indent=1)
+    f_band = F(bold=True, font_size=12, font_color="#FFFFFF", bg_color=INK, valign="vcenter", indent=1)
+    f_head = F(bold=True, font_color=INK, bg_color=MIST, bottom=2, bottom_color=INK, text_wrap=True, valign="vcenter")
+    f_key = F(bold=True, font_color="#3F4C56", bg_color="#F4F7F8", bottom=1, bottom_color=LINE, indent=1)
+    f_sub = F(font_color="#55626C", bg_color="#F4F7F8", bottom=1, bottom_color=LINE, indent=3)
+    f_val = F(bottom=1, bottom_color=LINE, align="left")
+    f_val_big = F(bold=True, font_size=14, bottom=1, bottom_color=LINE, align="left")
+    f_note_cell = F(font_color="#55626C", bottom=1, bottom_color=LINE)
+    f_row = F(bottom=1, bottom_color=LINE)
+    f_wrap = F(bottom=1, bottom_color=LINE, text_wrap=True)
+    f_num = F(bottom=1, bottom_color=LINE, align="right", num_format="#,##0")
+    f_more = F(italic=True, font_color="#55626C")
+    f_sev_key = {k: F(bold=True, font_color=fg, bg_color=bg, bottom=1, bottom_color=LINE, indent=1) for k, (bg, fg) in SEV_COLOURS.items()}
+    f_sev_cf = {k: wb.add_format({"bold": True, "font_color": fg, "bg_color": bg}) for k, (bg, fg) in SEV_COLOURS.items()}
+    f_new = wb.add_format({"bold": True, "font_color": "#1B6650"})
+
+    heads = {tuple(PROBLEM_HEADER): "problems", tuple(DETAIL_HEADER): "pages"}
+    sev_rows: Dict[str, int] = {}
+    tables: Dict[str, List[int]] = {}               # name -> [header row, last row]
+    section = "summary"
+    r = 0
+    async for raw in rows(pool, site, run_id, max_rows=EXCEL_MAX_ROWS):
+        vals = [cell(v) for v in raw]
+        vals = [v[:32000] if isinstance(v, str) else v for v in vals]
+        one = len(raw) == 1 and isinstance(raw[0], str)
+        if r == 0:
+            ws.set_row(r, 36)
+            ws.merge_range(r, 0, r, ncol - 1, f"{vals[0]}  ·  {site.get('name') or ''}", f_title)
+        elif one and raw[0].startswith("NOTE:"):
+            ws.set_row(r, 30)
+            ws.merge_range(r, 0, r, ncol - 1, vals[0], f_note)
+        elif one and raw[0].isupper():
+            section = "after"
+            ws.set_row(r, 24)
+            ws.merge_range(r, 0, r, ncol - 1, vals[0], f_band)
+        elif tuple(raw) in heads:
+            section = heads[tuple(raw)]
+            tables[section] = [r, r]
+            ws.set_row(r, 30)
+            ws.write_row(r, 0, vals, f_head)
+        elif not raw:
+            pass
+        elif section == "summary":
+            label = str(vals[0])
+            sev = label.split(" ")[0]
+            key = f_sev_key.get(sev) if label.endswith(" problems") and sev in f_sev_key else None
+            if key:
+                sev_rows[sev] = r
+            ws.write(r, 0, label.strip(), key or (f_sub if label.startswith("  ") else f_key))
+            if len(vals) > 1:
+                v = vals[1]
+                ws.write(r, 1, v, f_val_big if label.startswith("Health score") else (f_num if isinstance(v, (int, float)) else f_val))
+            if len(vals) > 2:
+                ws.write(r, 2, vals[2], f_note_cell)
+        elif section == "problems":
+            if one:
+                ws.merge_range(r, 0, r, ncol - 1, vals[0], f_more)
+            else:
+                for i, v in enumerate(vals):
+                    ws.write(r, i, v, f_num if i and isinstance(v, (int, float)) else (f_wrap if i in (2, 7, 8, 9) else f_row))
+                tables["problems"][1] = r
+        else:
+            for i, v in enumerate(vals):
+                ws.write(r, i, v, f_num if i == 3 and isinstance(v, int) else f_row)
+            if section in tables:
+                tables[section][1] = r
+        r += 1
+
+    for name, sev_col in (("problems", 1), ("pages", 4)):
+        if name in tables and tables[name][1] > tables[name][0]:
+            h, last = tables[name]
+            for k, fmt in f_sev_cf.items():
+                ws.conditional_format(h + 1, sev_col, last, sev_col, {"type": "cell", "criteria": "==", "value": f'"{k}"', "format": fmt})
+    if "problems" in tables and tables["problems"][1] > tables["problems"][0]:
+        h, last = tables["problems"]
+        ws.conditional_format(h + 1, 3, last, 3, {"type": "data_bar", "bar_color": "#A9D2F1", "bar_solid": True})
+    if "pages" in tables and tables["pages"][1] > tables["pages"][0]:
+        h, last = tables["pages"]
+        ws.autofilter(h, 0, last, len(DETAIL_HEADER) - 1)
+        ws.conditional_format(h + 1, 7, last, 7, {"type": "cell", "criteria": "==", "value": '"New"', "format": f_new})
+    if sev_rows:
+        first, last = min(sev_rows.values()), max(sev_rows.values())
+        ch = wb.add_chart({"type": "bar"})
+        ch.add_series({"name": "Problems by severity", "categories": ["QC report", first, 0, last, 0],
+                       "values": ["QC report", first, 1, last, 1], "gap": 60,
+                       "points": [{"fill": {"color": SEV_COLOURS[k][1]}} for k in ("Critical", "High", "Medium", "Low") if k in sev_rows],
+                       "data_labels": {"value": True}})
+        ch.set_title({"name": "Problems by severity", "name_font": {"size": 11, "bold": True, "color": INK}})
+        ch.set_legend({"none": True})
+        ch.set_y_axis({"reverse": True, "major_gridlines": {"visible": False}})
+        ch.set_x_axis({"major_gridlines": {"visible": True, "line": {"color": LINE}}, "num_format": "0"})
+        ch.set_chartarea({"border": {"color": LINE}})
+        ch.set_size({"width": 520, "height": 240})
+        ws.insert_chart(2, 5, ch, {"x_offset": 10, "y_offset": 4, "object_position": 3})
+    wb.close()
     return path
 
 
