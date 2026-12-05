@@ -1,0 +1,6 @@
+/* Tailwind v4 for shadcn-style components in src/components/ui. Preflight (Tailwind's reset) is left out on
+   purpose: the app's own stylesheets already set the base, and the reset would restyle every existing screen. */
+@layer theme, base, components, utilities;
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
+@source "../";
