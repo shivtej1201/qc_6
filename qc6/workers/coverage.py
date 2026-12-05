@@ -27,6 +27,7 @@ from qc6.domain import templates as T
 from qc6.linkgraph import text_simhash
 from qc6 import schema_check
 from qc6 import page_checks
+from qc6 import seo_checks
 from qc6.components import component as component_of
 from qc6.product import extract as product_extract
 from qc6.settings import settings
@@ -47,6 +48,7 @@ class FingerprintEngine(OnPageAuditEngine):
         self.products: Dict[str, Any] = {}            # product structured data per page (qc6.product)
         self.schema: Dict[str, Any] = {}              # schema + EMI checks per page (qc6.schema_check)
         self.emi_cfg: Dict[str, Any] = {}
+        self.custom_search: List[Dict[str, Any]] = []  # per-site custom search rules (qc6.seo_checks)
         self.page_checks: Dict[str, Any] = {}         # images + pagination per page (qc6.page_checks)
         self._fp_lock = threading.Lock()
 
@@ -61,6 +63,10 @@ class FingerprintEngine(OnPageAuditEngine):
                     "currency": sch["currency"], "problems": sch["problems"][:40], "emi": sch["emi"]}
             pchk = page_checks.slim(page_checks.scan(html, final_url or src_url))
             pchk["html_bytes"] = len(html.encode("utf-8", "replace"))
+            try:
+                pchk["seo"] = seo_checks.scan(html, final_url or src_url, custom=self.custom_search)
+            except Exception:                          # noqa: BLE001  an odd page never stops the crawl
+                pchk["seo"] = []
             with self._fp_lock:
                 self.schema[src_url] = slim
                 self.page_checks[src_url] = pchk
@@ -163,6 +169,7 @@ async def run_coverage(pool, run_id: int, site: Dict[str, Any], urls: List[str],
     eng.crawl_delay = float(opts.get("_crawl_delay") or 0.0)   # robots.txt Crawl-delay: at least this long between requests
     eng.extra_headers = identity_headers(site)
     eng.emi_cfg = dict((site.get("settings") or {}).get("emi") or {})
+    eng.custom_search = list((site.get("settings") or {}).get("custom_search") or [])
     from qcv5.crawler.url_rules import UrlRules
     eng.url_rules = UrlRules.load((site.get("settings") or {}).get("url_rules"))   # what isn't reported, and why
     from qc6.site_access import httpx_hook
@@ -348,6 +355,9 @@ def _page_check_items(db_path: str, job: str, scans: Dict[str, Any], status: Dic
         for rule, subject, fields in page_checks.image_findings(url, res, size_of):
             out.append(Item(rule, url, "coverage", tpl_of(url), subject, {"value": fields["value"]},
                             {"component": component_of(rule), "detail": fields["value"][:300], "examples": fields.get("examples")}))
+        for rule, subject, value, examples in res.get("seo") or []:
+            out.append(Item(rule, url, "coverage", tpl_of(url), subject, {"value": value},
+                            {"component": component_of(rule), "detail": value[:300], "examples": examples or None}))
     for url, rule, subject, fields in page_checks.pagination_findings(scans, status):
         out.append(Item(rule, url, "coverage", tpl_of(url), subject, {"value": fields["value"]},
                         {"component": "Pagination", "detail": str(fields["value"])[:300]}))
