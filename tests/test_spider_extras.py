@@ -155,8 +155,10 @@ def test_crawl_structure_topics_js_and_crawl_file(env, tmp_path):
     assert st["run_id"] == rid and st["tree"]["pages"] >= 90
     kids = {k["name"]: k for k in st["tree"]["children"]}
     assert kids["product"]["pages"] == 30 and kids["product"]["path"] == "/product/" and kids["article"]["pages"] == 30
-    assert sum(k["pages"] for k in st["tree"]["children"]) <= st["tree"]["pages"]
-    assert kids["product"]["with_problems"] > 0 and kids["product"]["children"][0]["path"].startswith("/product/")
+    assert sum(k["pages"] for k in st["tree"]["children"]) == st["tree"]["pages"]
+    leaf = kids["product"]["children"][0]
+    assert kids["product"]["with_problems"] > 0 and leaf["page"] and leaf["pages"] == 1 and not leaf["path"].endswith("/")
+    assert len(kids["product"]["children"]) == 26 and kids["product"]["children"][-1]["name"] == "5 more"
     assert st["depth"] and sum(d["pages"] for d in st["depth"]) == st["tree"]["pages"]
     assert st["topics"] and all(t["topic"] and t["pages"] for t in st["topics"])
     topic = st["topics"][0]["topic"]

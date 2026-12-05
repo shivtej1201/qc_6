@@ -523,6 +523,27 @@ indexable and canonical to themselves, with the check date as lastmod; `?images=
 page (image sitemap). Over 50,000 addresses it downloads a ZIP of sitemap files with a `sitemap_index.xml`
 (`GET /api/v2/sites/{id}/sitemap.xml`).
 
+## Structure, topics, custom JavaScript and crawl files
+
+* **All pages › Structure** draws the site from the latest check: a folder tree three levels deep (each folder's pages,
+  the share that answered fine / redirected / failed, and how many have open problems; **Pages** lists a folder's pages,
+  **Open** shows one page), pages per number of clicks from the home page, and the **topics** in the text.
+* **Topics and similar pages.** While reading each page, QC keeps the 24 words its main text uses most. After the crawl
+  those become TF-IDF vectors, grouped with k-means into up to 30 topics named by their strongest words (free and local:
+  no AI service). Each page's topic is a filter and a column in All pages. Pages with at least 50 words whose text
+  points the same way as another page in the same topic (cosine 0.92 or more) are reported as *cover the same topic as
+  another page*; near-duplicates by text fingerprint stay under their own rule.
+* **Custom JavaScript** (Custom search › JavaScript): up to 10 snippets that run in the real browser on every page a full
+  check opens, after it has loaded and been scrolled. A snippet is the body of an async function and returns its answer
+  (`return document.querySelectorAll('.price').length`). *Keep the value* stores it per page (listed there and as CSV);
+  *Flag as a problem* reports the page when the answer is true or a non-empty list. Each snippet gets 5 seconds; an error
+  is kept as that page's answer and never stops the check.
+* **Save & open crawls.** Download report › *Crawl file (.qccrawl)* saves a check: every page with its facts, every
+  problem on every page, and the summary, in one ZIP of JSON lines. **Structure › Open a saved crawl** (or
+  `python -m qc6.cli open file.qccrawl`) adds it to the site with that address (made if new) as its own result; the
+  health score doesn't change, problems QC already tracks are linked, and ones it doesn't are added as open. Use it to
+  keep a check after retention prunes it, or to move one to another QC machine.
+
 ## Compare two checks
 
 **All pages → Compare checks**: pick any two finished checks of the site (the older one is always "before").

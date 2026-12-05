@@ -410,7 +410,7 @@ AUDIT_JS = r"""(phone) => {
   return out;
 }"""
 WIDTHS = (320, 360, 390, 768, 1024, 1440)
-EXTRA = ["fixes?layout=board", "links?d=anchors", "pages?tab=compare", "data", "queue", "email", "schedules", "custom", "custom?tab=extract", "pages?tab=segments", "connections"]
+EXTRA = ["fixes?layout=board", "links?d=anchors", "pages?tab=compare", "data", "queue", "email", "schedules", "custom", "custom?tab=extract", "pages?tab=segments", "connections", "pages?tab=structure", "custom?tab=js"]
 
 
 def test_custom_search_screen(app_url):
@@ -745,6 +745,81 @@ def test_connections_screen(app_url):
             assert old == 404
             await page.get_by_role("button", name="Turn the feed off").click()
             await page.wait_for_selector("[role=status]:has-text('Off.')")
+            assert errors == []
+            await b.close()
+    asyncio.run(go())
+
+
+def test_structure_and_javascript_screens(app_url, tmp_path):
+    """Structure: folder tree, depth, topics (a topic filters Pages); save a crawl file and open it again. JavaScript:
+    snippets from the examples, a snippet without return is refused, save, remove."""
+    from playwright.async_api import async_playwright
+    shots = os.environ.get("QC6_SHOTS")
+
+    async def go():
+        async with async_playwright() as p:
+            b = await p.chromium.launch()
+            page = await b.new_page(viewport={"width": 1280, "height": 900})
+            errors = []
+            page.on("pageerror", lambda e: errors.append(str(e)))
+            await page.goto(f"{app_url}/#/pages?tab=structure")
+            await page.wait_for_selector("#st-folders")
+            assert await page.locator(".st-tree .st-row").count() >= 3
+            await page.wait_for_selector("#st-depth")
+            assert await _axe(page) == []
+            for w in (320, 1024):
+                await page.set_viewport_size({"width": w, "height": 900})
+                await page.wait_for_timeout(300)
+                bad = await page.evaluate(AUDIT_JS, w < 600)
+                assert bad == [], f"structure at {w}: {bad}"
+                if shots:
+                    await page.screenshot(path=os.path.join(shots, f"structure-{w}.png"), full_page=True)
+            await page.set_viewport_size({"width": 1280, "height": 900})
+            topics = page.locator(".st-topics button")
+            if await topics.count():
+                name = await topics.first.inner_text()
+                await topics.first.click()
+                await page.wait_for_selector(f"button[aria-label='Topic {name}: show all topics']")
+                await page.goto(f"{app_url}/#/pages?tab=structure")
+                await page.wait_for_selector("#st-folders")
+            # a folder's Pages button filters the list by that folder
+            await page.locator(".st-tree summary:has-text('/product/')").first.click()      # open the folder
+            await page.get_by_role("button", name="Show pages in /product/").click()
+            await page.wait_for_function("() => document.querySelector('#page-filters input[type=search]')?.value === '/product/'")
+            # save the check as a crawl file (Download report menu), then open it again
+            href = await page.locator("a:has-text('Crawl file (.qccrawl)')").get_attribute("href")
+            data = await page.evaluate("u => fetch(u).then(r => r.arrayBuffer()).then(b => Array.from(new Uint8Array(b)))", href)
+            f = tmp_path / "saved.qccrawl"
+            f.write_bytes(bytes(data))
+            await page.goto(f"{app_url}/#/pages?tab=structure")
+            await page.wait_for_selector("#st-file")
+            await page.get_by_label("Crawl file").set_input_files(str(f))
+            await page.get_by_role("button", name="Open", exact=True).click()
+            await page.wait_for_selector("text=/Opened as check \\d+/")
+
+            await page.goto(f"{app_url}/#/custom?tab=js")
+            await page.wait_for_selector("form[aria-label='JavaScript snippets']")
+            await page.get_by_role("button", name="Start from examples").click()
+            await page.get_by_role("button", name="Add a snippet").click()
+            fs = page.locator("fieldset.cs-rule").last
+            await fs.get_by_label("Name").fill("Broken")
+            await fs.get_by_label("JavaScript").fill("document.title")
+            await page.get_by_role("button", name="Save").click()
+            await page.wait_for_selector("[role=alert]:has-text('must return')")
+            await page.get_by_role("button", name="Remove snippet Broken").click()
+            await page.get_by_role("button", name="Save").click()
+            await page.wait_for_selector("text=The next full check runs these")
+            assert await _axe(page) == []
+            for w in (320, 1024):
+                await page.set_viewport_size({"width": w, "height": 900})
+                await page.wait_for_timeout(300)
+                bad = await page.evaluate(AUDIT_JS, w < 600)
+                assert bad == [], f"javascript at {w}: {bad}"
+            await page.set_viewport_size({"width": 1280, "height": 900})
+            for n in ("Data layer events", "Images without alt", "No H1 after JavaScript"):
+                await page.get_by_role("button", name=f"Remove snippet {n}").click()
+            await page.get_by_role("button", name="Save").click()
+            await page.wait_for_selector("text=Saved. No snippets.")
             assert errors == []
             await b.close()
     asyncio.run(go())

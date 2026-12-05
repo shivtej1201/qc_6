@@ -2329,31 +2329,35 @@ async def site_structure(site_id: int, run: Optional[int] = None, me=Depends(cur
              count(fc.page_url) AS with_problems"""
     rows = await pool.fetch(f"""{fc}
         SELECT split_part(split_part(p.path, '?', 1), '/', 2) AS a, split_part(split_part(p.path, '?', 1), '/', 3) AS b,
-               split_part(split_part(p.path, '?', 1), '/', 4) AS c, {agg}
-        FROM pages p LEFT JOIN fc ON fc.page_url = p.url WHERE p.run_id = $1 GROUP BY 1, 2, 3""", rid, site_id)
+               split_part(split_part(p.path, '?', 1), '/', 4) AS c,
+               coalesce(array_length(string_to_array(trim(both '/' from split_part(p.path, '?', 1)), '/'), 1), 0) AS nseg,
+               right(split_part(p.path, '?', 1), 1) = '/' AS slash, {agg}
+        FROM pages p LEFT JOIN fc ON fc.page_url = p.url WHERE p.run_id = $1 GROUP BY 1, 2, 3, 4, 5""", rid, site_id)
     keys = ("pages", "ok", "redirects", "errors", "with_problems")
 
-    def node(name, path):
-        return {"name": name, "path": path, **{k: 0 for k in keys}, "children": {}}
+    def node(name, path, page=False):
+        return {"name": name, "path": path, "page": page, **{k: 0 for k in keys}, "children": {}}
     root = node("/", "/")
     for r in rows:
         cur, path = root, "/"
         for k in keys:
             cur[k] += r[k]
-        for part in (r["a"], r["b"], r["c"]):
+        for i, part in enumerate((r["a"], r["b"], r["c"])):
             if not part:
                 break
-            path = path + part + "/"
-            cur = cur["children"].setdefault(part, node(part, path))
+            leaf = i == r["nseg"] - 1 and not r["slash"]          # the page itself, not a folder
+            path = path + part + ("" if leaf else "/")
+            key = part + ("" if leaf else "/")
+            cur = cur["children"].setdefault(key, node(part, path, leaf))
             for k in keys:
                 cur[k] += r[k]
 
     def finish(n, level=0):
-        kids = sorted(n["children"].values(), key=lambda x: (-x["pages"], x["name"]))
+        kids = sorted(n["children"].values(), key=lambda x: (x["page"], -x["pages"], x["name"]))   # folders first
         shown = [finish(k, level + 1) for k in kids[:25]]
         rest = kids[25:]
         if rest:
-            shown.append({"name": f"{len(rest)} more folders", "path": None, "children": [],
+            shown.append({"name": f"{len(rest)} more", "path": None, "page": False, "children": [],
                           **{k: sum(x[k] for x in rest) for k in keys}})
         n["children"] = shown
         return n

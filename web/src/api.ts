@@ -125,8 +125,16 @@ export interface Insights {
 
 export interface InvPage { url: string; http_status: number | null; title: string | null; template_name: string | null; noindex?: boolean;
   canonical?: string; canonical_url?: string; depth?: number | null; inlinks?: number | null; authority?: number | null; words?: number | null;
-  open_fixes?: number; segment?: string | null; change: string | null; previous_status: number | null }
+  open_fixes?: number; segment?: string | null; topic?: string | null; change: string | null; previous_status: number | null }
 export interface SegmentRule { name: string; match: "contains" | "starts" | "regex"; value: string }
+export interface TreeNode { name: string; path: string | null; page?: boolean; pages: number; ok: number; redirects: number; errors: number;
+  with_problems: number; children: TreeNode[] }
+export interface Structure { run_id: number | null; tree: TreeNode | null;
+  depth: { depth: number | null; pages: number; ok: number; redirects: number; errors: number; with_problems: number }[];
+  topics: { topic: string; pages: number; examples: string[] }[] }
+export interface JsSnippet { name: string; code: string; mode: "value" | "flag" }
+export interface CustomJsResults { run_id: number | null; names: string[]; total: number; flagged: Record<string, number>; errors: Record<string, number>;
+  rows: { url: string; device: string; values: Record<string, { value?: unknown; error?: string; flag?: boolean }> }[] }
 export interface SegmentRow { segment: string | null; pages: number; ok: number; redirects: number; errors: number; noindex: number;
   pages_with_problems: number; problems: number }
 export interface Inventory { run_id: number; previous_run_id: number | null; total: number; pages: InvPage[];
@@ -301,6 +309,11 @@ export const api = {
   presets: (sid: number) => req<{ current: string; rate_rps: number | null; pages: number | null; presets: { id: string; label: string;
     description: string; target_rps: number; max_rps: number; estimate: { minutes: number; pages: number } | null }[] }>("GET", `/api/v2/sites/${sid}/presets`),
   patchSite: (sid: number, b: Record<string, unknown>) => req<Site>("PATCH", `/api/v2/sites/${sid}`, b),
+  structure: (sid: number) => req<Structure>("GET", `/api/v2/sites/${sid}/structure`),
+  openCrawlFile: (file: File) => { const f = new FormData(); f.append("file", file);
+    return req<{ run_id: number; site_id: number; site: string; pages: number; findings: number; new_problems: number }>("POST", "/api/v2/crawl-files", f); },
+  customJs: (sid: number) => req<CustomJsResults>("GET", `/api/v2/sites/${sid}/custom-js`),
+  customJsCsv: (sid: number) => `/api/v2/sites/${sid}/custom-js.csv`,
   segments: (sid: number) => req<{ run_id: number | null; segments: SegmentRow[]; rules: SegmentRule[] }>("GET", `/api/v2/sites/${sid}/segments`),
   sitemapUrl: (sid: number, run?: number, images = false) =>
     `/api/v2/sites/${sid}/sitemap.xml?${new URLSearchParams({ ...(run ? { run: String(run) } : {}), ...(images ? { images: "true" } : {}) })}`,

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, type Compare, type CompareMeasure, type ComparePages, type SegmentRule, type Site } from "../api";
+import { api, type Compare, type CompareMeasure, type ComparePages, type SegmentRule, type Site, type TreeNode } from "../api";
 import { go } from "../main";
 import { useViewMotion } from "../motion";
 import { DownloadMenu, ErrorBox, Icon, Sev, count, day, useLoad, useToast } from "../ui";
@@ -17,7 +17,7 @@ const FILTERS: { key: string; label: string; options: [string, string][] }[] = [
 const CHANGE: Record<string, string> = { new: "New", gone: "Gone", status: "Status changed" };
 
 export function PagesView({ site, params }: { site: Site; params: URLSearchParams }) {
-  const pick = (t: string | null) => (t === "compare" || t === "segments" ? t : "pages");
+  const pick = (t: string | null) => (t === "compare" || t === "segments" || t === "structure" ? t : "pages");
   const [tab, setTab] = useState(pick(params.get("tab")));
   useEffect(() => { setTab(pick(params.get("tab"))); }, [params.toString()]);
   const ref = useViewMotion<HTMLDivElement>([tab]);
@@ -31,21 +31,24 @@ export function PagesView({ site, params }: { site: Site; params: URLSearchParam
         <div className="row"><SpotCheckButton site={site} />
         <div className="seg" role="group" aria-label="Show">
           <button aria-pressed={tab === "pages"} onClick={() => setTab("pages")}>Pages</button>
+          <button aria-pressed={tab === "structure"} onClick={() => setTab("structure")}>Structure</button>
           <button aria-pressed={tab === "segments"} onClick={() => setTab("segments")}>Segments</button>
           <button aria-pressed={tab === "compare"} onClick={() => setTab("compare")}>Compare checks</button>
         </div>
         </div>
       </div>
-      {tab === "pages" ? <Explorer key={params.get("segment") || ""} site={site} segment={params.get("segment") || ""} />
+      {tab === "pages" ? <Explorer key={params.toString()} site={site} segment={params.get("segment") || ""} topic={params.get("topic") || ""}
+          find={params.get("q") || ""} />
+        : tab === "structure" ? <StructureView site={site} />
         : tab === "segments" ? <Segments site={site} /> : <CompareChecks site={site} />}
     </div>
   );
 }
 
-function Explorer({ site, segment }: { site: Site; segment: string }) {
-  const [f, setF] = useState<Record<string, string>>(segment ? { segment } : {});
+function Explorer({ site, segment, topic, find }: { site: Site; segment: string; topic: string; find: string }) {
+  const [f, setF] = useState<Record<string, string>>(() => Object.fromEntries(Object.entries({ segment, topic, q: find }).filter(([, v]) => v)));
   const segRules: SegmentRule[] = (site.settings?.segments as SegmentRule[]) || [];
-  const [q, setQ] = useState("");
+  const [q, setQ] = useState(find);
   const [offset, setOffset] = useState(0);
   const [sort, setSort] = useState<[string, boolean]>(["url", false]);
   const tpl = useLoad(() => api.templates(site.id), [site.id]);
@@ -97,6 +100,8 @@ function Explorer({ site, segment }: { site: Site; segment: string }) {
           <select className="input" value={f.run || ""} onChange={(e) => set("run", e.target.value)}>
             <option value="">Latest</option>
             {(x?.checks || []).map((c) => <option key={c.id} value={c.id}>#{c.id} · {day(c.finished_at)}{c.imported ? " · from V5" : ""}{c.spot ? ` · spot check: ${c.spot}` : ""}</option>)}</select></label>
+        {f.topic && <label><span>Topic</span>
+          <button type="button" className="btn" onClick={() => set("topic", "")} aria-label={`Topic ${f.topic}: show all topics`}>{f.topic} ✕</button></label>}
         <label className="grow"><span>Find</span>
           <input className="search" type="search" placeholder="Address or title" value={q} onChange={(e) => setQ(e.target.value)} /></label>
       </div>
@@ -118,7 +123,8 @@ function Explorer({ site, segment }: { site: Site; segment: string }) {
                 <td className="title"><span className="mono">{path(p.url)}</span>{p.title && <span className="sub">{p.title}</span>}</td>
                 <td className="num">{p.http_status ?? (p.change === "gone" ? "—" : "no answer")}</td>
                 <td>{p.template_name ? <span className="chip">{p.template_name}</span> : <span className="faint">—</span>}
-                  {p.segment && <span className="chip seg-chip">{p.segment}</span>}</td>
+                  {p.segment && <span className="chip seg-chip">{p.segment}</span>}
+                  {p.topic && <span className="chip seg-chip" title="Topic of the page's text">{p.topic}</span>}</td>
                 <td>{p.change === "gone" ? "—" : p.noindex ? <span className="pill warn">Not indexed</span> : p.canonical === "other" ? <span className="pill warn">Canonical elsewhere</span>
                   : p.canonical === "missing" ? <span className="faint">No canonical</span> : <span className="faint">OK</span>}</td>
                 <td className="num">{p.depth ?? "—"}</td>
@@ -396,4 +402,95 @@ function RuleChanges({ d }: { d: Compare }) {
 
 function path(u: string) {
   try { const x = new URL(u); return x.pathname + x.search; } catch { return u; }
+}
+
+
+/* The site's shape: folders (three levels, with how their pages answered), pages per click depth, the topics found in
+   the text; and opening a saved crawl file. */
+function StructureView({ site }: { site: Site }) {
+  const toast = useToast();
+  const d = useLoad(() => api.structure(site.id), [site.id]);
+  const [file, setFile] = useState<File | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<{ title: string; detail: string } | null>(null);
+  const open = async () => {
+    if (!file) return;
+    setBusy(true); setErr(null);
+    try {
+      const r = await api.openCrawlFile(file);
+      toast(`Opened as check ${r.run_id} of ${r.site}: ${count(r.pages)} pages${r.new_problems ? `, ${count(r.new_problems)} problems QC didn't track yet` : ""}.`);
+      setFile(null);
+    } catch (e: any) { setErr({ title: e.title || "Not opened", detail: e.detail || e.message }); } finally { setBusy(false); }
+  };
+  if (d.error) return <ErrorBox text={d.error} onRetry={d.reload} />;
+  const x = d.data;
+  const maxDepth = Math.max(1, ...(x?.depth || []).map((r) => r.pages));
+  return (<>
+    {!x ? <p className="faint">Loading…</p> : !x.tree ? <p className="faint panel">The site's structure appears here after the first check.</p> : <>
+      <section className="panel" aria-labelledby="st-folders" data-reveal>
+        <div className="panel-head"><h2 id="st-folders">Folders · check {x.run_id}</h2>
+          <span className="st-legend" aria-hidden="true"><i className="ok" />Fine <i className="redirect" />Redirect <i className="error" />Error</span></div>
+        <ul className="st-tree" role="list"><TreeRow node={x.tree} total={x.tree.pages} base={site.base_url.replace(/\/$/, "")} open /></ul>
+      </section>
+      <div className="st-grid">
+        <section className="panel" aria-labelledby="st-depth" data-reveal>
+          <div className="panel-head"><h2 id="st-depth">Clicks from the home page</h2></div>
+          <ul className="st-bars" role="list">
+            {x.depth.map((r) => (
+              <li key={String(r.depth)}>
+                <span className="lbl">{r.depth == null ? "Not linked" : r.depth}</span>
+                <span className="bar" aria-hidden="true"><i style={{ width: `${(100 * r.pages) / maxDepth}%` }} /></span>
+                <span className="num">{count(r.pages)}</span>
+              </li>))}
+          </ul>
+          <p className="faint">Pages more than 3 clicks deep are harder for visitors and search engines to find.</p>
+        </section>
+        <section className="panel" aria-labelledby="st-topics" data-reveal>
+          <div className="panel-head"><h2 id="st-topics">Topics in the text</h2></div>
+          {x.topics.length === 0 ? <p className="faint">Not enough text to group pages by topic.</p> :
+            <ul className="st-topics" role="list">{x.topics.map((t) => (
+              <li key={t.topic}><button type="button" className="linkish" onClick={() => go("pages", { topic: t.topic })}>{t.topic}</button>
+                <span className="num">{count(t.pages)} page{t.pages === 1 ? "" : "s"}</span></li>))}</ul>}
+          <p className="faint">Grouped by the words each page's main text uses most. Pages too alike within a topic are listed under Problems.</p>
+        </section>
+      </div>
+    </>}
+    <section className="panel" aria-labelledby="st-file" data-reveal style={{ marginTop: 18 }}>
+      <div className="panel-head"><h2 id="st-file">Open a saved crawl</h2></div>
+      <p className="faint" style={{ marginTop: 0 }}>A .qccrawl file (Download report › Crawl file) becomes a check of its site with its own results;
+        the health score doesn't change.</p>
+      <div className="row">
+        <label className="st-file">Crawl file<input className="input" type="file" accept=".qccrawl,.zip" onChange={(e) => setFile(e.target.files?.[0] || null)} /></label>
+        <button type="button" className="btn primary" disabled={!file || busy} onClick={open}>{busy ? "Opening…" : "Open"}</button>
+      </div>
+      {err && <div className="error-box" role="alert"><b>{err.title}</b><p>{err.detail}</p></div>}
+    </section>
+  </>);
+}
+
+function TreeRow({ node, total, base, open = false }: { node: TreeNode; total: number; base: string; open?: boolean }) {
+  const pct = (n: number) => `${node.pages ? (100 * n) / node.pages : 0}%`;
+  const line = (
+    <span className="st-row">
+      <span className="st-name mono">{node.path || node.name}</span>
+      <span className="st-mix" aria-hidden="true"><i className="ok" style={{ width: pct(node.ok) }} /><i className="redirect" style={{ width: pct(node.redirects) }} />
+        <i className="error" style={{ width: pct(node.errors) }} /></span>
+      <span className="num">{count(node.pages)}<span className="faint"> · {total ? Math.round((100 * node.pages) / total) : 0} %</span></span>
+      <span className="num st-prob">{node.with_problems ? `${count(node.with_problems)} with problems` : ""}</span>
+      <span className="sr-only">{`${count(node.ok)} fine, ${count(node.redirects)} redirects, ${count(node.errors)} errors`}</span>
+    </span>
+  );
+  const show = !node.path || node.path === "/" ? null : node.page
+    ? <button type="button" className="btn small quiet" onClick={() => go("page", { url: base + node.path })} aria-label={`Open ${node.path}`}>Open</button>
+    : <button type="button" className="btn small quiet" onClick={() => go("pages", { q: node.path! })} aria-label={`Show pages in ${node.path}`}>Pages</button>;
+  if (!node.children.length) return <li className="st-leaf">{line}{show}</li>;
+  return (
+    <li>
+      <details open={open}>
+        <summary>{line}</summary>
+        {show}
+        <ul role="list">{node.children.map((c) => <TreeRow key={(c.path || "") + c.name} node={c} total={total} base={base} />)}</ul>
+      </details>
+    </li>
+  );
 }

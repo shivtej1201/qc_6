@@ -159,6 +159,7 @@ export function DownloadMenu({ siteId, run }: { siteId: number; run?: number | n
     [`/api/v2/sites/${siteId}/export.zip${q}`, "ZIP", "the CSV compressed: smallest"],
     ...(run ? [[`/api/v2/runs/${run}/non-domain.xlsx`, "Non-domain URL audit (Excel)", "URLs on other hosts: QA / UAT / dev / staging, other subdomains, external, with template and component"] as [string, string, string]] : []),
     ...(run ? [[`/api/v2/runs/${run}/report.zip`, "Complete report (ZIP)", "summary Excel files and every link, unique URL, image, SEO fact and issue as CSV"] as [string, string, string]] : []),
+    ...(run ? [[`/api/v2/sites/${siteId}/runs/${run}/crawl-file`, "Crawl file (.qccrawl)", "the whole check in one file, to keep or open again in QC (All pages › Structure)"] as [string, string, string]] : []),
   ];
   const list = useRef<HTMLUListElement>(null);
   return (
