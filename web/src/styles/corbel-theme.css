@@ -1,0 +1,145 @@
+/* QC V6 "Corbel" look, after the Corbel sales dashboard in components/ui: a cool mesh behind white glass panes,
+   ink pill buttons and tabs, pastel metric tiles and a dark dock on phones. Layered after glass.css, which still
+   carries the glass recipe; this file swaps its warm tokens for Corbel's and restyles the controls. */
+
+:root {
+  --ground: #e6ecef; --surface: #fbfcfd; --surface-2: #eef2f4; --line: rgb(20 32 42 / 12%);
+  --ink: #14202a; --ink-2: #3f4c56; --ink-3: #55626c;
+  --measure: #14202a; --measure-ink: #f3f7f8; --measure-soft: #d6e8f5; --marker: #85580a; --marker-soft: #f5ead2;
+  --critical: #a3301c; --high: #9c3a12; --medium: #7a4d00; --low: #1d5578; --good: #1b6650;
+  --shadow: 0 24px 60px -18px rgb(20 40 56 / 34%);
+  --display: "Urbanist", "Manrope", "Segoe UI", system-ui, sans-serif;
+  --body: "Urbanist", "Manrope", "Segoe UI", system-ui, sans-serif;
+  --tile-sky: #a9d2f1; --tile-mint: #a7e1ca; --tile-lemon: #f1e08f; --tile-coral: #f6b4a3; --tile-ink: #14202a;
+  --g-rim: rgb(255 255 255 / 82%); --g-edge-light: rgb(255 255 255 / 90%); --g-edge-shade: rgb(20 32 42 / 8%);
+  --g-gloss: rgb(255 255 255 / 40%); --g-frame: rgb(255 255 255 / 42%); --g-rail: rgb(255 255 255 / 55%);
+  --g-card: rgb(255 255 255 / 62%); --g-card-light: rgb(255 255 255 / 30%); --g-raised: rgb(255 255 255 / 88%);
+  --g-inner: rgb(20 32 42 / 5%); --g-primary: #14202a; --g-primary-ink: #f3f7f8; --g-pick: #14202a; --g-pick-ink: #f3f7f8;
+  --g-dark: 28 60 82; --g-frost: 18px;
+  --g-scene: radial-gradient(closest-side at 12% 8%, #bcd9f2 0%, transparent 100%),
+             radial-gradient(closest-side at 92% 96%, #bfe6d6 0%, transparent 100%),
+             radial-gradient(closest-side at 80% 6%, #f6cfc7 0%, transparent 85%),
+             #e6ecef;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --ground: #0c1216; --surface: #172129; --surface-2: #1d272e; --line: rgb(255 255 255 / 11%);
+  --ink: #e8eef1; --ink-2: #b4bfc6; --ink-3: #9aa7b0;
+  --measure: #e8eef1; --measure-ink: #0f171c; --measure-soft: rgb(121 182 227 / 15%); --marker: #e8bd62; --marker-soft: rgb(232 189 98 / 13%);
+  --critical: #f2937c; --high: #f5a47e; --medium: #e8bd62; --low: #a9d2f1; --good: #6fd3b0;
+  --shadow: 0 24px 60px -18px rgb(0 0 0 / 70%);
+  --tile-sky: #1e3a4f; --tile-mint: #1b3b31; --tile-lemon: #3a3519; --tile-coral: #42261f; --tile-ink: #e8eef1;
+  --g-rim: rgb(255 255 255 / 8%); --g-edge-light: rgb(255 255 255 / 10%); --g-edge-shade: rgb(0 0 0 / 30%);
+  --g-gloss: rgb(255 255 255 / 4%); --g-frame: rgb(255 255 255 / 4%); --g-rail: rgb(255 255 255 / 6%);
+  --g-card: rgb(255 255 255 / 5%); --g-card-light: rgb(255 255 255 / 3%); --g-raised: #1d272e;
+  --g-inner: rgb(255 255 255 / 6.5%); --g-primary: #e8eef1; --g-primary-ink: #0f171c; --g-pick: #e8eef1; --g-pick-ink: #0f171c;
+  --g-dark: 0 0 0;
+  --g-scene: radial-gradient(closest-side at 12% 8%, rgb(70 140 200 / 32%) 0%, transparent 100%),
+             radial-gradient(closest-side at 92% 96%, rgb(46 160 128 / 24%) 0%, transparent 100%),
+             radial-gradient(closest-side at 80% 6%, rgb(230 120 95 / 15%) 0%, transparent 85%),
+             #0c1216;
+  color-scheme: dark; } }
+:root[data-theme="dark"] {
+  --ground: #0c1216; --surface: #172129; --surface-2: #1d272e; --line: rgb(255 255 255 / 11%);
+  --ink: #e8eef1; --ink-2: #b4bfc6; --ink-3: #9aa7b0;
+  --measure: #e8eef1; --measure-ink: #0f171c; --measure-soft: rgb(121 182 227 / 15%); --marker: #e8bd62; --marker-soft: rgb(232 189 98 / 13%);
+  --critical: #f2937c; --high: #f5a47e; --medium: #e8bd62; --low: #a9d2f1; --good: #6fd3b0;
+  --shadow: 0 24px 60px -18px rgb(0 0 0 / 70%);
+  --tile-sky: #1e3a4f; --tile-mint: #1b3b31; --tile-lemon: #3a3519; --tile-coral: #42261f; --tile-ink: #e8eef1;
+  --g-rim: rgb(255 255 255 / 8%); --g-edge-light: rgb(255 255 255 / 10%); --g-edge-shade: rgb(0 0 0 / 30%);
+  --g-gloss: rgb(255 255 255 / 4%); --g-frame: rgb(255 255 255 / 4%); --g-rail: rgb(255 255 255 / 6%);
+  --g-card: rgb(255 255 255 / 5%); --g-card-light: rgb(255 255 255 / 3%); --g-raised: #1d272e;
+  --g-inner: rgb(255 255 255 / 6.5%); --g-primary: #e8eef1; --g-primary-ink: #0f171c; --g-pick: #e8eef1; --g-pick-ink: #0f171c;
+  --g-dark: 0 0 0;
+  --g-scene: radial-gradient(closest-side at 12% 8%, rgb(70 140 200 / 32%) 0%, transparent 100%),
+             radial-gradient(closest-side at 92% 96%, rgb(46 160 128 / 24%) 0%, transparent 100%),
+             radial-gradient(closest-side at 80% 6%, rgb(230 120 95 / 15%) 0%, transparent 85%),
+             #0c1216;
+  color-scheme: dark;
+}
+
+/* ------------------------------------------------------------------ type */
+body { font-weight: 500; letter-spacing: 0; }
+h1 { font: 650 clamp(28px, 2.6vw, 40px)/1.04 var(--display); letter-spacing: -0.025em; }
+h2, h3 { font-weight: 650; letter-spacing: -0.01em; }
+
+/* ------------------------------------------------------------------ the frame: lighter glass, softer depth */
+.rail, main, .topbar, .tabbar {
+  box-shadow: inset 0 0 0 1px var(--g-rim), 0 1px 0 var(--g-gloss) inset, 0 24px 48px -30px rgb(var(--g-dark) / 30%);
+}
+main { border-radius: 30px; }
+.rail { border-radius: 30px; }
+
+/* the nav reads like Corbel's ink tabs: the current page is a solid ink pill */
+.nav { font-weight: 600; transition: background-color .2s, color .2s; }
+.nav:hover { background: var(--g-inner); }
+.nav[aria-current="page"] { background: var(--g-pick); color: var(--g-pick-ink); box-shadow: 0 8px 18px -10px rgb(var(--g-dark) / 60%); }
+.nav[aria-current="page"] .count { background: rgb(255 255 255 / 18%); border-color: transparent; color: inherit; }
+.logo-mark { border-radius: 13px; background: var(--g-pick); color: var(--g-pick-ink); box-shadow: none; }
+.nav-label { color: var(--ink-3); font-weight: 700; }
+
+/* ------------------------------------------------------------------ panes, buttons, segmented tabs */
+.panel, .card, .stat, .sev-box, .tile, .kpi {
+  border: 0; border-radius: 22px; background: var(--g-card);
+  box-shadow: inset 0 0 0 1px var(--g-rim), 0 24px 48px -30px rgb(var(--g-dark) / 30%);
+}
+.btn { font-weight: 650; background: var(--g-raised); border-color: var(--line); transition: background-color .2s, transform .2s; }
+.btn:active { transform: translateY(1px); }
+.btn.primary { background: var(--g-primary); color: var(--g-primary-ink); border-color: transparent; }
+.seg { background: var(--g-inner); border: 0; box-shadow: none; }
+.seg button { font-weight: 600; transition: background-color .3s cubic-bezier(.16, 1, .3, 1), color .3s; }
+.seg button[aria-pressed="true"], .seg button[aria-checked="true"], .seg button[aria-selected="true"] {
+  background: var(--g-primary); color: var(--g-primary-ink); font-weight: 650; box-shadow: 0 2px 8px rgb(var(--g-dark) / 15%); }
+input:not([type="checkbox"]):not([type="radio"]), select, textarea { background: var(--g-raised); border-color: var(--line); }
+input:not([type="checkbox"]):not([type="radio"]):focus-visible, select:focus-visible, textarea:focus-visible {
+  outline: 2px solid var(--ink); outline-offset: 1px; }
+th { background: var(--g-inner); font-weight: 700; }
+.table-wrap { background: var(--g-card); border: 0; box-shadow: inset 0 0 0 1px var(--g-rim); }
+
+/* ------------------------------------------------------------------ metric tiles in Corbel's four pastels */
+.qc-tile { border: 0; border-radius: 22px; color: var(--tile-ink);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 35%), 0 14px 30px -16px rgb(var(--g-dark) / 30%);
+  transition: transform .45s cubic-bezier(.22, 1, .36, 1); }
+.qc-tile:hover { transform: translateY(-3px); }
+.qc-tiles > .qc-tile:nth-child(4n+1) { background: var(--tile-sky); }
+.qc-tiles > .qc-tile:nth-child(4n+2) { background: var(--tile-mint); }
+.qc-tiles > .qc-tile:nth-child(4n+3) { background: var(--tile-lemon); }
+.qc-tiles > .qc-tile:nth-child(4n+4) { background: var(--tile-coral); }
+.qc-tile span { color: var(--tile-ink); opacity: .82; font-weight: 650; }
+.qc-tile b { font-weight: 650; letter-spacing: -0.025em; color: var(--tile-ink); }
+.qc-tile.bad, .qc-tile.warn, .qc-tile.good { background-image: none; }
+.qc-tile.bad b, .qc-tile.warn b, .qc-tile.good b { color: var(--tile-ink); }
+.qc-tile.bad::after, .qc-tile.warn::after, .qc-tile.good::after { content: ""; position: absolute; top: 14px; right: 14px;
+  width: 9px; height: 9px; border-radius: 50%; background: var(--critical); box-shadow: 0 0 0 3px rgb(255 255 255 / 55%); }
+.qc-tile { position: relative; }
+.qc-tile.warn::after { background: var(--medium); }
+.qc-tile.good::after { background: var(--good); }
+.progress-line { background: var(--g-inner); }
+.progress-line i { background: var(--ink); }
+
+/* ------------------------------------------------------------------ phone: Corbel's dark dock */
+@media (max-width: 900px) {
+  .tabbar { background: #14202a; color: #f3f7f8; border-color: transparent;
+    box-shadow: 0 20px 40px -18px rgb(10 20 30 / 50%); }
+  .tabbar a, .tabbar button { color: inherit; }
+  .tabbar a[aria-current="page"], .tabbar button[aria-current="page"] { background: #f3f7f8; color: #14202a; }
+  :root[data-theme="dark"] .tabbar { background: rgb(255 255 255 / 8%); color: #e8eef1; }
+}
+@media (max-width: 900px) and (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .tabbar { background: rgb(255 255 255 / 8%); color: #e8eef1; }
+}
+
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+  .qc-tile { background: var(--surface) !important; }
+}
+@media (prefers-reduced-motion: reduce) { .qc-tile, .qc-tile:hover { transition: none; transform: none; } }
+
+/* a long segmented control that wraps onto two lines keeps a rounded box instead of a squashed oval */
+.seg { border-radius: 20px; }
+
+/* the dashboard's KPI row uses the same four pastel tiles */
+.kpis > .kpi { border: 0; color: var(--tile-ink); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 35%), 0 14px 30px -16px rgb(var(--g-dark) / 30%); }
+.kpis > .kpi:nth-child(4n+1) { background: var(--tile-sky); }
+.kpis > .kpi:nth-child(4n+2) { background: var(--tile-mint); }
+.kpis > .kpi:nth-child(4n+3) { background: var(--tile-lemon); }
+.kpis > .kpi:nth-child(4n+4) { background: var(--tile-coral); }
+.kpis > .kpi * { color: var(--tile-ink); }

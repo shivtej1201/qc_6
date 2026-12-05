@@ -906,3 +906,25 @@ checks (FEAT-08-02).
 Known limits: in a full check the real-visitor stage starts after the coverage stage (the blueprint runs them in
 parallel); visits need the page types the coverage stage produces. Live progress for a check started elsewhere
 arrives over SSE only while the page is open.
+
+## Web UI: Tailwind, shadcn layout and the Corbel look
+
+The web app (`web/`) is React + TypeScript + Vite, with Tailwind CSS v4 (utilities only, no preflight, so QC's own
+stylesheets keep control of the base styles) and the shadcn project layout:
+
+| Path | What lives there |
+|---|---|
+| `web/components.json` | shadcn config: aliases `@/components`, `@/components/ui`, `@/lib/utils` |
+| `web/src/components/ui/` | Drop-in UI components (shadcn CLI target). `npx shadcn add <name>` writes here. |
+| `web/src/lib/utils.ts` | `cn()` = `clsx` + `tailwind-merge` |
+| `web/src/styles/tailwind.css` | Tailwind theme + utilities layers |
+| `web/src/styles/corbel-theme.css` | QC's look, after the Corbel dashboard: cool mesh, white glass, ink pills, pastel tiles |
+
+`@/` maps to `web/src`, so components copied from shadcn or 21st.dev, which import `@/components/ui/...` and
+`@/lib/utils`, work without edits. Keeping them all in `components/ui` keeps generated primitives apart from QC's
+own screens (`src/views`).
+
+`components/ui/corbel-sales-dashboard.tsx` is the Corbel reference component (needs `motion` and `lucide-react`). It
+shows a demo shop, so it is not a QC screen: run `npm run dev` and open `/#corbel-demo` to see it. Production builds
+leave it out. QC's Content-Security-Policy blocks inline `<style>` tags, so a component's embedded stylesheet has to
+move to a `.css` file next to it (as `corbel-sales-dashboard.css` does).
