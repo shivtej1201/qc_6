@@ -761,3 +761,9 @@ ul.plain li { overflow-wrap: anywhere; }
 .serp-desc { font: 13px/1.5 Arial, sans-serif; color: var(--ink-2); overflow-wrap: anywhere; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .serp-title { color: #8ab4f8; } }
 :root[data-theme="dark"] .serp-title { color: #8ab4f8; }
+.ex-try { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; margin-top: 12px; }
+.ex-try label { display: grid; gap: 4px; font-size: 13px; color: var(--ink-2); flex: 1 1 240px; min-width: 0; }
+.ex-try .input { min-height: 40px; font-size: 14px; }
+.ex-test { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 0; font-size: 13px; }
+.ex-test code { background: var(--measure-soft); border-radius: 6px; padding: 2px 8px; overflow-wrap: anywhere; max-width: 100%; }
+.ex-cell { max-width: 320px; overflow-wrap: anywhere; font-size: 13px; }

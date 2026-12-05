@@ -3,6 +3,7 @@ import { go } from "../main";
 import { api, type Site } from "../api";
 import { useViewMotion } from "../motion";
 import { Icon, useToast } from "../ui";
+import { ExtractPanel } from "./Extract";
 
 /* Custom search: your own checks run on every page of the next crawl. "Contains", "does not contain" or a regular
    expression, on the page's visible text or its HTML. Pages that match show up in Problems as "Custom search '<name>'". */
@@ -17,7 +18,8 @@ const EXAMPLES: Rule[] = [
 ];
 const MAX = 20;
 
-export function CustomSearchView({ site, onSaved }: { site: Site; params: URLSearchParams; onSaved?: () => void }) {
+export function CustomSearchView({ site, params, onSaved }: { site: Site; params: URLSearchParams; onSaved?: () => void }) {
+  const tab = params.get("tab") === "extract" ? "extract" : "search";
   const toast = useToast();
   const saved: Rule[] = (site.settings?.custom_search as Rule[]) || [];
   const [rules, setRules] = useState<Rule[]>(saved);
@@ -44,11 +46,17 @@ export function CustomSearchView({ site, onSaved }: { site: Site; params: URLSea
       <div className="head">
         <div>
           <h1>Custom search</h1>
-          <p className="lede">Your own checks on every page of the next crawl: find pages that contain (or are missing) a phrase,
-            a code snippet or a pattern. Matching pages show up in <a href="#/fixes" onClick={(e) => { e.preventDefault(); go("fixes"); }}>Problems</a> as
-            "Custom search" with the rule's name.</p>
+          <p className="lede">Your own checks on every page of the next crawl. <b>Search</b> finds pages that contain (or are missing)
+            a phrase, a code snippet or a pattern; they show up in <a href="#/fixes" onClick={(e) => { e.preventDefault(); go("fixes"); }}>Problems</a>.
+            {" "}<b>Extract</b> pulls values out of every page with a CSS selector, XPath or regex.</p>
         </div>
       </div>
+      <div className="seg" role="tablist" aria-label="Custom search" style={{ marginBottom: 14 }}>
+        <button role="tab" id="cs-t-search" aria-controls="cs-panel" aria-selected={tab === "search"} onClick={() => go("custom")}>Search</button>
+        <button role="tab" id="cs-t-extract" aria-controls="cs-panel" aria-selected={tab === "extract"} onClick={() => go("custom", { tab: "extract" })}>Extract</button>
+      </div>
+      <div id="cs-panel" role="tabpanel" aria-labelledby={`cs-t-${tab}`}>
+      {tab === "extract" ? <ExtractPanel site={site} onSaved={onSaved} /> : <>
 
       <form className="panel mail-form" data-reveal onSubmit={(e) => { e.preventDefault(); save(); }} aria-label="Custom searches">
         {rules.length === 0 && <p className="faint">No custom searches yet. Add one, or start from an example.</p>}
@@ -82,6 +90,8 @@ export function CustomSearchView({ site, onSaved }: { site: Site; params: URLSea
         <p className="faint" style={{ fontSize: 13 }}>Up to {MAX} searches for {site.primary_host}. They run on the HTML the crawl already
           fetches, so they add no requests to the site.</p>
       </form>
+      </>}
+      </div>
     </div>
   );
 }

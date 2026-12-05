@@ -303,6 +303,7 @@ class SitePatch(BaseModel):
     read_timeout: Optional[float] = Field(default=None, ge=2, le=120)
     max_retries: Optional[int] = Field(default=None, ge=0, le=5)
     custom_search: Optional[List[Dict[str, Any]]] = Field(default=None, max_length=50)
+    custom_extract: Optional[List[Dict[str, Any]]] = Field(default=None, max_length=50)
 
 
 @app.patch("/api/v2/sites/{site_id}")
@@ -341,6 +342,12 @@ async def patch_site(site_id: int, body: SitePatch, me=Depends(current_member)):
             st["custom_search"] = validate_custom(body.custom_search)
         except ValueError as e:
             raise problem(400, "Check the custom search", str(e))
+    if body.custom_extract is not None:
+        from qc6.extraction import ExtractError, validate as validate_extract
+        try:
+            st["custom_extract"] = validate_extract(body.custom_extract)
+        except ExtractError as e:
+            raise problem(400, "Check the custom extraction", str(e))
     if body.tickets is not None:
         from qc6.tickets import clean_config
         try:
@@ -2052,6 +2059,66 @@ async def run_anchors(run_id: int, me=Depends(current_member)):
 
 
 _inspect_gate = asyncio.Semaphore(4)
+
+
+class ExtractTestIn(BaseModel):
+    url: str = Field(min_length=4, max_length=2000)
+    rules: List[Dict[str, Any]] = Field(max_length=50)
+
+
+@app.post("/api/v2/sites/{site_id}/extract/test")
+async def extract_test(site_id: int, body: ExtractTestIn, me=Depends(current_member)):
+    """Try extraction rules on one page, fetched now (one request, the way QC always identifies itself)."""
+    can_edit(me)
+    site = await site_for(site_id, me)
+    from qc6 import extraction, inspector
+    try:
+        ex = extraction.Extractor(extraction.validate(body.rules))
+    except extraction.ExtractError as e:
+        raise problem(400, "Check the custom extraction", str(e))
+    if _inspect_gate.locked():
+        raise problem(429, "Other pages are being fetched", "Try again in a few seconds.")
+    async with _inspect_gate:
+        try:
+            got = await inspector.fetch(site, body.url.strip())
+        except ValueError as e:
+            raise problem(400, "Can't fetch that address", str(e))
+        except Exception as e:                                         # network trouble: say what happened
+            from qcv5.core.request_errors import describe_request_exception
+            raise problem(502, "The page couldn't be fetched", describe_request_exception(e))
+    values = await asyncio.to_thread(ex.run, got["html"] or "")
+    return {"url": body.url, "final_url": got["final_url"], "status": got["status"], "values": values}
+
+
+@app.get("/api/v2/sites/{site_id}/extract")
+async def extract_results(site_id: int, run: Optional[int] = None, q: str = Query("", max_length=200), offset: int = 0,
+                          limit: int = Query(100, le=500), me=Depends(current_member)):
+    await site_for(site_id, me)
+    pool = await get_pool()
+    if run is not None and not await pool.fetchval("SELECT 1 FROM runs WHERE id = $1 AND site_id = $2", run, site_id):
+        raise problem(404, "Check not found")
+    from qc6 import extraction
+    return await extraction.results(pool, site_id, run, q.strip(), max(0, offset), limit)
+
+
+@app.get("/api/v2/sites/{site_id}/extract.csv")
+async def extract_csv(site_id: int, run: Optional[int] = None, me=Depends(current_member)):
+    site = await site_for(site_id, me)
+    pool = await get_pool()
+    from qc6 import extraction
+    rid = run if run is not None else await extraction.latest_run(pool, site_id)
+    if rid is None or not await pool.fetchval("SELECT 1 FROM runs WHERE id = $1 AND site_id = $2", rid, site_id):
+        raise problem(404, "No extracted data yet", "Add extraction rules, then run a check.")
+    res = await extraction.results(pool, site_id, rid, limit=1)
+    names = [r["name"] for r in (site["settings"] or {}).get("custom_extract") or []]
+    names += [n for n in res["names"] if n not in names]
+
+    async def gen():
+        async for chunk in extraction.csv_rows(pool, rid, names):
+            yield chunk.encode("utf-8")
+    host = (site["primary_host"] or "site").replace(":", "_")
+    return StreamingResponse(gen(), media_type="text/csv; charset=utf-8",
+                             headers={"Content-Disposition": f'attachment; filename="extraction-{host}-check{rid}.csv"'})
 
 
 @app.get("/api/v2/sites/{site_id}/inspect")

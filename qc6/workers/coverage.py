@@ -49,6 +49,7 @@ class FingerprintEngine(OnPageAuditEngine):
         self.schema: Dict[str, Any] = {}              # schema + EMI checks per page (qc6.schema_check)
         self.emi_cfg: Dict[str, Any] = {}
         self.custom_search: List[Dict[str, Any]] = []  # per-site custom search rules (qc6.seo_checks)
+        self.extractor = None                          # per-site custom extraction (qc6.extraction.Extractor)
         self.page_checks: Dict[str, Any] = {}         # images + pagination per page (qc6.page_checks)
         self._fp_lock = threading.Lock()
 
@@ -67,6 +68,13 @@ class FingerprintEngine(OnPageAuditEngine):
                 pchk["seo"] = seo_checks.scan(html, final_url or src_url, custom=self.custom_search)
             except Exception:                          # noqa: BLE001  an odd page never stops the crawl
                 pchk["seo"] = []
+            if self.extractor:
+                try:
+                    ext = self.extractor.run(html)
+                    if any(ext.values()):
+                        pchk["extract"] = ext
+                except Exception:                      # noqa: BLE001
+                    pass
             with self._fp_lock:
                 self.schema[src_url] = slim
                 self.page_checks[src_url] = pchk
@@ -170,6 +178,12 @@ async def run_coverage(pool, run_id: int, site: Dict[str, Any], urls: List[str],
     eng.extra_headers = identity_headers(site)
     eng.emi_cfg = dict((site.get("settings") or {}).get("emi") or {})
     eng.custom_search = list((site.get("settings") or {}).get("custom_search") or [])
+    if (site.get("settings") or {}).get("custom_extract"):
+        from qc6.extraction import Extractor
+        try:
+            eng.extractor = Extractor(site["settings"]["custom_extract"])
+        except Exception:                              # noqa: BLE001  a stored rule that no longer compiles
+            log.warning("custom extraction off for site %s: %s", site.get("id"), traceback.format_exc(limit=1))
     from qcv5.crawler.url_rules import UrlRules
     eng.url_rules = UrlRules.load((site.get("settings") or {}).get("url_rules"))   # what isn't reported, and why
     from qc6.site_access import httpx_hook
@@ -517,6 +531,12 @@ async def import_coverage(pool, run_id: int, site: Dict[str, Any], db_path: str,
         await pool.execute("""UPDATE pages p SET facts = p.facts || jsonb_build_object('product', x.prod::jsonb)
                               FROM unnest($2::text[], $3::text[]) AS x(url, prod) WHERE p.run_id = $1 AND p.url = x.url""",
                            run_id, [u for u, v in products.items() if v], [json.dumps(v) for v in products.values() if v])
+    if page_scans:                                     # custom extraction values (qc6.extraction)
+        ext = {u: r["extract"] for u, r in page_scans.items() if isinstance(r, dict) and r.get("extract")}
+        if ext:
+            await pool.execute("""UPDATE pages p SET facts = p.facts || jsonb_build_object('extract', x.v::jsonb)
+                                  FROM unnest($2::text[], $3::text[]) AS x(url, v) WHERE p.run_id = $1 AND p.url = x.url""",
+                               run_id, list(ext), [json.dumps(v) for v in ext.values()])
     if schema:                                         # every schema type + EMI (qc6.schema_check)
         ok_pages = {r["url"] for r in pages if r["http_status"] and 200 <= r["http_status"] < 300}
         for url, res in schema.items():
