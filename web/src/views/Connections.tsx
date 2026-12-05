@@ -1,0 +1,124 @@
+import { useState } from "react";
+import { api, type Site } from "../api";
+import { useViewMotion } from "../motion";
+import { copyText, ErrorBox, useLoad, useToast } from "../ui";
+
+/* Connections: the AI service, the optional page checks (PageSpeed / Lighthouse, Nu HTML checker, LanguageTool),
+   the Looker Studio / Sheets data feed, and how to drive QC from the command line or an AI assistant (MCP). Services
+   are switched on in the QC machine's settings, so this screen shows their state and how to turn them on. */
+
+const CHECKS: [string, string, string][] = [
+  ["psi", "PageSpeed Insights", "QC6_PSI_API_KEY=<your Google API key>   (or QC6_PSI=1 for the keyless quota)"],
+  ["lighthouse", "Lighthouse on this machine", "QC6_LIGHTHOUSE_CMD=lighthouse"],
+  ["nu", "Nu HTML checker", "QC6_NU_URL=http://localhost:8888/"],
+  ["languagetool", "Spelling & grammar (LanguageTool)", "QC6_LANGUAGETOOL_URL=http://localhost:8010/v2/check"],
+];
+
+function Code({ text }: { text: string }) {
+  const toast = useToast();
+  return (
+    <div className="conn-code">
+      <code>{text}</code>
+      <button type="button" className="btn" onClick={async () => toast((await copyText(text)) ? "Copied." : "Couldn't copy. Select the text instead.")}
+        aria-label={`Copy: ${text.slice(0, 40)}`}>Copy</button>
+    </div>
+  );
+}
+
+export function ConnectionsView({ site }: { site: Site; params: URLSearchParams }) {
+  const toast = useToast();
+  const ai = useLoad(() => api.aiStatus(), []);
+  const conn = useLoad(() => api.connections(), []);
+  const feed = useLoad(() => api.feed(site.id), [site.id]);
+  const [links, setLinks] = useState<Record<string, string> | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const ref = useViewMotion<HTMLDivElement>([]);
+
+  const make = async () => {
+    if (feed.data?.enabled && !window.confirm("Replace the feed link? Dashboards using the old link stop updating until you paste the new one.")) return;
+    setBusy(true); setErr(null);
+    try { const r = await api.makeFeed(site.id); setLinks(r.urls); feed.reload(); toast("Feed link made. Copy it now: it's shown only once."); }
+    catch (e: any) { setErr(e.detail || e.message); }
+    finally { setBusy(false); }
+  };
+  const stop = async () => {
+    if (!window.confirm("Turn the feed off? Dashboards using it stop updating.")) return;
+    setBusy(true); setErr(null);
+    try { await api.stopFeed(site.id); setLinks(null); feed.reload(); toast("Feed turned off."); }
+    catch (e: any) { setErr(e.detail || e.message); }
+    finally { setBusy(false); }
+  };
+
+  const a = ai.data;
+  const checks = conn.data?.checks || {};
+  return (
+    <div className="view" ref={ref}>
+      <div className="head">
+        <div>
+          <h1>Connections</h1>
+          <p className="lede">The AI service that drafts fixes, extra page checks, a live data feed for Looker Studio or Google Sheets,
+            and running QC from scripts or an AI assistant.</p>
+        </div>
+      </div>
+
+      <section className="panel conn" data-reveal aria-labelledby="c-ai">
+        <h2 id="c-ai">AI service</h2>
+        {ai.error ? <ErrorBox text={ai.error} onRetry={ai.reload} /> : !a ? <p className="faint">Loading…</p> : <>
+          <p><span className={a.ready ? "pill good" : "pill warn"}>{a.ready ? "Ready" : "Not ready"}</span>{" "}
+            {a.provider_name || "Ollama"}{a.model ? `, model ${a.model}` : ""}{a.local ? " (runs on this machine; nothing leaves it)" : " (problem evidence is sent to this service)"}</p>
+          {a.help && <p className="faint">{a.help}</p>}
+          <p className="faint">Pick the service in the QC machine's settings: QC6_AI_PROVIDER = ollama, openai, gemini or anthropic,
+            QC6_AI_MODEL = the model to use, and the service's key (QC6_OPENAI_API_KEY, QC6_GEMINI_API_KEY or QC6_ANTHROPIC_API_KEY).</p>
+        </>}
+      </section>
+
+      <section className="panel conn" data-reveal aria-labelledby="c-checks">
+        <h2 id="c-checks">Extra page checks</h2>
+        {conn.error ? <ErrorBox text={conn.error} onRetry={conn.reload} /> : (
+          <div className="table-wrap" tabIndex={0} role="region" aria-label="Extra page checks"><table>
+            <thead><tr><th scope="col">Check</th><th scope="col">State</th><th scope="col">To turn it on, set</th></tr></thead>
+            <tbody>{CHECKS.map(([k, name, how]) => (
+              <tr key={k}><td>{name}</td><td><span className={checks[k] ? "pill good" : "pill"}>{checks[k] ? "On" : "Off"}</span></td>
+                <td><code className="wrap">{how}</code></td></tr>))}</tbody>
+          </table></div>)}
+        <p className="faint">PageSpeed Insights adds real-visitor speed (Chrome UX Report) to the lab scores. When Lighthouse runs on this machine, it's used instead.</p>
+      </section>
+
+      <section className="panel conn" data-reveal aria-labelledby="c-feed">
+        <h2 id="c-feed">Looker Studio / Google Sheets feed</h2>
+        <p>Three CSV files for {site.primary_host} behind a secret link, so a dashboard refreshes by itself: every check (the trend),
+          the open problems, and pages per segment. They hold addresses, numbers and problem titles, no page text.</p>
+        {feed.error ? <ErrorBox text={feed.error} onRetry={feed.reload} /> : feed.data && <>
+          <p role="status">{feed.data.enabled
+            ? `On. The link ends in …${feed.data.hint}, made ${feed.data.created_at ? new Date(feed.data.created_at).toLocaleDateString() : ""}.`
+            : "Off."}</p>
+          {links && <div className="conn-links" role="region" aria-label="Feed links (shown once)">
+            <p className="warn-note">Copy these now. QC keeps only a fingerprint of the link and can't show it again.</p>
+            {Object.entries(links).map(([n, u]) => <div key={n}><strong>{n}.csv</strong><Code text={u} /></div>)}
+            <p className="faint">In Google Sheets put <code>=IMPORTDATA("{links.checks}")</code> in cell A1, then add the sheet
+              as a Looker Studio data source. Excel: Data › From Web.</p>
+          </div>}
+          {err && <p className="error-box" role="alert">{err}</p>}
+          <div className="conn-actions">
+            <button type="button" className="btn primary" disabled={busy} onClick={make}>{feed.data.enabled ? "Replace the link" : "Make a feed link"}</button>
+            {feed.data.enabled && <button type="button" className="btn" disabled={busy} onClick={stop}>Turn the feed off</button>}
+          </div>
+        </>}
+      </section>
+
+      <section className="panel conn" data-reveal aria-labelledby="c-cli">
+        <h2 id="c-cli">Command line and AI assistants</h2>
+        <p>On the QC machine, from the project folder (it uses the same database address as QC):</p>
+        <Code text={`python -m qc6.cli check --sitemap https://${site.primary_host}/sitemap.xml --wait --fail-on critical`} />
+        <Code text={`python -m qc6.cli problems ${site.primary_host} --severity high`} />
+        <p className="faint">Also: sites, status, page and export (report ZIP, CSV, XLSX or workbook). --json prints data for scripts;
+          the exit code is 1 when the check fails or finds problems at the --fail-on level.</p>
+        <p>For Claude Desktop, Claude Code, Cursor and other MCP clients, add a stdio server with this command:</p>
+        <Code text="python -m qc6.mcp_server" />
+        <p className="faint">Set its working folder to this project and QC6_DATABASE_URL (and QC6_AS=you@example.com if there's more than one workspace).
+          The assistant can list sites, start a check, follow it, and read problems and pages. It can't delete anything.</p>
+      </section>
+    </div>
+  );
+}

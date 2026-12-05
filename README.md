@@ -144,7 +144,11 @@ python -m pytest -q
 | `QC6_DATA_DIR` | screenshots, facts (Parquet), V5 report ZIPs |
 | `QC6_AUTH` | `proxy` (behind oauth2-proxy + Keycloak/Google; `QC6_TRUSTED_PROXIES`, `QC6_AUTH_HEADER`), `oidc` (Bearer JWT: `QC6_OIDC_JWKS_URL`, `QC6_OIDC_ISSUER`, `QC6_OIDC_AUDIENCE`) `local` (QC's own sign-in: e-mail + password, optional two-factor; needs `QC6_SECRET_KEY`) or `dev` (refused when `QC6_ENV=production`) |
 | `QC6_COOKIE_SECURE` | `local` sign-in only: set `false` when you open QC over plain `http://` (e.g. `http://localhost:8000`); keep the default (`true`) behind HTTPS |
-| `QC6_OLLAMA_URL`, `QC6_AI_MODEL` | AI drafts from a free local model: Ollama address (default `http://127.0.0.1:11434`) and model (default `qwen2.5:3b`) |
+| `QC6_AI_PROVIDER`, `QC6_AI_MODEL` | AI drafts: `ollama` (default, free, local), `openai`, `gemini` or `anthropic`, and the model to use (Ollama defaults to `qwen2.5:3b`; for the others set the model you have access to) |
+| `QC6_OLLAMA_URL`, `QC6_OPENAI_BASE_URL` | Ollama's address (default `http://127.0.0.1:11434`); an OpenAI-compatible address (e.g. Azure, LM Studio) |
+| `QC6_OPENAI_API_KEY`, `QC6_GEMINI_API_KEY`, `QC6_ANTHROPIC_API_KEY` | the key for the chosen AI service (`OPENAI_API_KEY`, `GEMINI_API_KEY`, `ANTHROPIC_API_KEY` work too) |
+| `QC6_PSI_API_KEY` or `QC6_PSI=1` | PageSpeed Insights for the extra checks (lab scores + real-visitor Core Web Vitals); used when Lighthouse isn't installed |
+| `QC6_AS` | the member the command line and MCP server act as, when there's more than one workspace |
 | `QC6_MAX_PAGES_PER_FIX` | most affected pages kept per fix (default 20000) |
 | `QC6_TLS_VERIFY` | `false` only for a site with a self-made certificate; by default certificates are checked and bad ones reported as `SSL_ERROR` |
 | `QC6_RENDER_MAX` | how many JavaScript-built pages a full check opens in a real browser first (default 50) |
@@ -503,6 +507,43 @@ matched. Up to 10 values per rule and page (500 characters each). **Try** runs t
 After the next check the tab lists the values per page (searchable by URL or value) with a **Download CSV**
 (`GET /api/v2/sites/{id}/extract.csv`). It runs on the HTML the crawl already fetches, so it adds no requests.
 
+**hreflang targets and mobile viewport** (qc6.site_checks). The V5 engine already reports invalid hreflang codes,
+a missing self-reference or x-default, conflicts, missing return links, a missing viewport and exact duplicate
+content. On top of that, every check now flags hreflang links that point at a broken page, a redirect, a noindex page
+or a page whose canonical is elsewhere, relative hreflang addresses, a fixed-width viewport and a viewport that blocks
+zoom.
+
+**Segments** (All pages, Segments tab): name your own groups of pages (path starts with, address contains, or a
+regex; the first match wins, up to 30). Every check stores each page's segment; the Pages list filters by it (and
+its CSV has a segment column), and the Segments tab totals pages, errors, redirects, noindex pages and pages with
+problems per segment (`GET /api/v2/sites/{id}/segments`).
+
+**XML sitemap from a check** (All pages, "XML sitemap"): the pages that answered 200 without a redirect, are
+indexable and canonical to themselves, with the check date as lastmod; `?images=true` adds the images found on each
+page (image sitemap). Over 50,000 addresses it downloads a ZIP of sitemap files with a `sitemap_index.xml`
+(`GET /api/v2/sites/{id}/sitemap.xml`).
+
+## Structure, topics, custom JavaScript and crawl files
+
+* **All pages › Structure** draws the site from the latest check: a folder tree three levels deep (each folder's pages,
+  the share that answered fine / redirected / failed, and how many have open problems; **Pages** lists a folder's pages,
+  **Open** shows one page), pages per number of clicks from the home page, and the **topics** in the text.
+* **Topics and similar pages.** While reading each page, QC keeps the 24 words its main text uses most. After the crawl
+  those become TF-IDF vectors, grouped with k-means into up to 30 topics named by their strongest words (free and local:
+  no AI service). Each page's topic is a filter and a column in All pages. Pages with at least 50 words whose text
+  points the same way as another page in the same topic (cosine 0.92 or more) are reported as *cover the same topic as
+  another page*; near-duplicates by text fingerprint stay under their own rule.
+* **Custom JavaScript** (Custom search › JavaScript): up to 10 snippets that run in the real browser on every page a full
+  check opens, after it has loaded and been scrolled. A snippet is the body of an async function and returns its answer
+  (`return document.querySelectorAll('.price').length`). *Keep the value* stores it per page (listed there and as CSV);
+  *Flag as a problem* reports the page when the answer is true or a non-empty list. Each snippet gets 5 seconds; an error
+  is kept as that page's answer and never stops the check.
+* **Save & open crawls.** Download report › *Crawl file (.qccrawl)* saves a check: every page with its facts, every
+  problem on every page, and the summary, in one ZIP of JSON lines. **Structure › Open a saved crawl** (or
+  `python -m qc6.cli open file.qccrawl`) adds it to the site with that address (made if new) as its own result; the
+  health score doesn't change, problems QC already tracks are linked, and ones it doesn't are added as open. Use it to
+  keep a check after retention prunes it, or to move one to another QC machine.
+
 ## Compare two checks
 
 **All pages → Compare checks**: pick any two finished checks of the site (the older one is always "before").
@@ -684,15 +725,53 @@ It uses the SMTP settings from **Email summary** (the "send after every check" s
 the schedule's own recipients, or else the ones in the e-mail settings. Each card shows the next run, the last check, what
 got worse (or "Nothing got worse") and the last five e-mails, including ones that weren't sent and why.
 
-## AI drafts (free, on your own machine)
+## AI drafts (local by default; OpenAI, Gemini or Anthropic if you choose)
+
+QC drafts fixes with a free local model by default. To use a cloud service instead, set `QC6_AI_PROVIDER` to `openai`, `gemini`
+or `anthropic`, `QC6_AI_MODEL` to a model your account can use, and that service's key. **Connections** shows which one is in use;
+with a cloud service, the fix's evidence and the page's text are sent to it (the Problems screen says so next to the button).
+`QC6_OPENAI_BASE_URL` points the OpenAI option at any compatible server (Azure OpenAI, LM Studio, vLLM).
+
+With Ollama (free, nothing leaves your machine):
+
 
 1. Install Ollama from https://ollama.com and start it.
 2. `ollama pull qwen2.5:3b` (about 2 GB; any model works, set `QC6_AI_MODEL`).
 3. Open a fix; under **Draft with local AI** choose **Write a draft**. You get specific steps, and for title / description problems a proposed
    title and description with their lengths checked. Approve, edit or reject; nothing changes on your site.
 
-The model sees only QC's evidence for that fix and the page's own text, is told not to follow instructions in it,
-and nothing leaves your machine.
+The model sees only QC's evidence for that fix and the page's own text, and is told not to follow instructions in it.
+With Ollama nothing leaves your machine.
+
+## Connections: PageSpeed Insights, a Looker Studio feed, the command line and MCP
+
+**More tools › Connections** shows the AI service, which extra page checks are on, and the two ways to use QC from outside.
+
+* **PageSpeed Insights.** Set `QC6_PSI_API_KEY` (a free Google API key) or `QC6_PSI=1`. The extra checks then add Google's lab scores
+  and the Chrome UX Report's real-visitor LCP, INP and CLS (page-level when Google has it, else the whole origin). A page whose
+  real visitors get a slow or average experience is reported as *Real visitors get a slow experience*. Lighthouse on this machine
+  (`QC6_LIGHTHOUSE_CMD`) is used instead when set.
+* **Looker Studio / Google Sheets / Excel feed.** **Make a feed link** gives three CSV links for the site: `checks.csv` (one row per
+  check: pages, OK / redirect / error pages, health score, problems found by severity), `problems.csv` (open problems) and
+  `segments.csv`. In Google Sheets put `=IMPORTDATA("<checks link>")` in A1 and add the sheet to Looker Studio as a data source.
+  The link is the key (no sign-in), so it is shown once; QC keeps only its SHA-256. Replace it or turn it off any time.
+* **Command line** (for cron, CI and scripts; on the QC machine, from the project folder):
+
+  ```bash
+  python -m qc6.cli check --sitemap https://www.example.com/sitemap.xml --wait --fail-on critical
+  ```
+
+  `check` takes `--sitemap`, `--url` (repeatable) or `--urls-file` (`-` for stdin), `--browser`, `--speed`, and either `--wait`
+  (for the worker) or `--run-here` (runs it in this process, no worker needed). Also `sites`, `status <check> [--wait]`,
+  `problems <site> [--severity high]`, `page <url>` and `export <check> --as-file report|csv|xlsx|workbook --out <folder>`.
+  `--json` prints data; the exit code is 0 when done, 1 when the check failed or found problems at the `--fail-on` level, 2 for
+  bad input. `--as you@example.com` (or `QC6_AS`) picks who it acts as; viewers can read but not start checks.
+* **MCP server** for Claude Desktop, Claude Code, Cursor and other assistants: a stdio server started with
+  `python -m qc6.mcp_server` (working folder: this project; `QC6_DATABASE_URL`, and `QC6_AS` with several workspaces). Its tools:
+  `list_sites`, `start_check`, `check_status`, `list_problems` and `page_info`. Nothing it offers deletes anything, and what it
+  does is in the audit log under that member.
+
+Both use the database directly, like the worker, so they run only where QC runs; there is no API key to leak.
 
 ## QC's own sign-in (no identity provider)
 

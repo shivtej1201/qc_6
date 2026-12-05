@@ -211,6 +211,10 @@ class Visitor:
             res.a11y = await self._axe(page)
             facts = await page.evaluate(RENDERED_FACTS_JS)
             res.render_diff = self._diff(target.raw, facts)
+            snippets = (self.site.get("settings") or {}).get("custom_js")
+            if snippets:                                  # your own JavaScript (qc6.custom_js)
+                from qc6 import custom_js
+                res.render_diff["custom_js"] = await custom_js.run(page, snippets)
             res.console = console[:20]
 
             os.makedirs(self.objects_dir, exist_ok=True)

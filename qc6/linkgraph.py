@@ -44,10 +44,10 @@ def main_text_words(html: str, limit: int = 400_000) -> List[str]:
     return _WORD.findall(htmllib.unescape(_TAG.sub(" ", region)).lower())
 
 
-def text_simhash(html: str, shingle: int = 1) -> Optional[int]:
+def text_simhash(html: str, shingle: int = 1, words: Optional[List[str]] = None) -> Optional[int]:
     """SimHash of the distinct words of the main text. Single words separate best on page-length texts: two small
     edits in 80 words move it ~2 bits, a different text ~28 bits (4-word shingles: 11 vs 31)."""
-    words = main_text_words(html)
+    words = main_text_words(html) if words is None else words
     if len(words) < NEAR_DUP_MIN_WORDS:
         return None
     w = [0] * 64

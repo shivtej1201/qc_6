@@ -20,7 +20,7 @@ RULE_PREFIX = [
     ("DESCRIPTION_", "Meta description"), ("ROBOTS_OUTSIDE_HEAD", "Indexing directives"), ("SNIPPET_BLOCKED", "Indexing directives"),
     ("H2_", "Headings"), ("IMAGE_ALT_", "Images"), ("UNSAFE_CROSS_ORIGIN", "Links"), ("LINK_", "Links"), ("ANCHOR_", "Links"),
     ("BROKEN_BOOKMARK", "Links"), ("HIGH_", "Links"), ("PROTOCOL_RELATIVE", "Page resources"), ("FORM_", "Form"),
-    ("PLACEHOLDER_TEXT", "Content"), ("READABILITY_", "Content"), ("CUSTOM_SEARCH", "Custom search"),
+    ("PLACEHOLDER_TEXT", "Content"), ("READABILITY_", "Content"), ("CUSTOM_SEARCH", "Custom search"), ("CUSTOM_JS", "Custom JavaScript"), ("SEMANTIC_", "Content"),
     ("H1_", "Headings"), ("MULTIPLE_H1", "Headings"), ("DUPLICATE_H1", "Headings"), ("HEADING_", "Headings"),
     ("MISSING_CANONICAL", "Canonical"), ("MULTIPLE_CANONICALS", "Canonical"), ("CANONICAL", "Canonical"),
     ("HREFLANG", "Hreflang"), ("OPEN_GRAPH", "Open Graph / social meta"),

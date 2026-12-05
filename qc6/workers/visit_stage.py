@@ -91,6 +91,11 @@ def findings_from(results: List[VisitResult], host: str) -> Dict[str, Any]:
                 for v, a in pairs:
                     items.append(Item("A11Y_SERIOUS", v.url, "visit", tpl, vid, {"value": a["help"][:110]},
                                       {"target": a.get("target"), "count": a.get("count"), "impact": a.get("impact")}))
+        for v in vs:                                       # your own JavaScript snippets that flag a page
+            for name, r in (v.render_diff.get("custom_js") or {}).items():
+                if r.get("flag"):
+                    items.append(Item("CUSTOM_JS_FLAG", v.url, "visit", tpl, name, {"value": str(r.get("value"))[:110]},
+                                      {"device": v.device, "value": r.get("value")}))
     challenged = [r for r in results if r.status == "challenged"]
     if challenged:
         items.append(Item("ACCESS_CHALLENGED", challenged[0].url, "visit", None, host, {}, {"vendor": challenged[0].error}))

@@ -126,3 +126,59 @@ def test_ga4_traffic_leads_the_visit_plan(pg_pool, tmp_path, monkeypatch):
     assert urls[:3] == ["https://ga.test/product/3", "https://ga.test/product/9", "https://ga.test/product/17"] or \
         set(urls[:3]) == {"https://ga.test/product/3", "https://ga.test/product/9", "https://ga.test/product/17"}
     assert len(urls) == 6 and len(set(urls)) == 6
+
+
+def test_pagespeed_insights(pg_pool, site_srv, monkeypatch):
+    """PageSpeed Insights (mocked Google API): lab scores become LAB_* fixes, poor field data FIELD_EXPERIENCE_POOR."""
+    seen = []
+
+    def handler(req: httpx.Request):
+        seen.append(req)
+        assert req.url.host == "www.googleapis.com" and req.url.path == "/pagespeedonline/v5/runPagespeed"
+        q = req.url.params
+        assert q.get_list("category") == ["performance", "accessibility", "seo"] and q["strategy"] == "mobile" and q["key"] == "psi-key"
+        slow = "/product/" in q["url"]
+        return httpx.Response(200, json={
+            "lighthouseResult": {"lighthouseVersion": "12.0.0",
+                                 "categories": {"performance": {"score": 0.42 if slow else 0.95}, "seo": {"score": 1},
+                                                "accessibility": {"score": 0.97, "auditRefs": [{"id": "color-contrast"}]}},
+                                 "audits": {"largest-contentful-paint": {"numericValue": 4100},
+                                            "render-blocking-resources": {"title": "Eliminate render-blocking resources",
+                                                                          "details": {"type": "opportunity", "overallSavingsMs": 900}},
+                                            "color-contrast": {"title": "Contrast", "score": 1}}},
+            "loadingExperience": {"overall_category": "SLOW" if slow else "FAST", "metrics": {
+                "LARGEST_CONTENTFUL_PAINT_MS": {"percentile": 4100 if slow else 1800, "category": "SLOW" if slow else "FAST"},
+                "INTERACTION_TO_NEXT_PAINT": {"percentile": 180, "category": "FAST"},
+                "CUMULATIVE_LAYOUT_SHIFT_SCORE": {"percentile": 18 if slow else 2, "category": "AVERAGE" if slow else "FAST"}}}})
+    extras.set_transport(httpx.MockTransport(handler))
+    for k in ("QC6_NU_URL", "QC6_LANGUAGETOOL_URL", "QC6_LIGHTHOUSE_CMD"):
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setenv("QC6_PSI_API_KEY", "psi-key")
+    assert extras.configured()["psi"]
+
+    async def go():
+        pool = await pg_pool()
+        ws = await services.create_workspace(pool, "PSI Co", "p@psi.test", "Pia")
+        sid = await services.create_site(pool, ws["workspace_id"], "PSI", site_srv.base, {})
+        rid = await pool.fetchval("INSERT INTO runs (site_id, kind, status) VALUES ($1,'full','running') RETURNING id", sid)
+        for name, path in (("Product pages", "/product/1"), ("City pages", "/city/1")):
+            tid = await pool.fetchval("INSERT INTO templates (site_id, fingerprint, name, page_count) VALUES ($1,1,$2,30) RETURNING id", sid, name)
+            await pool.execute("INSERT INTO pages (run_id, url, path, template_id, http_status) VALUES ($1,$2,$3,$4,200)",
+                               rid, site_srv.base + path, path, tid)
+        site = dict(await pool.fetchrow("SELECT * FROM sites WHERE id = $1", sid))
+        out = await extras.run_extras(pool, rid, site)
+        fixes = await pool.fetch("SELECT rule, title, texts FROM fixes WHERE site_id = $1 ORDER BY rule", sid)
+        await pool.close()
+        return out, fixes
+    try:
+        out, fixes = asyncio.run(go())
+    finally:
+        extras.set_transport(None)
+    assert len(seen) == 2 and out["extras"] == {"psi": True}
+    by = {f["rule"]: f for f in fixes}
+    assert set(by) == {"LAB_PERFORMANCE", "FIELD_EXPERIENCE_POOR"}
+    assert "Eliminate render-blocking resources (~900 ms)" in by["LAB_PERFORMANCE"]["texts"]["fix"]
+    why = by["FIELD_EXPERIENCE_POOR"]["texts"]["why"]
+    assert "main content (LCP) poor (4100 ms" in why and "layout shift (CLS) needs work (0.18" in why and "INP" not in why
+    page = next(p for p in out["extras_report"]["pages"] if "/product/" in p["url"])
+    assert page["lighthouse"]["source"] == "pagespeed" and page["lighthouse"]["field_scope"] == "page"

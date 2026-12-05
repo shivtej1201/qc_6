@@ -262,6 +262,11 @@ _r("LAB_PERFORMANCE", "template", "medium", "performance",
    "A slow lab score usually means visitors on mid-range phones wait too long for the page.",
    "Open the Lighthouse report for one page of this type and start with the largest savings: {subject}",
    "The lab score reaches 90 or more.")
+_r("FIELD_EXPERIENCE_POOR", "template", "high", "performance",
+   "Real visitors find {template} slow",
+   "Chrome users' own measurements (PageSpeed Insights field data, the numbers search uses for page experience): {value}.",
+   "Start with the worst measure: a slow main content usually means a heavy hero image or slow server; slow taps mean long scripts.",
+   "Field data updates over 28 days; the 75th percentile reaches 'good' for every measure.")
 _r("LAB_ACCESSIBILITY", "template", "medium", "experience",
    "{template} score {value} out of 100 for accessibility in a lab test",
    "Parts of the page are hard or impossible to use with a screen reader, keyboard or low vision.",
@@ -414,6 +419,55 @@ _r("CUSTOM_SEARCH", "subject", "medium", "content",
    "Your own rule '{subject}' matched these pages: {value}.",
    "Fix what the rule looks for, or change the rule on the Custom search screen.",
    "The next check finds no pages for this rule.")
+
+_r("SEMANTIC_SIMILAR", "template", "low", "content",
+   "{n_pages} {template} cover the same topic as another page",
+   "Their main text points the same way as another page's ({value}); search engines then pick one and the other "
+   "competes with it.",
+   "Merge the two, make each page answer a different question, or point the weaker one's canonical at the stronger.",
+   "The next check finds no closely similar pages.")
+_r("CUSTOM_JS_FLAG", "subject", "medium", "content",
+   "Custom JavaScript '{subject}': {n_pages} pages",
+   "Your own snippet '{subject}' flagged these pages in a real browser: {value}.",
+   "Fix what the snippet looks for, or change it on the Custom search screen (JavaScript tab).",
+   "The next full check flags no pages for this snippet.")
+
+# ---- hreflang targets, mobile viewport (qc6.site_checks) -------------------------------------------------------
+_r("HREFLANG_TO_BROKEN", "template", "high", "technical",
+   "{n_pages} {template} name a broken page as a language version",
+   "Search engines ignore a language version that doesn't load, so visitors in that country may get the wrong page.",
+   "Point the hreflang link at the working address of that language version, or fix {subject}.",
+   "The next check finds every hreflang link pointing at a page that loads.")
+_r("HREFLANG_TO_REDIRECT", "template", "medium", "technical",
+   "{n_pages} {template} name a redirecting address as a language version",
+   "hreflang links must point at the final address; a redirect can make search engines drop the pairing.",
+   "Use the address {subject} redirects to in the hreflang link.",
+   "The next check finds no hreflang link that redirects.")
+_r("HREFLANG_TO_NOINDEX", "template", "high", "technical",
+   "{n_pages} {template} name a noindex page as a language version",
+   "A language version that asks not to be indexed can't be shown in search, so the hreflang set breaks.",
+   "Remove noindex from {subject}, or drop it from the hreflang set.",
+   "The next check finds every language version indexable.")
+_r("HREFLANG_TO_NON_CANONICAL", "template", "medium", "technical",
+   "{n_pages} {template} name a non-canonical page as a language version",
+   "hreflang and canonical disagree: {subject} says another address is the main version, so search engines may ignore the pairing.",
+   "Point the hreflang link at the canonical address of that language version.",
+   "The next check finds hreflang links pointing at canonical pages only.")
+_r("HREFLANG_RELATIVE", "template", "medium", "technical",
+   "{n_pages} {template} use relative addresses in hreflang links",
+   "Search engines expect full addresses (with https:// and the host) in hreflang links: {value}.",
+   "Write each hreflang href as a full address.",
+   "The next check finds full addresses in every hreflang link.")
+_r("VIEWPORT_NOT_RESPONSIVE", "template", "high", "experience",
+   "{n_pages} {template} have a fixed-width viewport",
+   "Phones show the page zoomed out instead of fitting the screen, and search engines rate it as not mobile friendly: {value}.",
+   "Use <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"> and a layout that fits narrow screens.",
+   "The next check finds width=device-width on these pages.")
+_r("VIEWPORT_BLOCKS_ZOOM", "template", "medium", "experience",
+   "{n_pages} {template} stop visitors from zooming",
+   "People with low vision zoom to read; the viewport turns that off (accessibility rule WCAG 1.4.4): {value}.",
+   "Remove user-scalable=no and any maximum-scale below 2 from the viewport.",
+   "The next check finds zoom allowed on these pages.")
 
 # ---- images (qc6.page_checks) -----------------------------------------------------------------------------------
 _r("IMAGE_DIMENSIONS_MISSING", "template", "medium", "performance",

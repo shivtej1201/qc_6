@@ -125,7 +125,18 @@ export interface Insights {
 
 export interface InvPage { url: string; http_status: number | null; title: string | null; template_name: string | null; noindex?: boolean;
   canonical?: string; canonical_url?: string; depth?: number | null; inlinks?: number | null; authority?: number | null; words?: number | null;
-  open_fixes?: number; change: string | null; previous_status: number | null }
+  open_fixes?: number; segment?: string | null; topic?: string | null; change: string | null; previous_status: number | null }
+export interface SegmentRule { name: string; match: "contains" | "starts" | "regex"; value: string }
+export interface TreeNode { name: string; path: string | null; page?: boolean; pages: number; ok: number; redirects: number; errors: number;
+  with_problems: number; children: TreeNode[] }
+export interface Structure { run_id: number | null; tree: TreeNode | null;
+  depth: { depth: number | null; pages: number; ok: number; redirects: number; errors: number; with_problems: number }[];
+  topics: { topic: string; pages: number; examples: string[] }[] }
+export interface JsSnippet { name: string; code: string; mode: "value" | "flag" }
+export interface CustomJsResults { run_id: number | null; names: string[]; total: number; flagged: Record<string, number>; errors: Record<string, number>;
+  rows: { url: string; device: string; values: Record<string, { value?: unknown; error?: string; flag?: boolean }> }[] }
+export interface SegmentRow { segment: string | null; pages: number; ok: number; redirects: number; errors: number; noindex: number;
+  pages_with_problems: number; problems: number }
 export interface Inventory { run_id: number; previous_run_id: number | null; total: number; pages: InvPage[];
   changes: { new?: number; status_changed?: number; gone?: number }; checks: { id: number; finished_at: string; pages: number | null; imported: string | null; spot: string | null }[] }
 export interface Compare { a: { id: number; finished_at: string }; b: { id: number; finished_at: string };
@@ -176,7 +187,12 @@ export const api = {
     events: { kind: string; detail: any; created_at: string; actor: string | null }[]; page_history?: Record<string, string> }>("GET", `/api/v2/fixes/${id}`),
   patchFix: (id: number, b: Record<string, unknown>) => req<Fix>("PATCH", `/api/v2/fixes/${id}`, b),
   runs: (sid: number) => req<{ runs: Run[] }>("GET", `/api/v2/sites/${sid}/runs`),
-  aiStatus: () => req<{ ready: boolean; reachable: boolean; model: string; models: string[]; help: string | null }>("GET", "/api/v2/ai/status"),
+  aiStatus: () => req<{ ready: boolean; reachable: boolean; model: string; models: string[]; help: string | null;
+    provider?: string; provider_name?: string; local?: boolean }>("GET", "/api/v2/ai/status"),
+  connections: () => req<{ checks: Record<string, boolean> }>("GET", "/api/v2/connections"),
+  feed: (sid: number) => req<{ enabled: boolean; hint: string | null; created_at: string | null }>("GET", `/api/v2/sites/${sid}/feed`),
+  makeFeed: (sid: number) => req<{ token: string; urls: Record<string, string> }>("POST", `/api/v2/sites/${sid}/feed`, {}),
+  stopFeed: (sid: number) => req<{ ok: boolean }>("DELETE", `/api/v2/sites/${sid}/feed`),
   aiDrafts: (fixId: number) => req<{ suggestions: AIDraft[] }>("GET", `/api/v2/fixes/${fixId}/ai`),
   aiDraft: (fixId: number) => req<AIDraft>("POST", `/api/v2/fixes/${fixId}/ai`, {}),
   aiDecide: (id: number, status: "approved" | "rejected", final?: Partial<AIText>) => req<AIDraft>("PATCH", `/api/v2/ai/${id}`, { status, final }),
@@ -293,6 +309,14 @@ export const api = {
   presets: (sid: number) => req<{ current: string; rate_rps: number | null; pages: number | null; presets: { id: string; label: string;
     description: string; target_rps: number; max_rps: number; estimate: { minutes: number; pages: number } | null }[] }>("GET", `/api/v2/sites/${sid}/presets`),
   patchSite: (sid: number, b: Record<string, unknown>) => req<Site>("PATCH", `/api/v2/sites/${sid}`, b),
+  structure: (sid: number) => req<Structure>("GET", `/api/v2/sites/${sid}/structure`),
+  openCrawlFile: (file: File) => { const f = new FormData(); f.append("file", file);
+    return req<{ run_id: number; site_id: number; site: string; pages: number; findings: number; new_problems: number }>("POST", "/api/v2/crawl-files", f); },
+  customJs: (sid: number) => req<CustomJsResults>("GET", `/api/v2/sites/${sid}/custom-js`),
+  customJsCsv: (sid: number) => `/api/v2/sites/${sid}/custom-js.csv`,
+  segments: (sid: number) => req<{ run_id: number | null; segments: SegmentRow[]; rules: SegmentRule[] }>("GET", `/api/v2/sites/${sid}/segments`),
+  sitemapUrl: (sid: number, run?: number, images = false) =>
+    `/api/v2/sites/${sid}/sitemap.xml?${new URLSearchParams({ ...(run ? { run: String(run) } : {}), ...(images ? { images: "true" } : {}) })}`,
   site: (sid: number) => req<Site>("GET", `/api/v2/sites/${sid}`),
   testAlert: (sid: number) => req<{ sent: { channel: string; ok: boolean; status?: number; error?: string }[] }>("POST", `/api/v2/sites/${sid}/alerts/test`),
   convertRecording: (sid: number, code: string, name: string, device: string) =>
