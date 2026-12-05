@@ -10,7 +10,7 @@ OPEN = ("open", "in_progress", "fixed_pending_check")
 STATUS = {"2xx": "p.http_status BETWEEN 200 AND 299", "3xx": "p.http_status BETWEEN 300 AND 399",
           "4xx": "p.http_status BETWEEN 400 AND 499", "5xx": "p.http_status >= 500", "none": "p.http_status IS NULL"}
 SORTS = {"segment": "segment", "url": "p.url", "status": "p.http_status", "fixes": "open_fixes", "type": "template_name", "depth": "depth",
-         "authority": "authority", "words": "words"}
+         "authority": "authority", "words": "words", "co2": "co2_g", "ref_domains": "ref_domains"}
 
 
 async def checks_with_pages(pool, site_id: int) -> List[Dict[str, Any]]:
@@ -89,6 +89,8 @@ def _query(f: Dict[str, Any], run_id: int, prev: Optional[int], site_id: int, wi
              (p.facts->>'depth')::int AS depth, (p.facts->>'authority')::float AS authority, (p.facts->>'inlinks')::int AS inlinks,
              (p.facts->>'word_count')::int AS words,
              p.facts->>'segment' AS segment, p.facts->>'topic' AS topic,
+             (p.facts->>'co2_g')::float AS co2_g, p.facts->>'co2_rating' AS co2_rating,
+             (p.facts->'backlinks'->>'ref_domains')::float AS ref_domains, (p.facts->'backlinks'->>'backlinks')::float AS backlinks,
              {"coalesce(fc.n, 0)" if with_fc else "NULL::bigint"} AS open_fixes,
              CASE WHEN $3::bigint IS NULL THEN NULL WHEN prev.url IS NULL THEN 'new'
                   WHEN prev.http_status IS DISTINCT FROM p.http_status THEN 'status' ELSE NULL END AS change,
@@ -160,7 +162,7 @@ async def _gone(pool, run_id: int, prev: Optional[int], f: Dict[str, Any], limit
 
 
 CSV_COLUMNS = ["url", "http_status", "template_name", "segment", "topic", "title", "noindex", "canonical", "canonical_url", "depth", "inlinks",
-               "authority", "words", "open_fixes", "change", "previous_status"]
+               "authority", "words", "co2_g", "co2_rating", "ref_domains", "backlinks", "open_fixes", "change", "previous_status"]
 
 
 def _cell(v: Any) -> Any:
