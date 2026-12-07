@@ -59,9 +59,16 @@ def app_url(migrated):
             os.environ[k] = v
 
 
+SETTLE_JS = """async () => {
+    const finite = document.getAnimations().filter(a => a.effect && a.effect.getComputedTiming().endTime !== Infinity);
+    await Promise.all(finite.map(a => a.finished.catch(() => null)));
+}"""
+
+
 async def _axe(page):
     with open(AXE, encoding="utf-8") as f:
         await page.evaluate(f.read() + "\n;window.axe = axe;")
+    await page.evaluate(SETTLE_JS)                                    # colours mid-transition would be measured wrong
     return await page.evaluate("""async () => (await axe.run(document, { resultTypes: ['violations'] })).violations
         .filter(v => ['serious', 'critical'].includes(v.impact))
         .map(v => v.id + ': ' + v.nodes.slice(0, 5).map(n => n.target.join(' ') + ' (' + (n.any[0] && n.any[0].message || '') + ')').join('; '))""")

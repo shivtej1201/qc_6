@@ -67,9 +67,16 @@ async def _until_hash(page, prefix: str, tries: int = 100):
     raise AssertionError(f"never reached {prefix}: {await page.evaluate('location.hash')}")
 
 
+SETTLE_JS = """async () => {
+    const finite = document.getAnimations().filter(a => a.effect && a.effect.getComputedTiming().endTime !== Infinity);
+    await Promise.all(finite.map(a => a.finished.catch(() => null)));
+}"""
+
+
 async def _axe(page):
     with open(AXE, encoding="utf-8") as f:
         await page.evaluate(f.read() + "\n;window.axe = axe;")      # evaluate, not a <script>: our CSP blocks inline scripts
+    await page.evaluate(SETTLE_JS)                                    # colours mid-transition would be measured wrong
     res = await page.evaluate("""async () => {
         const r = await axe.run(document, { resultTypes: ['violations'] });
         return r.violations.filter(v => ['serious', 'critical'].includes(v.impact))
