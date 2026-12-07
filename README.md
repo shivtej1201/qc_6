@@ -155,6 +155,7 @@ python -m pytest -q
 | `QC6_KEEP_METRICS_DAYS` | per-minute figures and timelines of finished checks are kept this many days (default 90) |
 | `QC6_KEEP_HTML` | `true` keeps every page's HTML, gzipped, under `runs/<id>/html/` (large; off by default) |
 | `QC6_SMTP_HOST`, `QC6_SMTP_PORT`, `QC6_SMTP_USER`, `QC6_SMTP_PASSWORD`, `QC6_MAIL_FROM`, `QC6_PUBLIC_URL` | "Forgot your password?" e-mails for `QC6_AUTH=local` (QC's address goes in `QC6_PUBLIC_URL`) |
+| `QC6_SIGNUP_DOMAINS`, `QC6_SIGNUP_ROLE`, `QC6_SIGNUP_WORKSPACE` | self sign-up for `QC6_AUTH=local`: allowed e-mail domains (empty = off), `viewer` (default) or `editor`, and which workspace new accounts join (default: the first) |
 | `QC6_DOMAIN` | with `docker compose --profile https up`: Caddy serves QC on this name with an automatic certificate |
 | `QC6_VISITORS_PER_HOST`, `QC6_VISIT_SHARE` | real-visitor concurrency and their share of a site's speed limit |
 | `QC6_NU_URL`, `QC6_LANGUAGETOOL_URL`, `QC6_LIGHTHOUSE_CMD`, `QC6_CHROME_PATH` | optional extra checks (self-hosted Nu HTML checker, LanguageTool, local Lighthouse) |
@@ -848,6 +849,20 @@ Members sign in with e-mail and password; under **Your account** they change the
 (any authenticator app; 10 single-use recovery codes) and sign out. 5 wrong passwords lock an account for 15
 minutes. Lost phone: `python -m qc6.admin reset-2fa lead@example.com`. Opening QC over plain http? Also set
 `QC6_COOKIE_SECURE=false`.
+
+**Self sign-up (off by default).** To let colleagues make their own accounts, list your e-mail domains and set up mail:
+
+```bash
+export QC6_SIGNUP_DOMAINS='example.com, example.in'     # only these addresses can sign up
+export QC6_SMTP_HOST=smtp.example.com QC6_PUBLIC_URL=https://qc.example.com   # the e-mail link proves the address
+```
+
+The sign-in screen then shows **Create an account**. The person types their work e-mail and a password; QC e-mails a
+link valid for 24 hours, and opening it makes the account. Until then nothing exists (the chosen password waits
+already hashed). New accounts are viewers in the first workspace; `QC6_SIGNUP_ROLE=editor` and
+`QC6_SIGNUP_WORKSPACE=<id>` change that, and a sign-up never makes an owner. The answer is the same whether or not
+the address already has an account (that address gets an e-mail saying so instead of a link), so the form can't be
+used to find out who has one. Each sign-up is in the audit log (`auth.signup`).
 
 ## Moving from QC V5
 

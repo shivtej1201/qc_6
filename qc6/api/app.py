@@ -1521,7 +1521,9 @@ async def auth_mode(request: Request):
     signed = None
     if m == "local":
         signed = bool(await local_auth.member_for(await get_pool(), request.cookies.get(local_auth.COOKIE)))
-    return {"mode": m, "signed_in": signed}
+    signup = m == "local" and local_auth.signup_open()
+    return {"mode": m, "signed_in": signed, "signup": signup,
+            "signup_domains": local_auth.signup_domains() if signup else []}
 
 
 @app.post("/api/v2/auth/login")
@@ -1610,6 +1612,42 @@ async def auth_forgot(body: ForgotIn, request: Request):
     except local_auth.AuthFailed as e:
         raise problem(e.status, e.title, e.detail)
     return {"ok": True, "mail": local_auth.mail_configured()}
+
+
+class SignupIn(BaseModel):
+    email: str = Field(max_length=320)
+    password: str = Field(max_length=500)
+
+
+class VerifyIn(BaseModel):
+    token: str = Field(max_length=200)
+
+
+@app.post("/api/v2/auth/signup")
+async def auth_signup(body: SignupIn, request: Request):
+    """Self sign-up, off unless QC6_SIGNUP_DOMAINS is set and mail works. Sends a confirmation link; the answer is the
+    same whether or not the address already has an account."""
+    from qc6 import local_auth
+    _local_only()
+    try:
+        await local_auth.request_signup(await get_pool(), body.email, body.password, request.client.host if request.client else "")
+    except local_auth.AuthFailed as e:
+        raise problem(e.status, e.title, e.detail)
+    return {"ok": True}
+
+
+@app.post("/api/v2/auth/verify")
+async def auth_verify(body: VerifyIn):
+    """The e-mailed sign-up link: makes the account. The person then signs in with the password they chose."""
+    from qc6 import local_auth
+    _local_only()
+    pool = await get_pool()
+    try:
+        out = await local_auth.verify_signup(pool, body.token)
+    except local_auth.AuthFailed as e:
+        raise problem(e.status, e.title, e.detail)
+    await services.log(pool, out["workspace_id"], out["member_id"], "auth.signup", f"member:{out['member_id']}", {"role": out["role"]})
+    return {"ok": True, "email": out["email"], "role": out["role"]}
 
 
 @app.post("/api/v2/auth/reset")

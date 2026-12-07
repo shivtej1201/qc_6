@@ -68,7 +68,7 @@ def test_sign_in_flow_two_factor_and_recovery(client):
     c.cookies.clear()
     r = c.get("/api/v2/me")
     assert r.status_code == 401 and r.json()["detail"] == "auth=local"
-    assert c.get("/api/v2/auth/mode").json() == {"mode": "local", "signed_in": False}
+    assert c.get("/api/v2/auth/mode").json() == {"mode": "local", "signed_in": False, "signup": False, "signup_domains": []}
     assert c.post("/api/v2/auth/login", json={"email": "lena@local.test", "password": "a long enough password"}).status_code == 403   # no CSRF header
     bad = _login(c, "lena@local.test", "nope nope nope")
     unknown = _login(c, "nobody@local.test", "nope nope nope")
@@ -206,3 +206,57 @@ def test_secrets_are_sealed_with_aes_gcm_and_old_ones_still_open(monkeypatch):
     monkeypatch.setenv("QC6_SECRET_KEY", "another key")
     with pytest.raises(S.AccessError):
         S.unseal(t)
+
+
+def test_self_signup_with_email_verification(client, monkeypatch):
+    """Off by default; with QC6_SIGNUP_DOMAINS and mail set up, only those domains can sign up, the e-mailed link makes
+    the account (viewer, never owner), each link works once, and an existing address gets a note instead of a link."""
+    import urllib.parse
+    c = client
+    A._ip_hits.clear()
+    sent = []
+    monkeypatch.setattr(A, "_mail", lambda to, subject, text: sent.append((to, subject, text)))
+    for k in ("QC6_SIGNUP_DOMAINS", "QC6_SIGNUP_ROLE", "QC6_SIGNUP_WORKSPACE"):
+        monkeypatch.delenv(k, raising=False)
+    mode = c.get("/api/v2/auth/mode").json()
+    assert mode["signup"] is False and mode["signup_domains"] == []
+    off = c.post("/api/v2/auth/signup", json={"email": "new@corp.test", "password": "a long enough password"}, headers=H)
+    assert off.status_code == 403 and sent == []
+    monkeypatch.setenv("QC6_SIGNUP_DOMAINS", "corp.test, @corp.in")
+    assert c.get("/api/v2/auth/mode").json()["signup"] is False                     # no mail: no way to prove the address
+    monkeypatch.setenv("QC6_SMTP_HOST", "smtp.example")
+    monkeypatch.setenv("QC6_PUBLIC_URL", "https://qc.example")
+    monkeypatch.setenv("QC6_SIGNUP_ROLE", "owner")                                   # ignored: sign-ups are never owners
+    mode = c.get("/api/v2/auth/mode").json()
+    assert mode["signup"] is True and mode["signup_domains"] == ["corp.test", "corp.in"]
+
+    bad = c.post("/api/v2/auth/signup", json={"email": "someone@gmail.test", "password": "a long enough password"}, headers=H)
+    assert bad.status_code == 400 and "@corp.test" in bad.json()["detail"]
+    sneaky = c.post("/api/v2/auth/signup", json={"email": "x@evil.test@corp.test", "password": "a long enough password"}, headers=H)
+    assert sneaky.status_code == 400
+    short = c.post("/api/v2/auth/signup", json={"email": "new@corp.test", "password": "short"}, headers=H)
+    assert short.status_code == 400 and sent == []
+
+    assert c.post("/api/v2/auth/signup", json={"email": " New@Corp.test ", "password": "my own new password"}, headers=H).status_code == 200
+    to, subject, text = sent[-1]
+    assert to == "new@corp.test" and subject == "Confirm your QC account" and "https://qc.example/#/verify?token=" in text
+    assert _db("SELECT count(*) FROM members WHERE email = 'new@corp.test'") == 0   # nothing until the link is opened
+    assert _db("SELECT password_hash FROM signups WHERE email = 'new@corp.test'").startswith("$argon2id$")
+    token = urllib.parse.unquote(text.split("token=")[1].split()[0])
+    assert c.post("/api/v2/auth/verify", json={"token": "not-a-token"}, headers=H).status_code == 400
+    ok = c.post("/api/v2/auth/verify", json={"token": token}, headers=H)
+    assert ok.status_code == 200 and ok.json() == {"ok": True, "email": "new@corp.test", "role": "viewer"}
+    again = c.post("/api/v2/auth/verify", json={"token": token}, headers=H)
+    assert again.status_code == 400 and "can't be used" in again.json()["title"]      # one-time
+    assert _db("SELECT count(*) FROM signups") == 0
+    A._ip_hits.clear()
+    assert _login(c, "new@corp.test", "my own new password").status_code == 200
+    assert _db("SELECT count(*) FROM audit_log WHERE action = 'auth.signup'") == 1
+
+    # an address that already has an account: same answer, a note instead of a link, and no second account
+    n = len(sent)
+    assert c.post("/api/v2/auth/signup", json={"email": "new@corp.test", "password": "another long password"}, headers=H).status_code == 200
+    assert sent[n][1] == "You already have a QC account" and "token=" not in sent[n][2]
+    assert _db("SELECT count(*) FROM members WHERE email = 'new@corp.test'") == 1
+    assert _db("SELECT count(*) FROM signups") == 0
+    A._ip_hits.clear()

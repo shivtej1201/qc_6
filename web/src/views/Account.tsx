@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import type { z } from "zod";
-import { codeSchema, firstError, passwordChangeSchema, passwordOnlySchema, resetSchema, signInSchema, twoFactorCodeSchema } from "../lib/forms";
+import { signUpSchema, allErrors, codeSchema, firstError, passwordChangeSchema, passwordOnlySchema, resetSchema, signInSchema, twoFactorCodeSchema } from "../lib/forms";
 import { api } from "../api";
 import { useViewMotion } from "../motion";
 import { ErrorBox, useLoad, useToast } from "../ui";
@@ -11,7 +11,13 @@ import { ErrorBox, useLoad, useToast } from "../ui";
 
 const problem = (x: any) => (x.detail ? `${x.title}. ${x.detail}` : x.title || x.message);
 
-export function SignIn({ onDone }: { onDone: () => void }) {
+export function SignIn({ onDone, signupDomains = [] }: { onDone: () => void; signupDomains?: string[] }) {
+  const [creating, setCreating] = useState(false);
+  if (creating) return <SignUp domains={signupDomains} onBack={() => setCreating(false)} />;
+  return <SignInForm onDone={onDone} onCreate={signupDomains.length ? () => setCreating(true) : undefined} />;
+}
+
+function SignInForm({ onDone, onCreate }: { onDone: () => void; onCreate?: () => void }) {
   const [step, setStep] = useState<"password" | "code">("password");
   const [err, setErr] = useState<string | null>(null);
   const [sent, setSent] = useState<string | null>(null);
@@ -70,6 +76,8 @@ export function SignIn({ onDone }: { onDone: () => void }) {
             catch (x: any) { setErr(problem(x)); }
           }}>Forgot your password?</button>}
         {sent && <p role="status" style={{ margin: 0, fontSize: 14 }}>{sent}</p>}
+        {step === "password" && onCreate && <p style={{ margin: 0, fontSize: 14 }}>New here?{" "}
+          <button type="button" className="btn quiet small" style={{ padding: 0, minHeight: 0 }} onClick={onCreate}>Create an account</button></p>}
         <p className="faint" style={{ fontSize: 13, margin: 0 }}>Lost your phone? Whoever runs QC can turn two-factor off with
           <span className="mono"> python -m qc6.admin reset-2fa</span>.</p>
       </form>
@@ -173,6 +181,73 @@ export function ResetPassword({ token }: { token: string }) {
           <button className="btn primary" type="submit" disabled={!f.formState.isValid}>Save the new password</button>
         </>)}
       </form>
+    </main>
+  );
+}
+
+/* Self sign-up (on when QC6_SIGNUP_DOMAINS is set and mail works): a work address and a password; the account is made
+   when the e-mailed link is opened. The answer is the same whether or not the address already has an account. */
+function SignUp({ domains, onBack }: { domains: string[]; onBack: () => void }) {
+  const schema = signUpSchema(domains);
+  const f = useForm<z.infer<typeof schema>>({ resolver: zodResolver(schema), defaultValues: { email: "", password: "", again: "" } });
+  const [err, setErr] = useState<string | null>(null);
+  const [sentTo, setSentTo] = useState<string | null>(null);
+  const fieldErrs = allErrors(f.formState.errors);
+  return (
+    <main className="signin" id="main">
+      <form className="panel grid" style={{ gap: 14 }} aria-labelledby="su-h" noValidate onSubmit={f.handleSubmit(async (v) => {
+        setErr(null);
+        try { await api.signup(v.email, v.password); setSentTo(v.email.trim().toLowerCase()); }
+        catch (x: any) { setErr(problem(x)); }
+      })}>
+        <div className="logo"><div className="logo-mark">QC</div><div><b>QC V6</b><span>Site quality</span></div></div>
+        <h1 id="su-h" style={{ fontSize: 24 }}>Create an account</h1>
+        {sentTo ? (<>
+          <p role="status" style={{ margin: 0 }}>Check <b>{sentTo}</b>: a link to confirm the address is on its way (valid 24 hours).
+            The account is made when you open it; then sign in with the password you chose.</p>
+          <button type="button" className="btn" onClick={onBack}>Back to sign in</button>
+        </>) : (<>
+          <p className="faint" style={{ margin: 0, fontSize: 14 }}>For {domains.map((d) => "@" + d).join(", ")} addresses. New accounts can look at
+            everything; whoever runs QC can give more rights.</p>
+          <label className="grid" style={{ gap: 4 }}>Work e-mail
+            <input className="input" type="email" autoComplete="email" autoFocus aria-invalid={!!f.formState.errors.email || undefined} {...f.register("email")} /></label>
+          <label className="grid" style={{ gap: 4 }}>Password <span className="faint" style={{ fontSize: 13 }}>at least 10 characters; a short sentence works well</span>
+            <input className="input" type="password" autoComplete="new-password" aria-invalid={!!f.formState.errors.password || undefined} {...f.register("password")} /></label>
+          <label className="grid" style={{ gap: 4 }}>The same password again
+            <input className="input" type="password" autoComplete="new-password" aria-invalid={!!f.formState.errors.again || undefined} {...f.register("again")} /></label>
+          {(err || fieldErrs.length > 0) && <div className="error-box" role="alert">
+            {err ? <p style={{ margin: 0 }}>{err}</p> : fieldErrs.map((m) => <p key={m} style={{ margin: 0 }}>{m}</p>)}</div>}
+          <button className="btn primary" type="submit" disabled={f.formState.isSubmitting}>{f.formState.isSubmitting ? "Sending…" : "Create account"}</button>
+          <button type="button" className="btn quiet small" style={{ justifySelf: "start", padding: 0 }} onClick={onBack}>I already have an account</button>
+        </>)}
+      </form>
+    </main>
+  );
+}
+
+const verifying = new Map<string, ReturnType<typeof api.verifySignup>>();
+
+/* The page the sign-up e-mail links to (#/verify?token=…): makes the account, then sends you to sign in. */
+export function VerifySignup({ token }: { token: string }) {
+  const [state, setState] = useState<{ ok: true; email: string } | { ok: false; text: string } | null>(null);
+  useEffect(() => {
+    let live = true;
+    let once = verifying.get(token);                  // each link works once: never send it twice (StrictMode runs effects twice)
+    if (!once) { once = api.verifySignup(token); verifying.set(token, once); }
+    once.then((r) => { if (live) setState({ ok: true, email: r.email }); })
+      .catch((x: any) => { if (live) setState({ ok: false, text: problem(x) }); });
+    return () => { live = false; };
+  }, [token]);
+  return (
+    <main className="signin" id="main">
+      <section className="panel grid" style={{ gap: 14 }} aria-labelledby="vf-h">
+        <div className="logo"><div className="logo-mark">QC</div><div><b>QC V6</b><span>Site quality</span></div></div>
+        <h1 id="vf-h" style={{ fontSize: 24 }}>Confirm your account</h1>
+        {!state ? <p className="faint" role="status" style={{ margin: 0 }}>Confirming…</p>
+          : state.ok ? <p role="status" style={{ margin: 0 }}>Done: the account for <b>{state.email}</b> is ready. Sign in with the password you chose.</p>
+          : <div className="error-box" role="alert">{state.text}</div>}
+        {state && <a className="btn primary" href="#/start" onClick={() => window.setTimeout(() => window.location.reload(), 0)}>Go to sign in</a>}
+      </section>
     </main>
   );
 }

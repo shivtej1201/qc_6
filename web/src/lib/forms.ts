@@ -21,6 +21,14 @@ export const twoFactorCodeSchema = z.object({
 export const passwordOnlySchema = z.object({ password: z.string().min(1, "Type your password.") });
 export const resetSchema = z.object({ password: z.string().min(10, "The new password needs at least 10 characters.") });
 
+/** Sign-up: a work address from one of the allowed domains, and the password typed twice. */
+export const signUpSchema = (domains: string[]) => z.object({
+  email: email.refine((v) => domains.includes(v.toLowerCase().split("@").pop() || ""),
+    { message: `Use your work e-mail (${domains.map((d) => "@" + d).join(", ")}).` }),
+  password: z.string().min(10, "The password needs at least 10 characters."),
+  again: z.string(),
+}).refine((v) => v.password === v.again, { message: "The two passwords don't match.", path: ["again"] });
+
 /** Splits "a@x.com, b@y.com; c@z.com" into addresses. */
 export const splitAddresses = (s: string) => s.split(/[,;\s]+/).map((x) => x.trim()).filter(Boolean);
 

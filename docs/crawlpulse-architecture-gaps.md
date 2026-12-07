@@ -62,7 +62,7 @@ Each row has one of four verdicts:
 | Passwords hashed with Argon2id | **Done** | 64 MiB, t=3, p=4. Older scrypt hashes still work and are upgraded at the next sign-in. |
 | Session cookie, hash stored; TOTP | Covered | SameSite=Strict (stricter than the document), plus a CSRF header check. |
 | Forgot password / e-mail | **Done** | With `QC6_SMTP_HOST` and `QC6_PUBLIC_URL` set: "Forgot your password?" sends a one-time link, valid for 30 minutes and stored as a hash only. Every answer looks the same, so nobody can find out which e-mails have accounts. |
-| Open self-registration, e-mail verification | Different on purpose | There is no public sign-up for a company QC tool. People are added by whoever runs it (`python -m qc6.admin`), and the reset link proves the e-mail. |
+| Open self-registration, e-mail verification | **Done (opt-in)** | Off by default. With `QC6_SIGNUP_DOMAINS` and mail set up, people with those work addresses sign up and confirm by an e-mailed link (24 hours, one use); accounts start as viewers. Still not open to any address: it is a company tool. |
 | Repository layer (no SQL in endpoints) | Not done | A large refactor across most files with no change for users. Worth doing only if the database is ever replaced. |
 
 ## 5. Frontend architecture
