@@ -39,7 +39,7 @@ async def list_findings_for_get_fix(db, fix_id, last_seen_run):
     return await db.fetch("SELECT DISTINCT page_url FROM findings WHERE fix_id = $1 AND run_id = $2 ORDER BY page_url LIMIT 50", fix_id, last_seen_run)
 
 
-async def list_findings_for_get_fix_2(db, fix_id):
+async def list_fix_screenshots(db, fix_id):
     """Used by get_fix."""
     return await db.fetch("""SELECT DISTINCT ON (fd.page_url) fd.page_url, fd.evidence->>'screenshot' AS screenshot
         FROM findings fd WHERE fd.fix_id = $1 AND fd.evidence ? 'screenshot' ORDER BY fd.page_url LIMIT 3""", fix_id)
@@ -83,12 +83,12 @@ async def list_findings_for_create_ticket(db, fix_id, last_seen_run):
     return await db.fetch("SELECT DISTINCT page_url FROM findings WHERE fix_id = $1 AND run_id = $2 LIMIT 10", fix_id, last_seen_run)
 
 
-async def update_fixes_for_create_ticket_2(db, fix_id):
+async def clear_pending_ticket_key(db, fix_id):
     """Used by create_ticket."""
     return await db.execute("UPDATE fixes SET ticket_key = NULL WHERE id = $1 AND ticket_key = 'creating'", fix_id)
 
 
-async def update_fixes_for_create_ticket_3(db, fix_id, key):
+async def set_ticket_key(db, fix_id, key):
     """Used by create_ticket."""
     return await db.execute("UPDATE fixes SET ticket_key = $2 WHERE id = $1", fix_id, key)
 

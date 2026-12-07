@@ -46,7 +46,7 @@ async def count_log_urls_for_log_summary(db, aid):
     return await db.fetchval("SELECT count(DISTINCT url) FROM log_urls WHERE analysis_id = $1 AND last_status >= 400", aid)
 
 
-async def count_log_urls_for_log_summary_2(db, aid):
+async def count_redirected_log_urls(db, aid):
     """Used by log_summary."""
     return await db.fetchval("SELECT count(DISTINCT url) FROM log_urls WHERE analysis_id = $1 AND last_status BETWEEN 300 AND 399", aid)
 
@@ -131,7 +131,7 @@ _STRUCT_AGG = """count(*) AS pages, count(*) FILTER (WHERE p.http_status BETWEEN
              count(fc.page_url) AS with_problems"""
 
 
-async def list_pages_for_site_structure(db, rid, site_id):
+async def list_folder_counts_for_site_structure(db, rid, site_id):
     """Used by site_structure."""
     fc, agg = _STRUCT_FC, _STRUCT_AGG
     return await db.fetch(f"""{fc}
@@ -142,7 +142,7 @@ async def list_pages_for_site_structure(db, rid, site_id):
         FROM pages p LEFT JOIN fc ON fc.page_url = p.url WHERE p.run_id = $1 GROUP BY 1, 2, 3, 4, 5""", rid, site_id)
 
 
-async def list_pages_for_site_structure_2(db, rid, site_id):
+async def list_depth_counts_for_site_structure(db, rid, site_id):
     """Used by site_structure."""
     fc, agg = _STRUCT_FC, _STRUCT_AGG
     return await db.fetch(f"""{fc}

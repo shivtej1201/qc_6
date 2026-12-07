@@ -3,17 +3,17 @@
 Every function takes a pool or connection (`db`) first, so it also runs inside a transaction."""
 
 
-async def get_members_for_current_member(db, email):
+async def get_member_by_email(db, email):
     """Used by current_member."""
     return await db.fetchrow("SELECT * FROM members WHERE lower(email) = lower($1) ORDER BY id LIMIT 1", email)
 
 
-async def get_members_for_current_member_2(db):
+async def get_first_owner(db):
     """Used by current_member."""
     return await db.fetchrow("SELECT * FROM members WHERE role = 'owner' ORDER BY id LIMIT 1")
 
 
-async def value_members_for_current_member(db):
+async def any_members(db):
     """Used by current_member."""
     return await db.fetchval("SELECT EXISTS (SELECT 1 FROM members)")
 

@@ -175,17 +175,17 @@ async def current_member(request: Request) -> Dict[str, Any]:
     except auth.AuthError as e:
         raise problem(e.status, e.title, e.detail)
     if email:
-        m = await repo.get_members_for_current_member(pool, email)
+        m = await repo.get_member_by_email(pool, email)
         if m is None:
             raise problem(403, "You're signed in but not a member here", f"Ask whoever runs QC to add {email}.")
     elif mode == "dev":
-        m = await repo.get_members_for_current_member_2(pool)
-        if m is None and not await repo.value_members_for_current_member(pool):
+        m = await repo.get_first_owner(pool)
+        if m is None and not await repo.any_members(pool):
             # first start on this machine: create a workspace and its owner so the app opens straight to "Add a site"
             await services.create_workspace(pool, os.environ.get("QC6_WORKSPACE", "My workspace"),
                                             os.environ.get("QC6_OWNER_EMAIL", "owner@localhost"),
                                             os.environ.get("QC6_OWNER_NAME", "Owner"))
-            m = await repo.get_members_for_current_member_2(pool)
+            m = await repo.get_first_owner(pool)
     else:
         m = None
     if m is None:
@@ -502,7 +502,7 @@ async def today(site_id: int, me=Depends(current_member)):
     s = await site_for(site_id, me)
     pool = await get_pool()
     last = await repo.get_runs_for_today(pool, site_id)
-    done = await repo.get_runs_for_today_2(pool, site_id)
+    done = await repo.get_last_completed_run(pool, site_id)
     cards: List[Dict[str, Any]] = []
     for f in await repo.list_fixes_for_today(pool, site_id):
         cards.append({"kind": "regressed", "fix_id": f["id"], "title": f["title"], "text": "It was fixed and verified before; the last check found it again.",
@@ -514,7 +514,7 @@ async def today(site_id: int, me=Depends(current_member)):
     if hb:
         cards.append({"kind": "access", "title": f"{s['primary_host']} paused our visitors", "text": hb["pause_reason"],
                       "action": "Copy the rule"})
-    for f in await repo.list_fixes_for_today_2(pool, site_id):
+    for f in await repo.list_unassigned_open_fixes(pool, site_id):
         cards.append({"kind": "unassigned", "fix_id": f["id"], "title": f["title"], "text": "Nobody owns this yet.", "action": "Assign"})
     scores = await repo.list_score_snapshots_for_today(pool, site_id)
     counts = await repo.get_fixes_for_today(pool, site_id)
@@ -527,7 +527,7 @@ async def today(site_id: int, me=Depends(current_member)):
                 (f"{n} thing{'s' if n != 1 else ''} need{'s' if n == 1 else ''} you." if n else "Nothing needs you right now."))
     else:
         lede = "Run the first check to see how the site is doing."
-    sev = {r["severity"]: r["n"] for r in await repo.list_fixes_for_today_3(pool, site_id)}
+    sev = {r["severity"]: r["n"] for r in await repo.count_open_fixes_by_severity(pool, site_id)}
     jr = await repo.get_journeys_for_today(pool, site_id)
     flow_runs = await repo.list_runs_for_today(pool, site_id)
     ev = {(r["run_id"], r["kind"]): r["n"] for r in await repo.list_fix_events_for_today(pool, site_id, [r["id"] for r in flow_runs])}
@@ -588,7 +588,7 @@ async def get_fix(fix_id: int, me=Depends(current_member)):
     pages = await repo.list_findings_for_get_fix(pool, fix_id, f["last_seen_run"])
     from qc6 import history
     hist = await history.for_run(pool, f["last_seen_run"], [fix_id], [r["page_url"] for r in pages]) if f["last_seen_run"] else {}
-    shots = await repo.list_findings_for_get_fix_2(pool, fix_id)
+    shots = await repo.list_fix_screenshots(pool, fix_id)
     if not shots and f["template_id"] is not None:
         shots = await repo.list_visits_for_get_fix(pool, f["template_id"])
     events = await repo.list_fix_events_for_get_fix(pool, fix_id)
@@ -643,14 +643,14 @@ async def create_ticket(fix_id: int, request: Request, me=Depends(current_member
     try:
         t = await tickets.create((s["settings"] or {}).get("tickets") or {}, dict(f), s, pages, link)
     except (ValueError, httpx.HTTPError) as e:
-        await repo.update_fixes_for_create_ticket_2(pool, fix_id)
+        await repo.clear_pending_ticket_key(pool, fix_id)
         if isinstance(e, ValueError):
             raise problem(400, "The ticket wasn't created", str(e))
         raise problem(502, "The ticket service didn't answer", type(e).__name__)
     except BaseException:
-        await repo.update_fixes_for_create_ticket_2(pool, fix_id)
+        await repo.clear_pending_ticket_key(pool, fix_id)
         raise
-    await repo.update_fixes_for_create_ticket_3(pool, fix_id, t["key"])
+    await repo.set_ticket_key(pool, fix_id, t["key"])
     await services.update_fix(pool, fix_id, me["id"], ticket_url=t["url"])
     return t
 
@@ -2277,7 +2277,7 @@ async def log_summary(site_id: int, aid: int, me=Depends(current_member)):
         bots = list(SEARCH_BOTS)
         cmp.update(dict(await repo.get_log_urls_for_log_summary(pool, aid, rid, bots)))
     cmp["errors"] = await repo.count_log_urls_for_log_summary(pool, aid)
-    cmp["redirects"] = await repo.count_log_urls_for_log_summary_2(pool, aid)
+    cmp["redirects"] = await repo.count_redirected_log_urls(pool, aid)
     return {**{k: a[k] for k in ("id", "run_id", "file_names", "summary", "created_at")}, "compare": cmp}
 
 
@@ -2449,7 +2449,7 @@ async def site_structure(site_id: int, run: Optional[int] = None, me=Depends(cur
         rid = await _inventory_run(site_id, run, pool)
     except HTTPException:
         return {"run_id": None, "tree": None, "depth": [], "topics": []}
-    rows = await repo.list_pages_for_site_structure(pool, rid, site_id)
+    rows = await repo.list_folder_counts_for_site_structure(pool, rid, site_id)
     keys = ("pages", "ok", "redirects", "errors", "with_problems")
 
     def node(name, path, page=False):
@@ -2478,7 +2478,7 @@ async def site_structure(site_id: int, run: Optional[int] = None, me=Depends(cur
                           **{k: sum(x[k] for x in rest) for k in keys}})
         n["children"] = shown
         return n
-    depth = await repo.list_pages_for_site_structure_2(pool, rid, site_id)
+    depth = await repo.list_depth_counts_for_site_structure(pool, rid, site_id)
     summ = await repo.value_runs_for_site_structure(pool, rid) or {}
     lg = (summ.get("link_graph") or {}) if isinstance(summ, dict) else {}
     return {"run_id": rid, "tree": finish(root), "depth": [dict(r) for r in depth], "topics": lg.get("topics") or [],

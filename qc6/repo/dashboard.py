@@ -8,7 +8,7 @@ async def get_runs_for_today(db, site_id):
     return await db.fetchrow("SELECT * FROM runs WHERE site_id = $1 ORDER BY id DESC LIMIT 1", site_id)
 
 
-async def get_runs_for_today_2(db, site_id):
+async def get_last_completed_run(db, site_id):
     """Used by today."""
     return await db.fetchrow("SELECT * FROM runs WHERE site_id = $1 AND status = 'completed' AND NOT (options ? 'spot') ORDER BY id DESC LIMIT 1", site_id)
 
@@ -30,7 +30,7 @@ async def get_host_budget_for_today(db, primary_host):
     return await db.fetchrow("SELECT paused_until, pause_reason FROM host_budget WHERE host = $1 AND paused_until > now()", primary_host)
 
 
-async def list_fixes_for_today_2(db, site_id):
+async def list_unassigned_open_fixes(db, site_id):
     """Used by today."""
     return await db.fetch("""SELECT * FROM fixes WHERE site_id = $1 AND status = 'open' AND owner_id IS NULL AND NOT regressed
                                  AND rule != 'JOURNEY_FAILED'
@@ -50,7 +50,7 @@ async def get_fixes_for_today(db, site_id):
                                            COUNT(*) FILTER (WHERE status = 'verified') AS verified FROM fixes WHERE site_id = $1""", site_id)
 
 
-async def list_fixes_for_today_3(db, site_id):
+async def count_open_fixes_by_severity(db, site_id):
     """Used by today."""
     return await db.fetch("SELECT severity, count(*) AS n FROM fixes WHERE site_id = $1 AND status IN ('open','in_progress') GROUP BY severity", site_id)
 
