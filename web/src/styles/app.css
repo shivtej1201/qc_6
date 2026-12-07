@@ -841,6 +841,7 @@ ul.plain li { overflow-wrap: anywhere; }
 .cd-tip { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; min-height: 2.6em; padding: 8px 2px 0; font-size: 13px; }
 .cd-tip b { overflow-wrap: anywhere; }
 .panel-head .seg { flex: none; }
+.panel-head:has(> .seg) { flex-wrap: wrap; }
 
 /* Log files */
 .log-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 4px 0 12px; }
@@ -862,3 +863,9 @@ ul.plain li { overflow-wrap: anywhere; }
 td.num .chip[class*="co2-"] { margin-left: 6px; font-size: 11px; }
 .mail-form input[type=file] { width: 100%; max-width: 100%; min-width: 0; min-height: 32px; font-size: 13px; }
 .mail-grid > label { min-width: 0; }
+/* 3D link map (views/LinkTopology3D.tsx) */
+.lt-wrap { position: relative; display: grid; gap: 10px; }
+.lt-canvas { display: block; width: 100%; border-radius: 10px; background: var(--surface-2); touch-action: none; cursor: grab; }
+.lt-wrap .cd-tip { position: static; }
+.lt-list ol { margin: 8px 0 0; padding-left: 22px; max-height: 260px; overflow: auto; font-size: 14px; }
+.lt-list li { margin: 2px 0; overflow-wrap: anywhere; }

@@ -567,6 +567,10 @@ page (image sitemap). Over 50,000 addresses it downloads a ZIP of sitemap files 
   the middle, each page under a page that links to it, one ring per click). Dot size is link strength, colour is the
   answer (fine, redirect, error), a dotted ring marks open problems, and every dot opens its page. The data is
   `GET /api/v2/sites/{id}/crawl-graph?nodes=150` (10 to 400).
+  **3D map** draws up to 400 of those pages in 3D with three.js (drag to turn, scroll or pinch to zoom, point at a ball
+  for the page, click to open it; a red wire shell marks open problems). three.js loads only when the map is opened,
+  the map stops turning by itself when the system asks for reduced motion, and the same pages are listed as links under
+  it. Without WebGL the screen says so and the 2D diagrams still work.
 * **Topics and similar pages.** While reading each page, QC keeps the 24 words its main text uses most. After the crawl
   those become TF-IDF vectors, grouped with k-means into up to 30 topics named by their strongest words (free and local:
   no AI service). Each page's topic is a filter and a column in All pages. Pages with at least 50 words whose text
