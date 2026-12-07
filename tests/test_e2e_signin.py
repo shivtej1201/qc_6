@@ -63,7 +63,8 @@ async def _axe(page):
     with open(AXE, encoding="utf-8") as f:
         await page.evaluate(f.read() + "\n;window.axe = axe;")
     return await page.evaluate("""async () => (await axe.run(document, { resultTypes: ['violations'] })).violations
-        .filter(v => ['serious', 'critical'].includes(v.impact)).map(v => v.id)""")
+        .filter(v => ['serious', 'critical'].includes(v.impact))
+        .map(v => v.id + ': ' + v.nodes.slice(0, 5).map(n => n.target.join(' ') + ' (' + (n.any[0] && n.any[0].message || '') + ')').join('; '))""")
 
 
 def test_sign_in_and_two_factor_in_browser(app_url):
