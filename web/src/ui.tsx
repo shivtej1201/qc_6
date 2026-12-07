@@ -1,4 +1,6 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { keyPart } from "./query";
 import type { Fix, FixStatus, Severity } from "./api";
 
 // ------------------------------------------------------------------ formatting (design spec §2)
@@ -89,21 +91,24 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 }
 
 // ------------------------------------------------------------------ data hook
+// Every screen loads through this hook, which runs on TanStack Query: requests for the same
+// thing are shared, a screen you come back to shows what it had while it refreshes, and
+// `reload` refetches. The key is the call site (its position in the tree and the loader's
+// source) plus the dependencies, so two different screens never share an answer by accident.
 export function useLoad<T>(fn: () => Promise<T>, deps: unknown[]): { data: T | null; error: string | null; reload: () => void; loading: boolean } {
-  const [data, setData] = useState<T | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [tick, setTick] = useState(0);
-  useEffect(() => {
-    let live = true;
-    setLoading(true);
-    fn().then((d) => { if (live) { setData(d); setError(null); } })
-      .catch((e) => { if (live) setError(e?.detail || e?.message || String(e)); })
-      .finally(() => { if (live) setLoading(false); });
-    return () => { live = false; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [...deps, tick]);
-  return { data, error, loading, reload: () => setTick((t) => t + 1) };
+  const where = useId();
+  const q = useQuery<T, { detail?: string; message?: string }>({
+    queryKey: ["load", where, fn.toString(), ...deps.map(keyPart)],
+    queryFn: fn,
+    placeholderData: keepPreviousData,
+  });
+  const e = q.error;
+  return {
+    data: q.data ?? null,
+    error: q.isError && e ? (e.detail || e.message || String(e)) : null,
+    loading: q.isFetching,
+    reload: () => { void q.refetch(); },
+  };
 }
 
 export function ErrorBox({ text, onRetry }: { text: string; onRetry?: () => void }) {

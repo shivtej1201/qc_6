@@ -1,23 +1,25 @@
 import { useEffect, useState } from "react";
+import { useForm } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
 import { api, type MailForm, type MailSettings, type Site } from "../api";
+import { allErrors, mailSchema, splitAddresses, type MailValues } from "../lib/forms";
 import { useViewMotion } from "../motion";
 import { ErrorBox, Icon, useLoad, useToast } from "../ui";
 
 /* Email summary: SMTP settings for the workspace and the crawl summary e-mail sent after every check, with the
    Management report attached. The password is encrypted on the server and never comes back to the browser. */
 
-const EMPTY: MailForm = { enabled: false, host: "", port: 587, security: "starttls", username: "", password: null, sender: "",
-  recipients: [], attach_report: true };
+const EMPTY: MailValues = { enabled: false, host: "", port: 587, security: "starttls", username: "", password: "", clearPassword: false,
+  sender: "", recipients: "", attach_report: true };
 const PORTS: Record<MailForm["security"], number> = { starttls: 587, ssl: 465, none: 25 };
 
 export function MailView({ site }: { site: Site; params: URLSearchParams }) {
   const toast = useToast();
   const cur = useLoad(() => api.mail(), []);
   const runs = useLoad(() => api.runs(site.id), [site.id]);
-  const [f, setF] = useState<MailForm>(EMPTY);
-  const [rcpt, setRcpt] = useState("");
-  const [pw, setPw] = useState("");
-  const [clearPw, setClearPw] = useState(false);
+  const fm = useForm<MailValues>({ resolver: zodResolver(mailSchema), defaultValues: EMPTY });
+  const { register, watch, setValue, reset, formState } = fm;
+  const f = watch();
   const [busy, setBusy] = useState<"" | "save" | "test" | "send">("");
   const [err, setErr] = useState<{ title: string; detail: string } | null>(null);
   const ref = useViewMotion<HTMLDivElement>([]);
@@ -25,21 +27,26 @@ export function MailView({ site }: { site: Site; params: URLSearchParams }) {
 
   useEffect(() => {
     if (!d) return;
-    const next = { ...EMPTY, ...d, password: null } as MailForm;
-    setF(next); setRcpt((d.recipients || []).join(", ")); setPw(""); setClearPw(false);
-  }, [d]);
+    reset({ ...EMPTY, enabled: !!d.enabled, host: d.host || "", port: d.port || 587, security: d.security || "starttls",
+      username: d.username || "", sender: d.sender || "", recipients: (d.recipients || []).join(", "), attach_report: d.attach_report ?? true });
+  }, [d, reset]);
 
   if (cur.error) return <ErrorBox text={cur.error} onRetry={cur.reload} />;
   if (!d) return <p className="faint">Loading…</p>;
   const last = (runs.data?.runs || []).find((r) => r.status === "completed" && (r.kind === "coverage" || r.kind === "full"));
-  const form = (): MailForm => ({ ...f, recipients: rcpt.split(/[,;\s]+/).map((x) => x.trim()).filter(Boolean),
-    password: clearPw ? "" : pw ? pw : null });
-  const set = <K extends keyof MailForm>(k: K, v: MailForm[K]) => setF({ ...f, [k]: v });
+  const form = (v: MailValues): MailForm => ({ enabled: v.enabled, host: v.host, port: v.port, security: v.security, username: v.username,
+    sender: v.sender, attach_report: v.attach_report, recipients: splitAddresses(v.recipients),
+    password: v.clearPassword ? "" : v.password ? v.password : null });
   const act = async (what: "save" | "test" | "send") => {
     setBusy(what); setErr(null);
+    let v: MailValues | null = null;
+    if (what !== "send") {
+      if (!(await fm.trigger())) { setBusy(""); return; }
+      v = mailSchema.parse(fm.getValues());
+    }
     try {
-      if (what === "save") { await api.saveMail(form()); toast(f.enabled ? "Saved. The summary goes out after every check." : "Saved. E-mail is off."); cur.reload(); }
-      else if (what === "test") { const r = await api.testMail(form()); toast(`Test e-mail sent to ${r.to.join(", ")}.`); }
+      if (what === "save") { await api.saveMail(form(v!)); toast(f.enabled ? "Saved. The summary goes out after every check." : "Saved. E-mail is off."); cur.reload(); }
+      else if (what === "test") { const r = await api.testMail(form(v!)); toast(`Test e-mail sent to ${r.to.join(", ")}.`); }
       else if (last) { const r = await api.sendSummary(last.id); toast(`Summary of check ${last.id} sent to ${r.to} recipient(s). ${r.report_note}.`); cur.reload(); }
     } catch (e: any) { setErr({ title: e.title || "Something went wrong", detail: e.detail || e.message }); }
     finally { setBusy(""); }
@@ -65,29 +72,29 @@ export function MailView({ site }: { site: Site; params: URLSearchParams }) {
             Only an owner can change the SMTP settings.</p>
         </section>
       ) : (
-        <form className="panel mail-form" data-reveal onSubmit={(e) => { e.preventDefault(); act("save"); }}>
+        <form className="panel mail-form" data-reveal noValidate onSubmit={(e) => { e.preventDefault(); act("save"); }}>
           <label className="switch-row">
-            <input type="checkbox" checked={f.enabled} onChange={(e) => set("enabled", e.target.checked)} />
+            <input type="checkbox" {...register("enabled")} />
             <span><b>Send the summary after every check</b><small>Every check of more than one page: sitemap, sheet or typed pages.</small></span>
           </label>
 
           <fieldset>
             <legend>SMTP server</legend>
             <div className="mail-grid">
-              <label>SMTP host<input value={f.host} placeholder="smtp.example.com" autoComplete="off" onChange={(e) => set("host", e.target.value.trim())} /></label>
+              <label>SMTP host<input placeholder="smtp.example.com" autoComplete="off" aria-invalid={!!formState.errors.host || undefined} {...register("host")} /></label>
               <label>Security
-                <select value={f.security} onChange={(e) => { const v = e.target.value as MailForm["security"]; setF({ ...f, security: v, port: PORTS[v] }); }}>
+                <select {...register("security", { onChange: (e) => setValue("port", PORTS[e.target.value as MailForm["security"]]) })}>
                   <option value="starttls">STARTTLS (usually port 587)</option>
                   <option value="ssl">SSL/TLS (usually port 465)</option>
                   <option value="none">None (local relay only)</option>
                 </select></label>
-              <label>Port<input type="number" min={1} max={65535} value={f.port} onChange={(e) => set("port", Number(e.target.value))} /></label>
-              <label>Username<input value={f.username} autoComplete="off" placeholder="optional" onChange={(e) => set("username", e.target.value)} /></label>
+              <label>Port<input type="number" min={1} max={65535} aria-invalid={!!formState.errors.port || undefined} {...register("port")} /></label>
+              <label>Username<input autoComplete="off" placeholder="optional" {...register("username")} /></label>
               <label>Password
-                <input type="password" value={pw} autoComplete="new-password" disabled={clearPw}
-                  placeholder={d.password_set ? "saved (leave empty to keep it)" : "optional"} onChange={(e) => setPw(e.target.value)} />
+                <input type="password" autoComplete="new-password" disabled={f.clearPassword}
+                  placeholder={d.password_set ? "saved (leave empty to keep it)" : "optional"} {...register("password")} />
               </label>
-              {d.password_set && <label className="check"><input type="checkbox" checked={clearPw} onChange={(e) => setClearPw(e.target.checked)} />Remove the saved password</label>}
+              {d.password_set && <label className="check"><input type="checkbox" {...register("clearPassword")} />Remove the saved password</label>}
             </div>
             {!d.secret_key_set && <p className="faint">The server needs QC6_SECRET_KEY set to store a password (it is encrypted with it).</p>}
             {f.security === "none" && <p className="faint">Without TLS the password and e-mail travel unencrypted: use it only for a relay on your own network.</p>}
@@ -96,18 +103,20 @@ export function MailView({ site }: { site: Site; params: URLSearchParams }) {
           <fieldset>
             <legend>Who gets it</legend>
             <div className="mail-grid">
-              <label>Sender e-mail<input type="email" value={f.sender} placeholder="qc@example.com" onChange={(e) => set("sender", e.target.value.trim())} /></label>
+              <label>Sender e-mail<input type="email" placeholder="qc@example.com" aria-invalid={!!formState.errors.sender || undefined} {...register("sender")} /></label>
               <label className="wide">Recipients (comma separated, up to 20)
-                <textarea rows={2} value={rcpt} placeholder="seo-team@example.com, lead@example.com" onChange={(e) => setRcpt(e.target.value)} /></label>
+                <textarea rows={2} placeholder="seo-team@example.com, lead@example.com" aria-invalid={!!formState.errors.recipients || undefined} {...register("recipients")} /></label>
             </div>
-            <label className="check"><input type="checkbox" checked={f.attach_report} onChange={(e) => set("attach_report", e.target.checked)} />
+            <label className="check"><input type="checkbox" {...register("attach_report")} />
               Attach the Management report (Excel; checked to be complete before it's attached, up to {d.max_attach_mb ?? 20} MB)</label>
           </fieldset>
 
+          {allErrors(formState.errors).length > 0 && <div className="error-box" role="alert">
+            {allErrors(formState.errors).map((m) => <p key={m} style={{ margin: 0 }}>{m}</p>)}</div>}
           {err && <div className="error-box" role="alert"><b>{err.title}</b><p>{err.detail}</p></div>}
           <div className="row" style={{ flexWrap: "wrap" }}>
             <button className="btn primary" disabled={!!busy}>{busy === "save" ? "Saving…" : "Save settings"}</button>
-            <button type="button" className="btn" disabled={!!busy || !f.host || !f.sender || !rcpt.trim()} onClick={() => act("test")}>
+            <button type="button" className="btn" disabled={!!busy || !f.host?.trim() || !f.sender?.trim() || !f.recipients?.trim()} onClick={() => act("test")}>
               <Icon name="mail" />{busy === "test" ? "Sending…" : "Send test e-mail"}</button>
             {last && <button type="button" className="btn quiet" disabled={!!busy || !d.host} onClick={() => act("send")}>
               {busy === "send" ? "Sending…" : `Send the summary of check ${last.id} now`}</button>}

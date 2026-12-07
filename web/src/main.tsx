@@ -1,10 +1,14 @@
 import { StrictMode, Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { RouterProvider, createHashRouter, useLocation, useRouteError } from "react-router-dom";
 import { createRoot } from "react-dom/client";
 import "./styles/tailwind.css";
 import "./styles/app.css";
 import "./styles/glass.css";
 import "./styles/corbel-theme.css";
-import { api, localStorageGet, localStorageSet, type Site } from "./api";
+import { api, type Site } from "./api";
+import { queryClient } from "./query";
+import { useApp } from "./store";
 import { WAKE_TEXT, useScreenAwake } from "./wakeLock";
 import { Confirm, ErrorBox, Icon, ToastProvider, useLoad } from "./ui";
 import { Palette, type Screen } from "./palette";
@@ -29,14 +33,19 @@ import { AccountView, ResetPassword, SignIn } from "./views/Account";
 import { StartView } from "./views/Start";
 
 export type Route = { view: string; params: URLSearchParams };
-function parseHash(): Route {
-  const h = window.location.hash.replace(/^#\/?/, "");
-  const [view, q] = h.split("?");
-  return { view: view || "start", params: new URLSearchParams(q || "") };
+/* Routing runs on React Router's hash router: addresses stay #/view?params, so links people
+   saved and the href="#/..." links across the screens keep working. */
+function routeOf(pathname: string, search: string): Route {
+  const view = pathname.replace(/^\/+/, "").split("/")[0];
+  return { view: view || "start", params: new URLSearchParams(search) };
+}
+function useRoute(): Route {
+  const loc = useLocation();
+  return useMemo(() => routeOf(loc.pathname, loc.search), [loc.pathname, loc.search]);
 }
 export function go(view: string, params: Record<string, string | number> = {}) {
   const q = new URLSearchParams(Object.entries(params).map(([k, v]) => [k, String(v)])).toString();
-  window.location.hash = `/${view}${q ? "?" + q : ""}`;
+  void router.navigate(`/${view}${q ? "?" + q : ""}`);
 }
 
 const NAV_GROUPS: { label: string; more?: boolean; items: [string, string, string, string][] }[] = [
@@ -61,19 +70,13 @@ const TABS: [string, string, string][] = [["start", "play", "Check"], ["fixes", 
 const TITLES: Record<string, string> = { ...Object.fromEntries(NAV.map((n) => [n[0], n[2]])), page: "Page", account: "Your account" };
 
 function App({ local }: { local: boolean }) {
-  const [route, setRoute] = useState<Route>(parseHash);
-  useEffect(() => {
-    const on = () => setRoute(parseHash());
-    window.addEventListener("hashchange", on);
-    return () => window.removeEventListener("hashchange", on);
-  }, []);
+  const route = useRoute();
   const sites = useLoad(() => api.sites(), []);
-  const [siteId, setSiteId] = useState<number | null>(() => Number(localStorageGet("qc6-site")) || null);
+  const { siteId, pickSite, theme, toggleTheme, palette, setPalette, menu, setMenu } = useApp();
   const site: Site | undefined = useMemo(() => {
     const list = sites.data?.sites || [];
     return list.find((s) => s.id === siteId) || list[0];
   }, [sites.data, siteId]);
-  const [theme, setTheme] = useState<string | null>(() => localStorageGet("qc6-theme"));
   const [clearing, setClearing] = useState(false);
   const awake = useScreenAwake();
   useEffect(() => {
@@ -81,9 +84,7 @@ function App({ local }: { local: boolean }) {
     else delete document.documentElement.dataset.theme;
   }, [theme]);
   useEffect(() => { document.title = `QC V6 · ${TITLES[route.view] || "New check"}`; }, [route.view]);
-  const [palette, setPalette] = useState(false);
-  const [menu, setMenu] = useState(false);
-  useEffect(() => { setMenu(false); }, [route.view, route.params.toString()]);
+  useEffect(() => { setMenu(false); }, [route.view, route.params.toString(), setMenu]);
   useEffect(() => {                                       // a modal open: everything behind it is inert
     const phoneMenu = menu && window.matchMedia("(max-width: 900px)").matches;
     const behind = palette ? ["main", ".rail", ".topbar", ".tabbar", ".skip"] : phoneMenu ? ["main", ".topbar", ".tabbar", ".skip"] : [];
@@ -106,16 +107,8 @@ function App({ local }: { local: boolean }) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [palette, menu]);
+  }, [palette, menu, setPalette, setMenu]);
 
-  const toggleTheme = () => {
-    const cur = theme || (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
-    const next = cur === "dark" ? "light" : "dark";
-    setTheme(next);
-    localStorageSet("qc6-theme", next);
-  };
-
-  const pickSite = (v: number) => { setSiteId(v); localStorageSet("qc6-site", String(v)); };
   let body;
   if (sites.error) body = <ErrorBox text={sites.error} onRetry={sites.reload} />;
   else if (!sites.data) body = <p className="faint">Loading…</p>;
@@ -207,10 +200,10 @@ function App({ local }: { local: boolean }) {
 /* With QC's own sign-in (QC6_AUTH=local) nothing else loads until you're signed in. */
 function Root() {
   const mode = useLoad(() => api.authMode(), []);
+  const r = useRoute();
   if (mode.error) return <main id="main" className="signin"><ErrorBox text={mode.error} onRetry={mode.reload} /></main>;
   if (!mode.data) return null;
   const local = mode.data.mode === "local";
-  const r = parseHash();
   if (local && r.view === "reset" && r.params.get("token")) return <ResetPassword token={r.params.get("token")!} />;
   if (local && !mode.data.signed_in) return <SignIn onDone={() => window.location.reload()} />;
   return <App local={local} />;
@@ -221,8 +214,21 @@ function Root() {
 const CorbelDemo = import.meta.env.DEV ? lazy(() => import("./components/corbel-demo")) : null;
 const demo = CorbelDemo && window.location.hash === "#corbel-demo";
 
+function RouteError() {
+  const e = useRouteError() as { message?: string } | null;
+  return <main id="main" className="signin"><ErrorBox text={`This screen hit a problem: ${e?.message || String(e)}`} onRetry={() => window.location.reload()} /></main>;
+}
+
+const router = createHashRouter([{ path: "*", element: <Root />, errorElement: <RouteError /> }], {
+  future: { v7_relativeSplatPath: true, v7_fetcherPersist: true, v7_normalizeFormMethod: true, v7_partialHydration: true, v7_skipActionErrorRevalidation: true },
+});
+
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    {demo && CorbelDemo ? <Suspense fallback={null}><CorbelDemo /></Suspense> : <ToastProvider><Root /></ToastProvider>}
+    {demo && CorbelDemo ? <Suspense fallback={null}><CorbelDemo /></Suspense> : (
+      <QueryClientProvider client={queryClient}>
+        <ToastProvider><RouterProvider router={router} future={{ v7_startTransition: true }} /></ToastProvider>
+      </QueryClientProvider>
+    )}
   </StrictMode>,
 );

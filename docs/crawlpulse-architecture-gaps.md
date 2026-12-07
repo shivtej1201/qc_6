@@ -72,7 +72,7 @@ Each row has one of four verdicts:
 | React 18 + TypeScript + Vite; WCAG 2.1 AA; reduced motion | Covered | axe runs on every screen in light and dark mode in the tests: 0 serious or critical problems. |
 | Live progress during a crawl | Covered | Now with a timeline and per-minute figures. |
 | Big tables | Different on purpose | The server sends pages of 100 rows instead of the browser virtualising 100,000. |
-| TanStack Query, Zustand, React Router, React Hook Form + Zod, Tailwind + shadcn/ui | Not done | Rebuilding every screen on these libraries would change nothing a user sees. The app works, passes its accessibility checks, and is 112 KB gzipped. |
+| TanStack Query, Zustand, React Router, React Hook Form + Zod, Tailwind + shadcn/ui | **Done** | Every screen loads through `useLoad`, which runs on TanStack Query; routing is React Router's hash router (addresses unchanged); site, theme and overlays live in a Zustand store; sign-in, password, two-factor and e-mail settings forms run on React Hook Form with Zod rules (`web/src/lib/forms.ts`); Tailwind v4 and the shadcn layout came with the Corbel look. |
 | Three.js link topology view | Not done | Links are shown as tables and figures (depth, link strength, inlinks). A 3D graph adds a large library for a picture that is hard to read at 300,000 pages. |
 
 ## Reports (from the sample V5 workbook)

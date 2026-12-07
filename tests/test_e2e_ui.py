@@ -914,3 +914,51 @@ def test_log_files_and_login_screens(app_url, tmp_path):
             assert errors == []
             await b.close()
     asyncio.run(go())
+
+
+def test_mail_settings_form(app_url):
+    """Email summary (React Hook Form + Zod): a bad recipient and a missing host are caught in the browser before
+    anything is sent, picking SSL moves the port to 465, and a valid form saves and comes back filled in."""
+    from playwright.async_api import async_playwright
+
+    async def go():
+        async with async_playwright() as p:
+            b = await p.chromium.launch()
+            page = await b.new_page(viewport={"width": 1280, "height": 900})
+            errors, posts = [], []
+            page.on("pageerror", lambda e: errors.append(str(e)))
+            page.on("request", lambda r: posts.append(r.url) if r.method == "PUT" and "/mail" in r.url else None)
+            await page.goto(f"{app_url}/#/email")
+            await page.wait_for_selector("h1:has-text('Email summary')")
+            form = page.locator("form.mail-form")
+            await form.wait_for()
+            await form.get_by_label("Send the summary after every check").check()
+            await form.get_by_label("Recipients").fill("seo@e2e.test, not-an-address")
+            await form.get_by_role("button", name="Save settings").click()
+            alert = form.locator(".error-box[role=alert]").first
+            await alert.wait_for()
+            text = await alert.inner_text()
+            assert "SMTP host is needed" in text and "sender e-mail is needed" in text and "Not an e-mail address: not-an-address" in text
+            assert posts == []                                   # nothing reached the server
+            await form.get_by_label("SMTP host").fill("smtp.e2e.test")
+            await form.get_by_label("Sender e-mail").fill("qc@e2e.test")
+            await form.get_by_role("button", name="Save settings").click()
+            await page.wait_for_selector("form.mail-form .error-box:has-text('Not an e-mail address: not-an-address')")
+            assert posts == []
+            await form.get_by_label("Security").select_option("ssl")
+            assert await form.get_by_role("spinbutton", name="Port").input_value() == "465"
+            await form.get_by_label("Recipients").fill("seo@e2e.test; lead@e2e.test")
+            await form.get_by_label("Send the summary after every check").uncheck()
+            await form.get_by_role("button", name="Save settings").click()
+            await page.wait_for_selector("text=Saved. E-mail is off.")
+            assert len(posts) == 1
+            await page.reload()
+            await page.wait_for_selector("form.mail-form")
+            await page.wait_for_function("document.querySelector('form.mail-form textarea').value.includes('lead@e2e.test')")
+            assert await form.get_by_label("SMTP host").input_value() == "smtp.e2e.test"
+            assert await form.get_by_role("spinbutton", name="Port").input_value() == "465"
+            assert await form.get_by_label("Recipients").input_value() == "seo@e2e.test, lead@e2e.test"
+            assert await _axe(page) == []
+            assert errors == []
+            await b.close()
+    asyncio.run(go())
