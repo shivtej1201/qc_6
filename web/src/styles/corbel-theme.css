@@ -131,6 +131,11 @@ th { background: var(--g-inner); font-weight: 700; }
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
   .qc-tile { background: var(--surface) !important; }
 }
+/* the dock's text is light, so it keeps its solid ink background when glass is switched off
+   (reduced transparency or more contrast, which glass.css turns into a plain light surface) */
+@media (max-width: 900px) and (prefers-reduced-transparency: reduce), (max-width: 900px) and (prefers-contrast: more) {
+  .tabbar { background: #14202a !important; }
+}
 @media (prefers-reduced-motion: reduce) { .qc-tile, .qc-tile:hover { transition: none; transform: none; } }
 
 /* a long segmented control that wraps onto two lines keeps a rounded box instead of a squashed oval */
