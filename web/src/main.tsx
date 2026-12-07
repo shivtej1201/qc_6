@@ -1,7 +1,9 @@
-import { StrictMode, useEffect, useMemo, useRef, useState } from "react";
+import { StrictMode, Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
+import "./styles/tailwind.css";
 import "./styles/app.css";
 import "./styles/glass.css";
+import "./styles/corbel-theme.css";
 import { api, localStorageGet, localStorageSet, type Site } from "./api";
 import { WAKE_TEXT, useScreenAwake } from "./wakeLock";
 import { Confirm, ErrorBox, Icon, ToastProvider, useLoad } from "./ui";
@@ -214,6 +216,13 @@ function Root() {
   return <App local={local} />;
 }
 
+/* Dev-only preview of the Corbel reference component (npm run dev, then open /#corbel-demo).
+   import.meta.env.DEV is false in production builds, so this code and its chunk are dropped there. */
+const CorbelDemo = import.meta.env.DEV ? lazy(() => import("./components/corbel-demo")) : null;
+const demo = CorbelDemo && window.location.hash === "#corbel-demo";
+
 createRoot(document.getElementById("root")!).render(
-  <StrictMode><ToastProvider><Root /></ToastProvider></StrictMode>,
+  <StrictMode>
+    {demo && CorbelDemo ? <Suspense fallback={null}><CorbelDemo /></Suspense> : <ToastProvider><Root /></ToastProvider>}
+  </StrictMode>,
 );
