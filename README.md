@@ -924,6 +924,15 @@ stylesheets keep control of the base styles) and the shadcn project layout:
 `@/lib/utils`, work without edits. Keeping them all in `components/ui` keeps generated primitives apart from QC's
 own screens (`src/views`).
 
+How the app is wired:
+
+| Library | Where | What it does |
+|---|---|---|
+| TanStack Query | `web/src/query.ts`, `useLoad` in `web/src/ui.tsx` | Every screen loads through `useLoad`. Requests for the same thing are shared, a screen you come back to shows what it had while it refreshes, and failed loads are not retried behind your back (the screen shows the error and **Try again**). |
+| React Router | `web/src/main.tsx` | Hash router: addresses stay `#/view?params`, so saved links keep working. `go(view, params)` navigates from code. |
+| Zustand | `web/src/store.ts` | The site being shown, light / dark theme (saved in the browser), the Ctrl+K quick jump and the phone menu. |
+| React Hook Form + Zod | `web/src/lib/forms.ts` | Sign-in, two-factor, password change and reset, and the Email summary settings. Mistakes are listed before anything is sent; the server checks the same rules again. |
+
 `components/ui/corbel-sales-dashboard.tsx` is the Corbel reference component (needs `motion` and `lucide-react`). It
 shows a demo shop, so it is not a QC screen: run `npm run dev` and open `/#corbel-demo` to see it. Production builds
 leave it out. QC's Content-Security-Policy blocks inline `<style>` tags, so a component's embedded stylesheet has to
