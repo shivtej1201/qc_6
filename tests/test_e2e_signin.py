@@ -130,3 +130,60 @@ def test_sign_in_and_two_factor_in_browser(app_url):
     assert not bad_signin and not bad_account, (bad_signin, bad_account)
     assert not wide
     assert not errors, errors
+
+
+def test_self_signup_in_browser(app_url, monkeypatch):
+    """With sign-up on: Create an account, the form's own checks (domain, short password, mismatch), the e-mail, the
+    link page making the account, then signing in with the chosen password. axe clean on each screen."""
+    import urllib.parse
+    from playwright.async_api import async_playwright
+    sent = []
+    monkeypatch.setattr(A, "_mail", lambda to, subject, text: sent.append((to, subject, text)))
+    monkeypatch.setenv("QC6_SIGNUP_DOMAINS", "corp.test")
+    monkeypatch.setenv("QC6_SMTP_HOST", "smtp.example")
+    monkeypatch.setenv("QC6_PUBLIC_URL", app_url)
+    A._ip_hits.clear()
+
+    async def go():
+        errors = []
+        async with async_playwright() as p:
+            b = await p.chromium.launch()
+            page = await b.new_page(viewport={"width": 390, "height": 844})
+            page.on("pageerror", lambda e: errors.append(str(e)))
+            await page.goto(f"{app_url}/#/today")
+            await page.wait_for_selector("h1:text('Sign in')")
+            await page.get_by_role("button", name="Create an account").click()
+            await page.wait_for_selector("h1:text('Create an account')")
+            assert "@corp.test" in await page.inner_text("main")
+            await page.get_by_label("Work e-mail").fill("me@gmail.test")
+            await page.get_by_label("Password", exact=False).first.fill("short")
+            await page.get_by_label("The same password again").fill("different")
+            await page.get_by_role("button", name="Create account").click()
+            alert = await page.locator(".error-box").inner_text()
+            assert "Use your work e-mail (@corp.test)" in alert and "at least 10 characters" in alert and "don't match" in alert
+            assert sent == []
+            assert await _axe(page) == []
+            await page.get_by_label("Work e-mail").fill("me@corp.test")
+            await page.get_by_label("Password", exact=False).first.fill("my chosen password")
+            await page.get_by_label("The same password again").fill("my chosen password")
+            await page.get_by_role("button", name="Create account").click()
+            await page.wait_for_selector("text=a link to confirm the address is on its way")
+            to, subject, text = sent[-1]
+            assert to == "me@corp.test" and subject == "Confirm your QC account"
+            link = next(w for w in text.split() if "/#/verify?token=" in w)
+            await page.goto(link)
+            await page.wait_for_selector("text=the account for me@corp.test is ready")
+            assert await _axe(page) == []
+            await page.get_by_role("link", name="Go to sign in").click()
+            await page.wait_for_selector("h1:text('Sign in')")
+            await page.get_by_label("E-mail").fill("me@corp.test")
+            await page.get_by_label("Password").fill("my chosen password")
+            await page.get_by_role("button", name="Sign in").click()
+            await page.wait_for_selector("main#main:not(.signin)")
+            # the same link a second time: a clear message, no second account
+            await page.goto(link)
+            await page.wait_for_selector(".error-box:has-text(\"This link can't be used\")")
+            await b.close()
+        assert errors == []
+    asyncio.run(go())
+    A._ip_hits.clear()

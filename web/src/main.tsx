@@ -29,7 +29,7 @@ import { QueueView } from "./views/Queue";
 import { PageView } from "./views/Page";
 import { JourneysView } from "./views/Journeys";
 import { LinksView } from "./views/Links";
-import { AccountView, ResetPassword, SignIn } from "./views/Account";
+import { AccountView, ResetPassword, SignIn, VerifySignup } from "./views/Account";
 import { StartView } from "./views/Start";
 
 export type Route = { view: string; params: URLSearchParams };
@@ -205,7 +205,8 @@ function Root() {
   if (!mode.data) return null;
   const local = mode.data.mode === "local";
   if (local && r.view === "reset" && r.params.get("token")) return <ResetPassword token={r.params.get("token")!} />;
-  if (local && !mode.data.signed_in) return <SignIn onDone={() => window.location.reload()} />;
+  if (local && r.view === "verify" && r.params.get("token")) return <VerifySignup token={r.params.get("token")!} />;
+  if (local && !mode.data.signed_in) return <SignIn onDone={() => window.location.reload()} signupDomains={mode.data.signup ? mode.data.signup_domains || [] : []} />;
   return <App local={local} />;
 }
 

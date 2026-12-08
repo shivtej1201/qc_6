@@ -303,3 +303,79 @@ async def reset_password(pool, token: str, new: str) -> None:
     if row is None or row["expires_at"] < datetime.now(timezone.utc):
         raise AuthFailed(400, "This reset link can't be used", "It was used already or is older than 30 minutes. Ask for a new one.")
     await set_password(pool, row["member_id"], new)        # also ends every session of that account
+
+
+# ------------------------------------------------------------------ self sign-up (off unless QC6_SIGNUP_DOMAINS is set)
+SIGNUP_FOR = timedelta(hours=24)
+
+
+def signup_domains() -> List[str]:
+    """E-mail domains allowed to sign up, from QC6_SIGNUP_DOMAINS ("example.com, example.in"). Empty: sign-up is off."""
+    return [d.strip().lower().lstrip("@") for d in os.environ.get("QC6_SIGNUP_DOMAINS", "").split(",") if d.strip()]
+
+
+def signup_open() -> bool:
+    """Sign-up needs allowed domains and working mail: the e-mail link is what proves the address."""
+    return bool(signup_domains()) and mail_configured()
+
+
+def signup_role() -> str:
+    r = os.environ.get("QC6_SIGNUP_ROLE", "viewer").strip().lower()
+    return r if r in ("viewer", "editor") else "viewer"        # never owner from a sign-up form
+
+
+def _domain_ok(email: str) -> bool:
+    if email.count("@") != 1:
+        return False
+    local, dom = email.rsplit("@", 1)
+    return bool(local) and dom in signup_domains()
+
+
+async def request_signup(pool, email: str, password: str, ip: str) -> None:
+    """Looks the same from outside whatever happens (no way to learn which addresses have accounts). For an allowed
+    domain without an account, e-mails a link valid for 24 hours; for an existing account, e-mails a note saying so."""
+    _rate(ip)
+    if not signup_open():
+        raise AuthFailed(403, "Sign-up is off", "Ask whoever runs QC to add you.")
+    email = (email or "").strip().lower()
+    if not _domain_ok(email):
+        doms = ", ".join("@" + d for d in signup_domains())
+        raise AuthFailed(400, "That address can't sign up here", f"Use your work e-mail ({doms}).")
+    pw_hash = hash_password(password)                     # too short: say so before anything is sent
+    import asyncio
+    base = os.environ["QC6_PUBLIC_URL"].rstrip("/")
+    if await pool.fetchval("SELECT 1 FROM members WHERE lower(email) = $1", email):
+        await asyncio.to_thread(_mail, email, "You already have a QC account",
+                                "Someone (hopefully you) tried to sign up for QC with this address, which already has an account.\n\n"
+                                f"Sign in at {base}/ — if you forgot the password, choose \"Forgot your password?\" there.")
+        return
+    token = secrets.token_urlsafe(32)
+    await pool.execute("DELETE FROM signups WHERE lower(email) = $1 OR expires_at < now()", email)
+    await pool.execute("INSERT INTO signups (token_hash, email, password_hash, expires_at) VALUES ($1, $2, $3, $4)",
+                       _hash(token), email, pw_hash, datetime.now(timezone.utc) + SIGNUP_FOR)
+    link = base + "/#/verify?token=" + urllib.parse.quote(token)
+    await asyncio.to_thread(_mail, email, "Confirm your QC account",
+                            "Someone (hopefully you) signed up for QC with this address.\n\n"
+                            f"Open this link within 24 hours to confirm it and finish:\n{link}\n\n"
+                            "If it wasn't you, ignore this e-mail: no account is made without the link.")
+
+
+async def verify_signup(pool, token: str) -> Dict[str, Any]:
+    """Opens the e-mailed link: makes the account (in QC6_SIGNUP_WORKSPACE, or the first workspace) with the
+    password chosen at sign-up. Each link works once."""
+    row = await pool.fetchrow("DELETE FROM signups WHERE token_hash = $1 RETURNING email, password_hash, expires_at", _hash(token or ""))
+    if row is None or row["expires_at"] < datetime.now(timezone.utc):
+        raise AuthFailed(400, "This link can't be used", "It was used already or is older than 24 hours. Sign up again.")
+    if not signup_open() or not _domain_ok(row["email"]):
+        raise AuthFailed(403, "Sign-up is off", "Ask whoever runs QC to add you.")
+    ws = os.environ.get("QC6_SIGNUP_WORKSPACE", "").strip()
+    wid = await pool.fetchval("SELECT id FROM workspaces WHERE id = $1", int(ws)) if ws.isdigit() else \
+        await pool.fetchval("SELECT id FROM workspaces ORDER BY id LIMIT 1")
+    if wid is None:
+        raise AuthFailed(503, "QC has no workspace yet", "Whoever runs QC needs to create one first (python -m qc6.admin create-workspace).")
+    if await pool.fetchval("SELECT 1 FROM members WHERE lower(email) = $1", row["email"]):
+        raise AuthFailed(409, "This address already has an account", "Sign in, or choose \"Forgot your password?\".")
+    role = signup_role()
+    mid = await pool.fetchval("INSERT INTO members (workspace_id, email, name, role, password_hash) VALUES ($1, $2, $3, $4, $5) RETURNING id",
+                              wid, row["email"], row["email"].split("@")[0], role, row["password_hash"])
+    return {"member_id": mid, "workspace_id": wid, "email": row["email"], "role": role}
