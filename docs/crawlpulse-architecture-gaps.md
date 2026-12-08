@@ -73,7 +73,7 @@ Each row has one of four verdicts:
 | Live progress during a crawl | Covered | Now with a timeline and per-minute figures. |
 | Big tables | Different on purpose | The server sends pages of 100 rows instead of the browser virtualising 100,000. |
 | TanStack Query, Zustand, React Router, React Hook Form + Zod, Tailwind + shadcn/ui | **Done** | Every screen loads through `useLoad`, which runs on TanStack Query; routing is React Router's hash router (addresses unchanged); site, theme and overlays live in a Zustand store; sign-in, password, two-factor and e-mail settings forms run on React Hook Form with Zod rules (`web/src/lib/forms.ts`); Tailwind v4 and the shadcn layout came with the Corbel look. |
-| Three.js link topology view | Not done | Links are shown as tables and figures (depth, link strength, inlinks). A 3D graph adds a large library for a picture that is hard to read at 300,000 pages. |
+| Three.js link topology view | **Done** | All pages › Structure › Crawl diagram › **3D map**: up to 400 of the strongest pages and the links between them, drawn with three.js. The library loads only when the map is opened (126 KB gzipped); every page is also listed as a link for keyboards and screen readers. |
 
 ## Reports (from the sample V5 workbook)
 

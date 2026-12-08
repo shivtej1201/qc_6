@@ -788,8 +788,24 @@ def test_structure_and_javascript_screens(app_url, tmp_path):
             assert await page.get_by_role("button", name="Crawl tree").get_attribute("aria-pressed") == "true"
             if shots:
                 await page.locator("section[aria-labelledby=st-diagram]").screenshot(path=os.path.join(shots, "crawl-tree.png"))
+            # the 3D map (three.js, loaded on demand): a canvas, and every page also listed as a link
+            await page.get_by_role("button", name="3D map").click()
+            await page.wait_for_selector("canvas.lt-canvas, .warn-note:has-text('draw 3D')")
+            if await page.locator("canvas.lt-canvas").count():
+                label = await page.locator("canvas.lt-canvas").get_attribute("aria-label")
+                assert label.startswith("3D map of the ") and "listed as links below" in label
+                box = await page.locator("canvas.lt-canvas").bounding_box()
+                assert box["width"] > 600 and box["height"] >= 320
+                if shots:
+                    await page.wait_for_timeout(800)
+                    await page.locator("section[aria-labelledby=st-diagram]").screenshot(path=os.path.join(shots, "link-map-3d.png"))
+            await page.locator(".lt-list summary").click()
+            items = page.locator(".lt-list li a")
+            assert await items.count() >= 5
+            assert (await items.first.get_attribute("href")).startswith("#/page?url=")
+            assert await _axe(page) == []
             await page.get_by_role("button", name="Links", exact=True).click()
-            assert await page.locator(".cd-ring").count() == 0
+            assert await page.locator(".cd-ring").count() == 0 and await page.locator("canvas.lt-canvas").count() == 0
             assert await _axe(page) == []
             for w in (320, 1024):
                 await page.set_viewport_size({"width": w, "height": 900})

@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { Suspense, lazy, useMemo, useState } from "react";
 import { api, type CrawlGraph, type GraphNode, type Site } from "../api";
 import { go } from "../main";
 import { ErrorBox, count, useLoad } from "../ui";
@@ -8,6 +8,7 @@ import { ErrorBox, count, useLoad } from "../ui";
    (fine, redirect, error) and a ring marks pages with open problems. Every dot opens its page. */
 
 type Pos = { x: number; y: number };
+const LinkTopology3D = lazy(() => import("./LinkTopology3D"));     // three.js loads only when someone opens the 3D map
 const W = 760, H = 560;
 
 function kind(n: GraphNode) {
@@ -84,12 +85,14 @@ function radialLayout(g: CrawlGraph): { pos: Pos[]; rings: number } {
 
 export function CrawlDiagram({ site }: { site: Site }) {
   const d = useLoad(() => api.crawlGraph(site.id), [site.id]);
-  const [view, setView] = useState<"links" | "tree">("links");
+  const [view, setView] = useState<"links" | "tree" | "3d">("links");
   const [hover, setHover] = useState<number | null>(null);
+  const big = useLoad(() => (view === "3d" ? api.crawlGraph(site.id, 400) : Promise.resolve(null)), [site.id, view === "3d"]);   // 3D takes up to 400 pages
+  const g3 = big.data, g3err = big.error;
   const g = d.data;
   const layout = useMemo(() => {
     if (!g || !g.nodes.length) return null;
-    return view === "links" ? { pos: forceLayout(g), rings: 0 } : radialLayout(g);
+    return view === "tree" ? radialLayout(g) : { pos: forceLayout(g), rings: 0 };
   }, [g, view]);
   if (d.error) return <ErrorBox text={d.error} onRetry={d.reload} />;
   if (!g) return <p className="faint">Loading…</p>;
@@ -107,16 +110,23 @@ export function CrawlDiagram({ site }: { site: Site }) {
         <div className="seg" role="group" aria-label="Diagram">
           <button type="button" className={view === "links" ? "on" : ""} aria-pressed={view === "links"} onClick={() => setView("links")}>Links</button>
           <button type="button" className={view === "tree" ? "on" : ""} aria-pressed={view === "tree"} onClick={() => setView("tree")}>Crawl tree</button>
+          <button type="button" className={view === "3d" ? "on" : ""} aria-pressed={view === "3d"} onClick={() => setView("3d")}>3D map</button>
         </div>
       </div>
       <p className="faint" style={{ marginTop: 0 }}>
-        {view === "links"
+        {view === "3d"
+          ? `The ${count(g3?.nodes.length ?? g.nodes.length)} strongest pages of ${count(g.total_pages)} in 3D. Linked pages pull together, so clusters of the site stand apart.`
+          : view === "links"
           ? `The ${count(g.nodes.length)} strongest pages of ${count(g.total_pages)} and the links between them. Pages that link to each other pull together.`
           : "The home page in the middle; each page hangs under a page that links to it, one ring per click. Pages these links don't reach sit on the outer ring."}
-        {" "}Bigger dots get more link strength; a ring means open problems. Select a dot to open the page.</p>
+        {view === "3d" ? " Bigger balls get more link strength; a red wire shell means open problems."
+          : " Bigger dots get more link strength; a ring means open problems. Select a dot to open the page."}</p>
       {!g.total_edges && <p className="warn-note">This check has no link data (it was opened from a crawl file, or its link data was
         cleared to save disk space), so the diagram shows the pages without their links.</p>}
-      <div className="cd-wrap">
+      {view === "3d" ? (
+        g3err ? <ErrorBox text={g3err} /> : !g3 ? <p className="faint">Loading the 3D map…</p> :
+        <Suspense fallback={<p className="faint">Loading the 3D map…</p>}><LinkTopology3D g={g3} /></Suspense>
+      ) : <div className="cd-wrap">
         <svg className="cd-svg" viewBox={`0 0 ${W} ${H}`} role="group" aria-label={view === "links" ? "Internal links diagram" : "Crawl tree diagram"}>
           {view === "tree" && Array.from({ length: layout.rings }, (_, i) => (
             <circle key={i} className="cd-ring" cx={W / 2} cy={H / 2} r={(i + 1) * step} />))}
@@ -143,7 +153,7 @@ export function CrawlDiagram({ site }: { site: Site }) {
               {h.template ? ` · ${h.template}` : ""}{h.problems ? ` · ${h.problems} open problem${h.problems === 1 ? "" : "s"}` : ""}</span></>
             : <span className="faint">Point at a dot (or tab to it) to see the page.</span>}
         </div>
-      </div>
+      </div>}
       <p className="st-legend" aria-hidden="true"><i className="ok" />Fine <i className="redirect" />Redirect <i className="error" />Error
         {g.total_edges != null && g.total_edges > g.edges.length ? ` · showing ${count(g.edges.length)} of ${count(g.total_edges)} links` : ""}</p>
     </section>
