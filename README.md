@@ -106,6 +106,7 @@ export QC6_ALLOW_PRIVATE_TARGETS=true
 ```
 qc6/            the application
   api/app.py      REST API /api/v2 + live events (SSE) + serves the web app
+  repo/           every SQL query the API runs, one module per area (the endpoints hold no SQL)
   workers/        run orchestration, coverage, real visitors, journeys, extra checks
   domain/         page types (SimHash), plain-language rules, fixes, score, visual change
   crawl/          human pacing, shared per-site speed limit, bot-challenge detection

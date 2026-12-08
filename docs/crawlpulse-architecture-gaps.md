@@ -63,7 +63,7 @@ Each row has one of four verdicts:
 | Session cookie, hash stored; TOTP | Covered | SameSite=Strict (stricter than the document), plus a CSRF header check. |
 | Forgot password / e-mail | **Done** | With `QC6_SMTP_HOST` and `QC6_PUBLIC_URL` set: "Forgot your password?" sends a one-time link, valid for 30 minutes and stored as a hash only. Every answer looks the same, so nobody can find out which e-mails have accounts. |
 | Open self-registration, e-mail verification | **Done (opt-in)** | Off by default. With `QC6_SIGNUP_DOMAINS` and mail set up, people with those work addresses sign up and confirm by an e-mailed link (24 hours, one use); accounts start as viewers. Still not open to any address: it is a company tool. |
-| Repository layer (no SQL in endpoints) | Not done | A large refactor across most files with no change for users. Worth doing only if the database is ever replaced. |
+| Repository layer (no SQL in endpoints) | **Done** | Every query the API runs lives in `qc6/repo/` (members, sites, dashboard, fixes, tickets, runs, pages, analysis, ai, …); `qc6/api/app.py` holds no SQL. Each function takes a pool or connection first, so it also runs inside a transaction. The SQL text itself did not change. |
 
 ## 5. Frontend architecture
 

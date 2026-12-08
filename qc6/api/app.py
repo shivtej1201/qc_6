@@ -25,6 +25,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response, StreamingRes
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from qc6 import repo
 from qc6 import services
 from qc6.crawl import challenge
 from qc6.logs import REQUEST_ID
@@ -174,17 +175,17 @@ async def current_member(request: Request) -> Dict[str, Any]:
     except auth.AuthError as e:
         raise problem(e.status, e.title, e.detail)
     if email:
-        m = await pool.fetchrow("SELECT * FROM members WHERE lower(email) = lower($1) ORDER BY id LIMIT 1", email)
+        m = await repo.get_member_by_email(pool, email)
         if m is None:
             raise problem(403, "You're signed in but not a member here", f"Ask whoever runs QC to add {email}.")
     elif mode == "dev":
-        m = await pool.fetchrow("SELECT * FROM members WHERE role = 'owner' ORDER BY id LIMIT 1")
-        if m is None and not await pool.fetchval("SELECT EXISTS (SELECT 1 FROM members)"):
+        m = await repo.get_first_owner(pool)
+        if m is None and not await repo.any_members(pool):
             # first start on this machine: create a workspace and its owner so the app opens straight to "Add a site"
             await services.create_workspace(pool, os.environ.get("QC6_WORKSPACE", "My workspace"),
                                             os.environ.get("QC6_OWNER_EMAIL", "owner@localhost"),
                                             os.environ.get("QC6_OWNER_NAME", "Owner"))
-            m = await pool.fetchrow("SELECT * FROM members WHERE role = 'owner' ORDER BY id LIMIT 1")
+            m = await repo.get_first_owner(pool)
     else:
         m = None
     if m is None:
@@ -194,7 +195,7 @@ async def current_member(request: Request) -> Dict[str, Any]:
 
 async def site_for(site_id: int, me: Dict[str, Any]) -> Dict[str, Any]:
     pool = await get_pool()
-    s = await pool.fetchrow("SELECT * FROM sites WHERE id = $1 AND workspace_id = $2", site_id, me["workspace_id"])
+    s = await repo.get_sites_for_site_for(pool, site_id, me["workspace_id"])
     if s is None:
         raise problem(404, "Site not found")
     return dict(s)
@@ -238,14 +239,14 @@ def fix_out(f) -> Dict[str, Any]:
 @app.get("/api/v2/me")
 async def me_(me=Depends(current_member)):
     pool = await get_pool()
-    ws = await pool.fetchrow("SELECT id, name FROM workspaces WHERE id = $1", me["workspace_id"])
+    ws = await repo.get_workspaces_for_me_(pool, me["workspace_id"])
     return {"member": {k: me[k] for k in ("id", "name", "email", "role")}, "workspace": dict(ws)}
 
 
 @app.get("/api/v2/members")
 async def members(me=Depends(current_member)):
     pool = await get_pool()
-    rows = await pool.fetch("SELECT id, name, email, role FROM members WHERE workspace_id = $1 ORDER BY name", me["workspace_id"])
+    rows = await repo.list_members_for_members(pool, me["workspace_id"])
     return {"members": [dict(r) for r in rows]}
 
 
@@ -259,12 +260,7 @@ class SiteIn(BaseModel):
 @app.get("/api/v2/sites")
 async def sites(me=Depends(current_member)):
     pool = await get_pool()
-    rows = await pool.fetch("""
-        SELECT s.*, (SELECT score FROM score_snapshots ss WHERE ss.site_id = s.id ORDER BY ss.id DESC LIMIT 1) AS score,
-               (SELECT row_to_json(r) FROM (SELECT id, kind, status, created_at, finished_at FROM runs WHERE site_id = s.id
-                 ORDER BY id DESC LIMIT 1) r) AS last_run,
-               (SELECT COUNT(*) FROM fixes f WHERE f.site_id = s.id AND f.status IN ('open','in_progress')) AS open_fixes
-          FROM sites s WHERE s.workspace_id = $1 ORDER BY s.name""", me["workspace_id"])
+    rows = await repo.list_sites_for_sites(pool, me["workspace_id"])
     return {"sites": [public_site(dict(r)) for r in rows]}
 
 
@@ -426,7 +422,7 @@ async def patch_site(site_id: int, body: SitePatch, me=Depends(current_member)):
         if v is not None:
             st[k] = v
     pool = await get_pool()
-    await pool.execute("UPDATE sites SET settings = $2, name = COALESCE($3, name) WHERE id = $1", site_id, st, body.name)
+    await repo.update_sites_for_patch_site(pool, site_id, st, body.name)
     await services.log(pool, me["workspace_id"], me["id"], "site.update", f"site:{site_id}",
                        {k: v for k, v in body.model_dump(exclude_none=True).items() if k not in ("alerts", "tickets", "staging", "login")}
                        | ({"staging": "changed"} if body.staging is not None else {})
@@ -505,30 +501,23 @@ def _ago_sentence(run) -> str:
 async def today(site_id: int, me=Depends(current_member)):
     s = await site_for(site_id, me)
     pool = await get_pool()
-    last = await pool.fetchrow("SELECT * FROM runs WHERE site_id = $1 ORDER BY id DESC LIMIT 1", site_id)
-    done = await pool.fetchrow("SELECT * FROM runs WHERE site_id = $1 AND status = 'completed' AND NOT (options ? 'spot') ORDER BY id DESC LIMIT 1", site_id)
+    last = await repo.get_runs_for_today(pool, site_id)
+    done = await repo.get_last_completed_run(pool, site_id)
     cards: List[Dict[str, Any]] = []
-    for f in await pool.fetch("SELECT * FROM fixes WHERE site_id = $1 AND regressed AND status = 'open' ORDER BY pages_affected DESC LIMIT 3", site_id):
+    for f in await repo.list_fixes_for_today(pool, site_id):
         cards.append({"kind": "regressed", "fix_id": f["id"], "title": f["title"], "text": "It was fixed and verified before; the last check found it again.",
                       "action": "Open fix"})
-    for j in await pool.fetch("""SELECT j.name, jr.failure_text, jr.id FROM journeys j JOIN LATERAL (
-                                   SELECT * FROM journey_runs WHERE journey_id = j.id ORDER BY id DESC LIMIT 1) jr ON true
-                                 WHERE j.site_id = $1 AND jr.status != 'passed'""", site_id):
+    for j in await repo.list_journeys_for_today(pool, site_id):
         cards.append({"kind": "journey", "journey_run_id": j["id"], "title": f"\"{j['name']}\" fails", "text": j["failure_text"] or "",
                       "action": "See the step"})
-    hb = await pool.fetchrow("SELECT paused_until, pause_reason FROM host_budget WHERE host = $1 AND paused_until > now()", s["primary_host"])
+    hb = await repo.get_host_budget_for_today(pool, s["primary_host"])
     if hb:
         cards.append({"kind": "access", "title": f"{s['primary_host']} paused our visitors", "text": hb["pause_reason"],
                       "action": "Copy the rule"})
-    for f in await pool.fetch("""SELECT * FROM fixes WHERE site_id = $1 AND status = 'open' AND owner_id IS NULL AND NOT regressed
-                                 AND rule != 'JOURNEY_FAILED'
-                                 AND severity IN ('critical','high') ORDER BY CASE severity WHEN 'critical' THEN 0 ELSE 1 END,
-                                 pages_affected DESC LIMIT 3""", site_id):
+    for f in await repo.list_unassigned_open_fixes(pool, site_id):
         cards.append({"kind": "unassigned", "fix_id": f["id"], "title": f["title"], "text": "Nobody owns this yet.", "action": "Assign"})
-    scores = await pool.fetch("SELECT score, created_at FROM score_snapshots WHERE site_id = $1 ORDER BY id DESC LIMIT 30", site_id)
-    counts = await pool.fetchrow("""SELECT COUNT(*) FILTER (WHERE status IN ('open','in_progress')) AS open,
-                                           COUNT(*) FILTER (WHERE status = 'fixed_pending_check') AS waiting,
-                                           COUNT(*) FILTER (WHERE status = 'verified') AS verified FROM fixes WHERE site_id = $1""", site_id)
+    scores = await repo.list_score_snapshots_for_today(pool, site_id)
+    counts = await repo.get_fixes_for_today(pool, site_id)
     first = me["name"].split()[0] if me["name"] else ""
     n = len(cards[:5])
     if last and last["status"] in ("running", "queued"):
@@ -538,16 +527,10 @@ async def today(site_id: int, me=Depends(current_member)):
                 (f"{n} thing{'s' if n != 1 else ''} need{'s' if n == 1 else ''} you." if n else "Nothing needs you right now."))
     else:
         lede = "Run the first check to see how the site is doing."
-    sev = {r["severity"]: r["n"] for r in await pool.fetch(
-        "SELECT severity, count(*) AS n FROM fixes WHERE site_id = $1 AND status IN ('open','in_progress') GROUP BY severity", site_id)}
-    jr = await pool.fetchrow("""SELECT count(*) AS total, count(*) FILTER (WHERE jr.status = 'passed') AS passed FROM journeys j
-                                JOIN LATERAL (SELECT status FROM journey_runs WHERE journey_id = j.id ORDER BY id DESC LIMIT 1) jr ON true
-                                WHERE j.site_id = $1 AND j.enabled""", site_id)
-    flow_runs = await pool.fetch("""SELECT id, finished_at FROM runs WHERE site_id = $1 AND status = 'completed' AND NOT (options ? 'spot') ORDER BY id DESC LIMIT 8""", site_id)
-    ev = {(r["run_id"], r["kind"]): r["n"] for r in await pool.fetch(
-        """SELECT e.run_id, e.kind, count(DISTINCT e.fix_id) AS n FROM fix_events e JOIN fixes f ON f.id = e.fix_id
-           WHERE f.site_id = $1 AND e.run_id = ANY($2::bigint[]) AND e.kind IN ('found','verified','regressed') GROUP BY 1, 2""",
-        site_id, [r["id"] for r in flow_runs])}
+    sev = {r["severity"]: r["n"] for r in await repo.count_open_fixes_by_severity(pool, site_id)}
+    jr = await repo.get_journeys_for_today(pool, site_id)
+    flow_runs = await repo.list_runs_for_today(pool, site_id)
+    ev = {(r["run_id"], r["kind"]): r["n"] for r in await repo.list_fix_events_for_today(pool, site_id, [r["id"] for r in flow_runs])}
     flow = [{"run_id": r["id"], "at": r["finished_at"], "new": ev.get((r["id"], "found"), 0), "verified": ev.get((r["id"], "verified"), 0),
              "regressed": ev.get((r["id"], "regressed"), 0)} for r in reversed(flow_runs)]
     summ = (done["summary"] if done else None) or {}
@@ -575,58 +558,40 @@ async def presets(site_id: int, me=Depends(current_member)):
     from qc6.presets import DEFAULT_PRESET, PRESETS, estimate
     s = await site_for(site_id, me)
     pool = await get_pool()
-    pages = await pool.fetchval("""SELECT (summary->>'pages')::int FROM runs WHERE site_id = $1 AND status = 'completed' AND NOT (options ? 'spot')
-                                   AND summary ? 'pages' ORDER BY id DESC LIMIT 1""", site_id)
+    pages = await repo.value_runs_for_presets(pool, site_id)
     st = s["settings"] or {}
     return {"current": st.get("preset", DEFAULT_PRESET), "rate_rps": st.get("rate_rps"), "pages": pages,
             "presets": [{"id": k, **v, "estimate": estimate(pages, v["target_rps"]) if pages else None} for k, v in PRESETS.items()]}
 
 
 # ------------------------------------------------------------------ fixes
-VIEWS = {"needs": "status IN ('open','in_progress')", "verify": "status = 'fixed_pending_check'",
-         "verified": "status = 'verified'", "all": "true"}
-SEV_ORDER = "CASE severity WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 ELSE 3 END"
 
 
 @app.get("/api/v2/sites/{site_id}/fixes")
 async def list_fixes(site_id: int, view: str = "needs", q: str = "", limit: int = Query(100, le=500), offset: int = 0,
                      me=Depends(current_member)):
     await site_for(site_id, me)
-    if view not in VIEWS:
+    if view not in repo.FIX_VIEWS:
         raise problem(400, "Unknown view")
     pool = await get_pool()
-    args: List[Any] = [site_id]
-    where = f"f.site_id = $1 AND {VIEWS[view]}"
-    if q:
-        args.append(f"%{q.lower()}%")
-        where += f" AND (lower(f.title) LIKE ${len(args)} OR lower(coalesce(t.name,'')) LIKE ${len(args)})"
-    rows = await pool.fetch(f"""SELECT f.*, t.name AS template_name, m.name AS owner_name FROM fixes f
-        LEFT JOIN templates t ON t.id = f.template_id LEFT JOIN members m ON m.id = f.owner_id
-        WHERE {where} ORDER BY f.regressed DESC, {SEV_ORDER}, f.pages_affected DESC, f.id LIMIT {int(limit)} OFFSET {int(offset)}""", *args)
-    counts = await pool.fetchrow(f"""SELECT {', '.join(f"COUNT(*) FILTER (WHERE {v}) AS {k}" for k, v in VIEWS.items())}
-                                     FROM fixes WHERE site_id = $1""", site_id)
+    rows = await repo.list_fixes(pool, site_id, view, q, limit, offset)
+    counts = await repo.count_fixes_by_view(pool, site_id)
     return {"fixes": [fix_out(r) for r in rows], "counts": dict(counts)}
 
 
 @app.get("/api/v2/fixes/{fix_id}")
 async def get_fix(fix_id: int, me=Depends(current_member)):
     pool = await get_pool()
-    f = await pool.fetchrow("""SELECT f.*, t.name AS template_name, m.name AS owner_name FROM fixes f JOIN sites s ON s.id = f.site_id
-        LEFT JOIN templates t ON t.id = f.template_id LEFT JOIN members m ON m.id = f.owner_id
-        WHERE f.id = $1 AND s.workspace_id = $2""", fix_id, me["workspace_id"])
+    f = await repo.get_fixes_for_get_fix(pool, fix_id, me["workspace_id"])
     if f is None:
         raise problem(404, "Fix not found")
-    pages = await pool.fetch("SELECT DISTINCT page_url FROM findings WHERE fix_id = $1 AND run_id = $2 ORDER BY page_url LIMIT 50",
-                             fix_id, f["last_seen_run"])
+    pages = await repo.list_findings_for_get_fix(pool, fix_id, f["last_seen_run"])
     from qc6 import history
     hist = await history.for_run(pool, f["last_seen_run"], [fix_id], [r["page_url"] for r in pages]) if f["last_seen_run"] else {}
-    shots = await pool.fetch("""SELECT DISTINCT ON (fd.page_url) fd.page_url, fd.evidence->>'screenshot' AS screenshot
-        FROM findings fd WHERE fd.fix_id = $1 AND fd.evidence ? 'screenshot' ORDER BY fd.page_url LIMIT 3""", fix_id)
+    shots = await repo.list_fix_screenshots(pool, fix_id)
     if not shots and f["template_id"] is not None:
-        shots = await pool.fetch("""SELECT page_url, screenshot FROM visits WHERE template_id = $1 AND status = 'ok'
-                                    AND screenshot IS NOT NULL ORDER BY id DESC LIMIT 3""", f["template_id"])
-    events = await pool.fetch("""SELECT e.kind, e.detail, e.created_at, m.name AS actor FROM fix_events e
-        LEFT JOIN members m ON m.id = e.actor_id WHERE e.fix_id = $1 ORDER BY e.id DESC LIMIT 50""", fix_id)
+        shots = await repo.list_visits_for_get_fix(pool, f["template_id"])
+    events = await repo.list_fix_events_for_get_fix(pool, fix_id)
     return {"fix": fix_out(f), "pages": [r["page_url"] for r in pages],
             "page_history": {r["page_url"]: history.remark(hist.get((fix_id, r["page_url"]))) for r in pages},
             "examples": [dict(r) for r in shots if r["screenshot"]], "events": [dict(e) for e in events]}
@@ -644,8 +609,7 @@ class FixPatch(BaseModel):
 async def patch_fix(fix_id: int, body: FixPatch, me=Depends(current_member)):
     can_edit(me)
     pool = await get_pool()
-    ok = await pool.fetchval("SELECT 1 FROM fixes f JOIN sites s ON s.id = f.site_id WHERE f.id = $1 AND s.workspace_id = $2",
-                             fix_id, me["workspace_id"])
+    ok = await repo.value_fixes_for_patch_fix(pool, fix_id, me["workspace_id"])
     if not ok:
         raise problem(404, "Fix not found")
     if body.ticket_url and not re.match(r"^https://", body.ticket_url):
@@ -663,33 +627,30 @@ async def create_ticket(fix_id: int, request: Request, me=Depends(current_member
     'fixed — waiting for check' (see /ticket/sync); only the next check can verify it."""
     can_edit(me)
     pool = await get_pool()
-    f = await pool.fetchrow("SELECT f.* FROM fixes f JOIN sites s ON s.id = f.site_id WHERE f.id = $1 AND s.workspace_id = $2",
-                            fix_id, me["workspace_id"])
+    f = await repo.get_fixes_for_create_ticket(pool, fix_id, me["workspace_id"])
     if f is None:
         raise problem(404, "Fix not found")
     if f["ticket_url"]:
         raise problem(409, "This fix already has a ticket", f["ticket_url"])
     # claim the fix first (one atomic UPDATE): a double click or two people at once can't create two tickets
-    claimed = await pool.fetchval("UPDATE fixes SET ticket_key = 'creating' WHERE id = $1 AND ticket_key IS NULL "
-                                  "AND ticket_url IS NULL RETURNING id", fix_id)
+    claimed = await repo.update_fixes_for_create_ticket(pool, fix_id)
     if not claimed:
         raise problem(409, "A ticket for this fix is already being created", "Refresh in a moment to see it.")
-    s = dict(await pool.fetchrow("SELECT * FROM sites WHERE id = $1", f["site_id"]))
-    pages = [r["page_url"] for r in await pool.fetch("SELECT DISTINCT page_url FROM findings WHERE fix_id = $1 AND run_id = $2 LIMIT 10",
-                                                     fix_id, f["last_seen_run"])]
+    s = dict(await repo.get_sites_for_create_ticket(pool, f["site_id"]))
+    pages = [r["page_url"] for r in await repo.list_findings_for_create_ticket(pool, fix_id, f["last_seen_run"])]
     from qc6 import tickets
     link = str(request.base_url).rstrip("/") + f"/#/fixes?fix={fix_id}"
     try:
         t = await tickets.create((s["settings"] or {}).get("tickets") or {}, dict(f), s, pages, link)
     except (ValueError, httpx.HTTPError) as e:
-        await pool.execute("UPDATE fixes SET ticket_key = NULL WHERE id = $1 AND ticket_key = 'creating'", fix_id)
+        await repo.clear_pending_ticket_key(pool, fix_id)
         if isinstance(e, ValueError):
             raise problem(400, "The ticket wasn't created", str(e))
         raise problem(502, "The ticket service didn't answer", type(e).__name__)
     except BaseException:
-        await pool.execute("UPDATE fixes SET ticket_key = NULL WHERE id = $1 AND ticket_key = 'creating'", fix_id)
+        await repo.clear_pending_ticket_key(pool, fix_id)
         raise
-    await pool.execute("UPDATE fixes SET ticket_key = $2 WHERE id = $1", fix_id, t["key"])
+    await repo.set_ticket_key(pool, fix_id, t["key"])
     await services.update_fix(pool, fix_id, me["id"], ticket_url=t["url"])
     return t
 
@@ -709,7 +670,7 @@ async def _issue_ticket(site_id: int, tid: int, me, request: Request):
     from qc6 import internal_tickets as it
     s = await site_for(site_id, me)
     pool = await get_pool()
-    key = await pool.fetchval("SELECT group_key FROM issue_tickets WHERE id = $1 AND site_id = $2", tid, site_id)
+    key = await repo.value_issue_tickets_for_issue_ticket(pool, tid, site_id)
     if key is None:
         raise problem(404, "Ticket not found")
     data = await it.list_for_site(pool, s, "all", "", str(request.base_url).rstrip("/") + "/")
@@ -768,8 +729,7 @@ async def put_ticket_template(site_id: int, body: TicketTemplateIn, me=Depends(c
     except ValueError as e:
         raise problem(400, "Check the template", str(e))
     pool = await get_pool()
-    await pool.execute("UPDATE sites SET settings = settings || jsonb_build_object('ticket_template', $2::jsonb) WHERE id = $1",
-                       site_id, {"title": body.title.strip(), "body": body.body.strip()})
+    await repo.update_sites_for_put_ticket_template(pool, site_id, {"title": body.title.strip(), "body": body.body.strip()})
     await services.log(pool, me["workspace_id"], me["id"], "ticket_template.save", f"site:{site_id}", {"default": not (body.title or body.body)})
     return it.template_of({"ticket_template": {"title": body.title, "body": body.body}})
 
@@ -784,8 +744,7 @@ async def put_ticket_grouping(site_id: int, body: GroupingIn, me=Depends(current
     can_edit(me)
     await site_for(site_id, me)
     pool = await get_pool()
-    await pool.execute("UPDATE sites SET settings = settings || jsonb_build_object('ticket_grouping', $2::text) WHERE id = $1",
-                       site_id, body.mode)
+    await repo.update_sites_for_put_ticket_grouping(pool, site_id, body.mode)
     await services.log(pool, me["workspace_id"], me["id"], "ticket_grouping.save", f"site:{site_id}", {"mode": body.mode})
     return {"mode": body.mode}
 
@@ -801,9 +760,7 @@ async def mark_raised(site_id: int, tid: int, body: RaisedIn, me=Depends(current
     await site_for(site_id, me)
     pool = await get_pool()
     ref = body.ref.strip() or None
-    done = await pool.execute("UPDATE issue_tickets SET raised_ref = $3, raised_at = CASE WHEN $3::text IS NULL THEN NULL ELSE now() END, "
-                              "raised_by = CASE WHEN $3::text IS NULL THEN NULL ELSE $4::bigint END WHERE id = $1 AND site_id = $2",
-                              tid, site_id, ref, me["id"])
+    done = await repo.update_issue_tickets_for_mark_raised(pool, tid, site_id, ref, me["id"])
     if done == "UPDATE 0":
         raise problem(404, "Ticket not found")
     await services.log(pool, me["workspace_id"], me["id"], "ticket.raised", f"issue_ticket:{tid}", {"raised_as": ref})
@@ -817,8 +774,7 @@ async def sync_tickets(site_id: int, me=Depends(current_member)):
     s = await site_for(site_id, me)
     pool = await get_pool()
     from qc6 import tickets
-    rows = await pool.fetch("SELECT id, status, ticket_key FROM fixes WHERE site_id = $1 AND ticket_key IS NOT NULL "
-                            "AND ticket_key <> 'creating' AND status IN ('open','in_progress')", site_id)
+    rows = await repo.list_fixes_for_sync_tickets(pool, site_id)
     st = await tickets.states((s["settings"] or {}).get("tickets") or {}, [f["ticket_key"] for f in rows])
     moved = 0
     for f in rows:
@@ -900,8 +856,7 @@ async def send_run_summary(run_id: int, me=Depends(current_member)):
     """Send (again) the summary e-mail of one check to the saved recipients."""
     can_edit(me)
     pool = await get_pool()
-    row = await pool.fetchrow("SELECT s.* FROM runs r JOIN sites s ON s.id = r.site_id WHERE r.id = $1 AND s.workspace_id = $2",
-                              run_id, me["workspace_id"])
+    row = await repo.get_runs_for_send_run_summary(pool, run_id, me["workspace_id"])
     if row is None:
         raise problem(404, "Check not found")
     from qc6 import mailer
@@ -936,10 +891,7 @@ async def list_schedules(me=Depends(current_member)):
     from qc6.presets import PRESETS
     pool = await get_pool()
     cfg = await mailer.load(pool, me["workspace_id"]) or {}
-    lists = await pool.fetch("""SELECT DISTINCT ON (l.label) l.id, l.source, l.label, l.url_count, s.primary_host
-                                FROM url_lists l JOIN sites s ON s.id = l.site_id
-                                WHERE l.workspace_id = $1 AND l.status = 'ready' AND l.url_count > 0 AND NOT (l.note ? 'schedule_id')
-                                ORDER BY l.label, l.id DESC""", me["workspace_id"])
+    lists = await repo.list_url_lists_for_list_schedules(pool, me["workspace_id"])
     return {"schedules": await schedules.listing(pool, me["workspace_id"]),
             "mail": {"ready": bool(cfg.get("host") and cfg.get("sender")), "recipients": len(cfg.get("recipients") or [])},
             "lists": sorted([dict(r) for r in lists], key=lambda r: -r["id"])[:30],
@@ -1103,21 +1055,18 @@ async def check_upload(site_id: int, request: Request, me=Depends(current_member
 async def runs(site_id: int, me=Depends(current_member)):
     await site_for(site_id, me)
     pool = await get_pool()
-    rows = await pool.fetch("SELECT id, kind, status, progress, summary, error, created_at, started_at, finished_at, "
-                            "options->'spot' AS spot FROM runs WHERE site_id = $1 ORDER BY id DESC LIMIT 50", site_id)
+    rows = await repo.list_runs_for_runs(pool, site_id)
     return {"runs": [dict(r) for r in rows]}
 
 
 @app.get("/api/v2/runs/{run_id}")
 async def run(run_id: int, me=Depends(current_member)):
     pool = await get_pool()
-    r = await pool.fetchrow("SELECT r.* FROM runs r JOIN sites s ON s.id = r.site_id WHERE r.id = $1 AND s.workspace_id = $2",
-                            run_id, me["workspace_id"])
+    r = await repo.get_runs_for_run(pool, run_id, me["workspace_id"])
     if r is None:
         raise problem(404, "Run not found")
-    visits = await pool.fetch("SELECT page_url, device, status, timeline, started_at FROM visits WHERE run_id = $1 ORDER BY id DESC LIMIT 20", run_id)
-    found = await pool.fetch("""SELECT f.id, f.title, f.severity, COUNT(DISTINCT fd.page_url) AS pages FROM findings fd
-        JOIN fixes f ON f.id = fd.fix_id WHERE fd.run_id = $1 GROUP BY f.id ORDER BY MAX(fd.id) DESC LIMIT 12""", run_id)
+    visits = await repo.list_visits_for_run(pool, run_id)
+    found = await repo.list_findings_for_run(pool, run_id)
     return {"run": dict(r), "recent_visits": [dict(v) for v in visits], "found": [dict(x) for x in found]}
 
 
@@ -1126,12 +1075,9 @@ async def _run_transition(run_id: int, me, src: tuple, dst: str, title: str, det
     pool = await get_pool()
     from qc6.workers.runner import recover_stale
     await recover_stale(pool)                 # a check left 'pausing' by a closed worker becomes 'paused' first
-    row = await pool.fetchrow("UPDATE runs r SET status = $3, finished_at = CASE WHEN $3 = 'cancelled' THEN now() ELSE r.finished_at END "
-                              "FROM sites s WHERE r.id = $1 AND s.id = r.site_id AND s.workspace_id = $2 AND r.status = ANY($4::text[]) "
-                              "RETURNING r.id, r.site_id", run_id, me["workspace_id"], dst, list(src))
+    row = await repo.update_runs_for_run_transition(pool, run_id, me["workspace_id"], dst, list(src))
     if row is None:
-        cur = await pool.fetchval("SELECT r.status FROM runs r JOIN sites s ON s.id = r.site_id WHERE r.id = $1 AND s.workspace_id = $2",
-                                  run_id, me["workspace_id"])
+        cur = await repo.value_runs_for_run_transition(pool, run_id, me["workspace_id"])
         if cur is None:
             raise problem(404, "Check not found")
         raise problem(409, title, detail or f"It is {cur} now.")
@@ -1178,17 +1124,14 @@ async def retry_run(run_id: int, me=Depends(current_member)):
     pages already checked aren't fetched again."""
     can_edit(me)
     pool = await get_pool()
-    site_id = await pool.fetchval("SELECT r.site_id FROM runs r JOIN sites s ON s.id = r.site_id WHERE r.id = $1 AND s.workspace_id = $2",
-                                  run_id, me["workspace_id"])
+    site_id = await repo.value_runs_for_retry_run(pool, run_id, me["workspace_id"])
     if site_id is None:
         raise problem(404, "Check not found")
-    busy = await pool.fetchrow("SELECT id, status FROM runs WHERE site_id = $1 AND id <> $2 AND status IN "
-                               "('queued','running','pausing','paused','cancelling')", site_id, run_id)
+    busy = await repo.get_runs_for_retry_run(pool, site_id, run_id)
     if busy:
         raise _start_problem(services.Busy(f"Check {busy['id']} of this site isn't finished. Let it finish, or cancel it first.",
                                            busy["id"], busy["status"]))
-    row = await pool.fetchrow("UPDATE runs SET status = 'queued', attempts = 0, error = NULL, finished_at = NULL, worker_id = NULL "
-                              "WHERE id = $1 AND status = 'failed' RETURNING id", run_id)
+    row = await repo.update_runs_for_retry_run(pool, run_id)
     if row is None:
         raise problem(409, "Only a check that stopped with an error can be retried")
     await services.log(pool, me["workspace_id"], me["id"], "run.retry", f"run:{run_id}", {})
@@ -1201,13 +1144,11 @@ async def retry_run(run_id: int, me=Depends(current_member)):
 async def run_timeline(run_id: int, me=Depends(current_member)):
     """What happened to a check (events) and how fast it went (pages, errors and response time per minute)."""
     pool = await get_pool()
-    ok = await pool.fetchval("SELECT 1 FROM runs r JOIN sites s ON s.id = r.site_id WHERE r.id = $1 AND s.workspace_id = $2",
-                             run_id, me["workspace_id"])
+    ok = await repo.value_runs_for_run_timeline(pool, run_id, me["workspace_id"])
     if not ok:
         raise problem(404, "Check not found")
-    ev = await pool.fetch("SELECT kind, message, data, created_at FROM run_events WHERE run_id = $1 ORDER BY id DESC LIMIT 200", run_id)
-    mins = await pool.fetch("SELECT minute, pages, errors, CASE WHEN pages > 0 THEN round((latency_ms_sum / pages)::numeric, 0) END AS avg_ms "
-                            "FROM run_minutes WHERE run_id = $1 ORDER BY minute DESC LIMIT 240", run_id)
+    ev = await repo.list_run_events_for_run_timeline(pool, run_id)
+    mins = await repo.list_run_minutes_for_run_timeline(pool, run_id)
     return {"events": [dict(e) for e in ev], "minutes": [dict(m) for m in reversed(mins)]}
 
 
@@ -1365,9 +1306,9 @@ async def add_upload_to_list(lid: int, request: Request, me=Depends(current_memb
 async def list_rejects(lid: int, me=Depends(current_member)):
     """Rows that couldn't be used, with the reason (not an address, another site, outside the scope, repeats aren't here)."""
     pool = await get_pool()
-    if not await pool.fetchval("SELECT 1 FROM url_lists WHERE id = $1 AND workspace_id = $2", lid, me["workspace_id"]):
+    if not await repo.value_url_lists_for_list_rejects(pool, lid, me["workspace_id"]):
         raise problem(404, "URL list not found")
-    rows = await pool.fetch("SELECT source, ref, value, reason FROM list_rejects WHERE list_id = $1", lid)
+    rows = await repo.list_list_rejects_for_list_rejects(pool, lid)
 
     def gen():
         import csv as _csv
@@ -1475,8 +1416,7 @@ async def worker_status(me=Depends(current_member)):
     pool = await get_pool()
     await recover_stale(pool)
     return {"alive": await worker_alive(pool),
-            "waiting": await pool.fetchval("SELECT count(*) FROM runs r JOIN sites s ON s.id = r.site_id "
-                                           "WHERE s.workspace_id = $1 AND r.status = 'queued'", me["workspace_id"])}
+            "waiting": await repo.count_runs_for_worker_status(pool, me["workspace_id"])}
 
 
 # ------------------------------------------------------------------ built-in sign-in (QC6_AUTH=local)
@@ -1573,7 +1513,7 @@ async def auth_logout(request: Request):
 @app.get("/api/v2/auth/account")
 async def auth_account(me=Depends(current_member)):
     _local_only()
-    m = await (await get_pool()).fetchrow("SELECT totp_secret IS NOT NULL AS two_factor, recovery_codes FROM members WHERE id = $1", me["id"])
+    m = await repo.get_members_for_auth_account(await get_pool(), me["id"])
     return {"email": me["email"], "two_factor": m["two_factor"], "recovery_codes_left": len(m["recovery_codes"] or [])}
 
 
@@ -1582,7 +1522,7 @@ async def auth_password(body: PasswordIn, request: Request, me=Depends(current_m
     from qc6 import local_auth
     _local_only()
     pool = await get_pool()
-    stored = await pool.fetchval("SELECT password_hash FROM members WHERE id = $1", me["id"])
+    stored = await repo.value_members_for_auth_password(pool, me["id"])
     if not local_auth.check_password(body.current, stored):
         raise problem(400, "Your current password isn't right")
     try:
@@ -1688,7 +1628,7 @@ async def auth_2fa_disable(body: PasswordIn, me=Depends(current_member)):
     from qc6 import local_auth
     _local_only()
     pool = await get_pool()
-    if not local_auth.check_password(body.current, await pool.fetchval("SELECT password_hash FROM members WHERE id = $1", me["id"])):
+    if not local_auth.check_password(body.current, await repo.value_members_for_auth_password(pool, me["id"])):
         raise problem(400, "Your password isn't right")
     await local_auth.disable_two_factor(pool, me["id"])
     await services.log(pool, me["workspace_id"], me["id"], "auth.2fa_off", f"member:{me['id']}", {})
@@ -1707,9 +1647,7 @@ class AIDraftIn(BaseModel):
 
 
 async def _fix_row(pool, fix_id: int, me) -> Dict[str, Any]:
-    f = await pool.fetchrow("""SELECT f.*, t.name AS template_name, s.base_url, s.primary_host, s.access_token, s.settings AS site_settings,
-                                      s.id AS sid FROM fixes f JOIN sites s ON s.id = f.site_id LEFT JOIN templates t ON t.id = f.template_id
-                               WHERE f.id = $1 AND s.workspace_id = $2""", fix_id, me["workspace_id"])
+    f = await repo.get_fixes_for_fix_row(pool, fix_id, me["workspace_id"])
     if f is None:
         raise problem(404, "Fix not found")
     return dict(f)
@@ -1724,9 +1662,8 @@ async def ai_draft(fix_id: int, body: AIDraftIn, me=Depends(current_member)):
     can_edit(me)
     pool = await get_pool()
     f = await _fix_row(pool, fix_id, me)
-    url = body.page_url or await pool.fetchval("SELECT page_url FROM findings WHERE fix_id = $1 ORDER BY run_id DESC, page_url LIMIT 1", fix_id)
-    page = await pool.fetchrow("""SELECT p.* FROM pages p JOIN runs r ON r.id = p.run_id WHERE r.site_id = $1 AND p.url = $2
-                                  ORDER BY p.id DESC LIMIT 1""", f["sid"], url) if url else None
+    url = body.page_url or await repo.value_findings_for_ai_draft(pool, fix_id)
+    page = await repo.get_pages_for_ai_draft(pool, f["sid"], url) if url else None
     site = {"id": f["sid"], "base_url": f["base_url"], "primary_host": f["primary_host"], "access_token": f["access_token"],
             "settings": f["site_settings"]}
     text = ""
@@ -1742,9 +1679,7 @@ async def ai_draft(fix_id: int, body: AIDraftIn, me=Depends(current_member)):
         out = await ai.generate(kind, ev)
     except ai.AIUnavailable as e:
         raise problem(503, "The local AI isn't available", str(e))
-    row = await pool.fetchrow("""INSERT INTO ai_suggestions (site_id, fix_id, page_url, kind, model, evidence, draft, created_by)
-                                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *""",
-                              f["sid"], fix_id, url, kind, out.pop("model"), ev, out, me["id"])
+    row = await repo.insert_ai_suggestions_for_ai_draft(pool, f["sid"], fix_id, url, kind, out.pop("model"), ev, out, me["id"])
     await services.log(pool, me["workspace_id"], me["id"], "ai.draft", f"fix:{fix_id}", {"kind": kind, "suggestion": row["id"]})
     return dict(row)
 
@@ -1759,8 +1694,7 @@ class SectionIn(BaseModel):
 
 
 async def _brief_row(pool, brief_id: int, me) -> Dict[str, Any]:
-    b = await pool.fetchrow("""SELECT b.*, s.base_url, s.primary_host, s.access_token, s.settings AS site_settings FROM content_briefs b
-                               JOIN sites s ON s.id = b.site_id WHERE b.id = $1 AND s.workspace_id = $2""", brief_id, me["workspace_id"])
+    b = await repo.get_content_briefs_for_brief_row(pool, brief_id, me["workspace_id"])
     if b is None:
         raise problem(404, "Brief not found")
     return dict(b)
@@ -1797,8 +1731,7 @@ async def make_brief(site_id: int, body: BriefIn, me=Depends(current_member)):
     except ai.AIUnavailable as e:
         raise problem(503, "The local AI isn't available", str(e))
     secs = {k: {"text": v, "edited": False, "written_at": briefs.now()} for k, v in written.items()}
-    row = await pool.fetchrow("""INSERT INTO content_briefs (site_id, url, model, sections, evidence, created_by)
-                                 VALUES ($1,$2,$3,$4,$5,$6) RETURNING *""", site_id, body.url, ai.config()["model"], secs, ev, me["id"])
+    row = await repo.insert_content_briefs_for_make_brief(pool, site_id, body.url, ai.config()["model"], secs, ev, me["id"])
     await services.log(pool, me["workspace_id"], me["id"], "brief.create", f"brief:{row['id']}", {"url": body.url})
     return _brief_out(dict(row))
 
@@ -1806,8 +1739,7 @@ async def make_brief(site_id: int, body: BriefIn, me=Depends(current_member)):
 @app.get("/api/v2/sites/{site_id}/briefs")
 async def list_briefs(site_id: int, url: str = "", me=Depends(current_member)):
     await site_for(site_id, me)
-    rows = await (await get_pool()).fetch(
-        "SELECT * FROM content_briefs WHERE site_id = $1 AND ($2 = '' OR url = $2) ORDER BY id DESC LIMIT 100", site_id, url)
+    rows = await repo.list_content_briefs_for_list_briefs(await get_pool(), site_id, url)
     return {"briefs": [_brief_out(dict(r)) for r in rows]}
 
 
@@ -1834,9 +1766,7 @@ async def edit_brief_section(brief_id: int, name: str, body: SectionIn, me=Depen
         raise problem(404, "No such section")
     pool = await get_pool()
     await _brief_row(pool, brief_id, me)
-    row = await pool.fetchrow("UPDATE content_briefs SET sections = jsonb_set(sections, ARRAY[$2], $3::jsonb), updated_at = now() "
-                              "WHERE id = $1 RETURNING *", brief_id, name,
-                              {"text": body.text.strip(), "edited": True, "written_at": briefs.now(), "edited_by": me.get("name") or me["email"]})
+    row = await repo.update_content_briefs_for_edit_brief_section(pool, brief_id, name, {"text": body.text.strip(), "edited": True, "written_at": briefs.now(), "edited_by": me.get("name") or me["email"]})
     return _brief_out(dict(row))
 
 
@@ -1854,9 +1784,7 @@ async def rewrite_brief_section(brief_id: int, name: str, me=Depends(current_mem
         out = await briefs.write(dict(b["evidence"] or {}), only=name, keep=keep)
     except ai.AIUnavailable as e:
         raise problem(503, "The local AI isn't available", str(e))
-    row = await pool.fetchrow("UPDATE content_briefs SET sections = jsonb_set(sections, ARRAY[$2], $3::jsonb), updated_at = now() "
-                              "WHERE id = $1 RETURNING *", brief_id, name,
-                              {"text": out.get(name, ""), "edited": False, "written_at": briefs.now()})
+    row = await repo.update_content_briefs_for_edit_brief_section(pool, brief_id, name, {"text": out.get(name, ""), "edited": False, "written_at": briefs.now()})
     return _brief_out(dict(row))
 
 
@@ -1865,7 +1793,7 @@ async def delete_brief(brief_id: int, me=Depends(current_member)):
     can_edit(me)
     pool = await get_pool()
     await _brief_row(pool, brief_id, me)
-    await pool.execute("DELETE FROM content_briefs WHERE id = $1", brief_id)
+    await repo.delete_content_briefs_for_delete_brief(pool, brief_id)
     return {"ok": True}
 
 
@@ -1873,8 +1801,7 @@ async def delete_brief(brief_id: int, me=Depends(current_member)):
 async def ai_list(fix_id: int, me=Depends(current_member)):
     pool = await get_pool()
     await _fix_row(pool, fix_id, me)
-    rows = await pool.fetch("""SELECT a.*, m.name AS decided_by_name FROM ai_suggestions a LEFT JOIN members m ON m.id = a.decided_by
-                               WHERE a.fix_id = $1 ORDER BY a.id DESC LIMIT 20""", fix_id)
+    rows = await repo.list_ai_suggestions_for_ai_list(pool, fix_id)
     return {"suggestions": [dict(r) for r in rows]}
 
 
@@ -1891,16 +1818,14 @@ async def ai_decide(sid: int, body: AIDecision, me=Depends(current_member)):
     if body.status not in ("approved", "rejected"):
         raise problem(400, "Approve or reject the draft")
     pool = await get_pool()
-    a = await pool.fetchrow("""SELECT a.* FROM ai_suggestions a JOIN sites s ON s.id = a.site_id WHERE a.id = $1 AND s.workspace_id = $2""",
-                            sid, me["workspace_id"])
+    a = await repo.get_ai_suggestions_for_ai_decide(pool, sid, me["workspace_id"])
     if a is None:
         raise problem(404, "Draft not found")
     final = None
     if body.status == "approved":
         merged = {**(a["draft"] or {}), **(body.final or {})}
         final = ai.clean(a["kind"], merged)                     # edited text is plain text too, with the same length checks
-    row = await pool.fetchrow("""UPDATE ai_suggestions SET status = $2, final = $3, decided_by = $4, decided_at = now()
-                                 WHERE id = $1 RETURNING *""", sid, body.status, final, me["id"])
+    row = await repo.update_ai_suggestions_for_ai_decide(pool, sid, body.status, final, me["id"])
     if body.status == "approved" and a["fix_id"]:
         await services.update_fix(pool, a["fix_id"], me["id"], comment="Approved an AI draft: " +
                                   (f"title \"{final.get('title')}\"" if final.get("title") else "; ".join(final.get("steps", [])[:2]))[:500])
@@ -1915,8 +1840,7 @@ async def delete_run(run_id: int, me=Depends(current_member)):
     from qc6 import deletion
     can_edit(me)
     pool = await get_pool()
-    if not await pool.fetchval("SELECT EXISTS (SELECT 1 FROM runs r JOIN sites s ON s.id = r.site_id WHERE r.id = $1 AND s.workspace_id = $2)",
-                               run_id, me["workspace_id"]):
+    if not await repo.value_runs_for_delete_run(pool, run_id, me["workspace_id"]):
         raise problem(404, "Check not found")
     try:
         out = await deletion.delete_check(pool, run_id)
@@ -1931,8 +1855,7 @@ async def delete_journey(journey_id: int, me=Depends(current_member)):
     from qc6 import deletion
     can_edit(me)
     pool = await get_pool()
-    if not await pool.fetchval("SELECT EXISTS (SELECT 1 FROM journeys j JOIN sites s ON s.id = j.site_id WHERE j.id = $1 AND s.workspace_id = $2)",
-                               journey_id, me["workspace_id"]):
+    if not await repo.value_journeys_for_delete_journey(pool, journey_id, me["workspace_id"]):
         raise problem(404, "Journey not found")
     out = await deletion.delete_journey(pool, journey_id)
     await services.log(pool, me["workspace_id"], me["id"], "journey.delete", f"journey:{journey_id}", out)
@@ -1987,8 +1910,7 @@ async def clear_data(body: ClearIn, me=Depends(current_member)):
 async def stream(run: int, request: Request, me=Depends(current_member)):
     """Server-Sent Events for one run: progress, visitor steps, journeys, completion."""
     pool = await get_pool()
-    ok = await pool.fetchval("SELECT 1 FROM runs r JOIN sites s ON s.id = r.site_id WHERE r.id = $1 AND s.workspace_id = $2",
-                             run, me["workspace_id"])
+    ok = await repo.value_runs_for_stream(pool, run, me["workspace_id"])
     if not ok:
         raise problem(404, "Run not found")
     queue: asyncio.Queue = asyncio.Queue(maxsize=1000)
@@ -2031,12 +1953,7 @@ async def stream(run: int, request: Request, me=Depends(current_member)):
 async def templates_(site_id: int, me=Depends(current_member)):
     await site_for(site_id, me)
     pool = await get_pool()
-    rows = await pool.fetch("""SELECT t.id, t.name, t.path_pattern, t.page_count,
-        (SELECT COUNT(*) FROM visits v WHERE v.template_id = t.id) AS visits,
-        (SELECT COUNT(*) FROM fixes f WHERE f.template_id = t.id AND f.status IN ('open','in_progress')) AS open_fixes
-        FROM templates t WHERE t.site_id = $1 AND t.id IN (SELECT DISTINCT template_id FROM pages p JOIN runs r ON r.id = p.run_id
-        WHERE r.site_id = $1 AND r.id = (SELECT MAX(id) FROM runs WHERE site_id = $1 AND status = 'completed' AND kind IN ('coverage','full') AND NOT (options ? 'spot')))
-        ORDER BY t.page_count DESC""", site_id)
+    rows = await repo.list_templates_for_templates_(pool, site_id)
     return {"templates": [dict(r) for r in rows]}
 
 
@@ -2044,17 +1961,11 @@ async def templates_(site_id: int, me=Depends(current_member)):
 async def page(site_id: int, url: str, me=Depends(current_member)):
     await site_for(site_id, me)
     pool = await get_pool()
-    p = await pool.fetchrow("""SELECT p.*, t.name AS template_name FROM pages p JOIN runs r ON r.id = p.run_id
-        LEFT JOIN templates t ON t.id = p.template_id WHERE r.site_id = $1 AND p.url = $2 ORDER BY p.id DESC LIMIT 1""", site_id, url)
+    p = await repo.get_pages_for_page(pool, site_id, url)
     if p is None:
         raise problem(404, "We haven't checked this page yet")
-    v = await pool.fetchrow("""SELECT v.* FROM visits v JOIN runs r ON r.id = v.run_id WHERE r.site_id = $1 AND v.page_url = $2
-        ORDER BY v.id DESC LIMIT 1""", site_id, url)
-    fixes = await pool.fetch("""SELECT f.id, f.title, f.severity, f.status, count(DISTINCT fd.run_id) AS checks,
-                                       min(coalesce(r.finished_at, r.started_at)) AS first_seen, max(coalesce(r.finished_at, r.started_at)) AS last_seen
-        FROM findings fd JOIN fixes f ON f.id = fd.fix_id JOIN runs r ON r.id = fd.run_id AND r.status = 'completed'
-        WHERE f.site_id = $1 AND fd.page_url = $2 AND f.status != 'verified'
-        GROUP BY f.id ORDER BY CASE f.severity WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 ELSE 3 END""", site_id, url)
+    v = await repo.get_visits_for_page(pool, site_id, url)
+    fixes = await repo.list_findings_for_page(pool, site_id, url)
     return {"page": dict(p), "visit": dict(v) if v else None, "fixes": [dict(f) for f in fixes]}
 
 
@@ -2062,11 +1973,8 @@ async def page(site_id: int, url: str, me=Depends(current_member)):
 async def pages(site_id: int, q: str = "", limit: int = Query(50, le=500), me=Depends(current_member)):
     await site_for(site_id, me)
     pool = await get_pool()
-    rid = await pool.fetchval("SELECT MAX(id) FROM runs WHERE site_id = $1 AND status = 'completed' AND kind IN ('coverage','full') AND NOT (options ? 'spot')", site_id)
-    rows = await pool.fetch("""SELECT p.url, p.http_status, p.title, t.name AS template_name FROM pages p LEFT JOIN templates t
-        ON t.id = p.template_id WHERE p.run_id = $1 AND ($2 = '' OR p.url ILIKE '%' || $2 || '%' OR p.title ILIKE '%' || $2 || '%')
-        ORDER BY p.url LIMIT $3""",
-                            rid, q, limit)
+    rid = await repo.value_runs_for_pages(pool, site_id)
+    rows = await repo.list_pages_for_pages(pool, rid, q, limit)
     return {"pages": [dict(r) for r in rows]}
 
 
@@ -2120,12 +2028,11 @@ async def run_ops_ticket(run_id: int, me=Depends(current_member)):
     on) and a ready-to-paste ticket for the Ops team."""
     from qc6 import ops_ticket
     pool = await get_pool()
-    run = await pool.fetchrow("SELECT r.id, r.status, r.started_at, r.finished_at, r.site_id FROM runs r JOIN sites s ON s.id = r.site_id "
-                              "WHERE r.id = $1 AND s.workspace_id = $2", run_id, me["workspace_id"])
+    run = await repo.get_runs_for_run_ops_ticket(pool, run_id, me["workspace_id"])
     if run is None:
         raise problem(404, "Check not found")
-    site = dict(await pool.fetchrow("SELECT primary_host, settings FROM sites WHERE id = $1", run["site_id"]))
-    source = await pool.fetchval("SELECT label FROM url_lists WHERE run_id = $1 ORDER BY id DESC LIMIT 1", run_id) or ""
+    site = dict(await repo.get_sites_for_run_ops_ticket(pool, run["site_id"]))
+    source = await repo.value_url_lists_for_run_ops_ticket(pool, run_id) or ""
     q = await asyncio.to_thread(ops_ticket.collect, run_id, ops_ticket.LIST_TOP)
     if q is None:
         raise problem(404, "No URL data for this check", "It is made when a page check runs.")
@@ -2139,8 +2046,7 @@ async def run_anchors(run_id: int, me=Depends(current_member)):
     link names the same way (or never the same way twice)."""
     from qc6 import facts
     pool = await get_pool()
-    if not await pool.fetchval("SELECT 1 FROM runs r JOIN sites s ON s.id = r.site_id WHERE r.id = $1 AND s.workspace_id = $2",
-                               run_id, me["workspace_id"]):
+    if not await repo.value_runs_for_run_anchors(pool, run_id, me["workspace_id"]):
         raise problem(404, "Check not found")
     try:
         return await asyncio.to_thread(facts.anchors, run_id)
@@ -2185,7 +2091,7 @@ async def extract_results(site_id: int, run: Optional[int] = None, q: str = Quer
                           limit: int = Query(100, le=500), me=Depends(current_member)):
     await site_for(site_id, me)
     pool = await get_pool()
-    if run is not None and not await pool.fetchval("SELECT 1 FROM runs WHERE id = $1 AND site_id = $2", run, site_id):
+    if run is not None and not await repo.value_runs_for_extract_results(pool, run, site_id):
         raise problem(404, "Check not found")
     from qc6 import extraction
     return await extraction.results(pool, site_id, run, q.strip(), max(0, offset), limit)
@@ -2197,7 +2103,7 @@ async def extract_csv(site_id: int, run: Optional[int] = None, me=Depends(curren
     pool = await get_pool()
     from qc6 import extraction
     rid = run if run is not None else await extraction.latest_run(pool, site_id)
-    if rid is None or not await pool.fetchval("SELECT 1 FROM runs WHERE id = $1 AND site_id = $2", rid, site_id):
+    if rid is None or not await repo.value_runs_for_extract_results(pool, rid, site_id):
         raise problem(404, "No extracted data yet", "Add extraction rules, then run a check.")
     res = await extraction.results(pool, site_id, rid, limit=1)
     names = [r["name"] for r in (site["settings"] or {}).get("custom_extract") or []]
@@ -2213,20 +2119,10 @@ async def extract_csv(site_id: int, run: Optional[int] = None, me=Depends(curren
 
 async def _custom_js_rows(site: Dict[str, Any], run: Optional[int]):
     pool = await get_pool()
-    rid = run or await pool.fetchval("""SELECT max(x) FROM (
-                                          SELECT max(v.run_id) AS x FROM visits v JOIN runs r ON r.id = v.run_id
-                                          WHERE r.site_id = $1 AND v.render_diff ? 'custom_js'
-                                          UNION ALL
-                                          SELECT max(p.run_id) FROM pages p JOIN runs r ON r.id = p.run_id
-                                          WHERE r.site_id = $1 AND p.facts ? 'custom_js') t""", site["id"])
-    if run and not await pool.fetchval("SELECT 1 FROM runs WHERE id = $1 AND site_id = $2", run, site["id"]):
+    rid = run or await repo.value_visits_for_custom_js_rows(pool, site["id"])
+    if run and not await repo.value_runs_for_extract_results(pool, run, site["id"]):
         raise problem(404, "No such check for this site")
-    rows = [] if rid is None else await pool.fetch(
-        """SELECT page_url, device, render_diff->'custom_js' AS js FROM visits
-           WHERE run_id = $1 AND render_diff ? 'custom_js'
-           UNION ALL
-           SELECT url, 'every page', facts->'custom_js' FROM pages WHERE run_id = $1 AND facts ? 'custom_js'
-           ORDER BY 1, 2""", rid)
+    rows = [] if rid is None else await repo.list_visits_for_custom_js_rows(pool, rid)
     names = [r["name"] for r in (site["settings"] or {}).get("custom_js") or []]
     for r in rows:
         for n in r["js"] or {}:
@@ -2276,7 +2172,7 @@ async def save_crawl_file(site_id: int, run_id: int, me=Depends(current_member))
     from qc6 import crawl_file
     site = await site_for(site_id, me)
     pool = await get_pool()
-    st = await pool.fetchval("SELECT status FROM runs WHERE id = $1 AND site_id = $2", run_id, site_id)
+    st = await repo.value_runs_for_save_crawl_file(pool, run_id, site_id)
     if st is None:
         raise problem(404, "No such check for this site")
     if st not in ("completed", "cancelled", "paused"):
@@ -2313,7 +2209,7 @@ LOG_VIEWS = ("all", "not_in_check", "not_crawled", "errors", "redirects")
 
 
 async def _log_analysis(site_id: int, aid: int, pool) -> Dict[str, Any]:
-    row = await pool.fetchrow("SELECT * FROM log_analyses WHERE id = $1 AND site_id = $2", aid, site_id)
+    row = await repo.get_log_analyses_for_log_analysis(pool, aid, site_id)
     if row is None:
         raise problem(404, "No such log analysis")
     return dict(row)
@@ -2350,18 +2246,11 @@ async def upload_logs(site_id: int, request: Request, me=Depends(current_member)
         rid = None
     async with pool.acquire() as conn:
         async with conn.transaction():
-            aid = await conn.fetchval("""INSERT INTO log_analyses (site_id, run_id, file_names, summary, created_by)
-                                         VALUES ($1,$2,$3,$4,$5) RETURNING id""",
-                                      site_id, rid, [n for _, n in saved], got["summary"], me["id"])
+            aid = await repo.insert_log_analyses_for_upload_logs(conn, site_id, rid, [n for _, n in saved], got["summary"], me["id"])
             rows = got["rows"]
             for i in range(0, len(rows), 5000):
                 part = rows[i:i + 5000]
-                await conn.execute("""INSERT INTO log_urls (analysis_id, url, bot, hits, last_at, statuses, last_status)
-                                      SELECT $1, x.u, x.b, x.h, x.t, x.s::jsonb, x.l
-                                      FROM unnest($2::text[], $3::text[], $4::int[], $5::timestamptz[], $6::text[], $7::int[])
-                                           AS x(u, b, h, t, s, l)""",
-                                   aid, [r[0] for r in part], [r[1] for r in part], [r[2] for r in part], [r[3] for r in part],
-                                   [json.dumps(r[4]) for r in part], [r[5] for r in part])
+                await repo.insert_log_urls_for_upload_logs(conn, aid, [r[0] for r in part], [r[1] for r in part], [r[2] for r in part], [r[3] for r in part], [json.dumps(r[4]) for r in part], [r[5] for r in part])
     await services.log(pool, me["workspace_id"], me["id"], "logs.upload", f"site:{site_id}",
                        {"files": len(saved), "bot_requests": got["summary"]["bot_requests"]})
     return await log_summary(site_id, aid, me)
@@ -2371,16 +2260,8 @@ async def upload_logs(site_id: int, request: Request, me=Depends(current_member)
 async def list_logs(site_id: int, me=Depends(current_member)):
     await site_for(site_id, me)
     pool = await get_pool()
-    rows = await pool.fetch("""SELECT id, run_id, file_names, summary, created_at FROM log_analyses WHERE site_id = $1
-                               ORDER BY id DESC LIMIT 50""", site_id)
+    rows = await repo.list_log_analyses_for_list_logs(pool, site_id)
     return {"analyses": [dict(r) for r in rows]}
-
-
-def _log_where(view: str) -> str:
-    return {"all": "TRUE",
-            "not_in_check": "p.url IS NULL",
-            "errors": "l.last_status >= 400",
-            "redirects": "l.last_status BETWEEN 300 AND 399"}.get(view, "TRUE")
 
 
 @app.get("/api/v2/sites/{site_id}/logs/{aid}")
@@ -2394,17 +2275,9 @@ async def log_summary(site_id: int, aid: int, me=Depends(current_member)):
     if rid:
         from qc6.log_files import SEARCH_BOTS
         bots = list(SEARCH_BOTS)
-        cmp.update(dict(await pool.fetchrow("""
-            WITH lu AS (SELECT url, sum(hits) AS hits FROM log_urls WHERE analysis_id = $1 GROUP BY url),
-                 g AS (SELECT DISTINCT url FROM log_urls WHERE analysis_id = $1 AND bot = ANY($3::text[])),
-                 pg AS (SELECT url, coalesce(final_url, url) AS f FROM pages WHERE run_id = $2)
-            SELECT (SELECT count(*) FROM lu WHERE NOT EXISTS (SELECT 1 FROM pg WHERE pg.url = lu.url OR pg.f = lu.url)) AS not_in_check,
-                   (SELECT count(*) FROM pages p WHERE p.run_id = $2 AND p.http_status BETWEEN 200 AND 299
-                      AND NOT EXISTS (SELECT 1 FROM g WHERE g.url = p.url OR g.url = p.final_url)) AS not_crawled,
-                   (SELECT count(*) FROM pages p WHERE p.run_id = $2 AND p.http_status BETWEEN 200 AND 299) AS check_pages""",
-            aid, rid, bots)))
-    cmp["errors"] = await pool.fetchval("SELECT count(DISTINCT url) FROM log_urls WHERE analysis_id = $1 AND last_status >= 400", aid)
-    cmp["redirects"] = await pool.fetchval("SELECT count(DISTINCT url) FROM log_urls WHERE analysis_id = $1 AND last_status BETWEEN 300 AND 399", aid)
+        cmp.update(dict(await repo.get_log_urls_for_log_summary(pool, aid, rid, bots)))
+    cmp["errors"] = await repo.count_log_urls_for_log_summary(pool, aid)
+    cmp["redirects"] = await repo.count_redirected_log_urls(pool, aid)
     return {**{k: a[k] for k in ("id", "run_id", "file_names", "summary", "created_at")}, "compare": cmp}
 
 
@@ -2413,23 +2286,11 @@ async def _log_rows(site_id: int, aid: int, view: str, bot: Optional[str], limit
     rid = a["run_id"] or 0
     if view == "not_crawled":
         from qc6.log_files import SEARCH_BOTS
-        rows = await pool.fetch("""SELECT p.url, p.http_status AS check_status, NULL::text AS bot, 0 AS hits, NULL::timestamptz AS last_at,
-                                          NULL::int AS last_status
-                                   FROM pages p WHERE p.run_id = $1 AND p.http_status BETWEEN 200 AND 299
-                                     AND NOT EXISTS (SELECT 1 FROM log_urls l WHERE l.analysis_id = $2 AND l.bot = ANY($3::text[])
-                                                     AND (l.url = p.url OR l.url = p.final_url))
-                                   ORDER BY p.url LIMIT $4 OFFSET $5""", rid, aid, list(SEARCH_BOTS), limit, offset)
-        total = await pool.fetchval("""SELECT count(*) FROM pages p WHERE p.run_id = $1 AND p.http_status BETWEEN 200 AND 299
-                                         AND NOT EXISTS (SELECT 1 FROM log_urls l WHERE l.analysis_id = $2 AND l.bot = ANY($3::text[])
-                                                         AND (l.url = p.url OR l.url = p.final_url))""", rid, aid, list(SEARCH_BOTS))
+        rows = await repo.list_pages_for_log_rows(pool, rid, aid, list(SEARCH_BOTS), limit, offset)
+        total = await repo.count_pages_for_log_rows(pool, rid, aid, list(SEARCH_BOTS))
         return total, [dict(r) for r in rows]
-    where = _log_where(view)
-    q = f"""FROM log_urls l LEFT JOIN LATERAL (SELECT url, http_status FROM pages WHERE run_id = $2 AND (url = l.url OR final_url = l.url)
-                                              LIMIT 1) p ON TRUE
-            WHERE l.analysis_id = $1 AND ($3::text IS NULL OR l.bot = $3) AND {where}"""
-    rows = await pool.fetch(f"""SELECT l.url, l.bot, l.hits, l.last_at, l.last_status, l.statuses, p.http_status AS check_status {q}
-                                ORDER BY l.hits DESC, l.url LIMIT $4 OFFSET $5""", aid, rid, bot, limit, offset)
-    total = await pool.fetchval(f"SELECT count(*) {q}", aid, rid, bot)
+    rows = await repo.list_log_urls(pool, aid, rid, bot, view, limit, offset)
+    total = await repo.count_log_urls(pool, aid, rid, bot, view)
     return total, [dict(r) for r in rows]
 
 
@@ -2469,7 +2330,7 @@ async def delete_log(site_id: int, aid: int, me=Depends(current_member)):
     await site_for(site_id, me)
     pool = await get_pool()
     await _log_analysis(site_id, aid, pool)
-    await pool.execute("DELETE FROM log_analyses WHERE id = $1", aid)
+    await repo.delete_log_analyses_for_delete_log(pool, aid)
     await services.log(pool, me["workspace_id"], me["id"], "logs.delete", f"log:{aid}", {})
     return {"deleted": aid}
 
@@ -2495,10 +2356,7 @@ async def get_backlinks(site_id: int, body: BacklinksIn, me=Depends(current_memb
     await site_for(site_id, me)
     pool = await get_pool()
     rid = await _inventory_run(site_id, None, pool)
-    urls = [r["url"] for r in await pool.fetch("""SELECT url FROM pages WHERE run_id = $1 AND http_status BETWEEN 200 AND 299
-                                                   ORDER BY (facts->>'depth')::int = 0 DESC NULLS LAST,
-                                                            (facts->>'authority')::float DESC NULLS LAST, url LIMIT $2""",
-                                               rid, body.pages)]
+    urls = [r["url"] for r in await repo.list_pages_for_get_backlinks(pool, rid, body.pages)]
     if not urls:
         raise problem(404, "No pages to ask about", "The latest check has no page that answered 200.")
     try:
@@ -2507,9 +2365,7 @@ async def get_backlinks(site_id: int, body: BacklinksIn, me=Depends(current_memb
         raise problem(400, "The backlink service didn't answer", str(e))
     except httpx.HTTPError as e:
         raise problem(502, "The backlink service can't be reached", type(e).__name__)
-    await pool.execute("""UPDATE pages p SET facts = p.facts || jsonb_build_object('backlinks', x.v::jsonb)
-                          FROM unnest($2::text[], $3::text[]) AS x(url, v) WHERE p.run_id = $1 AND p.url = x.url""",
-                       rid, list(got), [json.dumps(v) for v in got.values()])
+    await repo.update_pages_for_get_backlinks(pool, rid, list(got), [json.dumps(v) for v in got.values()])
     await services.log(pool, me["workspace_id"], me["id"], "backlinks.fetch", f"site:{site_id}",
                        {"pages": len(got), "provider": backlinks.provider()})
     return {"run_id": rid, "pages": len(got), "provider": backlinks.provider()}
@@ -2576,17 +2432,7 @@ async def segments_summary(site_id: int, run: Optional[int] = None, me=Depends(c
         rid = await _inventory_run(site_id, run, pool)
     except HTTPException:
         return {"run_id": None, "segments": [], "rules": rules}
-    from qc6.inventory import OPEN
-    rows = await pool.fetch(f"""
-        WITH fc AS (SELECT fd.page_url, count(DISTINCT fd.fix_id) AS n FROM findings fd JOIN fixes x ON x.id = fd.fix_id
-                    WHERE fd.run_id = $1 AND x.site_id = $2 AND x.status IN {OPEN} GROUP BY fd.page_url)
-        SELECT coalesce(p.facts->>'segment', '') AS segment, count(*) AS pages,
-               count(*) FILTER (WHERE p.http_status BETWEEN 200 AND 299) AS ok,
-               count(*) FILTER (WHERE p.http_status BETWEEN 300 AND 399) AS redirects,
-               count(*) FILTER (WHERE p.http_status >= 400 OR p.http_status IS NULL) AS errors,
-               count(*) FILTER (WHERE (p.facts->>'noindex') IN ('1', 'true')) AS noindex,
-               count(*) FILTER (WHERE coalesce(fc.n, 0) > 0) AS pages_with_problems, coalesce(sum(fc.n), 0) AS problems
-        FROM pages p LEFT JOIN fc ON fc.page_url = p.url WHERE p.run_id = $1 GROUP BY 1""", rid, site_id)
+    rows = await repo.list_pages_for_segments_summary(pool, rid, site_id)
     by = {r["segment"]: dict(r) for r in rows}
     order = [r["name"] for r in rules] + sorted(k for k in by if k and k not in {r["name"] for r in rules}) + [""]
     out = [{**by[k], "segment": k or None} for k in order if k in by]
@@ -2603,19 +2449,7 @@ async def site_structure(site_id: int, run: Optional[int] = None, me=Depends(cur
         rid = await _inventory_run(site_id, run, pool)
     except HTTPException:
         return {"run_id": None, "tree": None, "depth": [], "topics": []}
-    from qc6.inventory import OPEN
-    fc = f"""WITH fc AS (SELECT DISTINCT fd.page_url FROM findings fd JOIN fixes x ON x.id = fd.fix_id
-                         WHERE fd.run_id = $1 AND x.site_id = $2 AND x.status IN {OPEN})"""
-    agg = """count(*) AS pages, count(*) FILTER (WHERE p.http_status BETWEEN 200 AND 299) AS ok,
-             count(*) FILTER (WHERE p.http_status BETWEEN 300 AND 399) AS redirects,
-             count(*) FILTER (WHERE p.http_status >= 400 OR p.http_status IS NULL) AS errors,
-             count(fc.page_url) AS with_problems"""
-    rows = await pool.fetch(f"""{fc}
-        SELECT split_part(split_part(p.path, '?', 1), '/', 2) AS a, split_part(split_part(p.path, '?', 1), '/', 3) AS b,
-               split_part(split_part(p.path, '?', 1), '/', 4) AS c,
-               coalesce(array_length(string_to_array(trim(both '/' from split_part(p.path, '?', 1)), '/'), 1), 0) AS nseg,
-               right(split_part(p.path, '?', 1), 1) = '/' AS slash, {agg}
-        FROM pages p LEFT JOIN fc ON fc.page_url = p.url WHERE p.run_id = $1 GROUP BY 1, 2, 3, 4, 5""", rid, site_id)
+    rows = await repo.list_folder_counts_for_site_structure(pool, rid, site_id)
     keys = ("pages", "ok", "redirects", "errors", "with_problems")
 
     def node(name, path, page=False):
@@ -2644,10 +2478,8 @@ async def site_structure(site_id: int, run: Optional[int] = None, me=Depends(cur
                           **{k: sum(x[k] for x in rest) for k in keys}})
         n["children"] = shown
         return n
-    depth = await pool.fetch(f"""{fc}
-        SELECT (p.facts->>'depth')::int AS depth, {agg}
-        FROM pages p LEFT JOIN fc ON fc.page_url = p.url WHERE p.run_id = $1 GROUP BY 1 ORDER BY 1 NULLS LAST""", rid, site_id)
-    summ = await pool.fetchval("SELECT summary FROM runs WHERE id = $1", rid) or {}
+    depth = await repo.list_depth_counts_for_site_structure(pool, rid, site_id)
+    summ = await repo.value_runs_for_site_structure(pool, rid) or {}
     lg = (summ.get("link_graph") or {}) if isinstance(summ, dict) else {}
     return {"run_id": rid, "tree": finish(root), "depth": [dict(r) for r in depth], "topics": lg.get("topics") or [],
             "semantic_method": lg.get("semantic_method"), "low_relevance": lg.get("low_relevance"),
@@ -2660,21 +2492,13 @@ async def crawl_graph(site_id: int, run: Optional[int] = None, nodes: int = Quer
     between them, for the crawl diagrams. Each page also names its parent in the crawl tree: a page that links to it,
     one step closer to the home page (the first page listed)."""
     from qc6 import facts as facts_mod, linkgraph
-    from qc6.inventory import OPEN
     await site_for(site_id, me)
     pool = await get_pool()
     try:
         rid = await _inventory_run(site_id, run, pool)
     except HTTPException:
         return {"run_id": None, "root": None, "nodes": [], "edges": [], "total_pages": 0}
-    rows = await pool.fetch(f"""
-        WITH fc AS (SELECT fd.page_url, count(DISTINCT fd.fix_id) AS n FROM findings fd JOIN fixes x ON x.id = fd.fix_id
-                    WHERE fd.run_id = $1 AND x.site_id = $2 AND x.status IN {OPEN} GROUP BY fd.page_url)
-        SELECT p.url, p.path, p.final_url, p.http_status, t.name AS template, (p.facts->>'depth')::int AS depth,
-               (p.facts->>'authority')::float AS authority, (p.facts->>'inlinks')::int AS inlinks, coalesce(fc.n, 0) AS problems,
-               p.facts->>'topic' AS topic
-        FROM pages p LEFT JOIN templates t ON t.id = p.template_id LEFT JOIN fc ON fc.page_url = p.url
-        WHERE p.run_id = $1""", rid, site_id)
+    rows = await repo.list_pages_for_crawl_graph(pool, rid, site_id)
     ranked = sorted(rows, key=lambda r: (r["depth"] != 0, -(r["authority"] or 0), -(r["inlinks"] or 0), r["depth"] if r["depth"] is not None else 99, r["url"]))
     chosen = ranked[:nodes]
     index = {r["url"]: i for i, r in enumerate(chosen)}
@@ -2719,12 +2543,11 @@ async def generate_sitemap(site_id: int, run: Optional[int] = None, images: bool
     site = await site_for(site_id, me)
     pool = await get_pool()
     rid = await _inventory_run(site_id, run, pool)
-    rows = await pool.fetch("""SELECT url, http_status, final_url, coalesce(facts->>'noindex', '0') IN ('1', 'true') AS noindex,
-                                      facts->>'canonical_url' AS canonical_url FROM pages WHERE run_id = $1""", rid)
+    rows = await repo.list_pages_for_generate_sitemap(pool, rid)
     urls = site_checks.sitemap_urls([dict(r) for r in rows])
     if not urls:
         raise problem(404, "No pages for a sitemap", "The check found no page that answered 200, is indexable and canonical to itself.")
-    fin = await pool.fetchval("SELECT coalesce(finished_at, started_at) FROM runs WHERE id = $1", rid)
+    fin = await repo.value_runs_for_generate_sitemap(pool, rid)
     lastmod = fin.date().isoformat() if fin else None
     imgs = None
     if images:
@@ -2735,8 +2558,7 @@ async def generate_sitemap(site_id: int, run: Optional[int] = None, images: bool
                 import duckdb
                 con = duckdb.connect()
                 try:
-                    return con.execute(f"""SELECT source_page_url, list(DISTINCT url) FROM read_parquet('{path.replace("'", "''")}')
-                                           WHERE http_status = 200 AND url IS NOT NULL GROUP BY 1""").fetchall()
+                    return repo.run_read_parquet_for_generate_sitemap(con, path=path).fetchall()
                 finally:
                     con.close()
             want = set(urls)
@@ -2769,9 +2591,7 @@ async def inspect_page(site_id: int, url: str, live: bool = False, run_id: Optio
     from qc6 import inspector
     site = await site_for(site_id, me)
     pool = await get_pool()
-    row = await pool.fetchrow("""SELECT p.run_id, p.http_status, p.final_url FROM pages p JOIN runs r ON r.id = p.run_id
-                                 WHERE r.site_id = $1 AND p.url = $2 AND ($3::bigint IS NULL OR p.run_id = $3)
-                                 ORDER BY p.run_id DESC LIMIT 1""", site_id, url, run_id)
+    row = await repo.get_pages_for_inspect_page(pool, site_id, url, run_id)
     rid = row["run_id"] if row else None
     run_dir = os.path.join(settings.data_dir, "runs", str(rid)) if rid else ""
     saved = os.path.join(run_dir, "html", hashlib.sha256(url.encode()).hexdigest()[:40] + ".html.gz") if rid else ""
@@ -2812,8 +2632,7 @@ async def run_html(run_id: int, url: str, download: bool = False, me=Depends(cur
     import hashlib
     from fastapi import Response
     pool = await get_pool()
-    if not await pool.fetchval("SELECT 1 FROM runs r JOIN sites s ON s.id = r.site_id WHERE r.id = $1 AND s.workspace_id = $2",
-                               run_id, me["workspace_id"]):
+    if not await repo.value_runs_for_run_html(pool, run_id, me["workspace_id"]):
         raise problem(404, "Check not found")
     hdir = os.path.join(settings.data_dir, "runs", str(run_id), "html")
     path = os.path.join(hdir, hashlib.sha256(url.encode()).hexdigest()[:40] + ".html.gz")
@@ -2836,8 +2655,7 @@ async def run_html(run_id: int, url: str, download: bool = False, me=Depends(cur
 
 async def _run_site(run_id: int, me) -> Dict[str, Any]:
     pool = await get_pool()
-    r = await pool.fetchrow("SELECT s.* FROM runs r JOIN sites s ON s.id = r.site_id WHERE r.id = $1 AND s.workspace_id = $2",
-                            run_id, me["workspace_id"])
+    r = await repo.get_runs_for_run_site(pool, run_id, me["workspace_id"])
     if r is None:
         raise problem(404, "Check not found")
     return dict(r)
@@ -2856,7 +2674,7 @@ def _report_out(r: Dict[str, Any]) -> Dict[str, Any]:
 async def run_reports(run_id: int, me=Depends(current_member)):
     """The stored report packages of a check (newest first) with their files, size and status."""
     await _run_site(run_id, me)
-    rows = await (await get_pool()).fetch("SELECT * FROM reports WHERE run_id = $1 AND status != 'deleted' ORDER BY id DESC", run_id)
+    rows = await repo.list_reports_for_run_reports(await get_pool(), run_id)
     return {"reports": [_report_out(dict(r)) for r in rows]}
 
 
@@ -2866,7 +2684,7 @@ async def build_run_report(run_id: int, me=Depends(current_member)):
     can_edit(me)
     site = await _run_site(run_id, me)
     pool = await get_pool()
-    st = await pool.fetchval("SELECT status FROM runs WHERE id = $1", run_id)
+    st = await repo.value_runs_for_build_run_report(pool, run_id)
     if st not in ("completed", "cancelled", "paused", "failed"):
         raise problem(409, "The check is still running", "The report package is made when it finishes.")
     from qc6 import report_package
@@ -2878,14 +2696,13 @@ async def build_run_report(run_id: int, me=Depends(current_member)):
 @app.get("/api/v2/reports/{report_id}/download")
 async def download_report(report_id: int, me=Depends(current_member)):
     pool = await get_pool()
-    r = await pool.fetchrow("SELECT rp.* FROM reports rp JOIN sites s ON s.id = rp.site_id WHERE rp.id = $1 AND s.workspace_id = $2",
-                            report_id, me["workspace_id"])
+    r = await repo.get_reports_for_download_report(pool, report_id, me["workspace_id"])
     if r is None or r["status"] != "ready":
         raise problem(404, "Report not found", "It may still be building, or it was replaced by a newer one.")
     base = os.path.realpath(os.path.join(settings.data_dir, "runs", str(r["run_id"])))
     if not os.path.realpath(r["path"]).startswith(base + os.sep) or not os.path.exists(r["path"]):
         raise problem(404, "The report file is missing", "Build it again from the check.")
-    await pool.execute("UPDATE reports SET downloads = downloads + 1, last_download_at = now() WHERE id = $1", report_id)
+    await repo.update_reports_for_download_report(pool, report_id)
     await services.log(pool, me["workspace_id"], me["id"], "report.download", f"report:{report_id}", {})
     return FileResponse(r["path"], filename=r["file_name"], media_type="application/zip")
 
@@ -2894,16 +2711,10 @@ async def download_report(report_id: int, me=Depends(current_member)):
 async def run_report_zip(run_id: int, me=Depends(current_member)):
     """The latest complete report package of a check (Download complete report ZIP)."""
     await _run_site(run_id, me)
-    rid = await (await get_pool()).fetchval("SELECT id FROM reports WHERE run_id = $1 AND kind = 'package' AND status = 'ready' "
-                                            "ORDER BY id DESC LIMIT 1", run_id)
+    rid = await repo.value_reports_for_run_report_zip(await get_pool(), run_id)
     if rid is None:
         raise problem(404, "No report package yet", "It is made when the check finishes; or build it now from the check.")
     return await download_report(rid, me)
-
-
-QUEUE_STATES = {"queued": "s.crawl_state = 'PENDING'", "completed": "s.crawl_state = 'COMPLETED'",
-                "failed": "s.crawl_state IN ('FAILED','BLOCKED','TIMED_OUT')", "excluded": "s.crawl_state = 'EXPLICITLY_EXCLUDED'",
-                "all": "1=1"}
 
 
 @app.get("/api/v2/runs/{run_id}/queue")
@@ -2911,7 +2722,7 @@ async def run_queue(run_id: int, state: str = "all", q: str = Query("", max_leng
                     limit: int = Query(100, ge=1, le=500), me=Depends(current_member)):
     """The check's crawl queue: every page with its state, attempts, status, time taken and error; counts by state."""
     await _run_site(run_id, me)
-    if state not in QUEUE_STATES:
+    if state not in repo.QUEUE_STATES:
         raise problem(400, "Unknown state")
     from qc6.sqlite_ro import ro_uri
     import sqlite3
@@ -2919,34 +2730,22 @@ async def run_queue(run_id: int, state: str = "all", q: str = Query("", max_leng
     if not os.path.exists(path):
         raise problem(404, "No crawl queue for this check")
     pool = await get_pool()
-    run = await pool.fetchrow("SELECT status, started_at, finished_at FROM runs WHERE id = $1", run_id)
+    run = await repo.get_runs_for_run_queue(pool, run_id)
     srcs = {}
-    lid = await pool.fetchval("SELECT id FROM url_lists WHERE run_id = $1 ORDER BY id DESC LIMIT 1", run_id)
+    lid = await repo.value_url_lists_for_run_queue(pool, run_id)
 
     def read():
         c = sqlite3.connect(ro_uri(path), uri=True, timeout=5)
         try:
             job = f"RUN{run_id}"
-            counts = dict(c.execute("SELECT crawl_state, COUNT(*) FROM on_page_source_pages WHERE job_id = ? GROUP BY 1", (job,)).fetchall())
-            where, args = [f"s.job_id = ?", QUEUE_STATES[state]], [job]
-            if q:
-                where.append("s.source_page_url LIKE ?")
-                args.append(f"%{q}%")
-            w = " AND ".join(where)
-            total = c.execute(f"SELECT COUNT(*) FROM on_page_source_pages s WHERE {w}", args).fetchone()[0]
-            rows = c.execute(f"""SELECT s.source_page_id, s.source_page_url, s.crawl_state, COALESCE(s.attempts, 0), s.http_status,
-                                        ROUND(s.response_time_ms), s.checked_at, COALESCE(NULLIF(s.error_message, ''), s.error_type, ''),
-                                        s.source_sitemap, s.relationships_count
-                                   FROM on_page_source_pages s WHERE {w}
-                                  ORDER BY s.crawl_state = 'PENDING', s.checked_at DESC, s.source_page_id LIMIT ? OFFSET ?""",
-                             args + [limit, offset]).fetchall()
+            counts = repo.queue_counts(c, job)
+            total, rows = repo.queue_page(c, job, state, q, limit, offset)
             return counts, total, rows
         finally:
             c.close()
     counts, total, rows = await asyncio.to_thread(read)
     if lid and rows:
-        srcs = {r["url"]: list(r["sources"]) for r in await pool.fetch(
-            "SELECT url, sources FROM list_urls WHERE list_id = $1 AND url = ANY($2::text[])", lid, [r[1] for r in rows])}
+        srcs = {r["url"]: list(r["sources"]) for r in await repo.list_list_urls_for_run_queue(pool, lid, [r[1] for r in rows])}
     st = {"QUEUED": counts.get("PENDING", 0), "COMPLETED": counts.get("COMPLETED", 0),
           "FAILED": sum(counts.get(k, 0) for k in ("FAILED", "BLOCKED", "TIMED_OUT")), "EXCLUDED": counts.get("EXPLICITLY_EXCLUDED", 0)}
     st["TOTAL"] = sum(counts.values())
@@ -2973,9 +2772,7 @@ async def retry_failed(run_id: int, me=Depends(current_member)):
     def failed():
         c = sqlite3.connect(ro_uri(path), uri=True, timeout=5)
         try:
-            return [r[0] for r in c.execute("SELECT source_page_url FROM on_page_source_pages WHERE job_id = ? "
-                                            "AND crawl_state IN ('FAILED','BLOCKED','TIMED_OUT') ORDER BY source_page_id",
-                                            (f"RUN{run_id}",))]
+            return repo.failed_queue_urls(c, f"RUN{run_id}")
         finally:
             c.close()
     urls = await asyncio.to_thread(failed)
@@ -2993,8 +2790,7 @@ async def non_domain_report(run_id: int, me=Depends(current_member)):
     """Non-Domain / environment URL audit of a check, on its own (also inside the report ZIP)."""
     site = await _run_site(run_id, me)
     pool = await get_pool()
-    templates = {r["url"]: r["name"] for r in await pool.fetch(
-        "SELECT p.url, t.name FROM pages p JOIN templates t ON t.id = p.template_id WHERE p.run_id = $1", run_id)}
+    templates = {r["url"]: r["name"] for r in await repo.list_pages_for_non_domain_report(pool, run_id)}
     from qc6 import host_audit
     import tempfile
     fd, tmp = tempfile.mkstemp(suffix=".xlsx")
@@ -3012,16 +2808,14 @@ async def run_package(run_id: int, me=Depends(current_member)):
     """Every data file of a check as CSV, in one ZIP (the V5 package: all link relationships, unique URLs, broken,
     redirect and external URLs, images, SEO page audit, sitemap audit, issues, reconciliation)."""
     pool = await get_pool()
-    r = await pool.fetchrow("SELECT r.id, r.summary, s.primary_host FROM runs r JOIN sites s ON s.id = r.site_id "
-                            "WHERE r.id = $1 AND s.workspace_id = $2", run_id, me["workspace_id"])
+    r = await repo.get_runs_for_run_package(pool, run_id, me["workspace_id"])
     if r is None:
         raise problem(404, "Check not found")
     path = (r["summary"] or {}).get("zip")
     base = os.path.realpath(os.path.join(settings.data_dir, "runs", str(run_id)))
     if not path or not os.path.realpath(path).startswith(base + os.sep) or not os.path.exists(path):
         # newer checks: the CSVs are inside the complete report ZIP (data/), made once
-        rid = await pool.fetchval("SELECT id FROM reports WHERE run_id = $1 AND kind = 'package' AND status = 'ready' "
-                                  "ORDER BY id DESC LIMIT 1", run_id)
+        rid = await repo.value_reports_for_run_package(pool, run_id)
         if rid is not None:
             return await download_report(rid, me)
         raise problem(404, "No data package for this check", "It is made when a page check finishes.")
@@ -3083,7 +2877,7 @@ async def _compare_pair(site_id: int, a: int, b: int, pool) -> Tuple[int, int]:
     if a == b:
         raise problem(400, "Pick two different checks.")
     a, b = min(a, b), max(a, b)
-    n = await pool.fetchval("SELECT count(*) FROM runs WHERE site_id = $1 AND id = ANY($2::bigint[]) AND status = 'completed'", site_id, [a, b])
+    n = await repo.count_runs_for_compare_pair(pool, site_id, [a, b])
     if n != 2:
         raise problem(404, "Both checks must be finished checks of this site.")
     return a, b
@@ -3124,9 +2918,7 @@ async def opportunities(site_id: int, bucket: str = "", review: str = "", limit:
     pool = await get_pool()
     rid = await _inventory_run(site_id, None, pool)
     d = await page_opportunities(pool, site_id, rid, min_impressions, with_reasons=0)
-    reviews = {r["url"]: dict(r) for r in await pool.fetch(
-        """SELECT DISTINCT ON (o.url) o.url, o.status, o.note, o.created_at, m.name AS by FROM opportunity_reviews o
-           LEFT JOIN members m ON m.id = o.member_id WHERE o.site_id = $1 ORDER BY o.url, o.id DESC""", site_id)}
+    reviews = {r["url"]: dict(r) for r in await repo.list_opportunity_reviews_for_opportunities(pool, site_id)}
     rows = [p for p in d["pages"] if (not bucket or p["bucket"] == bucket)
             and (not review or (reviews.get(p["url"], {}).get("status") or "open") == review)]
     page = explain(d, rows[offset:offset + limit])
@@ -3157,9 +2949,7 @@ async def review_opportunity(site_id: int, body: ReviewIn, me=Depends(current_me
     can_edit(me)
     await site_for(site_id, me)
     pool = await get_pool()
-    rid = await pool.fetchval("INSERT INTO opportunity_reviews (site_id, url, status, note, score, member_id) "
-                              "VALUES ($1,$2,$3,$4,$5,$6) RETURNING id", site_id, body.url, body.status, body.note.strip(),
-                              body.score, me["id"])
+    rid = await repo.insert_opportunity_reviews_for_review_opportunity(pool, site_id, body.url, body.status, body.note.strip(), body.score, me["id"])
     await services.log(pool, me["workspace_id"], me["id"], f"opportunity.{body.status}", f"site:{site_id}", {"url": body.url})
     return {"id": rid, "status": body.status}
 
@@ -3167,9 +2957,7 @@ async def review_opportunity(site_id: int, body: ReviewIn, me=Depends(current_me
 @app.get("/api/v2/sites/{site_id}/growth/opportunities/review")
 async def opportunity_history(site_id: int, url: str, me=Depends(current_member)):
     await site_for(site_id, me)
-    rows = await (await get_pool()).fetch(
-        """SELECT o.status, o.note, o.score, o.created_at, m.name AS by FROM opportunity_reviews o
-           LEFT JOIN members m ON m.id = o.member_id WHERE o.site_id = $1 AND o.url = $2 ORDER BY o.id DESC LIMIT 100""", site_id, url)
+    rows = await repo.list_opportunity_reviews_for_opportunity_history(await get_pool(), site_id, url)
     return {"history": [dict(r) for r in rows]}
 
 
@@ -3180,8 +2968,7 @@ async def recheck_fix(fix_id: int, me=Depends(current_member)):
     from qc6 import fix_tools
     can_edit(me)
     pool = await get_pool()
-    f = await pool.fetchrow("SELECT f.* FROM fixes f JOIN sites s ON s.id = f.site_id WHERE f.id = $1 AND s.workspace_id = $2",
-                            fix_id, me["workspace_id"])
+    f = await repo.get_fixes_for_create_ticket(pool, fix_id, me["workspace_id"])
     if f is None:
         raise problem(404, "Fix not found")
     try:
@@ -3196,8 +2983,7 @@ async def recheck_fix(fix_id: int, me=Depends(current_member)):
 async def fix_impact(fix_id: int, me=Depends(current_member)):
     from qc6 import fix_tools
     pool = await get_pool()
-    f = await pool.fetchrow("SELECT f.* FROM fixes f JOIN sites s ON s.id = f.site_id WHERE f.id = $1 AND s.workspace_id = $2",
-                            fix_id, me["workspace_id"])
+    f = await repo.get_fixes_for_create_ticket(pool, fix_id, me["workspace_id"])
     if f is None:
         raise problem(404, "Fix not found")
     return await fix_tools.impact(pool, dict(f))
@@ -3244,7 +3030,7 @@ async def report(site_id: int, fmt: str, me=Depends(current_member)):
         raise problem(404, "Not found")
     s = await site_for(site_id, me)
     pool = await get_pool()
-    if not await pool.fetchval("SELECT EXISTS (SELECT 1 FROM runs WHERE site_id = $1 AND status = 'completed')", site_id):
+    if not await repo.value_runs_for_report(pool, site_id):
         raise problem(404, "No finished check yet", "The report needs at least one finished check.")
     doc = rep.render_html(await rep.gather(pool, s))
     name = re.sub(r"[^a-z0-9.-]+", "-", s["primary_host"].lower())
@@ -3266,8 +3052,7 @@ async def facts_query(run_id: int, dataset: str, filter: str = "", q: str = Quer
                       me=Depends(current_member)):
     """Every link / image relationship of a run (Parquet + DuckDB): filter, search, sort, page."""
     pool = await get_pool()
-    ok = await pool.fetchval("SELECT 1 FROM runs r JOIN sites s ON s.id = r.site_id WHERE r.id = $1 AND s.workspace_id = $2",
-                             run_id, me["workspace_id"])
+    ok = await repo.value_runs_for_facts_query(pool, run_id, me["workspace_id"])
     if not ok:
         raise problem(404, "Run not found")
     from qc6 import facts
@@ -3282,8 +3067,7 @@ async def facts_query(run_id: int, dataset: str, filter: str = "", q: str = Quer
 @app.get("/api/v2/runs/{run_id}/export/{dataset}.csv")
 async def facts_csv(run_id: int, dataset: str, filter: str = "", me=Depends(current_member)):
     pool = await get_pool()
-    ok = await pool.fetchval("SELECT 1 FROM runs r JOIN sites s ON s.id = r.site_id WHERE r.id = $1 AND s.workspace_id = $2",
-                             run_id, me["workspace_id"])
+    ok = await repo.value_runs_for_facts_query(pool, run_id, me["workspace_id"])
     if not ok or dataset not in ("links", "images"):
         raise problem(404, "Not found")
     from qc6 import facts
@@ -3309,8 +3093,7 @@ class ExploreIn(BaseModel):
 
 async def _explore_run(run_id: int, me) -> None:
     pool = await get_pool()
-    ok = await pool.fetchval("SELECT 1 FROM runs r JOIN sites s ON s.id = r.site_id WHERE r.id = $1 AND s.workspace_id = $2",
-                             run_id, me["workspace_id"])
+    ok = await repo.value_runs_for_explore_run(pool, run_id, me["workspace_id"])
     if not ok:
         raise problem(404, "Check not found")
 
@@ -3372,10 +3155,7 @@ class JourneyIn(BaseModel):
 async def journeys(site_id: int, me=Depends(current_member)):
     await site_for(site_id, me)
     pool = await get_pool()
-    rows = await pool.fetch("""SELECT j.id, j.name, j.spec->>'device' AS device, j.enabled, j.source_yaml,
-        COALESCE((SELECT json_agg(x ORDER BY x.id) FROM (SELECT id, status, failed_step, duration_ms, started_at FROM journey_runs
-                  WHERE journey_id = j.id ORDER BY id DESC LIMIT 14) x), '[]') AS recent
-        FROM journeys j WHERE j.site_id = $1 ORDER BY j.name""", site_id)
+    rows = await repo.list_journeys_for_journeys(pool, site_id)
     return {"journeys": [dict(r) for r in rows]}
 
 
@@ -3395,12 +3175,10 @@ async def save_journey(site_id: int, body: JourneyIn, me=Depends(current_member)
 @app.get("/api/v2/journey-runs/{jr_id}")
 async def journey_run(jr_id: int, me=Depends(current_member)):
     pool = await get_pool()
-    jr = await pool.fetchrow("""SELECT jr.*, j.name FROM journey_runs jr JOIN journeys j ON j.id = jr.journey_id
-        JOIN sites s ON s.id = j.site_id WHERE jr.id = $1 AND s.workspace_id = $2""", jr_id, me["workspace_id"])
+    jr = await repo.get_journey_runs_for_journey_run(pool, jr_id, me["workspace_id"])
     if jr is None:
         raise problem(404, "Journey run not found")
-    steps = await pool.fetch("SELECT idx, action, label, status, detail, screenshot, duration_ms FROM step_results "
-                             "WHERE journey_run_id = $1 ORDER BY idx", jr_id)
+    steps = await repo.list_step_results_for_journey_run(pool, jr_id)
     return {"journey_run": dict(jr), "steps": [dict(s) for s in steps]}
 
 
