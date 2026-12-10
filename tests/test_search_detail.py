@@ -224,6 +224,9 @@ def test_detail_failure_keeps_the_main_sync(world):
 def test_server_settings(world):
     from qc6 import runtime_config
     w = world
+    w["loop"].run_until_complete(w["pool"].execute("DELETE FROM app_config"))   # start from no saved server settings
+    logged = w["loop"].run_until_complete(w["pool"].fetchval("SELECT count(*) FROM audit_log WHERE action = 'server.settings'"))
+    runtime_config._apply({})
     A = {"X-QC-User": "admin@detail.test"}
     os.environ["QC6_GSC_INSPECT_AGAIN_DAYS"] = "9"
     try:
@@ -254,7 +257,7 @@ def test_server_settings(world):
             assert by["GSC_INSPECT_AGAIN_DAYS"]["value"] == "9" and by["GSC_INSPECT_AGAIN_DAYS"]["source"] == "environment"
             assert url_inspection.again_days() == 9 and not html_store.enabled()
             log = w["loop"].run_until_complete(w["pool"].fetchval("SELECT count(*) FROM audit_log WHERE action = 'server.settings'"))
-            assert log == 2
+            assert log - logged == 2
     finally:
         w["loop"].run_until_complete(w["pool"].execute("DELETE FROM app_config"))
         w["loop"].run_until_complete(runtime_config.apply(w["pool"]))

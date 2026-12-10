@@ -1215,6 +1215,7 @@ def test_search_console_overview_queries_and_settings(app_url, migrated, tmp_pat
             db = await asyncpg.connect(migrated)
             st = await db.fetchval("SELECT settings FROM sites WHERE id = $1", sid)
             cfg = await db.fetchval("SELECT value FROM app_config WHERE key = 'GSC_INSPECT_AUTO'")
+            await db.execute("DELETE FROM app_config")      # the test database is shared: leave no server setting behind
             await db.close()
             return st, cfg
         st, cfg = asyncio.run(check())
