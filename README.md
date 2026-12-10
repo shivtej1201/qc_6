@@ -31,6 +31,24 @@ Site quality checks that work the way a careful person would:
   own once a day per site, up to `QC6_GSC_INSPECT_AUTO` (default 1000; 0 turns it off; site setting
   `auto_inspect: false` skips a site), leaving the rest of the day's allowance for the button.
   Addresses that differ only by a trailing slash, host case or `#fragment` count as one URL (`qc_url_key()`).
+  **Growth > Overview** is Search Console in detail for the synced window (site setting `gsc_days`, 7 to 480, default
+  28) against the same number of days just before: clicks, impressions, CTR and average position with their change, a
+  day-by-day chart of either (this period and the one before), devices, countries, search type (web, image, video,
+  news), queries by position band, branded against other queries (site setting `brand_terms`), queries and pages
+  gaining and losing clicks, new and gone queries, and the sitemaps Google has with their errors and warnings
+  (`GET /api/v2/sites/{id}/growth/overview`). **Growth > All queries** lists every query with its change, the pages
+  shown for it (a hint when more than one ranks in the top 20), filters (top 3, page 1, positions 4 to 15, page 2,
+  gaining, losing, new, gone, branded, non-branded), search, sort and CSV (`/growth/queries`, `/growth/queries.csv`,
+  `/growth/query?query=`). All URLs gains a Change column. If the detail calls fail, the main sync still counts and
+  the reason is shown.
+* **Settings** (More tools > Settings): every site option on one screen (name, sitemap, speed preset and requests a
+  second, page limits, timeouts, retries, visitors, cookie banner, Search Console property, GA4, days per sync, brand
+  terms, daily URL Inspection on/off and its limit, striking-distance and cannibalisation thresholds), plus server
+  options the owner of the first workspace can change without a restart: Search Console sync age and inspection
+  allowances, link reuse, embeddings, PageSpeed Insights, Nu/LanguageTool addresses, AI provider and model, backlink
+  service, kept HTML and data, sign-up domains and role. A value saved here wins over the `QC6_` environment variable
+  within a minute; Reset brings the environment value back. Keys, passwords and sign-in settings stay in the
+  environment (`GET`/`PUT /api/v2/server-settings`, audited as `server.settings`).
 * **Technical SEO cross-checks** (each a fix like any other):
   `LINK_TO_NON_CANONICAL` (internal links to a page whose canonical is another address), `LINK_TO_NOINDEX`,
   `PARAMETER_URL_INDEXABLE` (addresses with parameters that are indexable and canonical to themselves; pagination
@@ -193,7 +211,7 @@ python -m pytest -q
 | `QC6_MOZ_ACCESS_ID` + `QC6_MOZ_SECRET_KEY`, `QC6_MAJESTIC_API_KEY`, `QC6_AHREFS_API_KEY` | backlink numbers per page (Connections › Backlink numbers); paid services, credits are used per page |
 | `QC6_BACKLINKS` | `moz`, `majestic` or `ahrefs`: which backlink service to use when more than one key is set |
 
-Every site runs on standard settings (12 requests a second, 6 visitors, up to 300,000 pages), so there is nothing to set up. To change them, use `PATCH /api/v2/sites/{id}`: speed preset (Careful 8 / Standard 12 / Fast 14 /
+Every site runs on standard settings (12 requests a second, 6 visitors, up to 300,000 pages), so there is nothing to set up. To change them, open **Settings**, or use `PATCH /api/v2/sites/{id}`: speed preset (Careful 8 / Standard 12 / Fast 14 /
 Large site 16→18 requests a second, from V5), speed limit, most pages per check, page timeout, retries, visitors, cookie answer, sitemap,
 `check_schedule` ("daily 06:30", "weekdays 07:15", "every 6 hours"), Slack/Teams webhooks and which events alert,
 GitHub/Jira. Journeys can carry their own `schedule:`.

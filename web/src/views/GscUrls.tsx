@@ -27,6 +27,8 @@ export function GscUrls({ site, onSetup }: { site: Site; onSetup: () => void }) 
   if (!x) return <p className="faint">Loading…</p>;
   const s = x.last_sync;
   const total = x.counts[show];
+  const hasPrev = x.rows.some((r) => r.change != null);
+  const cols = hasPrev ? 10 : 9;
   const leftToday = Math.max(0, x.inspect.per_day - x.inspect.used_today);
   const ask = async () => {
     setAsking(true);
@@ -77,10 +79,10 @@ export function GscUrls({ site, onSetup }: { site: Site; onSetup: () => void }) 
       </div>
       <div className="table-wrap" tabIndex={0} role="region" aria-label="Search Console by URL" data-reveal>
         <table className="gsc-urls">
-          <thead><tr>{head("url", "URL", false)}{head("status", "Status")}{head("index", "Google index", false)}{head("clicks", "Clicks")}{head("impressions", "Impressions")}
+          <thead><tr>{head("url", "URL", false)}{head("status", "Status")}{head("index", "Google index", false)}{head("clicks", "Clicks")}{hasPrev && head("change", "Change")}{head("impressions", "Impressions")}
             {head("ctr", "CTR")}{head("position", "Position")}{head("queries", "Queries")}<th>Top query</th></tr></thead>
           <tbody>
-            {x.rows.length === 0 && <tr><td colSpan={9} className="empty">No URL matches.</td></tr>}
+            {x.rows.length === 0 && <tr><td colSpan={cols} className="empty">No URL matches.</td></tr>}
             {x.rows.map((r) => (
               <Fragment key={r.url}>
                 <tr>
@@ -95,13 +97,15 @@ export function GscUrls({ site, onSetup }: { site: Site; onSetup: () => void }) 
                   <td className="num">{statusText(r)}</td>
                   <td>{indexText(r)}</td>
                   <td className="num">{count(r.clicks)}</td>
+                  {hasPrev && <td className="num">{r.change == null ? <span className="faint">–</span> : r.change === 0 ? <span className="faint">0</span>
+                    : <b className={r.change > 0 ? "gsc-up" : "gsc-down"}>{r.change > 0 ? "+" : ""}{count(r.change)}</b>}</td>}
                   <td className="num">{count(r.impressions)}</td>
                   <td className="num">{r.ctr == null ? "–" : `${(r.ctr * 100).toFixed(1)}%`}</td>
                   <td className="num">{r.position == null ? "–" : r.position.toFixed(1)}</td>
                   <td className="num">{count(r.queries)}</td>
                   <td>{r.top_query || <span className="faint">–</span>}</td>
                 </tr>
-                {open === r.url && <tr className="gsc-detail"><td colSpan={9}><UrlQueries site={site} url={r.url} /></td></tr>}
+                {open === r.url && <tr className="gsc-detail"><td colSpan={cols}><UrlQueries site={site} url={r.url} /></td></tr>}
               </Fragment>
             ))}
           </tbody>

@@ -44,7 +44,15 @@ async def lifespan(app: FastAPI):
         await jobs.recover(pool)
     except Exception:                         # before migration 010 has run, say
         pass
+    from qc6 import runtime_config
+
+    async def refresh() -> None:              # server settings saved by another API process
+        while True:
+            await runtime_config.apply(pool)
+            await asyncio.sleep(60)
+    task = asyncio.create_task(refresh())
     yield
+    task.cancel()
     await close_pool()
 
 
@@ -297,6 +305,12 @@ class SitePatch(BaseModel):
     preset: Optional[str] = None
     gsc_property: Optional[str] = Field(default=None, max_length=300)
     ga4_property_id: Optional[str] = Field(default=None, max_length=20)
+    gsc_days: Optional[int] = Field(default=None, ge=7, le=480)
+    brand_terms: Optional[List[str]] = Field(default=None, max_length=50)
+    auto_inspect: Optional[bool] = None
+    auto_inspect_limit: Optional[int] = Field(default=None, ge=0, le=2000)
+    striking_min_impressions: Optional[int] = Field(default=None, ge=1, le=10_000_000)
+    cannibal_min_impressions: Optional[int] = Field(default=None, ge=1, le=10_000_000)
     scope: Optional[Dict[str, List[str]]] = None
     staging: Optional[Dict[str, Any]] = None
     login: Optional[Dict[str, Any]] = None
@@ -410,6 +424,24 @@ async def patch_site(site_id: int, body: SitePatch, me=Depends(current_member)):
         if body.ga4_property_id and not body.ga4_property_id.isdigit():
             raise problem(400, "The GA4 property id is a number", "Find it in GA4 under Admin, Property details.")
         st["ga4_property_id"] = body.ga4_property_id
+    if body.brand_terms is not None:
+        terms = []
+        for t in body.brand_terms:
+            t = (t or "").strip()
+            if len(t) > 80:
+                raise problem(400, "A brand term is too long", "Keep each term under 80 characters.")
+            if t and t.lower() not in [x.lower() for x in terms]:
+                terms.append(t)
+        st["brand_terms"] = terms
+    if body.auto_inspect_limit is not None:
+        if body.auto_inspect_limit == 0:
+            st.pop("auto_inspect_limit", None)             # 0: back to the server's default
+        else:
+            st["auto_inspect_limit"] = body.auto_inspect_limit
+    for k in ("gsc_days", "auto_inspect", "striking_min_impressions", "cannibal_min_impressions"):
+        v = getattr(body, k)
+        if v is not None:
+            st[k] = v
     if body.preset is not None:
         from qc6.presets import PRESETS
         if body.preset not in PRESETS:
@@ -2990,10 +3022,13 @@ async def fix_impact(fix_id: int, me=Depends(current_member)):
 
 
 @app.get("/api/v2/sites/{site_id}/growth/search")
-async def search_insights(site_id: int, striking_min: int = Query(2500, ge=1), cannibal_min: int = Query(1000, ge=1),
+async def search_insights(site_id: int, striking_min: Optional[int] = Query(None, ge=1), cannibal_min: Optional[int] = Query(None, ge=1),
                           me=Depends(current_member)):
     from qc6 import search_console as sc
     s = await site_for(site_id, me)
+    st = s["settings"] or {}
+    striking_min = striking_min or int(st.get("striking_min_impressions") or 2500)
+    cannibal_min = cannibal_min or int(st.get("cannibal_min_impressions") or 1000)
     pool = await get_pool()
     return {**await sc.status(pool, s), "striking": await sc.striking_distance(pool, site_id, striking_min),
             "cannibalisation": await sc.cannibalisation(pool, site_id, cannibal_min),
@@ -3129,6 +3164,181 @@ async def search_inspect(site_id: int, body: InspectBody, me=Depends(current_mem
         raise problem(502, "Google didn't answer", type(e).__name__)
     await services.log(x["pool"], me["workspace_id"], me["id"], "search.inspect", f"site:{site_id}", {"inspected": out["inspected"]})
     return out
+
+
+def _brand(site) -> List[str]:
+    return [t for t in ((site["settings"] or {}).get("brand_terms") or []) if isinstance(t, str) and t.strip()]
+
+
+def _pct(cur, prev):
+    if cur is None or prev is None:
+        return None
+    if not prev:
+        return None
+    return round((cur - prev) / prev * 100, 1)
+
+
+@app.get("/api/v2/sites/{site_id}/growth/overview")
+async def search_overview(site_id: int, me=Depends(current_member)):
+    """Search Console in detail for the synced period against the period before it: totals, the trend day by day,
+    devices, countries, search types, branded queries, position bands, biggest movers and the sitemaps."""
+    x = await _search_scope(site_id, me)
+    pool, ls = x["pool"], x["status"]["last_sync"] or {}
+    base = {**x["status"], "period": None}
+    if not ls.get("start_date"):
+        return base
+    start, end, ps, pe = ls["start_date"], ls["end_date"], ls.get("prev_start"), ls.get("prev_end")
+    cur = dict(await repo.search_period_totals(pool, site_id, start, end))
+    prev = dict(await repo.search_period_totals(pool, site_id, ps, pe)) if ps else None
+    change = {k: (_pct(cur[k], prev[k]) if k in ("clicks", "impressions") else
+                  (None if cur[k] is None or prev[k] is None else round(cur[k] - prev[k], 4)))
+              for k in ("clicks", "impressions", "ctr", "position")} if prev and prev["days"] else None
+    days = [{**dict(r), "day": r["day"].isoformat()} for r in await repo.list_search_site_days(pool, site_id, start, end)]
+    pdays = [{**dict(r), "day": r["day"].isoformat()} for r in await repo.list_search_site_days(pool, site_id, ps, pe)] if ps else []
+    brand = _brand(x["site"])
+    split = {}
+    if brand:
+        for r in await repo.search_brand_split(pool, site_id, brand):
+            split.setdefault(r["period"], {})["branded" if r["branded"] else "other"] = {k: r[k] for k in ("clicks", "impressions", "queries")}
+    bands: Dict[str, Dict[str, Any]] = {}
+    for r in await repo.search_position_bands(pool, site_id):
+        bands.setdefault(r["band"], {})[r["period"]] = {"queries": r["queries"], "clicks": r["clicks"]}
+    churn = await repo.search_query_churn(pool, site_id)
+    return {**base, "period": {"start": start, "end": end, "prev_start": ps, "prev_end": pe,
+                               "days": (end - start).days + 1},
+            "detail": bool(days), "detail_error": ls.get("detail_error"),
+            "totals": {"cur": cur, "prev": prev, "change": change}, "days": days, "prev_days": pdays,
+            "devices": [dict(r) for r in await repo.list_search_dim(pool, site_id, "device", 10)],
+            "countries": [dict(r) for r in await repo.list_search_dim(pool, site_id, "country", 15)],
+            "types": [dict(r) for r in await repo.list_search_dim(pool, site_id, "type", 10)],
+            "brand_terms": brand, "brand": split or None,
+            "bands": [{"band": b, **bands.get(b, {})} for b in ("1-3", "4-10", "11-20", "21-50", "51+")],
+            "churn": dict(churn) if churn else None,
+            "movers": {"queries_up": [dict(r) for r in await repo.list_search_movers(pool, site_id, "query", True, 10)],
+                       "queries_down": [dict(r) for r in await repo.list_search_movers(pool, site_id, "query", False, 10)],
+                       "pages_up": [dict(r) for r in await repo.list_search_movers(pool, site_id, "page", True, 10)],
+                       "pages_down": [dict(r) for r in await repo.list_search_movers(pool, site_id, "page", False, 10)]},
+            "sitemaps": [dict(r) for r in await repo.list_search_sitemaps(pool, site_id)],
+            "basis": "Site totals, devices, countries, search types and the change per query or page are Search Console's own "
+                     "aggregates for each period, so they match the Search Console screens. The previous period is the same "
+                     "number of days just before. Position is averaged, weighted by impressions."}
+
+
+def _query_args(show: str, sort: str, dir: str) -> None:
+    if show not in repo.QUERY_SHOW:
+        raise problem(400, "Unknown 'show'", f"Use one of: {', '.join(repo.QUERY_SHOW)}.")
+    if sort not in repo.QUERY_SORT:
+        raise problem(400, "Unknown 'sort'", f"Use one of: {', '.join(repo.QUERY_SORT)}.")
+    if dir not in ("asc", "desc"):
+        raise problem(400, "Unknown 'dir'", "Use asc or desc.")
+
+
+@app.get("/api/v2/sites/{site_id}/growth/queries")
+async def search_queries(site_id: int, show: str = "all", q: str = Query("", max_length=300), sort: str = "clicks",
+                         dir: str = "desc", limit: int = Query(50, ge=1, le=500), offset: int = Query(0, ge=0),
+                         me=Depends(current_member)):
+    """Every query Search Console reports, with its change against the previous period and the pages it shows."""
+    _query_args(show, sort, dir)
+    x = await _search_scope(site_id, me)
+    pool, q, brand = x["pool"], q.strip(), _brand(x["site"])
+    rows = await repo.list_search_queries(pool, site_id, brand, show, q, sort, dir == "desc", limit, offset)
+    c = await repo.count_search_queries(pool, site_id, brand, q)
+    ls = x["status"]["last_sync"] or {}
+    return {**x["status"], "counts": dict(c), "rows": [dict(r) for r in rows], "brand_terms": brand,
+            "detail": bool(ls.get("prev_start")) and not ls.get("detail_error"),
+            "show": show, "sort": sort, "dir": dir, "limit": limit, "offset": offset,
+            "basis": "Clicks, impressions, CTR and position are Search Console's totals per query for the synced period; "
+                     "Change compares clicks with the period before. Pages come from the query x page rows."}
+
+
+@app.get("/api/v2/sites/{site_id}/growth/queries.csv")
+async def search_queries_csv(site_id: int, show: str = "all", q: str = Query("", max_length=300), sort: str = "clicks",
+                             dir: str = "desc", me=Depends(current_member)):
+    import csv
+    _query_args(show, sort, dir)
+    x = await _search_scope(site_id, me)
+    pool, q, brand = x["pool"], q.strip(), _brand(x["site"])
+
+    async def gen():
+        yield "\ufeff"
+        buf = io.StringIO()
+        w = csv.writer(buf)
+        w.writerow(["Query", "Branded", "Clicks", "Impressions", "CTR %", "Average position", "Previous clicks",
+                    "Previous impressions", "Previous position", "Change in clicks", "Pages", "Top page"])
+        offset, step = 0, 5000
+        while True:
+            rows = await repo.list_search_queries(pool, site_id, brand, show, q, sort, dir == "desc", step, offset)
+            for r in rows:
+                w.writerow([r["query"], "yes" if r["branded"] else "no", r["clicks"], r["impressions"],
+                            "" if r["ctr"] is None else round(r["ctr"] * 100, 2),
+                            "" if r["position"] is None else round(r["position"], 1),
+                            "" if r["prev_clicks"] is None else r["prev_clicks"],
+                            "" if r["prev_impressions"] is None else r["prev_impressions"],
+                            "" if r["prev_position"] is None else round(r["prev_position"], 1),
+                            "" if r["change"] is None else r["change"], r["pages"], r["top_page"] or ""])
+            yield buf.getvalue()
+            buf.seek(0)
+            buf.truncate()
+            if len(rows) < step:
+                break
+            offset += step
+    name = re.sub(r"[^a-z0-9.-]+", "-", x["site"]["primary_host"].lower())
+    return StreamingResponse(gen(), media_type="text/csv; charset=utf-8",
+                             headers={"Content-Disposition": f'attachment; filename="search-console-queries-{name}-{show}.csv"'})
+
+
+@app.get("/api/v2/sites/{site_id}/growth/query")
+async def search_query_pages(site_id: int, query: str = Query(..., min_length=1, max_length=500),
+                             limit: int = Query(50, ge=1, le=500), me=Depends(current_member)):
+    """One query in detail: the pages Google showed for it."""
+    x = await _search_scope(site_id, me)
+    return {"query": query, "pages": [dict(r) for r in await repo.list_search_query_pages(x["pool"], site_id, query, limit)]}
+
+
+# ------------------------------------------------------------------ Settings > Server
+async def _server_admin(me) -> None:
+    """Server settings apply to every workspace, so only owners of the server's first workspace may change them."""
+    if me["role"] != "owner":
+        raise problem(403, "Only an owner can change server settings")
+    first = await repo.get_first_workspace_id(await get_pool())
+    if first is not None and me["workspace_id"] != first:
+        raise problem(403, "Only owners of the server's first workspace can change server settings",
+                      "These settings apply to every workspace on this server.")
+
+
+@app.get("/api/v2/server-settings")
+async def server_settings(me=Depends(current_member)):
+    from qc6 import runtime_config
+    pool = await get_pool()
+    try:
+        await _server_admin(me)
+        can = True
+    except HTTPException:
+        can = False
+    return {"can_edit": can, "settings": await runtime_config.listing(pool),
+            "basis": "A value saved here wins over the server's QC6_ environment variable and applies within a minute, "
+                     "with no restart. Reset brings back the environment value (or the built-in default). Keys, passwords "
+                     "and sign-in settings stay in the server's environment."}
+
+
+class ServerSettingsBody(BaseModel):
+    values: Dict[str, Optional[str]] = Field(default_factory=dict)
+
+
+@app.put("/api/v2/server-settings")
+async def save_server_settings(body: ServerSettingsBody, me=Depends(current_member)):
+    from qc6 import runtime_config
+    await _server_admin(me)
+    pool = await get_pool()
+    if len(body.values) > len(runtime_config.REGISTRY):
+        raise problem(400, "Too many settings at once")
+    try:
+        saved = await runtime_config.save(pool, body.values, me.get("name") or me.get("email"))
+    except runtime_config.ConfigError as e:
+        raise problem(400, "Check the setting", str(e))
+    await services.log(pool, me["workspace_id"], me["id"], "server.settings", "server",
+                       {k: ("reset" if v in (None, "__reset__") else v) for k, v in body.values.items()})
+    return {"saved": saved, "settings": await runtime_config.listing(pool)}
 
 
 REPORT_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"

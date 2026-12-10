@@ -57,8 +57,12 @@ def configured(site: Dict[str, Any]) -> Dict[str, Any]:
             "ga4_property_id": st.get("ga4_property_id") or None, "ready": bool(sa and st.get("gsc_property"))}
 
 
-async def sync(pool, site: Dict[str, Any], days: int = 28) -> Dict[str, Any]:
-    """Replace the site's search snapshot with the last `days` days (ending 2 days ago: Search Console lags)."""
+async def sync(pool, site: Dict[str, Any], days: Optional[int] = None) -> Dict[str, Any]:
+    """Replace the site's search snapshot with the last `days` days (ending 2 days ago: Search Console lags).
+    `days` defaults to the site's `gsc_days` setting (28 unless changed in Settings)."""
+    from qc6 import search_detail
+    if days is None:
+        days = search_detail.window_days(site)
     from qcv5.integrations.google_search_console import load_service_account, make_jwt
     cfg = configured(site)
     if not cfg["ready"]:
@@ -109,6 +113,11 @@ async def sync(pool, site: Dict[str, Any], days: int = 28) -> Dict[str, Any]:
                            int(x.get("impressions", 0)), float(x.get("position", 0))) for x in batch]
             if len(batch) < PAGE_SIZE or len(days_rows) >= MAX_DAILY_ROWS:
                 break
+        detail, detail_err = None, None
+        try:
+            detail = await search_detail.fetch(c, auth, cfg["gsc_property"], start, end, PAGE_SIZE)
+        except (RuntimeError, httpx.HTTPError, KeyError, ValueError) as e:
+            detail_err = str(e) if isinstance(e, RuntimeError) else f"Google's detail answer couldn't be read ({type(e).__name__})."
     ga = None
     if cfg["ga4_property_id"]:
         from qc6 import ga4
@@ -127,17 +136,22 @@ async def sync(pool, site: Dict[str, Any], days: int = 28) -> Dict[str, Any]:
             await conn.execute("DELETE FROM search_rows WHERE site_id = $1", site["id"])
             await conn.copy_records_to_table("search_rows", records=[(site["id"], *r) for r in rows],
                                              columns=["site_id", "query", "page", "clicks", "impressions", "ctr", "position"])
+            if detail is not None:
+                await search_detail.save(conn, site["id"], detail)
             if ga is not None:
                 await conn.execute("DELETE FROM ga4_pages WHERE site_id = $1", site["id"])
                 await conn.copy_records_to_table("ga4_pages", records=[(site["id"], p, n) for p, n in ga["paths"].items()],
                                                  columns=["site_id", "path", "sessions"])
-            await conn.execute("""INSERT INTO search_syncs (site_id, synced_at, start_date, end_date, gsc_rows, ga4_pages, truncated, error)
-                                  VALUES ($1, now(), $2, $3, $4, $5, $6, NULL)
+            pstart, pend = search_detail.previous(start, end)
+            await conn.execute("""INSERT INTO search_syncs (site_id, synced_at, start_date, end_date, gsc_rows, ga4_pages, truncated, error,
+                                                            prev_start, prev_end, detail_error)
+                                  VALUES ($1, now(), $2, $3, $4, $5, $6, NULL, $7, $8, $9)
                                   ON CONFLICT (site_id) DO UPDATE SET synced_at = now(), start_date = $2, end_date = $3, gsc_rows = $4,
-                                    ga4_pages = $5, truncated = $6, error = NULL""",
-                               site["id"], start, end, len(rows), len(ga["paths"]) if ga else 0, truncated)
+                                    ga4_pages = $5, truncated = $6, error = NULL, prev_start = $7, prev_end = $8, detail_error = $9""",
+                               site["id"], start, end, len(rows), len(ga["paths"]) if ga else 0, truncated, pstart, pend, detail_err)
     return {"rows": len(rows), "ga4_pages": len(ga["paths"]) if ga else 0, "truncated": truncated,
-            "start": start.isoformat(), "end": end.isoformat()}
+            "start": start.isoformat(), "end": end.isoformat(), "days": days, "detail": detail_err is None,
+            "detail_error": detail_err}
 
 
 async def record_error(pool, site_id: int, err: str) -> None:

@@ -476,6 +476,8 @@ async def worker_loop(poll_s: float = 2.0) -> None:
     while not state["draining"]:
         if time.monotonic() - last_tick >= 60:
             last_tick = time.monotonic()
+            from qc6 import runtime_config
+            await runtime_config.apply(pool)           # settings changed in the web app, within a minute
             try:
                 await prune(pool)
             except Exception:

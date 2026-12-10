@@ -1,6 +1,7 @@
 """End to end through the real web app in Chromium (blueprint §14): Today -> Fixes -> assign -> "I've fixed it" ->
 Insights, no setup screens left, a keyboard-only path, and axe on every screen (0 serious/critical on our own UI)."""
 import asyncio
+import json
 import os
 import socket
 import threading
@@ -123,10 +124,12 @@ def test_ui_end_to_end(app_url):
             await page.wait_for_selector("text=Health over time")
             await page.get_by_role("button", name="Show as table").first.click()
             assert await page.locator("table").count() >= 2
-            for gone in ("settings", "access", "integrations", "setup"):
+            await page.goto(f"{app_url}/#/settings")            # Settings is one screen for site + server options
+            await page.wait_for_selector("h1:text('Settings')")
+            for gone in ("access", "integrations", "setup"):
                 await page.goto(f"{app_url}/#/{gone}")
                 await page.wait_for_selector("h1:text('Check a website')")
-            assert await page.locator(".rail a[href='#/settings'], .rail a[href='#/access'], .rail a[href='#/integrations']").count() == 0
+            assert await page.locator(".rail a[href='#/access'], .rail a[href='#/integrations']").count() == 0
 
             # keyboard only: tab to the Fixes link in the rail, open it, open a fix with Enter
             await page.goto(f"{app_url}/#/today")
@@ -1077,3 +1080,146 @@ def test_search_console_all_urls_tab(app_url, migrated):
             await b.close()
     asyncio.run(go())
     assert base
+
+
+def test_search_console_overview_queries_and_settings(app_url, migrated, tmp_path):
+    """Growth > Overview (totals against the period before, the trend with hover, devices, movers, sitemaps),
+    Growth > All queries (filters, a query opened for its pages), and Settings (a site option and a server option saved
+    and reset), in light and dark, with no overflow on a phone. Search data is written straight into the database."""
+    from datetime import date, timedelta
+    from playwright.async_api import async_playwright
+    import asyncpg
+    from test_growth import _service_account
+    os.environ["GOOGLE_SERVICE_ACCOUNT_FILE"] = _service_account(tmp_path)
+
+    async def seed():
+        db = await asyncpg.connect(migrated)
+        sid, base = await db.fetchrow("SELECT id, base_url FROM sites ORDER BY id LIMIT 1")
+        base = base.rstrip("/")
+        end = date.today() - timedelta(days=2)
+        start, pend = end - timedelta(days=27), end - timedelta(days=28)
+        pstart = pend - timedelta(days=27)
+        await db.execute("""UPDATE sites SET settings = settings || '{"gsc_property": "sc-domain:fixture.test", "brand_terms": ["fixture"]}'
+                            WHERE id = $1""", sid)
+        for t in ("search_site_days", "search_dims", "search_sitemaps", "search_rows"):
+            await db.execute(f"DELETE FROM {t} WHERE site_id = $1", sid)
+        await db.executemany("INSERT INTO search_site_days (site_id, day, clicks, impressions, ctr, position) VALUES ($1, $2, $3, $4, $5, $6)",
+                             [(sid, pstart + timedelta(days=i), (40 if i >= 28 else 25) + (i * 7) % 11, 1000 + (i * 37) % 300,
+                               0.04, 8.0 - (i / 28)) for i in range(56)])
+        dims = [("cur", "device", "MOBILE", 900, 22000, 7.1), ("cur", "device", "DESKTOP", 300, 8000, 6.2),
+                ("prev", "device", "MOBILE", 600, 20000, 8.0), ("prev", "device", "DESKTOP", 260, 7600, 6.9),
+                ("cur", "country", "ind", 1100, 27000, 6.8), ("cur", "country", "usa", 100, 3000, 9.5), ("prev", "country", "ind", 800, 25000, 7.7),
+                ("cur", "type", "web", 1200, 30000, 7.0), ("cur", "type", "image", 20, 4000, 12.0), ("prev", "type", "web", 860, 27600, 7.9),
+                ("cur", "query", "personal loan", 500, 9000, 4.2), ("prev", "query", "personal loan", 300, 8000, 6.0),
+                ("cur", "query", "fixture bank", 400, 2000, 1.1), ("prev", "query", "fixture bank", 380, 1900, 1.2),
+                ("cur", "query", "emi calculator", 120, 6000, 11.5), ("prev", "query", "old offer", 90, 1200, 8.0),
+                ("cur", "page", f"{base}/product/0", 700, 12000, 5.0), ("prev", "page", f"{base}/product/0", 420, 10000, 7.0),
+                ("cur", "page", f"{base}/article/0", 120, 6000, 11.5), ("prev", "page", f"{base}/article/0", 200, 6500, 9.0)]
+        await db.executemany("INSERT INTO search_dims (site_id, period, dim, key, clicks, impressions, ctr, position) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+                             [(sid, p, d, k, c, i, c / i, pos) for p, d, k, c, i, pos in dims])
+        await db.executemany("INSERT INTO search_rows (site_id, query, page, clicks, impressions, ctr, position) VALUES ($1, $2, $3, $4, $5, $6, $7)", [
+            (sid, "personal loan", f"{base}/product/0", 450, 8000, 0.056, 4.0), (sid, "personal loan", f"{base}/product/1", 50, 1000, 0.05, 12.0),
+            (sid, "fixture bank", f"{base}/", 400, 2000, 0.2, 1.1), (sid, "emi calculator", f"{base}/article/0", 120, 6000, 0.02, 11.5)])
+        await db.execute("""INSERT INTO search_sitemaps (site_id, path, type, is_index, is_pending, last_submitted, last_downloaded, warnings, errors, submitted)
+                            VALUES ($1, $2, 'sitemap', false, false, now() - interval '20 days', now() - interval '2 days', 3, 1, 1200)""",
+                         sid, f"{base}/sitemap.xml")
+        await db.execute("""INSERT INTO search_syncs (site_id, synced_at, start_date, end_date, gsc_rows, prev_start, prev_end) VALUES ($1, now(), $2, $3, 4, $4, $5)
+                            ON CONFLICT (site_id) DO UPDATE SET synced_at = now(), start_date = $2, end_date = $3, gsc_rows = 4, error = NULL,
+                              prev_start = $4, prev_end = $5, detail_error = NULL""", sid, start, end, pstart, pend)
+        await db.execute("DELETE FROM app_config")
+        await db.close()
+        return sid
+    sid = asyncio.run(seed())
+    shots = os.environ.get("QC6_SHOTS")
+
+    async def go():
+        async with async_playwright() as p:
+            b = await p.chromium.launch()
+            errors = []
+            for scheme in ("light", "dark"):
+                page = await b.new_page(viewport={"width": 1280, "height": 900}, color_scheme=scheme)
+                page.on("pageerror", lambda e: errors.append(str(e)))
+                await page.goto(f"{app_url}/#/growth?tab=overview")
+                await page.locator(".gsc-kpis").wait_for()
+                kpis = await page.locator(".gsc-kpis").inner_text()
+                assert "CLICKS" in kpis.upper() and "vs before" in kpis and "1 new, 1 gone" in kpis
+                assert "Mobile" in await page.locator("text=Devices").locator("xpath=ancestor::div[contains(concat(' ', @class, ' '), ' panel ')]").inner_text()
+                assert "fixture" in (await page.locator("text=Branded and other queries").locator("xpath=ancestor::div[contains(concat(' ', @class, ' '), ' panel ')]").inner_text())
+                sm = await page.locator("text=Sitemaps in Search Console").locator("xpath=ancestor::div[contains(concat(' ', @class, ' '), ' panel ')]").inner_text()
+                assert "/sitemap.xml" in sm and "1,200" in sm
+                if scheme == "light":
+                    svg = page.locator(".viz svg").first
+                    box = await svg.bounding_box()
+                    await page.mouse.move(box["x"] + box["width"] * 0.6, box["y"] + box["height"] * 0.5)
+                    await page.locator(".viz-tip").wait_for()
+                    assert "–" in await page.locator(".viz-tip").inner_text() or ":" in await page.locator(".viz-tip").inner_text()
+                    await page.get_by_role("button", name="Position", exact=True).click()
+                    await page.locator("text=Position day by day").wait_for()
+                    up = await page.locator("text=Queries gaining clicks").locator("xpath=ancestor::div[contains(concat(' ', @class, ' '), ' panel ')]").inner_text()
+                    assert "personal loan" in up and "+200" in up
+                    if shots:
+                        await page.screenshot(path=os.path.join(shots, "gsc-overview.png"), full_page=True)
+                assert await _axe(page) == [], scheme
+                # All queries
+                await page.goto(f"{app_url}/#/growth?tab=queries")
+                table = page.locator("table.gsc-urls")
+                await table.wait_for()
+                first = table.locator("tbody tr").first
+                assert "personal loan" in await first.inner_text() and "+200" in await first.inner_text()
+                if scheme == "light":
+                    await page.get_by_role("button", name="Gone · 1").click()
+                    await _until_true(page, "(document.querySelector('table.gsc-urls tbody tr')||{}).innerText?.includes('old offer')")
+                    await page.get_by_role("button", name="All ·").click()
+                    await table.locator("tbody tr").first.get_by_role("button", name="show its pages").click()
+                    detail = page.locator("tr.gsc-detail")
+                    await detail.get_by_text("/product/1", exact=True).wait_for()
+                    assert "More than one ranks in the top 20" in await detail.inner_text()
+                    href = await page.get_by_role("link", name="Download CSV").get_attribute("href")
+                    assert "/growth/queries.csv?" in href
+                    if shots:
+                        await page.screenshot(path=os.path.join(shots, "gsc-queries.png"), full_page=True)
+                assert await _axe(page) == [], scheme
+                # Settings
+                await page.goto(f"{app_url}/#/settings")
+                await page.get_by_role("heading", name="Server").wait_for()
+                await page.locator("text=Ask Google about the same URL again after (days)").wait_for()
+                if scheme == "light":
+                    await page.get_by_label("Days per sync").select_option("90")
+                    await page.get_by_label("Brand terms").fill("fixture, fixture bank")
+                    await page.get_by_role("button", name="Save 2 changes").click()
+                    await page.get_by_text("Site settings saved.").wait_for()
+                    await page.get_by_label("URLs QC asks Google about by itself each day").fill("500")
+                    await page.get_by_role("button", name="Save 1 server change").click()
+                    await page.get_by_text("Server settings saved.").wait_for()
+                    await page.get_by_role("button", name="Reset").wait_for()
+                    if shots:
+                        await page.screenshot(path=os.path.join(shots, "settings.png"), full_page=True)
+                assert await _axe(page) == [], scheme
+                await page.close()
+            for view in ("growth?tab=overview", "growth?tab=queries", "settings"):
+                page = await b.new_page(viewport={"width": 390, "height": 844})
+                page.on("pageerror", lambda e: errors.append(str(e)))
+                await page.goto(f"{app_url}/#/{view}")
+                await page.locator(".view h1").wait_for()
+                await page.wait_for_timeout(400)
+                assert await page.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth") <= 1, view
+                if shots:
+                    await page.screenshot(path=os.path.join(shots, f"phone-{view.replace('growth?tab=', 'gsc-')}.png"), full_page=True)
+                await page.close()
+            assert errors == []
+            await b.close()
+    try:
+        asyncio.run(go())
+
+        async def check():
+            db = await asyncpg.connect(migrated)
+            st = await db.fetchval("SELECT settings FROM sites WHERE id = $1", sid)
+            cfg = await db.fetchval("SELECT value FROM app_config WHERE key = 'GSC_INSPECT_AUTO'")
+            await db.close()
+            return st, cfg
+        st, cfg = asyncio.run(check())
+        st = json.loads(st) if isinstance(st, str) else st
+        assert st["gsc_days"] == 90 and st["brand_terms"] == ["fixture", "fixture bank"] and cfg == "500"
+    finally:
+        os.environ.pop("GOOGLE_SERVICE_ACCOUNT_FILE", None)
+        os.environ.pop("QC6_GSC_INSPECT_AUTO", None)

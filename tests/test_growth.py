@@ -53,8 +53,9 @@ def world(migrated, tmp_path_factory):
                 day = body["endDate"]
                 return httpx.Response(200, json={"rows": [{"keys": [p, day], "clicks": c, "impressions": i, "position": pos}
                                                           for q, p, c, i, ctr, pos in rows[:2]]})
+            if body.get("dimensions") != ["query", "page"]:   # the detail (totals by day, device, ...): see test_search_detail
+                return httpx.Response(500)
             calls["gsc"] += 1
-            assert body["dimensions"] == ["query", "page"]
             start = body["startRow"]
             page = rows[start:start + body["rowLimit"]]
             return httpx.Response(200, json={"rows": [{"keys": [q, p], "clicks": c, "impressions": i, "ctr": ctr, "position": pos}
