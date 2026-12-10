@@ -181,7 +181,8 @@ async def daily(pool) -> List[Dict[str, Any]]:
         run_id = await pool.fetchval("""SELECT id FROM runs WHERE site_id = $1 AND status = 'completed' AND NOT (options ? 'spot')
                                         ORDER BY id DESC LIMIT 1""", site["id"])
         try:
-            r = await inspect(pool, site, run_id, auto_per_day())
+            lim = (site.get("settings") or {}).get("auto_inspect_limit")
+            r = await inspect(pool, site, run_id, int(lim) if lim else auto_per_day())
             out.append({"site_id": site["id"], **r})
         except Exception as e:                             # noqa: BLE001  one site's trouble never stops the others
             log.warning("daily URL inspection failed for site %s: %s", site["id"], e)

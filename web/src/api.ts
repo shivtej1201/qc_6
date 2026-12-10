@@ -169,9 +169,38 @@ export type ReviewStatus = "open" | "accepted" | "dismissed" | "done";
 export interface SearchUrlRow { url: string; crawled: boolean; http_status: number | null; title: string | null; noindex: boolean | null;
   clicks: number; impressions: number; ctr: number | null; position: number | null; queries: number; top_query: string | null;
   verdict: string | null; coverage_state: string | null; google_canonical: string | null; user_canonical: string | null;
-  inspected_at: string | null; inspect_error: string | null }
+  inspected_at: string | null; inspect_error: string | null; prev_clicks: number | null; prev_impressions: number | null; change: number | null }
 export type SearchUrlShow = "all" | "search" | "no_search" | "not_crawled" | "not_ok" | "not_indexed" | "other_canonical";
-export type SearchUrlSort = "url" | "clicks" | "impressions" | "ctr" | "position" | "queries" | "status" | "index";
+export type SearchUrlSort = "url" | "clicks" | "impressions" | "ctr" | "position" | "queries" | "status" | "index" | "change";
+export type SearchQueryShow = "all" | "branded" | "non_branded" | "new" | "lost" | "top3" | "page1" | "striking" | "page2" | "rising" | "falling";
+export type SearchQuerySort = "query" | "clicks" | "impressions" | "ctr" | "position" | "change" | "pages" | "prev_clicks";
+export interface SearchQueryRow { query: string; clicks: number; impressions: number; ctr: number | null; position: number | null;
+  prev_clicks: number | null; prev_impressions: number | null; prev_position: number | null; change: number | null;
+  lost: boolean; new: boolean; branded: boolean; pages: number; top_page: string | null }
+export interface SearchQueries extends Pick<SearchData, "config" | "last_sync"> {
+  rows: SearchQueryRow[]; counts: Record<SearchQueryShow, number> & { clicks: number; impressions: number }; brand_terms: string[];
+  detail: boolean; basis: string; limit: number; offset: number }
+export interface Totals { clicks: number; impressions: number; ctr: number | null; position: number | null; days: number }
+export interface DimRow { key: string; clicks: number; impressions: number; ctr: number | null; position: number | null;
+  prev_clicks: number | null; prev_impressions: number | null; prev_position: number | null }
+export interface Mover { key: string; clicks: number; prev_clicks: number; change: number; position: number | null; prev_position: number | null }
+export interface SearchOverview extends Pick<SearchData, "config" | "last_sync"> {
+  period: { start: string; end: string; prev_start: string | null; prev_end: string | null; days: number } | null;
+  detail?: boolean; detail_error?: string | null;
+  totals?: { cur: Totals; prev: Totals | null; change: { clicks: number | null; impressions: number | null; ctr: number | null; position: number | null } | null };
+  days?: { day: string; clicks: number; impressions: number; ctr: number; position: number }[];
+  prev_days?: { day: string; clicks: number; impressions: number; ctr: number; position: number }[];
+  devices?: DimRow[]; countries?: DimRow[]; types?: DimRow[]; brand_terms?: string[];
+  brand?: Record<"cur" | "prev", { branded?: { clicks: number; impressions: number; queries: number }; other?: { clicks: number; impressions: number; queries: number } }> | null;
+  bands?: { band: string; cur?: { queries: number; clicks: number }; prev?: { queries: number; clicks: number } }[];
+  churn?: { new: number; lost: number; queries: number } | null;
+  movers?: { queries_up: Mover[]; queries_down: Mover[]; pages_up: Mover[]; pages_down: Mover[] };
+  sitemaps?: { path: string; type: string | null; is_index: boolean; is_pending: boolean; last_submitted: string | null; last_downloaded: string | null;
+    warnings: number | null; errors: number | null; submitted: number | null; indexed: number | null }[];
+  basis?: string }
+export interface ServerSetting { key: string; env_name: string; group: string; label: string; help: string;
+  type: "int" | "float" | "bool" | "text" | "url" | "choice"; default: string; min?: number; max?: number; choices?: string[];
+  value: string; source: "app" | "environment" | "default"; environment: string | null; updated_at: string | null; updated_by: string | null }
 export interface UrlInspection { url: string; inspected_at: string; verdict: string | null; coverage_state: string | null;
   indexing_state: string | null; robots_txt_state: string | null; page_fetch_state: string | null; google_canonical: string | null;
   user_canonical: string | null; last_crawl_time: string | null; crawled_as: string | null; error: string | null }
@@ -269,7 +298,17 @@ export const api = {
   searchInspect: (sid: number, limit = 100) => req<{ inspected: number; indexed: number; errors: number; left_today: number; queued: number;
     note: string | null }>("POST", `/api/v2/sites/${sid}/growth/inspect`, { limit }),
   searchUrl: (sid: number, url: string) => req<SearchUrlDetail>("GET", `/api/v2/sites/${sid}/growth/url?${new URLSearchParams({ url })}`),
-  searchSync: (sid: number) => req<{ rows: number; ga4_pages: number }>("POST", `/api/v2/sites/${sid}/growth/sync`),
+  searchSync: (sid: number) => req<{ rows: number; ga4_pages: number; days: number; detail: boolean; detail_error: string | null }>("POST", `/api/v2/sites/${sid}/growth/sync`),
+  searchOverview: (sid: number) => req<SearchOverview>("GET", `/api/v2/sites/${sid}/growth/overview`),
+  searchQueries: (sid: number, p: { show: SearchQueryShow; q: string; sort: SearchQuerySort; dir: "asc" | "desc"; offset: number; limit?: number }) =>
+    req<SearchQueries>("GET", `/api/v2/sites/${sid}/growth/queries?${new URLSearchParams({ show: p.show, q: p.q, sort: p.sort, dir: p.dir,
+      offset: String(p.offset), limit: String(p.limit ?? 50) })}`),
+  searchQueriesCsv: (sid: number, p: { show: SearchQueryShow; q: string; sort: SearchQuerySort; dir: "asc" | "desc" }) =>
+    `/api/v2/sites/${sid}/growth/queries.csv?${new URLSearchParams(p)}`,
+  searchQuery: (sid: number, query: string) => req<{ query: string; pages: { page: string; clicks: number; impressions: number; ctr: number; position: number }[] }>(
+    "GET", `/api/v2/sites/${sid}/growth/query?${new URLSearchParams({ query })}`),
+  serverSettings: () => req<{ can_edit: boolean; settings: ServerSetting[]; basis: string }>("GET", "/api/v2/server-settings"),
+  saveServerSettings: (values: Record<string, string | null>) => req<{ saved: Record<string, string>; settings: ServerSetting[] }>("PUT", "/api/v2/server-settings", { values }),
   templates: (sid: number) => req<{ templates: { id: number; name: string; path_pattern: string; page_count: number; visits: number; open_fixes: number }[] }>("GET", `/api/v2/sites/${sid}/templates`),
   pages: (sid: number, q: string) => req<{ pages: { url: string; http_status: number; title: string; template_name: string }[] }>("GET", `/api/v2/sites/${sid}/pages?${new URLSearchParams({ q })}`),
   page: (sid: number, url: string) => req<{ page: any; visit: any; fixes: { id: number; title: string; severity: Severity; status: string }[] }>("GET", `/api/v2/sites/${sid}/page?${new URLSearchParams({ url })}`),

@@ -1,15 +1,19 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api, type Opportunity, type ReviewStatus, type Site } from "../api";
 import { go } from "../main";
 import { useViewMotion } from "../motion";
 import { ErrorBox, ago, count, useLoad, useToast } from "../ui";
+import { GscOverview } from "./GscOverview";
+import { GscQueries } from "./GscQueries";
 import { GscUrls } from "./GscUrls";
 
 /* Growth: pages worth working on first (opportunity score) and what Search Console says about queries. */
 
 export function GrowthView({ site, params }: { site: Site; params: URLSearchParams }) {
   const want = params.get("tab");
-  const [tab, setTab] = useState(want === "search" || want === "urls" ? want : "opps");
+  const pick = (w: string | null) => (w && ["overview", "search", "queries", "urls"].includes(w) ? w : "opps");
+  const [tab, setTab] = useState(pick(want));
+  useEffect(() => { setTab(pick(want)); }, [want]);          // a link to another tab while Growth is open
   const ref = useViewMotion<HTMLDivElement>([tab]);
   return (
     <div className="view" ref={ref}>
@@ -20,11 +24,15 @@ export function GrowthView({ site, params }: { site: Site; params: URLSearchPara
         </div>
         <div className="seg" role="group" aria-label="Show">
           <button aria-pressed={tab === "opps"} onClick={() => setTab("opps")}>Opportunities</button>
+          <button aria-pressed={tab === "overview"} onClick={() => setTab("overview")}>Overview</button>
           <button aria-pressed={tab === "search"} onClick={() => setTab("search")}>Search queries</button>
+          <button aria-pressed={tab === "queries"} onClick={() => setTab("queries")}>All queries</button>
           <button aria-pressed={tab === "urls"} onClick={() => setTab("urls")}>All URLs</button>
         </div>
       </div>
-      {tab === "opps" ? <Opps site={site} /> : tab === "search" ? <Search site={site} /> : <GscUrls site={site} onSetup={() => setTab("search")} />}
+      {tab === "opps" ? <Opps site={site} /> : tab === "search" ? <Search site={site} />
+        : tab === "overview" ? <GscOverview site={site} onSetup={() => setTab("search")} onQueries={() => setTab("queries")} />
+        : tab === "queries" ? <GscQueries site={site} onSetup={() => setTab("search")} /> : <GscUrls site={site} onSetup={() => setTab("search")} />}
     </div>
   );
 }
@@ -113,7 +121,7 @@ function Opps({ site }: { site: Site }) {
 }
 
 function Search({ site }: { site: Site }) {
-  const d = useLoad(() => api.searchData(site.id), [site.id]);
+  const d = useLoad(() => api.searchData(site.id), [site.id]);   // thresholds: the site's Settings
   const toast = useToast();
   const [busy, setBusy] = useState(false);
   if (d.error) return <ErrorBox text={d.error} onRetry={d.reload} />;
@@ -141,7 +149,7 @@ function Search({ site }: { site: Site }) {
   return (
     <>
       <div className="row" style={{ justifyContent: "space-between", marginBottom: 14 }} data-reveal>
-        <span className="dim">{s && s.synced_at ? `Last 28 days to ${s.end_date}, synced ${ago(s.synced_at)}: ${count(s.gsc_rows)} query rows${s.truncated ? " (the first 200,000)" : ""}.` : "Not synced yet."}
+        <span className="dim">{s && s.synced_at ? `${s.start_date} to ${s.end_date}, synced ${ago(s.synced_at)}: ${count(s.gsc_rows)} query rows${s.truncated ? " (the first 200,000)" : ""}.` : "Not synced yet."}
           {s?.error && <> <b style={{ color: "var(--critical)" }}>Last sync failed: {s.error}</b></>}</span>
         <button className="btn primary" disabled={busy} onClick={sync}>{busy ? "Syncing…" : "Sync now"}</button>
       </div>
@@ -179,7 +187,7 @@ function path(u: string) {
 }
 
 
-/* The two Google ids Growth needs, right where they're used (there is no settings screen). */
+/* The two Google ids Growth needs, right where they're used (also in Settings). */
 function GoogleIds({ site, onSaved }: { site: Site; onSaved: () => void }) {
   const st: any = site.settings || {};
   const [gsc, setGsc] = useState<string>(st.gsc_property || "");

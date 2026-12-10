@@ -41,3 +41,8 @@ async def value_members_for_auth_password(db, id):
 async def get_members_for_auth_account(db, id):
     """Used by auth_account."""
     return await db.fetchrow("SELECT totp_secret IS NOT NULL AS two_factor, recovery_codes FROM members WHERE id = $1", id)
+
+
+async def get_first_workspace_id(db):
+    """Used by server settings: the server's first workspace, whose owners administer the server."""
+    return await db.fetchval("SELECT min(id) FROM workspaces")

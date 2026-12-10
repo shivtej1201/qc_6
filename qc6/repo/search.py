@@ -10,7 +10,8 @@ Every function takes a pool or connection (`db`) first, so it also runs inside a
 
 URL_SHOW = ("all", "search", "no_search", "not_crawled", "not_ok", "not_indexed", "other_canonical")
 URL_SORT = {"url": "u.url", "clicks": "u.clicks", "impressions": "u.impressions", "ctr": "u.ctr",
-            "position": "u.position", "queries": "u.queries", "status": "u.http_status", "index": "u.verdict"}
+            "position": "u.position", "queries": "u.queries", "status": "u.http_status", "index": "u.verdict",
+            "change": "u.change"}
 
 # $1 site, $2 check (may be NULL), $3 first day, $4 last day (both NULL before the first sync)
 _URLS = """WITH d AS (SELECT qc_url_key(page) AS k, min(page) AS page, sum(clicks)::bigint AS clicks, sum(impressions)::bigint AS impressions,
@@ -35,8 +36,15 @@ _URLS = """WITH d AS (SELECT qc_url_key(page) AS k, min(page) AS page, sum(click
                    CASE WHEN g.impressions > 0 THEN g.clicks::float / g.impressions END AS ctr,
                    g.position, coalesce(g.queries, 0) AS queries, g.top_query
             FROM c FULL JOIN g ON g.k = c.jk),
-     u AS (SELECT u0.*, i.verdict, i.coverage_state, i.google_canonical, i.user_canonical, i.inspected_at, i.error AS inspect_error
-           FROM u0 LEFT JOIN LATERAL (SELECT * FROM url_inspections x WHERE x.site_id = $1 AND qc_url_key(x.url) = u0.k
+     -- the period before the synced one (page totals), for the change in clicks; NULL until a sync has fetched it
+     pv AS (SELECT qc_url_key(key) AS k, sum(clicks)::bigint AS clicks, sum(impressions)::bigint AS impressions
+            FROM search_dims WHERE site_id = $1 AND dim = 'page' AND period = 'prev' GROUP BY 1),
+     hp AS (SELECT EXISTS (SELECT 1 FROM search_dims WHERE site_id = $1 AND dim = 'page' AND period = 'prev') AS yes),
+     u AS (SELECT u0.*, CASE WHEN hp.yes THEN coalesce(pv.clicks, 0) END AS prev_clicks,
+                  CASE WHEN hp.yes THEN coalesce(pv.impressions, 0) END AS prev_impressions,
+                  CASE WHEN hp.yes THEN u0.clicks - coalesce(pv.clicks, 0) END AS change,
+                  i.verdict, i.coverage_state, i.google_canonical, i.user_canonical, i.inspected_at, i.error AS inspect_error
+           FROM u0 CROSS JOIN hp LEFT JOIN pv ON pv.k = u0.k LEFT JOIN LATERAL (SELECT * FROM url_inspections x WHERE x.site_id = $1 AND qc_url_key(x.url) = u0.k
                                       ORDER BY (x.url = u0.url) DESC, x.inspected_at DESC LIMIT 1) i ON true)"""
 
 _MATCH = "($5::text = '' OR strpos(lower(u.url), lower($5::text)) > 0 OR strpos(lower(coalesce(u.title, '')), lower($5::text)) > 0)"
