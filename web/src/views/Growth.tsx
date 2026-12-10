@@ -3,25 +3,28 @@ import { api, type Opportunity, type ReviewStatus, type Site } from "../api";
 import { go } from "../main";
 import { useViewMotion } from "../motion";
 import { ErrorBox, ago, count, useLoad, useToast } from "../ui";
+import { GscUrls } from "./GscUrls";
 
 /* Growth: pages worth working on first (opportunity score) and what Search Console says about queries. */
 
 export function GrowthView({ site, params }: { site: Site; params: URLSearchParams }) {
-  const [tab, setTab] = useState(params.get("tab") === "search" ? "search" : "opps");
+  const want = params.get("tab");
+  const [tab, setTab] = useState(want === "search" || want === "urls" ? want : "opps");
   const ref = useViewMotion<HTMLDivElement>([tab]);
   return (
     <div className="view" ref={ref}>
       <div className="head">
         <div>
           <h1>Growth</h1>
-          <p className="lede">Which pages are worth working on first, and why. Uses the latest check, plus Search Console and GA4 when they're connected.</p>
+          <p className="lede">Which pages are worth working on first, and why, and what Search Console says about every URL. Uses the latest check, plus Search Console and GA4 when they're connected.</p>
         </div>
         <div className="seg" role="group" aria-label="Show">
           <button aria-pressed={tab === "opps"} onClick={() => setTab("opps")}>Opportunities</button>
           <button aria-pressed={tab === "search"} onClick={() => setTab("search")}>Search queries</button>
+          <button aria-pressed={tab === "urls"} onClick={() => setTab("urls")}>All URLs</button>
         </div>
       </div>
-      {tab === "opps" ? <Opps site={site} /> : <Search site={site} />}
+      {tab === "opps" ? <Opps site={site} /> : tab === "search" ? <Search site={site} /> : <GscUrls site={site} onSetup={() => setTab("search")} />}
     </div>
   );
 }

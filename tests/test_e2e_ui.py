@@ -985,3 +985,87 @@ def test_mail_settings_form(app_url):
             assert errors == []
             await b.close()
     asyncio.run(go())
+
+
+async def _until_true(page, js: str, tries: int = 100):
+    """Wait until a page expression is true, polling with evaluate (wait_for_function evaluates a string: CSP says no)."""
+    for _ in range(tries):
+        if await page.evaluate(f"() => !!({js})"):
+            return
+        await page.wait_for_timeout(100)
+    raise AssertionError(f"never true: {js}")
+
+
+def test_search_console_all_urls_tab(app_url, migrated):
+    """Growth > All URLs: every URL with its Search Console figures, filters, sort, a row opened for its queries,
+    the CSV link, and no overflow on a phone. Search data is written straight into the database (no Google here)."""
+    from datetime import date, timedelta
+    from playwright.async_api import async_playwright
+    import asyncpg
+
+    async def seed():
+        db = await asyncpg.connect(migrated)
+        sid, base = await db.fetchrow("SELECT id, base_url FROM sites ORDER BY id LIMIT 1")
+        base = base.rstrip("/")
+        end = date.today() - timedelta(days=2)
+        start = end - timedelta(days=27)
+        await db.execute("DELETE FROM search_rows WHERE site_id = $1", sid)
+        await db.execute("DELETE FROM search_page_days WHERE site_id = $1", sid)
+        await db.executemany("INSERT INTO search_rows (site_id, query, page, clicks, impressions, ctr, position) VALUES ($1, $2, $3, $4, $5, $6, $7)", [
+            (sid, "personal loan", f"{base}/product/0", 120, 4000, 0.03, 6.4), (sid, "loan offer", f"{base}/product/0", 30, 2000, 0.015, 9.1),
+            (sid, "emi calculator", f"{base}/article/0", 40, 1500, 0.0267, 3.2), (sid, "retired page", f"{base}/retired", 3, 90, 0.0333, 14.0)])
+        await db.executemany("INSERT INTO search_page_days (site_id, page, day, clicks, impressions, position) VALUES ($1, $2, $3, $4, $5, $6)",
+                             [(sid, f"{base}/product/0", start + timedelta(days=i), 5 + i % 4, 200, 7.0) for i in range(28)])
+        await db.execute("""INSERT INTO search_syncs (site_id, synced_at, start_date, end_date, gsc_rows) VALUES ($1, now(), $2, $3, 4)
+                            ON CONFLICT (site_id) DO UPDATE SET synced_at = now(), start_date = $2, end_date = $3, gsc_rows = 4, error = NULL""", sid, start, end)
+        await db.close()
+        return base
+    base = asyncio.run(seed())
+
+    async def go():
+        async with async_playwright() as p:
+            b = await p.chromium.launch()
+            errors = []
+            for scheme in ("light", "dark"):
+                page = await b.new_page(viewport={"width": 1280, "height": 900}, color_scheme=scheme)
+                page.on("pageerror", lambda e: errors.append(str(e)))
+                await page.goto(f"{app_url}/#/growth?tab=urls")
+                table = page.locator("table.gsc-urls")
+                await table.wait_for()
+                await page.get_by_role("button", name="Not in the check · 1").wait_for()
+                first = table.locator("tbody tr").first
+                assert "/product/0" in await first.inner_text() and "personal loan" in await first.inner_text()
+                if scheme == "light":
+                    assert "Search Console: " in await page.locator(".gsc-sum").inner_text()
+                    href = await page.get_by_role("link", name="Download CSV").get_attribute("href")
+                    assert "/growth/urls.csv?" in href and "show=all" in href
+                    await first.get_by_role("button", name="show its queries").click()
+                    detail = page.locator("tr.gsc-detail")
+                    await detail.locator("text=loan offer").wait_for()
+                    assert await detail.locator("svg.gsc-bars rect").count() == 28
+                    assert "2 queries" in await detail.inner_text()
+                    if os.environ.get("QC6_SHOTS"):
+                        await page.screenshot(path=os.path.join(os.environ["QC6_SHOTS"], "gsc-urls.png"), full_page=True)
+                    await page.get_by_role("button", name="Not in the check · 1").click()
+                    await _until_true(page, "document.querySelectorAll('table.gsc-urls tbody tr').length === 1")
+                    assert "/retired" in await table.inner_text() and "Not in the check" in await table.inner_text()
+                    await page.get_by_role("button", name="All URLs ·").click()
+                    await page.get_by_placeholder("Address or title").fill("article")
+                    await _until_true(page, "[...document.querySelectorAll('table.gsc-urls tbody tr')].every(r => r.innerText.includes('/article/'))")
+                    await page.get_by_placeholder("Address or title").fill("")
+                    await page.get_by_role("button", name="Position").click()          # best position first
+                    await _until_true(page, "(document.querySelector('table.gsc-urls tbody tr')||{}).innerText?.includes('/article/0')")
+                    assert await page.locator("th[aria-sort=ascending]").text_content() == "Position ↑"
+                assert await _axe(page) == [], scheme
+                await page.close()
+            page = await b.new_page(viewport={"width": 390, "height": 844})
+            page.on("pageerror", lambda e: errors.append(str(e)))
+            await page.goto(f"{app_url}/#/growth?tab=urls")
+            await page.locator("table.gsc-urls").wait_for()
+            assert await page.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth") <= 1
+            if os.environ.get("QC6_SHOTS"):
+                await page.screenshot(path=os.path.join(os.environ["QC6_SHOTS"], "gsc-urls-phone.png"), full_page=True)
+            assert errors == []
+            await b.close()
+    asyncio.run(go())
+    assert base

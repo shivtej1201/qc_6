@@ -158,3 +158,46 @@ def test_api(world):
         assert c.patch(f"/api/v2/sites/{w['site']}", json={"gsc_property": "example.com"}, headers=H).status_code == 400
         assert c.patch(f"/api/v2/sites/{w['site']}", json={"ga4_property_id": "G-123"}, headers=H).status_code == 400
         assert c.patch(f"/api/v2/sites/{w['site']}", json={"gsc_property": "https://www.example.test/"}, headers=H).status_code == 200
+
+
+def test_search_console_report_for_every_url(world):
+    from fastapi.testclient import TestClient
+    from qc6.api.app import app
+    w, b = world, world["base"]
+    w["loop"].run_until_complete(w["pool"].execute(          # a page Search Console knows that the check didn't crawl
+        "INSERT INTO search_rows (site_id, query, page, clicks, impressions, ctr, position) VALUES ($1, 'old loan page', $2, 2, 50, 0.04, 9)",
+        w["site"], f"{b}/old-page"))
+    with TestClient(app) as c:
+        H = {"X-QC-User": "g@growth.test"}
+        u = f"/api/v2/sites/{w['site']}/growth/urls"
+        r = c.get(u, headers=H).json()
+        n = r["counts"]
+        assert n["all"] == 10 and n["search"] == 5 and n["no_search"] == 5 and n["not_crawled"] == 1
+        assert n["clicks"] == 300 + 20 + 90 + 5 + 2 and n["impressions"] == 12000 + 4000 + 9000 + 300 + 50
+        assert r["run_id"] == w["run"] and r["config"]["ready"] and "weighted by impressions" in r["basis"]
+        top = r["rows"][0]                                   # most clicks first
+        assert top["url"] == f"{b}/product/0" and top["crawled"] and top["http_status"] == 200
+        assert top["clicks"] == 300 and top["queries"] == 1 and top["top_query"] == "personal loan"
+        assert abs(top["ctr"] - 0.025) < 1e-9 and abs(top["position"] - 7.2) < 1e-9
+        gone = c.get(u + "?show=not_crawled", headers=H).json()["rows"]
+        assert [(g["url"], g["crawled"], g["http_status"], g["top_query"]) for g in gone] == [(f"{b}/old-page", False, None, "old loan page")]
+        quiet = c.get(u + "?show=no_search&sort=url&dir=asc", headers=H).json()["rows"]
+        assert len(quiet) == 5 and all(x["impressions"] == 0 and x["position"] is None for x in quiet)
+        assert [x["url"] for x in quiet] == sorted(x["url"] for x in quiet)
+        pos = c.get(u + "?show=search&sort=position&dir=asc&limit=2", headers=H).json()
+        assert [x["url"][len(b):] for x in pos["rows"]] == ["/article/0", "/product/0"] and pos["counts"]["search"] == 5
+        assert c.get(u + "?show=search&limit=2&offset=4", headers=H).json()["rows"][0]["url"] == f"{b}/old-page"
+        f = c.get(u + "?q=PRODUCT", headers=H).json()
+        assert f["counts"]["all"] == 3 and all("/product/" in x["url"] for x in f["rows"])
+        for bad in ("show=nope", "sort=drop", "dir=up", "limit=0"):
+            assert c.get(f"{u}?{bad}", headers=H).status_code in (400, 422)
+        csv = c.get(u + ".csv?show=search", headers=H)
+        assert csv.status_code == 200 and "search-console-urls-" in csv.headers["content-disposition"]
+        lines = csv.text.lstrip("﻿").splitlines()
+        assert lines[0].startswith("URL,Crawled,HTTP status") and len(lines) == 6
+        assert lines[1].startswith(f"{b}/product/0,yes,200,") and lines[1].endswith(",300,12000,2.5,7.2,1,personal loan")
+        one = c.get(f"/api/v2/sites/{w['site']}/growth/url", params={"url": f"{b}/product/0"}, headers=H).json()
+        assert one["total_queries"] == 1 and one["queries"][0]["query"] == "personal loan" and len(one["days"]) == 1
+        assert one["days"][0]["clicks"] == 300
+        assert c.get(f"/api/v2/sites/{w['site']}/growth/url", headers=H).status_code == 422
+        assert c.get(u, headers={"X-QC-User": "nobody@else.test"}).status_code in (401, 403, 404)

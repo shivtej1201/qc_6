@@ -3018,6 +3018,92 @@ async def search_sync(site_id: int, me=Depends(current_member)):
     return out
 
 
+async def _search_scope(site_id: int, me) -> Dict[str, Any]:
+    """The site, the latest completed check and the synced Search Console range, for the per-URL report."""
+    from qc6 import search_console as sc
+    s = await site_for(site_id, me)
+    pool = await get_pool()
+    st = await sc.status(pool, s)
+    run = await repo.get_last_completed_run(pool, site_id)
+    ls = st["last_sync"] or {}
+    return {"site": s, "pool": pool, "status": st, "run_id": run["id"] if run else None,
+            "run_at": run["finished_at"] if run else None, "start": ls.get("start_date"), "end": ls.get("end_date")}
+
+
+def _search_args(show: str, sort: str, dir: str) -> None:
+    if show not in repo.URL_SHOW:
+        raise problem(400, "Unknown 'show'", f"Use one of: {', '.join(repo.URL_SHOW)}.")
+    if sort not in repo.URL_SORT:
+        raise problem(400, "Unknown 'sort'", f"Use one of: {', '.join(repo.URL_SORT)}.")
+    if dir not in ("asc", "desc"):
+        raise problem(400, "Unknown 'dir'", "Use asc or desc.")
+
+
+@app.get("/api/v2/sites/{site_id}/growth/urls")
+async def search_urls(site_id: int, show: str = "all", q: str = Query("", max_length=300), sort: str = "clicks",
+                      dir: str = "desc", limit: int = Query(50, ge=1, le=500), offset: int = Query(0, ge=0),
+                      me=Depends(current_member)):
+    """Search Console detail for every URL: each page of the latest check and each page Search Console knows,
+    with clicks, impressions, CTR, average position, number of queries and the top query."""
+    _search_args(show, sort, dir)
+    x = await _search_scope(site_id, me)
+    pool, q = x["pool"], q.strip()
+    rows = await repo.list_search_urls(pool, site_id, x["run_id"], x["start"], x["end"], show, q, sort, dir == "desc", limit, offset)
+    c = await repo.count_search_urls(pool, site_id, x["run_id"], x["start"], x["end"], q)
+    return {**x["status"], "run_id": x["run_id"], "run_at": x["run_at"], "counts": dict(c), "rows": [dict(r) for r in rows],
+            "show": show, "sort": sort, "dir": dir, "limit": limit, "offset": offset,
+            "basis": "Clicks, impressions and position come from Search Console's page totals for the synced days "
+                     "(day-by-day data); queries and the top query from the query rows, where Google leaves out rare queries. "
+                     "Position is averaged, weighted by impressions. Pages are matched on their exact address."}
+
+
+@app.get("/api/v2/sites/{site_id}/growth/urls.csv")
+async def search_urls_csv(site_id: int, show: str = "all", q: str = Query("", max_length=300), sort: str = "clicks",
+                          dir: str = "desc", me=Depends(current_member)):
+    """The same report as a sheet: every matching URL, no paging."""
+    import csv
+    _search_args(show, sort, dir)
+    x = await _search_scope(site_id, me)
+    pool, q = x["pool"], q.strip()
+
+    async def gen():
+        yield "\ufeff"
+        buf = io.StringIO()
+        w = csv.writer(buf)
+        w.writerow(["URL", "Crawled", "HTTP status", "Title", "Noindex", "Clicks", "Impressions", "CTR %", "Average position",
+                    "Queries", "Top query"])
+        offset, step = 0, 5000
+        while True:
+            rows = await repo.list_search_urls(pool, site_id, x["run_id"], x["start"], x["end"], show, q, sort,
+                                               dir == "desc", step, offset)
+            for r in rows:
+                w.writerow([r["url"], "yes" if r["crawled"] else "no", r["http_status"] or "", r["title"] or "",
+                            "" if r["noindex"] is None else ("yes" if r["noindex"] else "no"), r["clicks"], r["impressions"],
+                            "" if r["ctr"] is None else round(r["ctr"] * 100, 2),
+                            "" if r["position"] is None else round(r["position"], 1), r["queries"], r["top_query"] or ""])
+            yield buf.getvalue()
+            buf.seek(0)
+            buf.truncate()
+            if len(rows) < step:
+                break
+            offset += step
+    name = re.sub(r"[^a-z0-9.-]+", "-", x["site"]["primary_host"].lower())
+    return StreamingResponse(gen(), media_type="text/csv; charset=utf-8",
+                             headers={"Content-Disposition": f'attachment; filename="search-console-urls-{name}-{show}.csv"'})
+
+
+@app.get("/api/v2/sites/{site_id}/growth/url")
+async def search_url_queries(site_id: int, url: str = Query(..., min_length=1, max_length=2000),
+                             limit: int = Query(100, ge=1, le=1000), me=Depends(current_member)):
+    """One URL in detail: the queries it was shown for and its clicks and impressions day by day."""
+    x = await _search_scope(site_id, me)
+    pool = x["pool"]
+    queries = await repo.list_search_url_queries(pool, site_id, url, limit)
+    days = await repo.list_search_url_days(pool, site_id, url, x["start"], x["end"]) if x["start"] else []
+    return {"url": url, "queries": [dict(r) for r in queries], "total_queries": await repo.count_search_url_queries(pool, site_id, url),
+            "days": [{**dict(r), "day": r["day"].isoformat()} for r in days]}
+
+
 REPORT_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
 
 

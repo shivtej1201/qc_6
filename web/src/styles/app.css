@@ -869,3 +869,11 @@ td.num .chip[class*="co2-"] { margin-left: 6px; font-size: 11px; }
 .lt-wrap .cd-tip { position: static; }
 .lt-list ol { margin: 8px 0 0; padding-left: 22px; max-height: 260px; overflow: auto; font-size: 14px; }
 .lt-list li { margin: 2px 0; overflow-wrap: anywhere; }
+
+/* Growth > All URLs: Search Console detail for every URL */
+.gsc-urls .link-btn { font-size: inherit; text-decoration: underline; text-underline-offset: 3px; word-break: break-all; }
+.gsc-urls .sub a { color: inherit; }
+.gsc-detail > td { background: var(--measure-soft); }
+.gsc-one { max-width: 760px; }
+.gsc-one table { width: 100%; }
+.gsc-bars { display: block; width: 100%; height: 48px; margin-bottom: 8px; }
