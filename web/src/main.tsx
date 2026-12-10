@@ -58,7 +58,7 @@ const NAV_GROUPS: { label: string; more?: boolean; items: [string, string, strin
     ["schedules", "calendar", "Schedules", "schedule repeat daily weekly every hours alert email recurring automatic"],
     ["email", "mail", "Email summary", "smtp mail email summary report send settings"]] },
   { label: "More tools", more: true, items: [["today", "today", "Today", "home dashboard needs"], ["insights", "up", "Insights", "trends charts"],
-    ["growth", "growth", "Growth", "opportunities search console queries"], ["pages", "layers", "All pages", "inventory urls compare"],
+    ["growth", "growth", "Growth", "opportunities search console queries gsc url report"], ["pages", "layers", "All pages", "inventory urls compare"],
     ["journeys", "journey", "Journeys", "flows paths"], ["live", "live", "Live run", "check running progress"],
     ["logs", "database", "Log files", "server access logs googlebot bingbot crawl budget bots apache nginx iis"],
     ["connections", "link", "Connections", "integrations ai openai gemini anthropic ollama pagespeed lighthouse looker data studio feed sheets cli command line mcp api"]] },

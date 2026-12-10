@@ -19,6 +19,11 @@ Site quality checks that work the way a careful person would:
   from home, canonicals that point at broken, redirecting, noindex or chained pages, and near-duplicate main text.
 * **Growth**: pages ranked by an opportunity score with an action (fix, grow, improve CTR, refresh content, add links,
   consolidate) and the reasons in words; Search Console queries close to page one and pages competing for one query.
+  **Growth > All URLs** is the Search Console detail for every URL: each page of the latest check and each page
+  Search Console knows, with HTTP status, clicks, impressions, CTR, average position, number of queries and the top
+  query. Filter by "In search", "Crawled, no search data", "Not in the check" or "In search, not 200", find by address or
+  title, sort any column, open a row for its queries and clicks day by day, and download the list as CSV
+  (`GET /api/v2/sites/{id}/growth/urls`, `/growth/urls.csv`, `/growth/url?url=`).
 * **Easy to get around**: the menu in four groups (Overview, Work, Explore, Setup), quick jump to any screen, fix or
   page with Ctrl+K (or /), and on phones a top bar, a slide-in menu and bottom tabs. Today opens as a dashboard.
 * **Works on every screen size**: every screen, drop-down, panel and dialog is tested at 320, 360, 390, 768, 1024 and

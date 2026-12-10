@@ -166,6 +166,16 @@ export interface Opportunities { run_id: number; total: number; pages: Opportuni
   data: { search_console: boolean; ga4: boolean; links: boolean }; confidence: number; basis: string;
   review_counts: Record<string, number>; parts_labels: Record<string, string> }
 export type ReviewStatus = "open" | "accepted" | "dismissed" | "done";
+export interface SearchUrlRow { url: string; crawled: boolean; http_status: number | null; title: string | null; noindex: boolean | null;
+  clicks: number; impressions: number; ctr: number | null; position: number | null; queries: number; top_query: string | null }
+export type SearchUrlShow = "all" | "search" | "no_search" | "not_crawled" | "not_ok";
+export type SearchUrlSort = "url" | "clicks" | "impressions" | "ctr" | "position" | "queries" | "status";
+export interface SearchUrls extends Pick<SearchData, "config" | "last_sync"> {
+  run_id: number | null; run_at: string | null; rows: SearchUrlRow[]; basis: string; limit: number; offset: number;
+  counts: Record<SearchUrlShow, number> & { clicks: number; impressions: number } }
+export interface SearchUrlDetail { url: string; total_queries: number;
+  queries: { query: string; clicks: number; impressions: number; ctr: number; position: number }[];
+  days: { day: string; clicks: number; impressions: number; position: number }[] }
 export interface SearchData {
   config: { service_account: boolean; service_account_error: string | null; gsc_property: string | null; ga4_property_id: string | null; ready: boolean };
   last_sync: { synced_at: string; start_date: string; end_date: string; gsc_rows: number; ga4_pages: number; truncated: boolean; error: string | null } | null;
@@ -245,6 +255,12 @@ export const api = {
   opportunityHistory: (sid: number, url: string) => req<{ history: { status: string; note: string; score: number | null; created_at: string; by: string | null }[] }>(
     "GET", `/api/v2/sites/${sid}/growth/opportunities/review?${new URLSearchParams({ url })}`),
   searchData: (sid: number) => req<SearchData>("GET", `/api/v2/sites/${sid}/growth/search`),
+  searchUrls: (sid: number, p: { show: SearchUrlShow; q: string; sort: SearchUrlSort; dir: "asc" | "desc"; offset: number; limit?: number }) =>
+    req<SearchUrls>("GET", `/api/v2/sites/${sid}/growth/urls?${new URLSearchParams({ show: p.show, q: p.q, sort: p.sort, dir: p.dir,
+      offset: String(p.offset), limit: String(p.limit ?? 50) })}`),
+  searchUrlsCsv: (sid: number, p: { show: SearchUrlShow; q: string; sort: SearchUrlSort; dir: "asc" | "desc" }) =>
+    `/api/v2/sites/${sid}/growth/urls.csv?${new URLSearchParams(p)}`,
+  searchUrl: (sid: number, url: string) => req<SearchUrlDetail>("GET", `/api/v2/sites/${sid}/growth/url?${new URLSearchParams({ url })}`),
   searchSync: (sid: number) => req<{ rows: number; ga4_pages: number }>("POST", `/api/v2/sites/${sid}/growth/sync`),
   templates: (sid: number) => req<{ templates: { id: number; name: string; path_pattern: string; page_count: number; visits: number; open_fixes: number }[] }>("GET", `/api/v2/sites/${sid}/templates`),
   pages: (sid: number, q: string) => req<{ pages: { url: string; http_status: number; title: string; template_name: string }[] }>("GET", `/api/v2/sites/${sid}/pages?${new URLSearchParams({ q })}`),
