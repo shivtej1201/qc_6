@@ -12,6 +12,7 @@ Nothing here fetches anything. Problems are (page_url, rule, subject, fields).
 """
 from __future__ import annotations
 
+import re
 import urllib.parse
 from datetime import date, timedelta
 from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
@@ -23,6 +24,37 @@ NO_IMPRESSIONS_MIN_DAYS = 14          # a page needs this many synced days befor
 SYNC_FRESH_DAYS = 45                  # older Search Console data says nothing about this check
 
 Problem = Tuple[str, str, str, Dict[str, Any]]
+
+
+def sync_max_age_hours() -> float:
+    import os
+    return float(os.environ.get("QC6_GSC_SYNC_MAX_AGE_HOURS", "20"))
+
+
+async def fresh_sync(pool, site: Dict[str, Any], timeout_s: float = 300) -> str:
+    """Before the search checks: sync Search Console when the last sync is older than QC6_GSC_SYNC_MAX_AGE_HOURS
+    (default 20), so this check's findings use this check's numbers. Never fails the check. Returns what happened."""
+    import asyncio
+    from qc6 import search_console as sc
+    if not sc.configured(site)["ready"]:
+        return "not set up"
+    age = await pool.fetchval("""SELECT extract(epoch FROM now() - synced_at) / 3600 FROM search_syncs
+                                 WHERE site_id = $1 AND error IS NULL AND end_date IS NOT NULL""", site["id"])
+    if age is not None and age < sync_max_age_hours():
+        return "recent"
+    try:
+        await asyncio.wait_for(sc.sync(pool, site), timeout_s)
+        return "synced"
+    except Exception as e:                             # noqa: BLE001  the last good data is still used
+        await sc.record_error(pool, site["id"], str(e) or type(e).__name__)
+        return f"failed: {str(e)[:120] or type(e).__name__}"
+
+
+def key(url: str) -> str:
+    """Same as the database's qc_url_key(): no trailing slash, lower-case scheme and host, no #fragment."""
+    p = urllib.parse.urlsplit((url or "").strip())
+    path = re.sub(r"/+$", "", p.path)
+    return urllib.parse.urlunsplit((p.scheme.lower(), p.netloc.lower(), path, p.query, ""))
 
 
 def _ok(p: Dict[str, Any]) -> bool:
@@ -44,18 +76,34 @@ def indexable_self(p: Dict[str, Any]) -> bool:
 
 
 # ------------------------------------------------------------------ link targets
-def link_target_problems(pages: List[Dict[str, Any]], src: Iterable[int], dst: Iterable[int]) -> List[Problem]:
-    """src/dst: internal anchor links between pages of the check (indexes into `pages`, de-duplicated)."""
-    out: List[Problem] = []
+def link_sample() -> int:
+    import os
+    return max(1, int(os.environ.get("QC6_LINK_TARGET_SAMPLE", "200")))
+
+
+def link_target_problems(pages: List[Dict[str, Any]], src: Iterable[int], dst: Iterable[int],
+                         sample: Optional[int] = None) -> List[Problem]:
+    """src/dst: internal anchor links between pages of the check (indexes into `pages`, de-duplicated). A menu link on
+    every page would make one finding per page: each target keeps a sample of `sample` linking pages (default
+    QC6_LINK_TARGET_SAMPLE = 200), and `pages_total` carries the true count for the fix."""
+    sample = sample or link_sample()
+    by_target: Dict[Tuple[int, str], List[int]] = {}
     for i, j in zip(src, dst):
         s, t = pages[int(i)], pages[int(j)]
         if not _ok(s) or not _ok(t):
             continue                                   # broken and redirected targets have their own rules
-        other = _canonical_elsewhere(t)
-        if other:
-            out.append((s["url"], "LINK_TO_NON_CANONICAL", t["url"], {"value": other}))
+        if _canonical_elsewhere(t):
+            by_target.setdefault((int(j), "LINK_TO_NON_CANONICAL"), []).append(int(i))
         elif t.get("noindex"):
-            out.append((s["url"], "LINK_TO_NOINDEX", t["url"], {}))
+            by_target.setdefault((int(j), "LINK_TO_NOINDEX"), []).append(int(i))
+    out: List[Problem] = []
+    for (j, rule), srcs in by_target.items():
+        t = pages[j]
+        fields: Dict[str, Any] = {"pages_total": len(srcs)}
+        if rule == "LINK_TO_NON_CANONICAL":
+            fields["value"] = _canonical_elsewhere(t)
+        for i in sorted(srcs, key=lambda x: pages[x]["url"])[:sample]:
+            out.append((pages[i]["url"], rule, t["url"], dict(fields)))
     return out
 
 
@@ -98,9 +146,11 @@ def search_problems(pages: List[Dict[str, Any]], impressions: Dict[str, int], sy
     """impressions: page address -> impressions over the synced days (only pages with data). synced_days: how many days
     the page data covers (0 = no usable sync). inspections: address -> URL Inspection result."""
     out: List[Problem] = []
-    imp = {norm(u): n for u, n in impressions.items()}
+    imp: Dict[str, int] = {}
+    for u, n in impressions.items():
+        imp[key(u)] = imp.get(key(u), 0) + n
     for p in pages:
-        n = imp.get(norm(p["url"]), 0)
+        n = imp.get(key(p["url"]), 0)
         if n > 0:
             st = _state(p)
             if st:
@@ -108,7 +158,7 @@ def search_problems(pages: List[Dict[str, Any]], impressions: Dict[str, int], sy
         elif synced_days >= NO_IMPRESSIONS_MIN_DAYS and p.get("in_sitemap") and indexable_self(p):
             out.append((p["url"], "SITEMAP_PAGE_NO_IMPRESSIONS", "", {"value": f"{synced_days} days"}))
     for p in pages:
-        i = (inspections or {}).get(p["url"])
+        i = (inspections or {}).get(p["url"]) or (inspections or {}).get(key(p["url"]))
         if not i or not indexable_self(p):
             continue
         if i.get("verdict") in ("FAIL", "NEUTRAL"):
@@ -134,7 +184,10 @@ async def search_inputs(pool, site_id: int, urls: Set[str]) -> Tuple[Dict[str, i
         else:                                          # no day-by-day data: query rows still say which pages had impressions
             imp = {r["page"]: int(r["n"]) for r in await pool.fetch(
                 "SELECT page, sum(impressions)::bigint AS n FROM search_rows WHERE site_id = $1 GROUP BY page", site_id) if r["n"]}
-    ins = {r["url"]: dict(r) for r in await pool.fetch(
-        """SELECT url, verdict, coverage_state, google_canonical, user_canonical FROM url_inspections
-           WHERE site_id = $1 AND url = ANY($2::text[]) AND error IS NULL""", site_id, list(urls))}
+    ins: Dict[str, Dict[str, Any]] = {}
+    for r in await pool.fetch("""SELECT url, verdict, coverage_state, google_canonical, user_canonical FROM url_inspections
+                                 WHERE site_id = $1 AND qc_url_key(url) = ANY($2::text[]) AND error IS NULL
+                                 ORDER BY inspected_at""", site_id, list({key(u) for u in urls})):
+        ins[r["url"]] = dict(r)
+        ins[key(r["url"])] = dict(r)                    # the newest wins for the shared key
     return imp, days, ins

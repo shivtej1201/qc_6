@@ -48,9 +48,11 @@ async def candidates(pool, site_id: int, run_id: Optional[int], limit: int) -> L
                      AND coalesce(facts->>'canonical_url', '') IN ('', url, coalesce(final_url, url))),
              a AS (SELECT url, 0 AS tier, -n AS ord FROM s WHERE n > 0
                    UNION ALL SELECT url, 1, depth FROM c),
-             b AS (SELECT DISTINCT ON (url) url, tier, ord FROM a ORDER BY url, tier, ord)
-        SELECT b.url FROM b LEFT JOIN url_inspections i ON i.site_id = $1 AND i.url = b.url
-        WHERE i.url IS NULL OR i.inspected_at < now() - make_interval(days => $3)
+             b AS (SELECT DISTINCT ON (qc_url_key(url)) url, qc_url_key(url) AS k, tier, ord FROM a
+                   ORDER BY qc_url_key(url), tier, ord, url)
+        SELECT b.url FROM b
+        WHERE NOT EXISTS (SELECT 1 FROM url_inspections i WHERE i.site_id = $1 AND qc_url_key(i.url) = b.k
+                            AND i.inspected_at >= now() - make_interval(days => $3))
         ORDER BY b.tier, b.ord, b.url LIMIT $4""", site_id, run_id, again_days(), limit)
     return [r["url"] for r in rows]
 
@@ -149,3 +151,39 @@ async def inspect(pool, site: Dict[str, Any], run_id: Optional[int], limit: int 
         raise RuntimeError(stop["why"])
     return {**done, "left_today": max(0, per_day() - await used_today(pool, site["id"])), "queued": len(urls),
             "note": stop.get("why")}
+
+
+def auto_per_day() -> int:
+    """How many inspections the worker makes on its own each day per site (the rest of the allowance stays for the
+    "Ask Google" button). 0 turns it off."""
+    return max(0, int(os.environ.get("QC6_GSC_INSPECT_AUTO", "1000")))
+
+
+async def daily(pool) -> List[Dict[str, Any]]:
+    """Once a day per site with Search Console set up: inspect the next pages, most important first. Several workers
+    can call this; the schedule_state row decides which one does each site's day."""
+    import logging
+    log = logging.getLogger("qc6.url_inspection")
+    out: List[Dict[str, Any]] = []
+    if auto_per_day() == 0:
+        return out
+    for s in await pool.fetch("SELECT * FROM sites ORDER BY id"):
+        site = dict(s)
+        if (site.get("settings") or {}).get("auto_inspect") is False or not sc.configured(site)["ready"]:
+            continue
+        key = f"site:{site['id']}:inspect"
+        won = await pool.fetchval("""INSERT INTO schedule_state (key, last_fired_at) VALUES ($1, now())
+                                     ON CONFLICT (key) DO UPDATE SET last_fired_at = now()
+                                     WHERE schedule_state.last_fired_at < date_trunc('day', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'
+                                     RETURNING 1""", key)
+        if not won:
+            continue                                       # done today (here or by another worker)
+        run_id = await pool.fetchval("""SELECT id FROM runs WHERE site_id = $1 AND status = 'completed' AND NOT (options ? 'spot')
+                                        ORDER BY id DESC LIMIT 1""", site["id"])
+        try:
+            r = await inspect(pool, site, run_id, auto_per_day())
+            out.append({"site_id": site["id"], **r})
+        except Exception as e:                             # noqa: BLE001  one site's trouble never stops the others
+            log.warning("daily URL inspection failed for site %s: %s", site["id"], e)
+            out.append({"site_id": site["id"], "error": str(e)})
+    return out

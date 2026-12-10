@@ -27,15 +27,20 @@ Site quality checks that work the way a careful person would:
   **Ask Google** (same tab) runs Search Console's URL Inspection on the next 100 URLs, pages with impressions first,
   then the check's indexable pages: indexed or not and why, Google's canonical against yours, last crawl. Google
   allows about 2,000 a day per property; QC stays under `QC6_GSC_INSPECT_PER_DAY` (default 2000) and asks again after
-  `QC6_GSC_INSPECT_AGAIN_DAYS` (default 7) (`POST /api/v2/sites/{id}/growth/inspect`).
+  `QC6_GSC_INSPECT_AGAIN_DAYS` (default 7) (`POST /api/v2/sites/{id}/growth/inspect`). The worker also asks on its
+  own once a day per site, up to `QC6_GSC_INSPECT_AUTO` (default 1000; 0 turns it off; site setting
+  `auto_inspect: false` skips a site), leaving the rest of the day's allowance for the button.
+  Addresses that differ only by a trailing slash, host case or `#fragment` count as one URL (`qc_url_key()`).
 * **Technical SEO cross-checks** (each a fix like any other):
   `LINK_TO_NON_CANONICAL` (internal links to a page whose canonical is another address), `LINK_TO_NOINDEX`,
   `PARAMETER_URL_INDEXABLE` (addresses with parameters that are indexable and canonical to themselves; pagination
   parameters are left alone), `LCP_IMAGE_LAZY` (the real-visitor check finds the main, LCP, image lazy-loaded),
   and Search Console against the crawl: `SEARCH_PAGE_NOT_OK` (a page with impressions is broken, redirected, noindex
   or canonical elsewhere), `SITEMAP_PAGE_NO_IMPRESSIONS` (indexable sitemap pages with no impressions in 14+ synced
-  days), `GOOGLE_NOT_INDEXED` and `GOOGLE_OTHER_CANONICAL` (from URL Inspection). The search checks use the latest
-  sync, if it is under 45 days old.
+  days), `GOOGLE_NOT_INDEXED` and `GOOGLE_OTHER_CANONICAL` (from URL Inspection). Each check syncs Search Console first
+  when the last sync is older than `QC6_GSC_SYNC_MAX_AGE_HOURS` (default 20), so its findings use current numbers;
+  data over 45 days old is not used. Link-target findings keep a sample of `QC6_LINK_TARGET_SAMPLE` (default 200)
+  linking pages per target; the fix still counts them all.
 * **Easy to get around**: the menu in four groups (Overview, Work, Explore, Setup), quick jump to any screen, fix or
   page with Ctrl+K (or /), and on phones a top bar, a slide-in menu and bottom tabs. Today opens as a dashboard.
 * **Works on every screen size**: every screen, drop-down, panel and dialog is tested at 320, 360, 390, 768, 1024 and

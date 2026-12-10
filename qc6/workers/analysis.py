@@ -85,7 +85,7 @@ async def apply(pool, run_id: int, site_id: int, items: Iterable[Item],
             for key, g in groups.items():
                 it: Item = g["item"]
                 rule = R.RULES[it.rule]
-                n = len(g["pages"])
+                n = max(len(g["pages"]), int(it.fields.get("pages_total") or 0))   # a sampled finding knows its full count
                 if project_templates and rule.scope == "template" and it.template_id in template_pages:
                     n = max(n, template_pages[it.template_id])   # caller passes only findings seen on >= half the sample
                 tname = template_names.get(it.template_id, "") if it.template_id is not None else ""

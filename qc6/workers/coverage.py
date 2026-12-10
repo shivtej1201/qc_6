@@ -731,6 +731,7 @@ async def _link_intelligence(pool, run_id: int, site: Dict[str, Any], pages, pag
     if not spot:                                       # Search Console and URL Inspection against the crawl (qc6.tech_checks)
         try:
             from qc6 import tech_checks
+            res["search_sync"] = await tech_checks.fresh_sync(pool, site)
             imp, days, ins = await tech_checks.search_inputs(pool, site["id"], {r["url"] for r in rows})
             sp = tech_checks.search_problems(rows, imp, days, ins)
             for url, rule, subject, fields in sp:
@@ -788,7 +789,7 @@ async def _link_intelligence(pool, run_id: int, site: Dict[str, Any], pages, pag
         except Exception:                              # noqa: BLE001
             log.warning("topic analysis failed for run %s", run_id, exc_info=True)
     return {k: res[k] for k in ("home_found", "edges", "near_duplicate_groups", "hreflang_pages", "topics", "semantic_similar",
-                                "low_relevance", "semantic_method", "search_problems")
+                                "low_relevance", "semantic_method", "search_problems", "search_sync")
             if k in res} \
         | {"problems": len(res["problems"])}
 
