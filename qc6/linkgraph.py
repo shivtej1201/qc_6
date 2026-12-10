@@ -291,6 +291,9 @@ def analyse(pages: List[Dict[str, Any]], base_url: str, links_parquet: str,
                 problems.append((p["url"], "NOT_REACHABLE_FROM_HOME", "", {}))
     for url, rule, target in canonical_problems(pages, link_status_map(links_parquet, [p.get("canonical_url") for p in pages])):
         problems.append((url, rule, target, {}))
+    from qc6 import tech_checks                    # links to non-canonical / noindex pages, indexable parameter URLs
+    problems.extend(tech_checks.link_target_problems(pages, src.tolist(), dst.tolist()))
+    problems.extend(tech_checks.parameter_problems(pages))
     groups: List[List[str]] = []
     if text_fps:
         groups = near_duplicate_groups({u: fp for u, fp in text_fps.items() if u in index and ok(pages[index[u]])})

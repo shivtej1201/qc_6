@@ -8,9 +8,9 @@ A page is in the report when it was crawled, had Search Console data, or both.
 
 Every function takes a pool or connection (`db`) first, so it also runs inside a transaction."""
 
-URL_SHOW = ("all", "search", "no_search", "not_crawled", "not_ok")
+URL_SHOW = ("all", "search", "no_search", "not_crawled", "not_ok", "not_indexed", "other_canonical")
 URL_SORT = {"url": "u.url", "clicks": "u.clicks", "impressions": "u.impressions", "ctr": "u.ctr",
-            "position": "u.position", "queries": "u.queries", "status": "u.http_status"}
+            "position": "u.position", "queries": "u.queries", "status": "u.http_status", "index": "u.verdict"}
 
 # $1 site, $2 check (may be NULL), $3 first day, $4 last day (both NULL before the first sync)
 _URLS = """WITH d AS (SELECT page, sum(clicks)::bigint AS clicks, sum(impressions)::bigint AS impressions,
@@ -29,13 +29,17 @@ _URLS = """WITH d AS (SELECT page, sum(clicks)::bigint AS clicks, sum(impression
      u AS (SELECT coalesce(c.url, g.page) AS url, c.url IS NOT NULL AS crawled, c.http_status, c.title, c.noindex,
                   coalesce(g.clicks, 0) AS clicks, coalesce(g.impressions, 0) AS impressions,
                   CASE WHEN g.impressions > 0 THEN g.clicks::float / g.impressions END AS ctr,
-                  g.position, coalesce(g.queries, 0) AS queries, g.top_query
-           FROM c FULL JOIN g ON g.page = c.url)"""
+                  g.position, coalesce(g.queries, 0) AS queries, g.top_query,
+                  i.verdict, i.coverage_state, i.google_canonical, i.user_canonical, i.inspected_at, i.error AS inspect_error
+           FROM c FULL JOIN g ON g.page = c.url
+           LEFT JOIN url_inspections i ON i.site_id = $1 AND i.url = coalesce(c.url, g.page))"""
 
 _MATCH = "($5::text = '' OR strpos(lower(u.url), lower($5::text)) > 0 OR strpos(lower(coalesce(u.title, '')), lower($5::text)) > 0)"
 
 _SHOW = {"all": "true", "search": "u.impressions > 0", "no_search": "u.crawled AND u.impressions = 0",
-         "not_crawled": "NOT u.crawled", "not_ok": "u.crawled AND u.http_status IS DISTINCT FROM 200 AND u.impressions > 0"}
+         "not_crawled": "NOT u.crawled", "not_ok": "u.crawled AND u.http_status IS DISTINCT FROM 200 AND u.impressions > 0",
+         "not_indexed": "u.verdict IN ('FAIL', 'NEUTRAL')",
+         "other_canonical": "u.google_canonical IS NOT NULL AND u.google_canonical <> coalesce(u.user_canonical, u.url) AND u.google_canonical <> u.url"}
 
 
 def _order(sort: str, desc: bool) -> str:
@@ -57,6 +61,9 @@ async def count_search_urls(db, site_id, run_id, start, end, q):
                count(*) FILTER (WHERE {_SHOW['no_search']}) AS no_search,
                count(*) FILTER (WHERE {_SHOW['not_crawled']}) AS not_crawled,
                count(*) FILTER (WHERE {_SHOW['not_ok']}) AS not_ok,
+               count(*) FILTER (WHERE {_SHOW['not_indexed']}) AS not_indexed,
+               count(*) FILTER (WHERE {_SHOW['other_canonical']}) AS other_canonical,
+               count(*) FILTER (WHERE u.inspected_at IS NOT NULL) AS inspected,
                coalesce(sum(u.clicks), 0)::bigint AS clicks, coalesce(sum(u.impressions), 0)::bigint AS impressions
         FROM u WHERE {_MATCH}""", site_id, run_id, start, end, q)
 
@@ -78,3 +85,8 @@ async def list_search_url_days(db, site_id, url, start, end):
     return await db.fetch("""SELECT day, clicks, impressions, position FROM search_page_days
                              WHERE site_id = $1 AND page = $2 AND day BETWEEN $3::date AND $4::date ORDER BY day""",
                           site_id, url, start, end)
+
+
+async def get_search_url_inspection(db, site_id, url):
+    """Used by search_url_queries: Google's last URL Inspection of the page."""
+    return await db.fetchrow("SELECT * FROM url_inspections WHERE site_id = $1 AND url = $2", site_id, url)

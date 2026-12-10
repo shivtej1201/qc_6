@@ -24,6 +24,18 @@ Site quality checks that work the way a careful person would:
   query. Filter by "In search", "Crawled, no search data", "Not in the check" or "In search, not 200", find by address or
   title, sort any column, open a row for its queries and clicks day by day, and download the list as CSV
   (`GET /api/v2/sites/{id}/growth/urls`, `/growth/urls.csv`, `/growth/url?url=`).
+  **Ask Google** (same tab) runs Search Console's URL Inspection on the next 100 URLs, pages with impressions first,
+  then the check's indexable pages: indexed or not and why, Google's canonical against yours, last crawl. Google
+  allows about 2,000 a day per property; QC stays under `QC6_GSC_INSPECT_PER_DAY` (default 2000) and asks again after
+  `QC6_GSC_INSPECT_AGAIN_DAYS` (default 7) (`POST /api/v2/sites/{id}/growth/inspect`).
+* **Technical SEO cross-checks** (each a fix like any other):
+  `LINK_TO_NON_CANONICAL` (internal links to a page whose canonical is another address), `LINK_TO_NOINDEX`,
+  `PARAMETER_URL_INDEXABLE` (addresses with parameters that are indexable and canonical to themselves; pagination
+  parameters are left alone), `LCP_IMAGE_LAZY` (the real-visitor check finds the main, LCP, image lazy-loaded),
+  and Search Console against the crawl: `SEARCH_PAGE_NOT_OK` (a page with impressions is broken, redirected, noindex
+  or canonical elsewhere), `SITEMAP_PAGE_NO_IMPRESSIONS` (indexable sitemap pages with no impressions in 14+ synced
+  days), `GOOGLE_NOT_INDEXED` and `GOOGLE_OTHER_CANONICAL` (from URL Inspection). The search checks use the latest
+  sync, if it is under 45 days old.
 * **Easy to get around**: the menu in four groups (Overview, Work, Explore, Setup), quick jump to any screen, fix or
   page with Ctrl+K (or /), and on phones a top bar, a slide-in menu and bottom tabs. Today opens as a dashboard.
 * **Works on every screen size**: every screen, drop-down, panel and dialog is tested at 320, 360, 390, 768, 1024 and

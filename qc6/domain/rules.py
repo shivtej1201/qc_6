@@ -670,6 +670,49 @@ _r("PAGE_CO2_HIGH", "template", "low", "performance",
    "Make the {template} pages lighter: compress and resize images, drop unused scripts and fonts.",
    "The next check rates these pages D or better.")
 
+# ---- technical SEO gaps: link targets, LCP image, parameter URLs, Search Console vs the crawl (qc6.tech_checks) ----
+_r("LINK_TO_NON_CANONICAL", "subject", "medium", "links",
+   "{n_pages} pages link to a page whose canonical is another address",
+   "Each link points search engines at a copy ({subject}) that says the main version is {value}, so link value and crawl time go to the copy.",
+   "Change the links to point straight at {value}, the canonical address.",
+   "The next check finds the links pointing at the canonical address.")
+_r("LINK_TO_NOINDEX", "subject", "low", "links",
+   "{n_pages} pages link to a page that asks not to be indexed",
+   "Internal links to {subject} send visitors and search engines to a page kept out of search. Fine for a basket or login page; a mistake for content.",
+   "If the page should be found in search, remove its noindex; if not, link to it less (for example only where it is needed).",
+   "The next check finds the target indexable, or fewer links to it.")
+_r("LCP_IMAGE_LAZY", "template", "high", "performance",
+   "The main image of {template} is lazy-loaded",
+   "The largest image on screen ({value}) is the page's main content, and loading=\"lazy\" makes the browser wait before fetching it.",
+   "Remove loading=\"lazy\" from the main (above the fold) image and add fetchpriority=\"high\". Keep lazy loading for images further down.",
+   "Real-visitor checks find the main image loaded eagerly.")
+_r("PARAMETER_URL_INDEXABLE", "template", "medium", "technical",
+   "{n_pages} {template} with URL parameters can be indexed",
+   "Addresses with parameters ({value}) multiply the same content into many URLs, which splits ranking signals and wastes crawl time.",
+   "Point each one's canonical at the address without the parameters (or the clean version), or stop linking to the parameter versions.",
+   "The next check finds these addresses canonical to a clean URL, or noindex.")
+_r("SEARCH_PAGE_NOT_OK", "page", "high", "technical",
+   "A page Google shows in search is {value}",
+   "Search Console reports impressions for this address, but the check found it {value}. Searchers land on a problem, and the page will drop out.",
+   "Bring the page back (answer 200, indexable, canonical to itself), or redirect it to the closest live page.",
+   "The next check finds the page answering 200, indexable and canonical to itself.")
+_r("SITEMAP_PAGE_NO_IMPRESSIONS", "template", "low", "content",
+   "{n_pages} {template} in the sitemap got no search impressions",
+   "These pages are indexable and listed in the sitemap, yet Search Console recorded no impressions for them in the synced days ({value}).",
+   "Check they are indexed (Growth, All URLs, Ask Google), then improve, merge or remove the weakest of them.",
+   "A later sync shows impressions for these pages.")
+_r("GOOGLE_NOT_INDEXED", "page", "high", "technical",
+   "Google hasn't indexed a page you want indexed: {value}",
+   "The page is indexable and canonical to itself, but Google's URL Inspection says it is not in the index ({value}).",
+   "Fix what the reason names (for example thin or duplicate content, a robots block, or no internal links), then ask for indexing in Search Console.",
+   "A later inspection says the page is indexed.")
+_r("GOOGLE_OTHER_CANONICAL", "page", "medium", "technical",
+   "Google picked a different canonical for this page: {value}",
+   "You name this page as the main version, but Google chose {value}. Google ranks its choice, not yours.",
+   "Make the pages clearly different, or accept Google's choice: point the canonical and internal links at it.",
+   "A later inspection shows Google using your canonical.")
+
+
 def render(code: str, **fields) -> Dict[str, str]:
     """Format a rule's four texts. Missing fields stay visible as {name} so tests catch them."""
     r = RULES[code]
@@ -682,6 +725,8 @@ def render(code: str, **fields) -> Dict[str, str]:
         f["template"] = str(f["template"])[:-1]                     # "1 Product page", not "1 Product pages"
     title = r.title.format_map(f)
     if fields.get("n_pages") == 1:
+        if title.startswith("1 pages "):                            # "1 pages link to ..." -> "1 page links to ..."
+            title = "1 page " + title[len("1 pages "):]
         title = _singular_verb(title)
     return {"title": title, "why": r.why.format_map(f), "fix": r.fix.format_map(f), "verify": r.verify.format_map(f)}
 

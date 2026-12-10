@@ -29,7 +29,12 @@ AXE_JS = open(os.path.join(ASSETS, "axe.min.js"), encoding="utf-8").read()
 VITALS_JS = open(os.path.join(ASSETS, "web-vitals.iife.js"), encoding="utf-8").read()
 VITALS_HOOK = VITALS_JS + """
 ;(function(){ window.__qcVitals = {}; var W = (typeof webVitals !== 'undefined') ? webVitals : window.webVitals; if (!W) return;   /* init scripts run in a function scope */
-  var put = function(m){ window.__qcVitals[m.name] = Math.round(m.value * (m.name === 'CLS' ? 1000 : 1)) / (m.name === 'CLS' ? 1000 : 1); };
+  var put = function(m){ window.__qcVitals[m.name] = Math.round(m.value * (m.name === 'CLS' ? 1000 : 1)) / (m.name === 'CLS' ? 1000 : 1);
+    if (m.name === 'LCP' && m.entries && m.entries.length) {      /* which element is the main content, and how it loads */
+      var e = m.entries[m.entries.length - 1].element;
+      if (e) window.__qcLcp = { tag: e.tagName, loading: (e.getAttribute('loading') || '').toLowerCase(),
+        fetchpriority: (e.getAttribute('fetchpriority') || '').toLowerCase(), src: String(e.currentSrc || e.src || m.entries[m.entries.length - 1].url || '').slice(0, 300) };
+    } };
   ['onLCP','onCLS','onINP','onFCP','onTTFB'].forEach(function(f){ try { W[f](put, {reportAllChanges: true}); } catch(e){} });
 })();"""
 
@@ -68,6 +73,7 @@ class VisitResult:
     status: str = "ok"                                    # ok | failed | challenged | skipped
     http_status: Optional[int] = None
     vitals: Dict[str, float] = field(default_factory=dict)
+    lcp_element: Dict[str, str] = field(default_factory=dict)   # tag, loading, fetchpriority, src of the LCP element
     a11y: List[Dict[str, Any]] = field(default_factory=list)
     render_diff: Dict[str, Any] = field(default_factory=dict)
     console: List[str] = field(default_factory=list)
@@ -208,6 +214,7 @@ class Visitor:
             await asyncio.sleep(0.4)
             await page.evaluate("() => { document.dispatchEvent(new Event('visibilitychange')); }")
             res.vitals = await page.evaluate("() => window.__qcVitals || {}")
+            res.lcp_element = await page.evaluate("() => window.__qcLcp || {}")
             self._mark(res, "measured", t0)
 
             res.a11y = await self._axe(page)

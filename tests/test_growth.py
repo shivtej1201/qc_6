@@ -195,7 +195,7 @@ def test_search_console_report_for_every_url(world):
         assert csv.status_code == 200 and "search-console-urls-" in csv.headers["content-disposition"]
         lines = csv.text.lstrip("﻿").splitlines()
         assert lines[0].startswith("URL,Crawled,HTTP status") and len(lines) == 6
-        assert lines[1].startswith(f"{b}/product/0,yes,200,") and lines[1].endswith(",300,12000,2.5,7.2,1,personal loan")
+        assert lines[1].startswith(f"{b}/product/0,yes,200,") and ",300,12000,2.5,7.2,1,personal loan," in lines[1]
         one = c.get(f"/api/v2/sites/{w['site']}/growth/url", params={"url": f"{b}/product/0"}, headers=H).json()
         assert one["total_queries"] == 1 and one["queries"][0]["query"] == "personal loan" and len(one["days"]) == 1
         assert one["days"][0]["clicks"] == 300
