@@ -143,7 +143,9 @@ def test_pure_search_rules_need_fresh_enough_data():
     assert R.lint_copy() == []
 
 
-def test_url_inspection_in_bulk(checked, tmp_path, monkeypatch):
+def test_url_inspection_in_bulk(checked, tmp_path, monkeypatch, migrated):
+    import asyncpg
+    from qc6.db.pool import _init
     from fastapi.testclient import TestClient
     from qc6.api.app import app
     base, (sid, rid, _, _) = checked
@@ -154,9 +156,13 @@ def test_url_inspection_in_bulk(checked, tmp_path, monkeypatch):
     def handler(req: httpx.Request) -> httpx.Response:
         if req.url.host == "oauth2.googleapis.com":
             return httpx.Response(200, json={"access_token": "ya29.t", "expires_in": 3600})
-        assert req.url.path == "/v1/urlInspection/index:inspect" and req.headers["authorization"] == "Bearer ya29.t"
+        assert req.headers["authorization"] == "Bearer ya29.t"
         body = json.loads(req.content)
-        assert body["siteUrl"] == "sc-domain:tech.test"
+        if "searchAnalytics" in req.url.path:                         # a sync: nothing new from Google
+            return httpx.Response(200, json={"rows": []})
+        assert req.url.path == "/v1/urlInspection/index:inspect"
+        if body["siteUrl"] != "sc-domain:tech.test":
+            return httpx.Response(403)                                # another test module's site
         u = body["inspectionUrl"]
         asked.append(u[len(base):])
         if u.endswith("/list"):
@@ -195,8 +201,52 @@ def test_url_inspection_in_bulk(checked, tmp_path, monkeypatch):
             csv = c.get(u + ".csv?show=not_indexed", headers=H).text.lstrip("﻿").splitlines()
             assert csv[0].endswith("Google index,Google's canonical,Inspected") and "Crawled - currently not indexed" in csv[1]
             assert c.post(f"/api/v2/sites/{sid}/growth/inspect", json={"limit": 0}, headers=H).status_code == 422
+
+            # Google reports "/quiet/" and the check crawled "/quiet": one row, with Google's figures
+            async def add_slash():
+                db = await asyncpg.connect(migrated)
+                await db.execute("INSERT INTO search_rows (site_id, query, page, clicks, impressions, ctr, position) VALUES ($1, 'quiet', $2, 4, 70, 0.057, 5)",
+                                 sid, base + "/quiet/")
+                await db.close()
+            asyncio.run(add_slash())
+            q = c.get(u + "?q=quiet", headers=H).json()
+            assert [(x["url"][len(base):], x["crawled"], x["impressions"], x["verdict"]) for x in q["rows"]] == [("/quiet", True, 70, "PASS")]
+            assert c.get(f"/api/v2/sites/{sid}/growth/url", params={"url": base + "/quiet"}, headers=H).json()["total_queries"] == 1
+
+        # the worker's daily run: today's allowance is used, so it asks nothing, and only once a day
+        async def daily():
+            pool = await asyncpg.create_pool(migrated, min_size=1, max_size=4, init=_init)
+            try:
+                first = [r for r in await UI.daily(pool) if r["site_id"] == sid]
+                again = [r for r in await UI.daily(pool) if r["site_id"] == sid]
+                site = dict(await pool.fetchrow("SELECT * FROM sites WHERE id = $1", sid))
+                recent = await T.fresh_sync(pool, site)                      # the fixture's sync is from today
+                os.environ["QC6_GSC_SYNC_MAX_AGE_HOURS"] = "0"
+                try:
+                    fresh = await T.fresh_sync(pool, site)
+                finally:
+                    os.environ.pop("QC6_GSC_SYNC_MAX_AGE_HOURS", None)
+                synced_at = await pool.fetchval("SELECT synced_at > now() - interval '1 minute' FROM search_syncs WHERE site_id = $1", sid)
+                return first, again, recent, fresh, synced_at
+            finally:
+                await pool.close()
+        first, again, recent, fresh, synced_at = asyncio.run(daily())
+        assert len(first) == 1 and first[0]["queued"] == 0 and again == []
+        assert recent == "recent" and fresh == "synced" and synced_at
     finally:
         sc.set_transport(None)
+
+
+def test_link_target_sample_keeps_the_full_count():
+    pages = [{"url": f"https://s.test/p{i}", "http_status": 200} for i in range(5)] + \
+            [{"url": "https://s.test/copy", "http_status": 200, "canonical_url": "https://s.test/main"}]
+    got = T.link_target_problems(pages, [0, 1, 2, 3, 4], [5] * 5, sample=2)
+    assert [(u, r, s, f) for u, r, s, f in got] == [
+        ("https://s.test/p0", "LINK_TO_NON_CANONICAL", "https://s.test/copy", {"pages_total": 5, "value": "https://s.test/main"}),
+        ("https://s.test/p1", "LINK_TO_NON_CANONICAL", "https://s.test/copy", {"pages_total": 5, "value": "https://s.test/main"})]
+    assert T.key("HTTPS://S.test/A/?x=1#top") == "https://s.test/A?x=1" and T.key("https://s.test/") == "https://s.test"
+    # Search Console's "/a/" counts for the crawled "/a"
+    assert T.search_problems([{"url": "https://s.test/a", "http_status": 404}], {"https://s.test/a/": 9}, 28)[0][1] == "SEARCH_PAGE_NOT_OK"
 
 
 def test_inspection_parse_and_quota_answer():

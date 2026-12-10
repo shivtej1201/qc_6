@@ -13,26 +13,31 @@ URL_SORT = {"url": "u.url", "clicks": "u.clicks", "impressions": "u.impressions"
             "position": "u.position", "queries": "u.queries", "status": "u.http_status", "index": "u.verdict"}
 
 # $1 site, $2 check (may be NULL), $3 first day, $4 last day (both NULL before the first sync)
-_URLS = """WITH d AS (SELECT page, sum(clicks)::bigint AS clicks, sum(impressions)::bigint AS impressions,
+_URLS = """WITH d AS (SELECT qc_url_key(page) AS k, min(page) AS page, sum(clicks)::bigint AS clicks, sum(impressions)::bigint AS impressions,
                              sum(position * impressions) / nullif(sum(impressions), 0) AS position
-                      FROM search_page_days WHERE site_id = $1 AND day BETWEEN $3::date AND $4::date GROUP BY page),
-     q AS (SELECT page, sum(clicks)::bigint AS clicks, sum(impressions)::bigint AS impressions,
-                  sum(position * impressions) / nullif(sum(impressions), 0) AS position, count(*)::int AS queries,
+                      FROM search_page_days WHERE site_id = $1 AND day BETWEEN $3::date AND $4::date GROUP BY 1),
+     q AS (SELECT qc_url_key(page) AS k, min(page) AS page, sum(clicks)::bigint AS clicks, sum(impressions)::bigint AS impressions,
+                  sum(position * impressions) / nullif(sum(impressions), 0) AS position, count(DISTINCT query)::int AS queries,
                   (array_agg(query ORDER BY clicks DESC, impressions DESC, query))[1] AS top_query
-           FROM search_rows WHERE site_id = $1 GROUP BY page),
-     g AS (SELECT coalesce(d.page, q.page) AS page, coalesce(d.clicks, q.clicks) AS clicks,
+           FROM search_rows WHERE site_id = $1 GROUP BY 1),
+     g AS (SELECT coalesce(d.k, q.k) AS k, coalesce(d.page, q.page) AS page, coalesce(d.clicks, q.clicks) AS clicks,
                   coalesce(d.impressions, q.impressions) AS impressions, coalesce(d.position, q.position) AS position,
                   coalesce(q.queries, 0) AS queries, q.top_query
-           FROM d FULL JOIN q ON q.page = d.page),
-     c AS (SELECT url, http_status, title, coalesce(facts->>'noindex', '0') IN ('1', 'true') AS noindex
-           FROM pages WHERE run_id = $2::bigint),
-     u AS (SELECT coalesce(c.url, g.page) AS url, c.url IS NOT NULL AS crawled, c.http_status, c.title, c.noindex,
-                  coalesce(g.clicks, 0) AS clicks, coalesce(g.impressions, 0) AS impressions,
-                  CASE WHEN g.impressions > 0 THEN g.clicks::float / g.impressions END AS ctr,
-                  g.position, coalesce(g.queries, 0) AS queries, g.top_query,
-                  i.verdict, i.coverage_state, i.google_canonical, i.user_canonical, i.inspected_at, i.error AS inspect_error
-           FROM c FULL JOIN g ON g.page = c.url
-           LEFT JOIN url_inspections i ON i.site_id = $1 AND i.url = coalesce(c.url, g.page))"""
+           FROM d FULL JOIN q ON q.k = d.k),
+     c0 AS (SELECT url, http_status, title, coalesce(facts->>'noindex', '0') IN ('1', 'true') AS noindex, qc_url_key(url) AS k,
+                   row_number() OVER (PARTITION BY qc_url_key(url) ORDER BY (http_status = 200) DESC NULLS LAST, length(url), url) AS rn
+            FROM pages WHERE run_id = $2::bigint),
+     -- addresses that differ only by a trailing slash, host case or #fragment share the Search Console figures; when
+     -- the check crawled both, the one that answered 200 (else the shorter) carries them
+     c AS (SELECT *, CASE WHEN rn = 1 THEN k END AS jk FROM c0),
+     u0 AS (SELECT coalesce(c.url, g.page) AS url, coalesce(c.k, g.k) AS k, c.url IS NOT NULL AS crawled, c.http_status, c.title, c.noindex,
+                   coalesce(g.clicks, 0) AS clicks, coalesce(g.impressions, 0) AS impressions,
+                   CASE WHEN g.impressions > 0 THEN g.clicks::float / g.impressions END AS ctr,
+                   g.position, coalesce(g.queries, 0) AS queries, g.top_query
+            FROM c FULL JOIN g ON g.k = c.jk),
+     u AS (SELECT u0.*, i.verdict, i.coverage_state, i.google_canonical, i.user_canonical, i.inspected_at, i.error AS inspect_error
+           FROM u0 LEFT JOIN LATERAL (SELECT * FROM url_inspections x WHERE x.site_id = $1 AND qc_url_key(x.url) = u0.k
+                                      ORDER BY (x.url = u0.url) DESC, x.inspected_at DESC LIMIT 1) i ON true)"""
 
 _MATCH = "($5::text = '' OR strpos(lower(u.url), lower($5::text)) > 0 OR strpos(lower(coalesce(u.title, '')), lower($5::text)) > 0)"
 
@@ -71,22 +76,25 @@ async def count_search_urls(db, site_id, run_id, start, end, q):
 async def list_search_url_queries(db, site_id, url, limit):
     """Used by search_url_queries: the queries one page was shown for."""
     return await db.fetch("""SELECT query, clicks, impressions, ctr, position FROM search_rows
-                             WHERE site_id = $1 AND page = $2 ORDER BY clicks DESC, impressions DESC, query LIMIT $3""",
+                             WHERE site_id = $1 AND qc_url_key(page) = qc_url_key($2) ORDER BY clicks DESC, impressions DESC, query LIMIT $3""",
                           site_id, url, limit)
 
 
 async def count_search_url_queries(db, site_id, url):
     """Used by search_url_queries."""
-    return await db.fetchval("SELECT count(*) FROM search_rows WHERE site_id = $1 AND page = $2", site_id, url)
+    return await db.fetchval("SELECT count(*) FROM search_rows WHERE site_id = $1 AND qc_url_key(page) = qc_url_key($2)", site_id, url)
 
 
 async def list_search_url_days(db, site_id, url, start, end):
     """Used by search_url_queries: the page's clicks and impressions day by day over the synced range."""
-    return await db.fetch("""SELECT day, clicks, impressions, position FROM search_page_days
-                             WHERE site_id = $1 AND page = $2 AND day BETWEEN $3::date AND $4::date ORDER BY day""",
+    return await db.fetch("""SELECT day, sum(clicks)::int AS clicks, sum(impressions)::int AS impressions,
+                                    sum(position * impressions) / nullif(sum(impressions), 0) AS position FROM search_page_days
+                             WHERE site_id = $1 AND qc_url_key(page) = qc_url_key($2) AND day BETWEEN $3::date AND $4::date
+                             GROUP BY day ORDER BY day""",
                           site_id, url, start, end)
 
 
 async def get_search_url_inspection(db, site_id, url):
     """Used by search_url_queries: Google's last URL Inspection of the page."""
-    return await db.fetchrow("SELECT * FROM url_inspections WHERE site_id = $1 AND url = $2", site_id, url)
+    return await db.fetchrow("""SELECT * FROM url_inspections WHERE site_id = $1 AND qc_url_key(url) = qc_url_key($2)
+                                ORDER BY (url = $2) DESC, inspected_at DESC LIMIT 1""", site_id, url)

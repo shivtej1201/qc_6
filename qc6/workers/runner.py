@@ -404,13 +404,22 @@ async def after_run_hooks(pool, run_id: int, site: Dict[str, Any], summary: Dict
         log.warning("queuing the report of run %s failed: %s", run_id, traceback.format_exc())
     try:                                    # fresh Search Console / GA4 numbers for the opportunity score
         from qc6 import search_console as sc
-        if sc.configured(site)["ready"]:
-            try:
+        if sc.configured(site)["ready"] and (summary.get("link_graph") or {}).get("search_sync") != "synced":
+            try:                            # (skipped when the check already synced at its start)
                 await sc.sync(pool, site)
             except Exception as e:
                 await sc.record_error(pool, site["id"], str(e))
     except Exception:
         log.warning("search sync after run %s failed: %s", run_id, traceback.format_exc())
+
+
+async def _daily_inspections(mod, pool) -> None:
+    """In the background, so a long batch never holds up the next check."""
+    try:
+        for r in await mod.daily(pool):
+            log.info("daily URL inspection for site %s: %s", r["site_id"], r.get("error") or f"{r['inspected']} inspected")
+    except Exception:
+        log.warning("daily URL inspection failed: %s", traceback.format_exc())
 
 
 async def worker_loop(poll_s: float = 2.0) -> None:
@@ -421,6 +430,7 @@ async def worker_loop(poll_s: float = 2.0) -> None:
     log.info("worker %s ready", settings.worker_id)
     last_tick = 0.0
     state: Dict[str, Any] = {"draining": False, "run": None}
+    inspecting: Dict[str, Any] = {"task": None}
 
     def drain() -> None:
         if state["draining"]:
@@ -475,6 +485,9 @@ async def worker_loop(poll_s: float = 2.0) -> None:
                     log.info("schedule %s started run %s", st["key"], st["run_id"])
             except Exception:
                 log.warning("scheduler tick failed: %s", traceback.format_exc())
+            if inspecting.get("task") is None or inspecting["task"].done():   # Google's index status, once a day per site
+                from qc6 import url_inspection
+                inspecting["task"] = asyncio.create_task(_daily_inspections(url_inspection, pool))
             try:
                 from qc6 import schedules
                 for st in await schedules.tick(pool):
