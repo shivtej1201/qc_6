@@ -759,6 +759,16 @@ ATTACH, PRAGMA, extensions); one statement at a time; 30 s time limit; at most 3
 WAL mode, so a query never blocks a running check. Every query is written to the audit log.
 ## Speed on slow sites and honest network remarks
 
+* **Where a check's time goes.** At the agreed rate the crawl itself is the floor: a site with N pages needs about
+  N plus its internal links, redirects and images in requests, at 12 a second by default (5,000 pages: about 8 min).
+  QC uses about 93% of that rate. To go faster, raise *Requests a second* in **Settings** (up to 200) for a site you
+  run, after agreeing it with whoever runs its servers and CDN; QC still slows down by itself on 429 / 5xx answers.
+* **A Full check now crawls at the whole agreed rate.** It used to hold back the real-browser visitors' share (20%)
+  during the crawl, though the visits only start after it, so a Full check crawled at 9.6 of 12 requests a second.
+  About 20% less crawl time on every Full check, with the same rate limit towards the site.
+* **Anchor text opens at once.** The report is worked out once per check and kept next to its link data (0.15 s on
+  5,000 pages the first time, about 0.1 ms after that; on 300,000 pages the first time takes seconds, then it is
+  instant), and the same check always gives the same answer.
 * **Requests in flight follow the site's answer time.** Each host's limit is sized as agreed rate x answer time
   (Little's law), so a site that takes 3-6 s per page still gets its full agreed rate instead of about 5 pages a second.
   The rate itself (req/s, Crawl-delay, slow-down on 429/5xx) is unchanged: a slow site is not hit harder.
@@ -948,6 +958,7 @@ checks (FEAT-08-02).
 | **10,000 pages at the default speed (Standard, 12 req/s)**, `scripts/bench_site.py` | **15 min 53 s** end to end (sitemap to report): 429,970 links, 60,000 images, 10,651 unique URLs and 2,000 unique images each checked once (100 x 301 -> 200, 50 x 404 found and placed on their pages); full workbook 11 s |
 | Large site speed (16 -> 18 req/s), same stand-in site | held 16.0 req/s steady, no slow-downs; 3 lakh pages at that rate is about 5¾ h (Standard: about 7½ h) |
 | **Slow site (every page 3-6 s), 1,000 pages, Standard 12 req/s**, `scripts/bench_site.py --slow 3,6` | before: 5 min 12 s (3.2 pages/s, 7.3 of 12 req/s used); now: **2 min 55 s** (11.7 of 12 req/s), identical results (42,970 links, 6,000 images, 7,196 findings) |
+| **Full check, 5,000 pages, Standard 12 req/s** (coverage, analysis, real-browser visits, report ZIP) | **10 min 18 s**: crawl 8 min 52 s for about 5,950 requests to the site (93% of the agreed 12 a second; at least 8 min 16 s is needed at that rate), page weight 14 s, report package 8 s, problems and fixes 10 s, visits 1 min 26 s, report ZIP 12 s. Every screen's data answers in under 0.3 s on this check |
 | V5 engine alone, 300,000 pages | 3 h 22 min end to end (V5 benchmark) |
 
 ## Status against the delivery plan (blueprint §16)
