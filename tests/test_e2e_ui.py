@@ -1016,6 +1016,11 @@ def test_search_console_all_urls_tab(app_url, migrated):
             (sid, "emi calculator", f"{base}/article/0", 40, 1500, 0.0267, 3.2), (sid, "retired page", f"{base}/retired", 3, 90, 0.0333, 14.0)])
         await db.executemany("INSERT INTO search_page_days (site_id, page, day, clicks, impressions, position) VALUES ($1, $2, $3, $4, $5, $6)",
                              [(sid, f"{base}/product/0", start + timedelta(days=i), 5 + i % 4, 200, 7.0) for i in range(28)])
+        await db.execute("DELETE FROM url_inspections WHERE site_id = $1", sid)
+        await db.executemany("""INSERT INTO url_inspections (site_id, url, verdict, coverage_state, google_canonical, user_canonical,
+                                last_crawl_time, crawled_as) VALUES ($1, $2, $3, $4, $5, $6, now() - interval '3 days', 'MOBILE')""", [
+            (sid, f"{base}/product/0", "PASS", "Submitted and indexed", f"{base}/product/1", f"{base}/product/0"),
+            (sid, f"{base}/article/0", "NEUTRAL", "Crawled - currently not indexed", None, None)])
         await db.execute("""INSERT INTO search_syncs (site_id, synced_at, start_date, end_date, gsc_rows) VALUES ($1, now(), $2, $3, 4)
                             ON CONFLICT (site_id) DO UPDATE SET synced_at = now(), start_date = $2, end_date = $3, gsc_rows = 4, error = NULL""", sid, start, end)
         await db.close()
@@ -1044,6 +1049,9 @@ def test_search_console_all_urls_tab(app_url, migrated):
                     await detail.locator("text=loan offer").wait_for()
                     assert await detail.locator("svg.gsc-bars rect").count() == 28
                     assert "2 queries" in await detail.inner_text()
+                    assert "Submitted and indexed" in await detail.inner_text() and "/product/1" in await detail.inner_text()
+                    assert "Google's canonical: /product/1" in await first.inner_text()
+                    assert await page.get_by_role("button", name="Not indexed (Google) · 1").count() == 1
                     if os.environ.get("QC6_SHOTS"):
                         await page.screenshot(path=os.path.join(os.environ["QC6_SHOTS"], "gsc-urls.png"), full_page=True)
                     await page.get_by_role("button", name="Not in the check · 1").click()

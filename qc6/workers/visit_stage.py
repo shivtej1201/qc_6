@@ -50,6 +50,12 @@ async def plan(pool, run_id: int, per_template: int = 25, mobile_share: float = 
 RENDER_MAX = int(os.environ.get("QC6_RENDER_MAX", "50"))
 
 
+def _short(u: str) -> str:
+    """An image address short enough for a fix title: its file name."""
+    p = u.split("?", 1)[0].rstrip("/")
+    return (p.rsplit("/", 1)[-1] or p)[:80]
+
+
 def findings_from(results: List[VisitResult], host: str) -> Dict[str, Any]:
     """Per template: a problem counts when it shows up on at least half of that template's successful visits, so one
     flaky visit doesn't create a fix, and a confirmed one is projected to every page of the template."""
@@ -76,6 +82,8 @@ def findings_from(results: List[VisitResult], host: str) -> Dict[str, Any]:
         add("LAYOUT_SHIFT", lambda v: (v.vitals.get("CLS") or 0) > CLS_POOR, lambda h: f"{p75('CLS')(h):.2f}")
         add("SLOW_MAIN_CONTENT", lambda v: (v.vitals.get("LCP") or 0) > LCP_POOR_MS, lambda h: f"{p75('LCP')(h) / 1000:.1f} s")
         add("SLOW_RESPONSE_TO_TAP", lambda v: (v.vitals.get("INP") or 0) > INP_POOR_MS, lambda h: f"{int(p75('INP')(h))} ms")
+        add("LCP_IMAGE_LAZY", lambda v: v.lcp_element.get("tag") == "IMG" and v.lcp_element.get("loading") == "lazy",
+            lambda h: _short(h[0].lcp_element.get("src") or "the main image"))
         add("CONTENT_ONLY_AFTER_JS", lambda v: v.render_diff.get("h1_only_after_js"), lambda h: "")
         add("LINKS_ONLY_AFTER_JS", lambda v: (v.render_diff.get("links_only_after_js") or 0) >= 5,
             lambda h: str(sorted(v.render_diff["links_only_after_js"] for v in h)[len(h) // 2]))

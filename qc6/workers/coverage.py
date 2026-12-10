@@ -473,14 +473,14 @@ async def import_coverage(pool, run_id: int, site: Dict[str, Any], db_path: str,
     spot = await spot_pages(pool, run_id)
     c = sqlite3.connect(db_path)
     c.row_factory = sqlite3.Row
-    pages = c.execute("""SELECT s.source_page_url AS url, s.http_status, s.final_url, s.page_title, s.page_type, s.business,
+    pages = c.execute("""SELECT s.source_page_url AS url, s.http_status, s.final_url, s.source_sitemap, s.page_title, s.page_type, s.business,
                                 s.response_time_ms, s.redirect_count, p.meta_description, p.h1_text,
                                 p.h1_count, p.title_length, p.meta_description_length, p.word_count, p.internal_links,
                                 p.external_links, p.noindex, p.canonical_url, p.schema_types, p.js_rendering_suspected
                            FROM on_page_source_pages s LEFT JOIN on_page_seo_pages p
                              ON p.job_id = s.job_id AND p.source_page_url = s.source_page_url
                           WHERE s.job_id = ?""", (job,)).fetchall() if _has_col(c, "on_page_seo_pages", "canonical_url") else \
-        c.execute("""SELECT s.source_page_url AS url, s.http_status, s.final_url, s.page_title, s.page_type, s.business,
+        c.execute("""SELECT s.source_page_url AS url, s.http_status, s.final_url, s.source_sitemap, s.page_title, s.page_type, s.business,
                             s.response_time_ms, s.redirect_count, '' AS meta_description, '' AS h1_text,
                             p.h1_count, p.title_length,
                             p.meta_description_length, p.word_count, p.internal_links, p.external_links, p.noindex,
@@ -705,7 +705,8 @@ async def _link_intelligence(pool, run_id: int, site: Dict[str, Any], pages, pag
     near-duplicates become fixes like any other finding. Uses the links already exported to Parquet."""
     from qc6 import facts, linkgraph
     rows = [{"url": r["url"], "final_url": r["final_url"], "http_status": r["http_status"],
-             "canonical_url": r["canonical_url"] or "", "noindex": bool(r["noindex"])} for r in pages]
+             "canonical_url": r["canonical_url"] or "", "noindex": bool(r["noindex"]),
+             "in_sitemap": bool(r["source_sitemap"])} for r in pages]
     links = os.path.join(facts.facts_dir(run_id), "links.parquet")
     try:
         res = await asyncio.to_thread(linkgraph.analyse, rows, site["base_url"], links, text_fps)
@@ -727,6 +728,17 @@ async def _link_intelligence(pool, run_id: int, site: Dict[str, Any], pages, pag
     for url, rule, subject, fields in res["problems"]:
         items.append(Item(rule, url, "coverage", db_tpl.get(page_tpl.get(url, -1)), subject, fields,
                           {"metrics": m.get(url, {}), **({"target": subject} if subject else {})}))
+    if not spot:                                       # Search Console and URL Inspection against the crawl (qc6.tech_checks)
+        try:
+            from qc6 import tech_checks
+            imp, days, ins = await tech_checks.search_inputs(pool, site["id"], {r["url"] for r in rows})
+            sp = tech_checks.search_problems(rows, imp, days, ins)
+            for url, rule, subject, fields in sp:
+                items.append(Item(rule, url, "coverage", db_tpl.get(page_tpl.get(url, -1)), subject, fields,
+                                  {"impressions": fields.get("impressions")} if fields.get("impressions") else {}))
+            res["search_problems"] = len(sp)
+        except Exception:                              # noqa: BLE001
+            log.warning("search checks failed for run %s", run_id, exc_info=True)
     if signals:                                        # hreflang targets across pages (qc6.site_checks)
         try:
             targets = [h for s in signals.values() for _, h in s.get("hreflang", [])]
@@ -776,7 +788,7 @@ async def _link_intelligence(pool, run_id: int, site: Dict[str, Any], pages, pag
         except Exception:                              # noqa: BLE001
             log.warning("topic analysis failed for run %s", run_id, exc_info=True)
     return {k: res[k] for k in ("home_found", "edges", "near_duplicate_groups", "hreflang_pages", "topics", "semantic_similar",
-                                "low_relevance", "semantic_method")
+                                "low_relevance", "semantic_method", "search_problems")
             if k in res} \
         | {"problems": len(res["problems"])}
 

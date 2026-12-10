@@ -167,15 +167,21 @@ export interface Opportunities { run_id: number; total: number; pages: Opportuni
   review_counts: Record<string, number>; parts_labels: Record<string, string> }
 export type ReviewStatus = "open" | "accepted" | "dismissed" | "done";
 export interface SearchUrlRow { url: string; crawled: boolean; http_status: number | null; title: string | null; noindex: boolean | null;
-  clicks: number; impressions: number; ctr: number | null; position: number | null; queries: number; top_query: string | null }
-export type SearchUrlShow = "all" | "search" | "no_search" | "not_crawled" | "not_ok";
-export type SearchUrlSort = "url" | "clicks" | "impressions" | "ctr" | "position" | "queries" | "status";
+  clicks: number; impressions: number; ctr: number | null; position: number | null; queries: number; top_query: string | null;
+  verdict: string | null; coverage_state: string | null; google_canonical: string | null; user_canonical: string | null;
+  inspected_at: string | null; inspect_error: string | null }
+export type SearchUrlShow = "all" | "search" | "no_search" | "not_crawled" | "not_ok" | "not_indexed" | "other_canonical";
+export type SearchUrlSort = "url" | "clicks" | "impressions" | "ctr" | "position" | "queries" | "status" | "index";
+export interface UrlInspection { url: string; inspected_at: string; verdict: string | null; coverage_state: string | null;
+  indexing_state: string | null; robots_txt_state: string | null; page_fetch_state: string | null; google_canonical: string | null;
+  user_canonical: string | null; last_crawl_time: string | null; crawled_as: string | null; error: string | null }
 export interface SearchUrls extends Pick<SearchData, "config" | "last_sync"> {
   run_id: number | null; run_at: string | null; rows: SearchUrlRow[]; basis: string; limit: number; offset: number;
-  counts: Record<SearchUrlShow, number> & { clicks: number; impressions: number } }
+  counts: Record<SearchUrlShow, number> & { clicks: number; impressions: number; inspected: number };
+  inspect: { per_day: number; used_today: number } }
 export interface SearchUrlDetail { url: string; total_queries: number;
   queries: { query: string; clicks: number; impressions: number; ctr: number; position: number }[];
-  days: { day: string; clicks: number; impressions: number; position: number }[] }
+  days: { day: string; clicks: number; impressions: number; position: number }[]; inspection: UrlInspection | null }
 export interface SearchData {
   config: { service_account: boolean; service_account_error: string | null; gsc_property: string | null; ga4_property_id: string | null; ready: boolean };
   last_sync: { synced_at: string; start_date: string; end_date: string; gsc_rows: number; ga4_pages: number; truncated: boolean; error: string | null } | null;
@@ -260,6 +266,8 @@ export const api = {
       offset: String(p.offset), limit: String(p.limit ?? 50) })}`),
   searchUrlsCsv: (sid: number, p: { show: SearchUrlShow; q: string; sort: SearchUrlSort; dir: "asc" | "desc" }) =>
     `/api/v2/sites/${sid}/growth/urls.csv?${new URLSearchParams(p)}`,
+  searchInspect: (sid: number, limit = 100) => req<{ inspected: number; indexed: number; errors: number; left_today: number; queued: number;
+    note: string | null }>("POST", `/api/v2/sites/${sid}/growth/inspect`, { limit }),
   searchUrl: (sid: number, url: string) => req<SearchUrlDetail>("GET", `/api/v2/sites/${sid}/growth/url?${new URLSearchParams({ url })}`),
   searchSync: (sid: number) => req<{ rows: number; ga4_pages: number }>("POST", `/api/v2/sites/${sid}/growth/sync`),
   templates: (sid: number) => req<{ templates: { id: number; name: string; path_pattern: string; page_count: number; visits: number; open_fixes: number }[] }>("GET", `/api/v2/sites/${sid}/templates`),

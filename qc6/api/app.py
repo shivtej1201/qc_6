@@ -3050,7 +3050,9 @@ async def search_urls(site_id: int, show: str = "all", q: str = Query("", max_le
     pool, q = x["pool"], q.strip()
     rows = await repo.list_search_urls(pool, site_id, x["run_id"], x["start"], x["end"], show, q, sort, dir == "desc", limit, offset)
     c = await repo.count_search_urls(pool, site_id, x["run_id"], x["start"], x["end"], q)
+    from qc6 import url_inspection
     return {**x["status"], "run_id": x["run_id"], "run_at": x["run_at"], "counts": dict(c), "rows": [dict(r) for r in rows],
+            "inspect": {"per_day": url_inspection.per_day(), "used_today": await url_inspection.used_today(pool, site_id)},
             "show": show, "sort": sort, "dir": dir, "limit": limit, "offset": offset,
             "basis": "Clicks, impressions and position come from Search Console's page totals for the synced days "
                      "(day-by-day data); queries and the top query from the query rows, where Google leaves out rare queries. "
@@ -3071,7 +3073,7 @@ async def search_urls_csv(site_id: int, show: str = "all", q: str = Query("", ma
         buf = io.StringIO()
         w = csv.writer(buf)
         w.writerow(["URL", "Crawled", "HTTP status", "Title", "Noindex", "Clicks", "Impressions", "CTR %", "Average position",
-                    "Queries", "Top query"])
+                    "Queries", "Top query", "Google index", "Google's canonical", "Inspected"])
         offset, step = 0, 5000
         while True:
             rows = await repo.list_search_urls(pool, site_id, x["run_id"], x["start"], x["end"], show, q, sort,
@@ -3080,7 +3082,9 @@ async def search_urls_csv(site_id: int, show: str = "all", q: str = Query("", ma
                 w.writerow([r["url"], "yes" if r["crawled"] else "no", r["http_status"] or "", r["title"] or "",
                             "" if r["noindex"] is None else ("yes" if r["noindex"] else "no"), r["clicks"], r["impressions"],
                             "" if r["ctr"] is None else round(r["ctr"] * 100, 2),
-                            "" if r["position"] is None else round(r["position"], 1), r["queries"], r["top_query"] or ""])
+                            "" if r["position"] is None else round(r["position"], 1), r["queries"], r["top_query"] or "",
+                            r["coverage_state"] or r["verdict"] or "", r["google_canonical"] or "",
+                            r["inspected_at"].date().isoformat() if r["inspected_at"] else ""])
             yield buf.getvalue()
             buf.seek(0)
             buf.truncate()
@@ -3100,8 +3104,31 @@ async def search_url_queries(site_id: int, url: str = Query(..., min_length=1, m
     pool = x["pool"]
     queries = await repo.list_search_url_queries(pool, site_id, url, limit)
     days = await repo.list_search_url_days(pool, site_id, url, x["start"], x["end"]) if x["start"] else []
+    ins = await repo.get_search_url_inspection(pool, site_id, url)
     return {"url": url, "queries": [dict(r) for r in queries], "total_queries": await repo.count_search_url_queries(pool, site_id, url),
-            "days": [{**dict(r), "day": r["day"].isoformat()} for r in days]}
+            "days": [{**dict(r), "day": r["day"].isoformat()} for r in days],
+            "inspection": {k: v for k, v in dict(ins).items() if k != "site_id"} if ins else None}
+
+
+class InspectBody(BaseModel):
+    limit: int = Field(default=100, ge=1, le=500)
+
+
+@app.post("/api/v2/sites/{site_id}/growth/inspect")
+async def search_inspect(site_id: int, body: InspectBody, me=Depends(current_member)):
+    """Ask Google's URL Inspection API about the next `limit` pages (most impressions first, then the check's indexable
+    pages), within the property's daily allowance. Answers how many were inspected and what is left today."""
+    from qc6 import url_inspection
+    can_edit(me)
+    x = await _search_scope(site_id, me)
+    try:
+        out = await url_inspection.inspect(x["pool"], x["site"], x["run_id"], body.limit)
+    except RuntimeError as e:
+        raise problem(400, "URL Inspection didn't work", str(e))
+    except httpx.HTTPError as e:
+        raise problem(502, "Google didn't answer", type(e).__name__)
+    await services.log(x["pool"], me["workspace_id"], me["id"], "search.inspect", f"site:{site_id}", {"inspected": out["inspected"]})
+    return out
 
 
 REPORT_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
