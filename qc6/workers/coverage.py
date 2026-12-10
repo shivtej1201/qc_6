@@ -208,8 +208,9 @@ async def run_coverage(pool, run_id: int, site: Dict[str, Any], urls: List[str],
     host = site["primary_host"]
     from qc6.presets import engine_options
     eo = engine_options(site.get("settings") or {}, opts)          # V5 presets + per-site V5 settings
-    share = (1.0 - settings.visit_share) if opts.get("with_visits", True) else 1.0   # visitors get the rest of the budget
-    coverage_rate, coverage_max = max(0.5, eo["target_rps"] * share), max(0.5, eo["max_rps"] * share)
+    # The whole agreed rate: a check's real-browser visits run after this stage (one check per site at a time), so
+    # holding back their share here only left it unused (a Full check crawled at 9.6 of 12 requests a second).
+    coverage_rate, coverage_max = max(0.5, eo["target_rps"]), max(0.5, eo["max_rps"])
     eng = FingerprintEngine(
         db_path=db_path, job_id=job, job_name=f"Run {run_id}", allow_local=settings.allow_private_targets,
         primary_domain=host, target_rps=coverage_rate, min_rps=max(0.5, coverage_rate / 3), max_rps=coverage_max,

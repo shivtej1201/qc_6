@@ -7,6 +7,7 @@ queries them with DuckDB (columnar scans; filters and paging push down into the 
 """
 from __future__ import annotations
 
+import json
 import os
 import sqlite3
 import threading
@@ -198,34 +199,59 @@ GENERIC_ANCHORS = ("click here", "here", "read more", "more", "learn more", "kno
 
 def anchors(run_id: int, limit: int = 50) -> Dict[str, Any]:
     """Internal anchor-text report: generic anchors ("click here"), links with no text, the most used anchors, and
-    pages that every link calls the same thing (or a different thing every time)."""
+    pages that every link calls the same thing (or a different thing every time). A check's links never change, so
+    the answer is worked out once and kept next to them (worked out again if the link file is ever rewritten)."""
     path = os.path.join(facts_dir(run_id), "links.parquet")
     if not os.path.exists(path):
         raise FileNotFoundError("links")
+    cache = os.path.join(facts_dir(run_id), f"anchors-{int(limit)}.json")
+    try:
+        if os.path.getmtime(cache) >= os.path.getmtime(path):
+            with open(cache, encoding="utf-8") as f:
+                return json.load(f)
+    except (OSError, ValueError):
+        pass
+    out = _anchors(path, limit)
+    try:
+        tmp = f"{cache}.{os.getpid()}.{threading.get_ident()}.tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(out, f)
+        os.replace(tmp, cache)
+    except OSError:                                   # read-only data folder: answer without keeping it
+        pass
+    return out
+
+
+def _anchors(path: str, limit: int) -> Dict[str, Any]:
     con = _db()
     have = set(pq.read_schema(path).names)
     # one row per (page, target, text): a page can link to the same target with several texts ("Page 1", "Read more")
     texts = ("CASE WHEN json_array_length(anchor_texts) > 0 THEN from_json(anchor_texts, '[\"VARCHAR\"]') ELSE [anchor_text] END"
              if "anchor_texts" in have else "[anchor_text]")
-    src = ("(SELECT url, source_page_url, lower(trim(regexp_replace(t, '\\s+', ' ', 'g'))) AS a, t AS anchor_text FROM "
-           f"(SELECT url, source_page_url, unnest({texts}) AS t FROM read_parquet(?) WHERE scope = 'INTERNAL' AND kind = 'ANCHOR'))")
+    # the anchor texts are unpacked once into a temporary table; every figure below reads that table
+    con.execute("CREATE OR REPLACE TEMP TABLE anchor_rows AS SELECT url, source_page_url, "
+                "lower(trim(regexp_replace(t, '\\s+', ' ', 'g'))) AS a, t AS anchor_text FROM "
+                f"(SELECT url, source_page_url, unnest({texts}) AS t FROM read_parquet(?) WHERE scope = 'INTERNAL' AND kind = 'ANCHOR')",
+                [path])
+    src = "anchor_rows"
     gen = list(GENERIC_ANCHORS)
-    total = con.execute(f"SELECT count(*) FROM {src}", [path]).fetchone()[0]
-    generic = con.execute(f"""SELECT a, count(*) AS links, count(DISTINCT source_page_url) AS pages, any_value(url) AS example_target,
-                                     any_value(source_page_url) AS example_page
-                              FROM {src} WHERE a IN (SELECT unnest(?::VARCHAR[])) GROUP BY a ORDER BY links DESC""", [path, gen]).fetchall()
-    empty = con.execute(f"""SELECT count(*), count(DISTINCT source_page_url) FROM {src} WHERE a = ''""", [path]).fetchone()
-    empty_examples = con.execute(f"SELECT source_page_url, url FROM {src} WHERE a = '' LIMIT 10", [path]).fetchall()
-    top = con.execute(f"""SELECT any_value(anchor_text), count(*) AS links, count(DISTINCT url) AS targets FROM {src}
-                          WHERE a <> '' GROUP BY a ORDER BY links DESC LIMIT ?""", [path, limit]).fetchall()
+    total = con.execute(f"SELECT count(*) FROM {src}").fetchone()[0]
+    generic = con.execute(f"""SELECT a, count(*) AS links, count(DISTINCT source_page_url) AS pages, min(url) AS example_target,
+                                     min(source_page_url) AS example_page
+                              FROM {src} WHERE a IN (SELECT unnest(?::VARCHAR[])) GROUP BY a ORDER BY links DESC, a""", [gen]).fetchall()
+    empty = con.execute(f"""SELECT count(*), count(DISTINCT source_page_url) FROM {src} WHERE a = ''""").fetchone()
+    empty_examples = con.execute(f"SELECT source_page_url, url FROM {src} WHERE a = '' ORDER BY 1, 2 LIMIT 10").fetchall()
+    top = con.execute(f"""SELECT min(anchor_text), count(*) AS links, count(DISTINCT url) AS targets FROM {src}
+                          WHERE a <> '' GROUP BY a ORDER BY links DESC, a LIMIT ?""", [limit]).fetchall()
     per_target = con.execute(f"""WITH t AS (SELECT url, a, count(*) AS n FROM {src} WHERE a <> '' GROUP BY url, a),
                                     s AS (SELECT url, sum(n) AS links, count(*) AS variants, max(n) AS top_n,
-                                                 arg_max(a, n) AS top_anchor FROM t GROUP BY url)
+                                                 first(a ORDER BY n DESC, a) AS top_anchor FROM t GROUP BY url)
                                  SELECT url, links, variants, top_anchor, round(100.0 * top_n / links, 1) AS top_share
-                                 FROM s WHERE links >= 10 ORDER BY links DESC LIMIT 500""", [path]).fetchall()
+                                 FROM s WHERE links >= 10 ORDER BY links DESC, url LIMIT 500""").fetchall()
     same = [r for r in per_target if r[4] >= 95 and r[3] not in gen]
     scattered = [r for r in per_target if r[2] >= 8 and r[4] < 20]
     gen_links = sum(r[1] for r in generic)
+    con.execute("DROP TABLE IF EXISTS anchor_rows")          # the connection is kept per thread: free the memory
     return {
         "internal_links": total, "generic_links": gen_links, "generic_share": round(100.0 * gen_links / total, 1) if total else 0.0,
         "generic": [{"anchor": r[0], "links": r[1], "pages": r[2], "example_target": r[3], "example_page": r[4]} for r in generic],
