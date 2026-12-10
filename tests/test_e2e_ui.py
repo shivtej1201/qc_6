@@ -1067,7 +1067,8 @@ def test_search_console_all_urls_tab(app_url, migrated):
                     await page.get_by_role("button", name="Position").click()          # best position first
                     await _until_true(page, "(document.querySelector('table.gsc-urls tbody tr')||{}).innerText?.includes('/article/0')")
                     assert await page.locator("th[aria-sort=ascending]").text_content() == "Position ↑"
-                assert await _axe(page) == [], scheme
+                bad = await _axe(page)
+                assert bad == [], (scheme, bad)
                 await page.close()
             page = await b.new_page(viewport={"width": 390, "height": 844})
             page.on("pageerror", lambda e: errors.append(str(e)))
@@ -1159,7 +1160,8 @@ def test_search_console_overview_queries_and_settings(app_url, migrated, tmp_pat
                     assert "personal loan" in up and "+200" in up
                     if shots:
                         await page.screenshot(path=os.path.join(shots, "gsc-overview.png"), full_page=True)
-                assert await _axe(page) == [], scheme
+                bad = await _axe(page)
+                assert bad == [], (scheme, bad)
                 # All queries
                 await page.goto(f"{app_url}/#/growth?tab=queries")
                 table = page.locator("table.gsc-urls")
@@ -1178,7 +1180,8 @@ def test_search_console_overview_queries_and_settings(app_url, migrated, tmp_pat
                     assert "/growth/queries.csv?" in href
                     if shots:
                         await page.screenshot(path=os.path.join(shots, "gsc-queries.png"), full_page=True)
-                assert await _axe(page) == [], scheme
+                bad = await _axe(page)
+                assert bad == [], (scheme, bad)
                 # Settings
                 await page.goto(f"{app_url}/#/settings")
                 await page.get_by_role("heading", name="Server").wait_for()
@@ -1194,7 +1197,10 @@ def test_search_console_overview_queries_and_settings(app_url, migrated, tmp_pat
                     await page.get_by_role("button", name="Reset").wait_for()
                     if shots:
                         await page.screenshot(path=os.path.join(shots, "settings.png"), full_page=True)
-                assert await _axe(page) == [], scheme
+                else:                                          # the setting saved above has rendered: the page is complete
+                    await page.get_by_role("button", name="Reset").wait_for()
+                bad = await _axe(page)
+                assert bad == [], (scheme, "settings", bad)
                 await page.close()
             for view in ("growth?tab=overview", "growth?tab=queries", "settings"):
                 page = await b.new_page(viewport={"width": 390, "height": 844})
