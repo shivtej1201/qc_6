@@ -3595,7 +3595,8 @@ class OnPageAuditEngine:
         if fixes:                                          # the minimum known depth, whatever the crawl state
             self.conn.executemany(
                 "UPDATE on_page_source_pages SET crawl_depth = :crawl_depth WHERE job_id = :job_id "
-                "AND dedup_key = :dedup_key AND crawl_depth > :crawl_depth", fixes)
+                "AND dedup_key = :dedup_key AND dedup_key <> '' AND crawl_depth > :crawl_depth", fixes)
+            # "dedup_key <> ''" lets SQLite use the partial unique index idx_opsp_dedup (a bound key can't prove it)
         self._spider_flush_out = (committed, conflicts, len(feed))
         return out
 
