@@ -28,10 +28,18 @@ def rss_mb() -> float:
 
 
 def one(n: int) -> dict:
+    tmp = tempfile.mkdtemp(prefix="qc6-bench-admission-")
+    try:
+        return _measure(n, tmp)
+    finally:                                          # also on an exception, Ctrl+C or SIGTERM
+        import shutil
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def _measure(n: int, tmp: str) -> dict:
     from qcv5.crawler.on_page_audit_engine import OnPageAuditEngine
     from qc6.url_lists import dedup_key
     base = "https://shop.example"
-    tmp = tempfile.mkdtemp()
     db = os.path.join(tmp, "a.db")
     eng = OnPageAuditEngine(db_path=db, job_id="B1", allow_local=True, primary_domain="shop.example",
                             target_rps=10, min_rps=1, max_rps=20, audit_images=False, probe_url=None)
@@ -72,8 +80,6 @@ def one(n: int) -> dict:
     rows = eng.conn.execute("SELECT COUNT(*), COUNT(DISTINCT dedup_key) FROM on_page_source_pages").fetchone()
     eng.close()
     size = os.path.getsize(db) + (os.path.getsize(db + "-wal") if os.path.exists(db + "-wal") else 0)
-    import shutil
-    shutil.rmtree(tmp, ignore_errors=True)
     return {"urls": n, "rows": rows[0], "unique_keys": rows[1],
             "admit_us_per_url": round(t_admit / n * 1e6, 2), "write_us_per_url": round(t_write / n * 1e6, 2),
             "tracemalloc_current_mb": round(cur / 1e6, 1), "tracemalloc_peak_mb": round(peak / 1e6, 1),
@@ -84,6 +90,11 @@ def one(n: int) -> dict:
 
 
 if __name__ == "__main__":
+    import signal
+
+    def _term(*_):                                   # SIGTERM -> normal exit, so finally blocks clean up
+        raise SystemExit(143)
+    signal.signal(signal.SIGTERM, _term)
     if len(sys.argv) == 3 and sys.argv[1] == "--one":
         print(json.dumps(one(int(sys.argv[2]))))
     else:

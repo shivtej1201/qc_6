@@ -58,6 +58,7 @@ async def main(a) -> dict:
         st["max_depth"] = a.max_depth
     sid = await services.create_site(pool, ws["workspace_id"], "Bench", f"http://127.0.0.1:{a.port}", st)
     rid = await services.start_run(pool, sid, "coverage", {"images": False} if a.no_images else {})
+    a.run_dir = os.path.join(os.environ.get("QC6_DATA_DIR", ""), "runs", str(rid))   # removed afterwards (--keep)
     t0 = time.monotonic()
     await execute_run(pool, rid)
     took = time.monotonic() - t0
@@ -104,7 +105,15 @@ if __name__ == "__main__":
     ap.add_argument("--mode", choices=("sitemap", "spider"), required=True)
     ap.add_argument("--max-depth", type=int, default=None)
     ap.add_argument("--no-images", action="store_true")
+    ap.add_argument("--keep", action="store_true", help="keep the run's working files (coverage.db, reports)")
     a = ap.parse_args()
+    a.run_dir = None
+    import shutil
+    import signal
+
+    def _term(*_):                                   # SIGTERM -> normal exit, so the finally below cleans up
+        raise SystemExit(143)
+    signal.signal(signal.SIGTERM, _term)
     a.port = free_port()
     site = subprocess.Popen([sys.executable, os.path.join(ROOT, "scripts", "bench_site.py"), "--pages", str(a.pages),
                              "--port", str(a.port)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -118,3 +127,5 @@ if __name__ == "__main__":
         print(json.dumps(asyncio.run(main(a)), default=str))
     finally:
         site.terminate()
+        if a.run_dir and not a.keep and os.environ.get("QC6_DATA_DIR"):
+            shutil.rmtree(a.run_dir, ignore_errors=True)   # only the folder this run created
