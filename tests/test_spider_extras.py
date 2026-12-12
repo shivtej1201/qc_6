@@ -335,9 +335,11 @@ def test_javascript_on_every_page(env):
         rows = await pool.fetch("SELECT url, facts->'custom_js' AS js FROM pages WHERE run_id = $1 AND facts ? 'custom_js'", rid)
         run = await pool.fetchrow("SELECT status, summary FROM runs WHERE id = $1", rid)
         fixes = await pool.fetch("SELECT status, pages_affected FROM fixes WHERE site_id = $1 AND rule = 'CUSTOM_JS_FLAG'", sid)
+        seeds = await pool.fetch("SELECT DISTINCT discovery_source, crawl_depth FROM pages WHERE run_id = $1", rid)
         await pool.close()
-        return rows, run, fixes
-    rows, run, fixes = asyncio.run(go())
+        return rows, run, fixes, seeds
+    rows, run, fixes, seeds = asyncio.run(go())
+    assert [tuple(x) for x in seeds] == [("sitemap", 0)]      # sitemap -> URL list -> start: sitemap seeds, no spider
     assert run["status"] == "completed", run
     assert len(rows) == 12
     for r in rows:

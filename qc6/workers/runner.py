@@ -113,14 +113,16 @@ def home_url(site: Dict[str, Any]) -> str:
     return URLNormalizer.normalize((site.get("base_url") or f"https://{site['primary_host']}").rstrip("/") + "/")
 
 
-async def discover_urls(site: Dict[str, Any], opts: Dict[str, Any], progress_callback=None) -> List[str]:
-    """The check's seed pages. Spider mode adds the home page as seed 0 (sitemap pages and pasted URLs stay seeds too);
+async def check_seeds(site: Dict[str, Any], opts: Dict[str, Any], progress_callback=None) -> List[str]:
+    """A check's seed pages (used by execute_run only; URL lists and schedules read sitemaps with discover_urls, which
+    never falls back). Spider mode adds the home page as seed 0 (sitemap pages and pasted URLs stay seeds too);
     a check that finds no page at all falls back to spider mode from the home page instead of failing."""
     from qc6.presets import spider_options
     from qc6.url_lists import dedup_key
     sp = spider_options(site.get("settings") or {}, opts)
-    urls = await _discover_seeds(site, opts, progress_callback)
-    opts["_seed_source"] = "supplied" if opts.get("urls") else "sitemap"
+    urls = await discover_urls(site, opts, progress_callback)
+    # a URL list read from a sitemap (the sitemap -> list -> start flow) keeps each page's sitemap: those are sitemap seeds
+    opts["_seed_source"] = "supplied" if opts.get("urls") and not opts.get("_sitemaps") else "sitemap"
     if not urls and not opts.get("urls"):          # no sitemap: crawl from the home page (bounded by depth and page limits)
         opts["_spider_fallback"] = not sp["enabled"]
         sp["enabled"] = True
@@ -135,7 +137,7 @@ async def discover_urls(site: Dict[str, Any], opts: Dict[str, Any], progress_cal
     return urls
 
 
-async def _discover_seeds(site: Dict[str, Any], opts: Dict[str, Any], progress_callback=None) -> List[str]:
+async def discover_urls(site: Dict[str, Any], opts: Dict[str, Any], progress_callback=None) -> List[str]:
     from qc6.presets import max_pages
     from qc6.site_access import apply_scope, httpx_hook
     limit = max_pages(site.get("settings") or {}, opts)
@@ -339,7 +341,7 @@ async def execute_run(pool, run_id: int, browser=None, fast_journeys: bool = Fal
             browser = await own_pw.chromium.launch()
         if kind in ("coverage", "full") and "coverage" not in done_stages:
             from qc6.workers.coverage import run_coverage
-            urls = opts.get("_urls") or await discover_urls(site, opts)
+            urls = opts.get("_urls") or await check_seeds(site, opts)
             if not urls:
                 raise RuntimeError("No pages found: the sitemap is empty or could not be read.")
             if not opts.get("_urls"):                    # remember the seed list so a resume crawls the same pages

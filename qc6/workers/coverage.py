@@ -272,7 +272,7 @@ async def run_coverage(pool, run_id: int, site: Dict[str, Any], urls: List[str],
         eng.spider_filter = (lambda u: None if in_scope(u, scope) else "outside the crawl scope") if scope else None
         eng.spider_key = dedup_key
     home = opts.get("_home")
-    seed_source = opts.get("_seed_source") or ("sitemap" if opts.get("_sitemaps") else "supplied")
+    seed_source = opts.get("_seed_source") or ("supplied" if opts.get("urls") and not opts.get("_sitemaps") else "sitemap")
     sms, idx = opts.get("_sitemaps") or [], opts.get("_sm_idx") or []
     body = urls[1:] if home and urls and urls[0] == home else urls
     if len(idx) == len(body) and sms:             # each page's own sitemap (number = its place in the list, from 1)

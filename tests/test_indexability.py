@@ -174,7 +174,7 @@ def test_spider_config_api(migrated, tmp_path, monkeypatch):
     with TestClient(app) as c:
         r = c.post("/api/v2/sites", json={"name": "Spider API", "base_url": "http://127.0.0.1:9/"}, headers=H)
         if r.status_code == 409:
-            sid = next(s["id"] for s in c.get("/api/v2/sites").json()["sites"] if s["name"] == "Spider API")
+            sid = next(s["id"] for s in c.get("/api/v2/sites").json()["sites"] if s["primary_host"] == "127.0.0.1")   # same host: same site
         else:
             assert r.status_code == 201, r.text
             sid = r.json()["id"]
