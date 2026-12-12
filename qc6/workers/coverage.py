@@ -193,6 +193,33 @@ def map_issue(r: sqlite3.Row, template_id: Optional[int], host: str) -> Optional
     return Item("PAGE_CHECK", page, "coverage", template_id, code, {"value": human(code).lower(), "subject": action}, ev)
 
 
+def spider_hosts(site: Dict[str, Any]) -> set:
+    """Hosts the spider may crawl: the site's own host and its www / bare twin (other subdomains and other sites are
+    link-checked, never crawled)."""
+    h = (site.get("primary_host") or urllib.parse.urlsplit(site.get("base_url") or "").hostname or "").lower()
+    twin = h[4:] if h.startswith("www.") else f"www.{h}"
+    return {h, twin} if h and not h.replace(".", "").isdigit() and h != "localhost" else {h}
+
+
+def crawl_progress(c: sqlite3.Connection, job: str) -> Dict[str, Any]:
+    """Live figures of one coverage crawl from its SQLite working file: URLs discovered (inventory rows), pages fetched
+    (requested), pages audited (parsed), pending, failed, the deepest crawl depth reached so far."""
+    r = c.execute(
+        """SELECT COUNT(*),
+                  COALESCE(SUM(crawl_state != 'PENDING'), 0),
+                  COALESCE(SUM(crawl_state != 'PENDING' AND COALESCE(robots_status, '') != 'DISALLOWED'), 0),
+                  COALESCE(SUM(crawl_state = 'COMPLETED'), 0),
+                  COALESCE(SUM(crawl_state = 'PENDING'), 0),
+                  COALESCE(SUM(crawl_state != 'PENDING' AND (COALESCE(error_type, '') != '' OR COALESCE(http_status, 0) >= 400)), 0),
+                  COALESCE(SUM(response_time_ms), 0),
+                  MAX(CASE WHEN crawl_state != 'PENDING' THEN COALESCE(crawl_depth, 0) END)
+           FROM on_page_source_pages WHERE job_id = ?""", (job,)).fetchone()
+    total, done, fetched, audited, pending, failed, ms, deepest = r
+    return {"pages_done": int(done), "pages_total": int(total), "pages_failed": int(failed), "urls_discovered": int(total),
+            "pages_fetched": int(fetched), "pages_audited": int(audited), "pages_pending": int(pending),
+            "deepest_depth": None if deepest is None else int(deepest), "_ms": float(ms or 0)}
+
+
 def identity_headers(site: Dict[str, Any]) -> Dict[str, str]:
     """How QC introduces itself on every request, to every host: a real browser UA plus 'QC-Audit/6.0'.
     The site's allow-token and staging login are private: see qc6.site_access.httpx_hook."""
@@ -232,11 +259,29 @@ async def run_coverage(pool, run_id: int, site: Dict[str, Any], urls: List[str],
     eng.url_rules = UrlRules.load((site.get("settings") or {}).get("url_rules"))   # what isn't reported, and why
     from qc6.site_access import httpx_hook
     eng.site_request_hook = httpx_hook(site)
+    from qc6.presets import spider_options
+    sp = spider_options(site.get("settings") or {}, opts)
+    if sp["enabled"]:                                 # follow internal links (docs/implementation/PHASE_1_TECHNICAL_DESIGN.md)
+        from qc6.site_access import in_scope
+        from qc6.url_lists import dedup_key
+        scope = (site.get("settings") or {}).get("scope")
+        eng.spider = True
+        eng.spider_max_depth = sp["max_depth"]
+        eng.spider_max_pages = sp["max_pages"]
+        eng.spider_hosts = spider_hosts(site)
+        eng.spider_filter = (lambda u: None if in_scope(u, scope) else "outside the crawl scope") if scope else None
+        eng.spider_key = dedup_key
+    home = opts.get("_home")
+    seed_source = opts.get("_seed_source") or ("sitemap" if opts.get("_sitemaps") else "supplied")
     sms, idx = opts.get("_sitemaps") or [], opts.get("_sm_idx") or []
-    if len(idx) == len(urls) and sms:             # each page's own sitemap (number = its place in the list, from 1)
-        entries = [{"url": u, "source_sitemap": sms[i], "source_sitemap_number": i + 1} for u, i in zip(urls, idx)]
+    body = urls[1:] if home and urls and urls[0] == home else urls
+    if len(idx) == len(body) and sms:             # each page's own sitemap (number = its place in the list, from 1)
+        entries = [{"url": u, "source_sitemap": sms[i], "source_sitemap_number": i + 1, "discovery_source": seed_source}
+                   for u, i in zip(body, idx)]
     else:
-        entries = [{"url": u, "source_sitemap": "", "source_sitemap_number": 1} for u in urls]
+        entries = [{"url": u, "source_sitemap": "", "source_sitemap_number": 1, "discovery_source": seed_source} for u in body]
+    if body is not urls:                              # the home page: spider seed 0
+        entries.insert(0, {"url": home, "source_sitemap": "", "source_sitemap_number": 0, "discovery_source": "homepage"})
     eng.initialize_inventory(entries)                 # idempotent: on resume, finished pages stay finished
     from qc6 import reuse
     win = reuse.hours()
@@ -290,18 +335,16 @@ async def run_coverage(pool, run_id: int, site: Dict[str, Any], urls: List[str],
                     log.warning("could not checkpoint fingerprints for run %s", run_id)
             try:
                 c = sqlite3.connect(ro_uri(db_path), uri=True, timeout=1)
-                done, errs, ms = c.execute(
-                    "SELECT COUNT(*), COALESCE(SUM(CASE WHEN COALESCE(error_type, '') != '' OR COALESCE(http_status, 0) >= 400 "
-                    "THEN 1 ELSE 0 END), 0), COALESCE(SUM(response_time_ms), 0) FROM on_page_source_pages "
-                    "WHERE job_id = ? AND crawl_state != 'PENDING'", (job,)).fetchone()
+                prog = crawl_progress(c, job)
                 c.close()
             except sqlite3.Error:
                 continue
             try:
-                await record_minute(int(done), int(errs), float(ms))
+                await record_minute(prog["pages_done"], prog["pages_failed"], prog.pop("_ms"))
             except Exception:
                 log.warning("per-minute figures for run %s not saved", run_id)
-            prog = {"stage": "coverage", "pages_done": done, "pages_total": len(urls), "pages_failed": int(errs)}
+            prog.update(stage="coverage", spider=bool(eng.spider), current_depth=eng._spider_depth_now if eng.spider else None,
+                        spider_fallback=bool(sp["fallback"]))
             async with pool.acquire() as conn:
                 await conn.execute("UPDATE runs SET progress = progress || $2::jsonb WHERE id = $1", run_id, prog)
                 await notify(conn, run_id, "progress", **prog)
@@ -319,8 +362,18 @@ async def run_coverage(pool, run_id: int, site: Dict[str, Any], urls: List[str],
     if eng._stop_requested:                           # paused: keep the checkpoint, build nothing yet
         eng.save_fingerprints(fp_path)
         return {"paused": True, "pages_done": int(stats.get("source_pages_processed") or 0)}
+    total = int(stats.get("source_pages_total") or len(urls))
     async with pool.acquire() as conn:                # every page is read; grouping problems and building the report next
-        prog = {"stage": "analysing", "pages_done": len(urls), "pages_total": len(urls)}
+        prog = {"stage": "analysing", "pages_done": int(stats.get("source_pages_processed") or total), "pages_total": total,
+                "urls_discovered": total, "pages_pending": int(stats.get("source_pages_pending") or 0)}
+        try:                                          # the final crawl figures, not the last 2-second sample
+            c = sqlite3.connect(ro_uri(db_path), uri=True, timeout=5)
+            fin = crawl_progress(c, job)
+            c.close()
+            fin.pop("_ms", None)
+            prog.update(fin, stage="analysing", current_depth=None)
+        except sqlite3.Error:
+            pass
         await conn.execute("UPDATE runs SET progress = progress || $2::jsonb WHERE id = $1", run_id, prog)
         await notify(conn, run_id, "progress", **prog)
     steps = _Steps()
@@ -344,6 +397,8 @@ async def run_coverage(pool, run_id: int, site: Dict[str, Any], urls: List[str],
                                 products=eng.products, steps=steps, schema=eng.schema, page_scans=eng.page_checks,
                                 robots_raw=_primary_robots(eng, site), weight=weight)
     out["facts"] = fact_counts
+    if stats.get("spider"):
+        out["spider"] = {**stats["spider"], "fallback": sp["fallback"]}
     from qc6 import reuse as _reuse
     out["links_reused_from_previous"] = await asyncio.to_thread(_reuse.reused_count, db_path, job)
     out["timings"] = steps.out
@@ -474,21 +529,9 @@ async def import_coverage(pool, run_id: int, site: Dict[str, Any], db_path: str,
     spot = await spot_pages(pool, run_id)
     c = sqlite3.connect(db_path)
     c.row_factory = sqlite3.Row
-    pages = c.execute("""SELECT s.source_page_url AS url, s.http_status, s.final_url, s.source_sitemap, s.page_title, s.page_type, s.business,
-                                s.response_time_ms, s.redirect_count, p.meta_description, p.h1_text,
-                                p.h1_count, p.title_length, p.meta_description_length, p.word_count, p.internal_links,
-                                p.external_links, p.noindex, p.canonical_url, p.schema_types, p.js_rendering_suspected
-                           FROM on_page_source_pages s LEFT JOIN on_page_seo_pages p
-                             ON p.job_id = s.job_id AND p.source_page_url = s.source_page_url
-                          WHERE s.job_id = ?""", (job,)).fetchall() if _has_col(c, "on_page_seo_pages", "canonical_url") else \
-        c.execute("""SELECT s.source_page_url AS url, s.http_status, s.final_url, s.source_sitemap, s.page_title, s.page_type, s.business,
-                            s.response_time_ms, s.redirect_count, '' AS meta_description, '' AS h1_text,
-                            p.h1_count, p.title_length,
-                            p.meta_description_length, p.word_count, p.internal_links, p.external_links, p.noindex,
-                            '' AS canonical_url, p.schema_types, p.js_rendering_suspected
-                       FROM on_page_source_pages s LEFT JOIN on_page_seo_pages p
-                         ON p.job_id = s.job_id AND p.source_page_url = s.source_page_url
-                      WHERE s.job_id = ?""", (job,)).fetchall()
+    pages = c.execute(_pages_sql(c), (job,)).fetchall()
+    from qc6 import indexability as IX
+    idx_of = {r["url"]: IX.from_row(r) for r in pages}       # the one indexability evaluation (qc6.indexability)
 
     # templates
     idx = T.TemplateIndex(radius=10)
@@ -544,15 +587,19 @@ async def import_coverage(pool, run_id: int, site: Dict[str, Any], db_path: str,
                 names[tid] = tpl_name(t)
             wpages = (weight or {}).get("pages") or {}
             await conn.executemany(
-                """INSERT INTO pages (run_id, url, path, template_id, http_status, final_url, title, facts, fetched_at)
-                   VALUES ($1,$2,$3,$4,$5,$6,$7,$8, now()) ON CONFLICT (run_id, url) DO NOTHING""",
+                """INSERT INTO pages (run_id, url, path, template_id, http_status, final_url, title, facts, fetched_at,
+                                      crawl_depth, discovery_source, indexability, indexability_reason)
+                   VALUES ($1,$2,$3,$4,$5,$6,$7,$8, now(), $9, $10, $11, $12) ON CONFLICT (run_id, url) DO NOTHING""",
                 [(run_id, r["url"], urllib.parse.urlsplit(r["url"]).path or "/",
                   db_tpl.get(page_tpl.get(r["url"], -1)), r["http_status"], r["final_url"], r["page_title"],
                   {**{k: r[k] for k in ("h1_count", "title_length", "meta_description_length", "word_count", "internal_links",
                                         "external_links", "noindex", "canonical_url", "schema_types", "js_rendering_suspected")},
                    **_compare_facts(r, wpages),
+                   "indexability": idx_of[r["url"]].details,
+                   **({"discovered_from": r["discovered_from"]} if r["discovered_from"] else {}),
                    **({"site_page_type": page_type_label(r["page_type"], r["business"])}
-                      if page_type_label(r["page_type"], r["business"]) else {})})
+                      if page_type_label(r["page_type"], r["business"]) else {})},
+                  r["crawl_depth"], r["discovery_source"] or None, idx_of[r["url"]].status, idx_of[r["url"]].reason)
                  for r in pages])
 
     # issues -> findings -> fixes
@@ -680,6 +727,27 @@ async def import_coverage(pool, run_id: int, site: Dict[str, Any], db_path: str,
                "score": sc.get("score"), "trust_gate": pkg.get("final_qc_status"), "zip": pkg.get("zip_path"),
                "links": stats.get("url_relationships_persisted"), "images": stats.get("image_relationships_persisted")}
     return summary
+
+
+def _pages_sql(c: sqlite3.Connection) -> str:
+    """One row per inventory page with the SEO row's facts and every signal the indexability evaluation reads. Columns
+    an older working file doesn't have read as empty. (Before Phase 1 this query was gated on a column that never
+    exists, so meta description and H1 never reached PostgreSQL.)"""
+    def col(table: str, name: str, alias: str, default: str = "''") -> str:
+        return f"{alias}.{name}" if _has_col(c, table, name) else f"{default} AS {name}"
+    S, P = "on_page_source_pages", "on_page_seo_pages"
+    return f"""SELECT s.source_page_url AS url, s.http_status, s.final_url, s.source_sitemap, s.page_title, s.page_type, s.business,
+                      s.response_time_ms, s.redirect_count, s.crawl_state, s.initial_http_status, s.robots_status, s.error_type,
+                      s.waf_status, s.content_type, {col(S, "crawl_depth", "s", "NULL")}, {col(S, "discovery_source", "s")},
+                      {col(S, "discovered_from", "s")},
+                      {col(P, "meta_description", "p")}, {col(P, "h1_text", "p")}, p.h1_count, p.title_length,
+                      p.meta_description_length, p.word_count, p.internal_links, p.external_links, p.noindex,
+                      '' AS canonical_url, p.schema_types, p.js_rendering_suspected,
+                      {col(P, "meta_robots", "p")}, {col(P, "x_robots_tag", "p")}, {col(P, "canonical_href", "p")},
+                      CASE WHEN p.source_page_url IS NULL THEN 0 ELSE 1 END AS seo_parsed
+                 FROM {S} s LEFT JOIN {P} p ON p.job_id = s.job_id AND p.source_page_url = s.source_page_url
+                WHERE s.job_id = ?
+               ORDER BY s.rowid"""
 
 
 def _compare_facts(r, wpages: Dict[str, Any]) -> Dict[str, Any]:

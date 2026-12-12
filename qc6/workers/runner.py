@@ -108,7 +108,34 @@ async def _heartbeat(pool, run_id: int) -> None:
             log.warning("heartbeat for run %s failed", run_id)
 
 
+def home_url(site: Dict[str, Any]) -> str:
+    from qcv5.crawler.url_normalizer import URLNormalizer
+    return URLNormalizer.normalize((site.get("base_url") or f"https://{site['primary_host']}").rstrip("/") + "/")
+
+
 async def discover_urls(site: Dict[str, Any], opts: Dict[str, Any], progress_callback=None) -> List[str]:
+    """The check's seed pages. Spider mode adds the home page as seed 0 (sitemap pages and pasted URLs stay seeds too);
+    a check that finds no page at all falls back to spider mode from the home page instead of failing."""
+    from qc6.presets import spider_options
+    from qc6.url_lists import dedup_key
+    sp = spider_options(site.get("settings") or {}, opts)
+    urls = await _discover_seeds(site, opts, progress_callback)
+    opts["_seed_source"] = "supplied" if opts.get("urls") else "sitemap"
+    if not urls and not opts.get("urls"):          # no sitemap: crawl from the home page (bounded by depth and page limits)
+        opts["_spider_fallback"] = not sp["enabled"]
+        sp["enabled"] = True
+    if sp["enabled"]:
+        home = home_url(site)
+        rest = [u for u in urls if dedup_key(u) != dedup_key(home)]
+        if opts.get("_sm_idx") and len(opts["_sm_idx"]) == len(urls):     # keep each sitemap page's own sitemap number
+            keep = {dedup_key(u) for u in rest}
+            opts["_sm_idx"] = [i for u, i in zip(urls, opts["_sm_idx"]) if dedup_key(u) in keep]
+        urls = [home] + rest[:max(0, sp["max_pages"] - 1)]
+        opts["_home"] = home
+    return urls
+
+
+async def _discover_seeds(site: Dict[str, Any], opts: Dict[str, Any], progress_callback=None) -> List[str]:
     from qc6.presets import max_pages
     from qc6.site_access import apply_scope, httpx_hook
     limit = max_pages(site.get("settings") or {}, opts)
@@ -315,8 +342,12 @@ async def execute_run(pool, run_id: int, browser=None, fast_journeys: bool = Fal
             urls = opts.get("_urls") or await discover_urls(site, opts)
             if not urls:
                 raise RuntimeError("No pages found: the sitemap is empty or could not be read.")
-            if not opts.get("_urls"):                    # remember the page list so a resume crawls the same pages
+            if not opts.get("_urls"):                    # remember the seed list so a resume crawls the same pages
                 opts["_urls"] = urls
+                if opts.get("_spider_fallback"):
+                    await events.record(pool, run_id, "spider_fallback",
+                                        "No sitemap pages were found, so QC follows the site's internal links from the home "
+                                        "page instead (within the site's crawl depth and page limits)", home=opts.get("_home"))
                 save_alternates(opts, os.path.join(settings.data_dir, "runs", str(run_id), "sitemap_alternates.json.gz"))
                 await pool.execute("UPDATE runs SET options = $2 WHERE id = $1", run_id, opts)
             part = await run_coverage(pool, run_id, site, urls, {**opts, "with_visits": kind == "full"}, control)
@@ -337,8 +368,10 @@ async def execute_run(pool, run_id: int, browser=None, fast_journeys: bool = Fal
                                                 "AND status = 'completed' AND NOT (options ? 'spot') ORDER BY id DESC LIMIT 1", site["id"])
                 if pages_run is None:
                     raise RuntimeError("Run a coverage check first; real visits sample its pages.")
-                await pool.execute("INSERT INTO pages (run_id, url, path, template_id, http_status, final_url, title, facts, fetched_at) "
-                                   "SELECT $1, url, path, template_id, http_status, final_url, title, facts, fetched_at FROM pages "
+                await pool.execute("INSERT INTO pages (run_id, url, path, template_id, http_status, final_url, title, facts, fetched_at, "
+                                   "crawl_depth, discovery_source, indexability, indexability_reason) "
+                                   "SELECT $1, url, path, template_id, http_status, final_url, title, facts, fetched_at, "
+                                   "crawl_depth, discovery_source, indexability, indexability_reason FROM pages "
                                    "WHERE run_id = $2 ON CONFLICT DO NOTHING", run_id, pages_run)
             part = await run_visit_stage(pool, browser, run_id, site, opts, control)
             if part.get("paused") or control["pause"]:
