@@ -145,6 +145,10 @@ than the structures because it includes the benchmark's own input list and the r
 3. The final progress snapshot did not carry `spider=true`, so short spider runs showed "Crawl depth" instead of
    "Deepest depth" on Live.
 4. Benchmark scripts did not clean temporary files on exceptions / SIGTERM.
+5. CI timing flakes in UI tests (test-only fixes): the Phase 1 UI test read the table header before it rendered;
+   the axe step in `test_e2e_ui.py` did not wait for GSAP fades (requestAnimationFrame + inline opacity are invisible
+   to `getAnimations()`), so on a macOS runner a half-faded Settings group was measured as low contrast. The new
+   Discovery group made the reveal stagger longer. Both waits are fixed; no assertion was removed or relaxed.
 
 ### Known limitations and deferred work
 
