@@ -58,9 +58,12 @@ def spider_app(migrated, tmp_path_factory):
     site.__exit__(None, None, None)
 
 
+EXPLORER = "table:has(th:has-text('Crawlability'))"              # the All pages table, not one left by another view
+
+
 async def _rows(page):
-    await page.wait_for_timeout(400)
-    return [(await r.inner_text()).lower() for r in await page.locator("table tbody tr").all()]   # CSS may upper-case
+    await page.wait_for_timeout(600)                                 # filter change -> refetch -> render
+    return [(await r.inner_text()).lower() for r in await page.locator(f"{EXPLORER} tbody tr").all()]   # CSS may upper-case
 
 
 def test_spider_screens(spider_app):
@@ -97,8 +100,9 @@ def test_spider_screens(spider_app):
 
             # Pages: columns, then the crawlability and indexability filters
             await page.goto(f"{url}/#/pages")
-            await page.wait_for_selector("table tbody tr")
-            head = (await page.locator("table thead").inner_text()).lower()
+            await page.wait_for_selector(f"{EXPLORER} tbody tr", state="visible")
+            await page.wait_for_timeout(700)                         # let the reveal animation finish
+            head = (await page.locator(f"{EXPLORER} thead").text_content() or "").lower()
             for col in ("indexability", "crawlability", "crawl depth", "found via"):
                 assert col in head, head
             if await page.locator("button.filters-toggle").is_visible():
