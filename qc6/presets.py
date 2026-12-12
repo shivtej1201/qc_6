@@ -109,17 +109,16 @@ DEPTH_LIMITS = (0, 100)
 
 
 def spider_options(site_settings: Dict[str, Any], opts: Dict[str, Any]) -> Dict[str, Any]:
-    """Spider mode for one check: run options win, then the site's settings. Off by default (sitemap-only behaviour).
-    A check whose discovery found nothing falls back to spider mode from the home page (opts["_spider_fallback"])."""
+    """Spider mode for one check: run options win, then the site's settings. Off by default (sitemap-only behaviour);
+    it is never switched on automatically (a check without seeds fails with NO_SEEDS instead)."""
     st = site_settings or {}
     on = opts.get("spider")
     if on is None:
         on = st.get("spider", False)
-    on = (bool(on) or bool(opts.get("_spider_fallback"))) and not opts.get("spot")   # a spot check is its URLs only
+    on = bool(on) and not opts.get("spot")              # a spot check is its URLs only
     d = opts.get("max_depth", st.get("max_depth"))
     depth = SPIDER_DEFAULT_DEPTH if d is None else int(min(DEPTH_LIMITS[1], max(DEPTH_LIMITS[0], int(d))))
-    return {"enabled": on, "max_depth": depth, "max_pages": max_pages(st, opts),
-            "fallback": bool(opts.get("_spider_fallback"))}
+    return {"enabled": on, "max_depth": depth, "max_pages": max_pages(st, opts)}
 
 
 # ---------------------------------------------------------------- V5 .env import
