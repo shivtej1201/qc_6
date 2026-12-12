@@ -633,3 +633,34 @@ Test names as built: `test_spider.py::test_shorter_path_found_after_fetch_lowers
 URL variants, memory guard); `test_spider_recovery.py` (SIGKILL of a worker process mid-crawl and resume on the same
 SQLite file, with and without a page limit; repeated pauses keep the page limit); `test_spider_config.py` (`NO_SEEDS`
 with zero page requests; spider on without sitemap starts from home).
+
+### 9.18 Final validation results
+
+Full suite on a fresh database: **347 passed, 0 failed, 0 skipped (11 min 54 s)** at commit `488c3e3`. Benchmarks
+(5K and 10K, sitemap-only and spider) and admission memory (50K / 100K / 300K) are recorded with commands in
+`IMPLEMENTATION_STATUS.md` (Phase 1). Summary:
+
+| Measure | 5K sitemap | 5K spider | 10K sitemap | 10K spider |
+|---|---|---|---|---|
+| End to end (s) | 534.5 | 536.1 | 975.0 | 977.1 |
+| Crawl (s) | 496.3 | 496.4 | 913.0 | 913.1 |
+| Achieved req/s | 11.99 | 11.99 | 12.0 | 11.99 |
+| HTTP requests | 7752 | 7752 | 12752 | 12752 |
+| URLs discovered | 5000 | 5351 | 10000 | 10351 |
+| Pages admitted by links | 0 | 350 | 0 | 350 |
+| Pages fetched | 5000 | 5351 | 10000 | 10351 |
+| Pages audited | 5000 | 5301 | 10000 | 10301 |
+| Links seen / duplicates | n/a | 214,200 / 198,550 | n/a | 424,200 / 393,550 |
+| Robots-blocked | 0 | 0 | 0 | 0 |
+| HTTP errors | 0 | 50 | 0 | 50 |
+| SQLite flush avg / p95 (ms) | 26.36 / 52.76 | 28.47 / 53.4 | 33.13 / 59.15 | 33.28 / 55.92 |
+| PostgreSQL import (s) | 2.97 | 2.93 | 5.81 | 6.01 |
+| Engine RSS peak (MB) | 284.4 | 289.0 | 312.3 | 317.5 |
+| Process peak RSS (MB) | 547.5 | 516.9 | 711.2 | 710.8 |
+| Spider structures (bytes / per URL) | n/a | 2,127,230 / 397.5 | n/a | 3,664,750 / 354.0 |
+| Spider queue wait p50 / p95 (s) | n/a | 466 / 471 | n/a | 882 / 888 |
+| Depth corrections | n/a | 0 | n/a | 0 |
+
+Spider structures: 368–407 bytes per URL (110 MB at 300K URLs), below the 256 MB threshold of 9.5. Defects found in
+validation and fixed: depth-fix UPDATE now uses `idx_opsp_dedup`; stale Settings help text; final progress
+`spider` flag; benchmark temp-file cleanup.

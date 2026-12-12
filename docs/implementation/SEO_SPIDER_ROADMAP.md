@@ -6,7 +6,7 @@ with tests, and is recorded in `IMPLEMENTATION_STATUS.md`.
 
 ## Phase 1 — native spider gaps
 
-**Status: implemented on `feature/qc6-native-spider-phase1`** (design and results:
+**Status: implemented and validated on `feature/qc6-native-spider-phase1`, awaiting review (347 tests pass; benchmarks in `IMPLEMENTATION_STATUS.md`)** (design and results:
 `PHASE_1_TECHNICAL_DESIGN.md`; record: `IMPLEMENTATION_STATUS.md`). Items 1–3 below are done as described, with
 these decisions: links beyond the max depth still get their one link status check but are never fetched as pages;
 with spider on, scope-excluded links are not requested at all; a page already fetched keeps the depth it was fetched
