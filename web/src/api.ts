@@ -127,7 +127,10 @@ export interface InvPage { url: string; http_status: number | null; title: strin
   canonical?: string; canonical_url?: string; depth?: number | null; inlinks?: number | null; authority?: number | null; words?: number | null;
   open_fixes?: number; co2_g?: number | null; co2_rating?: string | null; ref_domains?: number | null;
   backlinks?: { ref_domains: number | null; backlinks: number | null; page_score: number | null; domain_score: number | null; provider: string } | null;
-  segment?: string | null; topic?: string | null; change: string | null; previous_status: number | null }
+  segment?: string | null; topic?: string | null; change: string | null; previous_status: number | null;
+  indexable?: boolean | null; indexability?: "indexable" | "non_indexable" | "unknown" | null; indexability_reason?: string | null;
+  crawl_depth?: number | null; discovery_source?: "homepage" | "sitemap" | "supplied" | "link" | "" | null;
+  crawlability?: "crawled" | "robots_blocked" | "fetch_failed" | "pending" | null; discovered_from?: string | null; redirect_hops?: number | null }
 export interface SegmentRule { name: string; match: "contains" | "starts" | "regex"; value: string }
 export interface TreeNode { name: string; path: string | null; page?: boolean; pages: number; ok: number; redirects: number; errors: number;
   with_problems: number; children: TreeNode[] }

@@ -108,6 +108,48 @@ async def _heartbeat(pool, run_id: int) -> None:
             log.warning("heartbeat for run %s failed", run_id)
 
 
+def home_url(site: Dict[str, Any]) -> str:
+    from qcv5.crawler.url_normalizer import URLNormalizer
+    return URLNormalizer.normalize((site.get("base_url") or f"https://{site['primary_host']}").rstrip("/") + "/")
+
+
+NO_SEEDS_MESSAGE = ("No pages found in the sitemap. Add the sitemap address, upload a URL list, or turn on "
+                    "Follow internal links (Settings -> Discovery) to crawl from the home page.")
+
+
+class NoSeeds(RuntimeError):
+    """Spider mode is off and discovery found no page: the check stops before any page request."""
+    code = "NO_SEEDS"
+
+    def __init__(self, tried: List[str]):
+        super().__init__(NO_SEEDS_MESSAGE)
+        self.tried = tried
+
+
+async def check_seeds(site: Dict[str, Any], opts: Dict[str, Any], progress_callback=None) -> List[str]:
+    """A check's seed pages (used by execute_run only; URL lists and schedules read sitemaps with discover_urls).
+    Spider mode, when configured, adds the home page as seed 0 (sitemap pages and pasted URLs stay seeds too). Spider
+    mode is never switched on automatically: with it off and no page found, the check fails with NO_SEEDS."""
+    from qc6.presets import spider_options
+    from qc6.url_lists import dedup_key
+    sp = spider_options(site.get("settings") or {}, opts)
+    urls = await discover_urls(site, opts, progress_callback)
+    # a URL list read from a sitemap (the sitemap -> list -> start flow) keeps each page's sitemap: those are sitemap seeds
+    opts["_seed_source"] = "supplied" if opts.get("urls") and not opts.get("_sitemaps") else "sitemap"
+    if not urls and not opts.get("urls") and not sp["enabled"]:
+        raise NoSeeds(list(opts.pop("_tried_sitemaps", None) or []))
+    opts.pop("_tried_sitemaps", None)
+    if sp["enabled"]:
+        home = home_url(site)
+        rest = [u for u in urls if dedup_key(u) != dedup_key(home)]
+        if opts.get("_sm_idx") and len(opts["_sm_idx"]) == len(urls):     # keep each sitemap page's own sitemap number
+            keep = {dedup_key(u) for u in rest}
+            opts["_sm_idx"] = [i for u, i in zip(urls, opts["_sm_idx"]) if dedup_key(u) in keep]
+        urls = [home] + rest[:max(0, sp["max_pages"] - 1)]
+        opts["_home"] = home
+    return urls
+
+
 async def discover_urls(site: Dict[str, Any], opts: Dict[str, Any], progress_callback=None) -> List[str]:
     from qc6.presets import max_pages
     from qc6.site_access import apply_scope, httpx_hook
@@ -132,6 +174,7 @@ async def discover_urls(site: Dict[str, Any], opts: Dict[str, Any], progress_cal
         except httpx.HTTPError:
             pass
         sitemaps = sitemaps or [site["base_url"] + "/sitemap.xml"]
+    opts["_tried_sitemaps"] = list(sitemaps)[:20]
     # Honest identity on every sitemap request, and no "retry in a disguised browser" when the CDN says no (blueprint §1.1)
     ex = SitemapExtractor(allow_local=settings.allow_private_targets, max_urls=limit,
                           use_browser_fallback=False)
@@ -312,10 +355,14 @@ async def execute_run(pool, run_id: int, browser=None, fast_journeys: bool = Fal
             browser = await own_pw.chromium.launch()
         if kind in ("coverage", "full") and "coverage" not in done_stages:
             from qc6.workers.coverage import run_coverage
-            urls = opts.get("_urls") or await discover_urls(site, opts)
+            try:
+                urls = opts.get("_urls") or await check_seeds(site, opts)
+            except NoSeeds as e:
+                await events.record(pool, run_id, "no_seeds", str(e), sitemaps=e.tried[:20])
+                raise
             if not urls:
                 raise RuntimeError("No pages found: the sitemap is empty or could not be read.")
-            if not opts.get("_urls"):                    # remember the page list so a resume crawls the same pages
+            if not opts.get("_urls"):                    # remember the seed list so a resume crawls the same pages
                 opts["_urls"] = urls
                 save_alternates(opts, os.path.join(settings.data_dir, "runs", str(run_id), "sitemap_alternates.json.gz"))
                 await pool.execute("UPDATE runs SET options = $2 WHERE id = $1", run_id, opts)
@@ -337,8 +384,11 @@ async def execute_run(pool, run_id: int, browser=None, fast_journeys: bool = Fal
                                                 "AND status = 'completed' AND NOT (options ? 'spot') ORDER BY id DESC LIMIT 1", site["id"])
                 if pages_run is None:
                     raise RuntimeError("Run a coverage check first; real visits sample its pages.")
-                await pool.execute("INSERT INTO pages (run_id, url, path, template_id, http_status, final_url, title, facts, fetched_at) "
-                                   "SELECT $1, url, path, template_id, http_status, final_url, title, facts, fetched_at FROM pages "
+                await pool.execute("INSERT INTO pages (run_id, url, path, template_id, http_status, final_url, title, facts, fetched_at, "
+                                   "crawl_depth, discovery_source, indexability, indexability_reason, crawlability, discovered_from) "
+                                   "SELECT $1, url, path, template_id, http_status, final_url, title, facts, fetched_at, "
+                                   "crawl_depth, discovery_source, indexability, indexability_reason, crawlability, discovered_from "
+                                   "FROM pages "
                                    "WHERE run_id = $2 ON CONFLICT DO NOTHING", run_id, pages_run)
             part = await run_visit_stage(pool, browser, run_id, site, opts, control)
             if part.get("paused") or control["pause"]:
@@ -372,8 +422,12 @@ async def execute_run(pool, run_id: int, browser=None, fast_journeys: bool = Fal
         await after_run_hooks(pool, run_id, site, summary)
     except Exception as e:
         log.error("run %s failed: %s", run_id, traceback.format_exc())
+        code = getattr(e, "code", None)
+        if code:                                     # a known failure: stable code + plain message (API: error_code)
+            summary["error_code"] = code
+        err = f"{code}: {e}" if code else f"{type(e).__name__}: {e}"
         await pool.execute("UPDATE runs SET status = 'failed', finished_at = now(), error = $2, summary = $3 "
-                           "WHERE id = $1 AND status IN ('running', 'pausing', 'queued', 'cancelling')", run_id, f"{type(e).__name__}: {e}"[:500], summary)
+                           "WHERE id = $1 AND status IN ('running', 'pausing', 'queued', 'cancelling')", run_id, err[:500], summary)
         await events.record(pool, run_id, "failed", f"Stopped with an error: {type(e).__name__}: {e}"[:400])
         async with pool.acquire() as conn:
             await notify(conn, run_id, "failed", error=str(e)[:300])

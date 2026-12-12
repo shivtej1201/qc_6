@@ -120,6 +120,18 @@ export function LiveView({ site, params }: { site: Site; params: URLSearchParams
         Stage: {run.status === "paused" ? `paused after ${(p.stages_done || []).length ? (p.stages_done || []).join(", ") : "part of the page check"}` : p.stage === "visits" ? "real-visitor checks" : p.stage === "coverage" ? "every page and link" : live ? "starting" : "finished"} ·
         Each visitor reads one page at a time and pauses like a person.
       </p>
+      {p.urls_discovered != null && (
+        <div className="kpis crawl-kpis" data-reveal aria-label="Crawl progress">
+          {([["URLs discovered", p.urls_discovered], ["Pages fetched", p.pages_fetched], ["Pages audited", p.pages_audited],
+             ["Pending", p.pages_pending], ["Blocked by robots.txt", p.pages_blocked], ["Fetch failed", p.pages_failed],
+             ["HTTP errors", p.pages_http_error],
+             [p.spider ? (live ? "Current depth" : "Deepest depth") : "Crawl depth", live ? (p.current_depth ?? p.deepest_depth) : p.deepest_depth]] as [string, number | undefined][])
+            .map(([label, v]) => (
+              <div className="kpi" key={label}><span className="kpi-label">{label}</span>
+                <span className="kpi-value"><b className="num">{v == null ? "—" : count(v)}</b></span></div>
+            ))}
+        </div>
+      )}
       <div className="grid g-main">
         <div className="panel" data-reveal>
           <div className="panel-head"><h2>Visitors</h2><span className="faint" style={{ fontSize: 13 }}>{live ? "right now" : "last pages visited"}</span></div>

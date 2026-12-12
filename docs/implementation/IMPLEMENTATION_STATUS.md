@@ -3,7 +3,7 @@
 | Phase | Status |
 |---|---|
 | 0 — Repository audit and baseline | Done (this file, `FEATURE_GAP_MATRIX.md`, `SEO_SPIDER_ROADMAP.md`, `REPORT_OPTIMISATION_PLAN.md`) |
-| 1 — Native spider gaps | Not started |
+| 1 — Native spider gaps | Implemented and validated on `feature/qc6-native-spider-phase1`; **awaiting review** (not merged) |
 | 2 — Technical checks | Not started |
 | 3 — Issue engine and scoring | Not started |
 | 4 — Report data and accuracy | Not started |
@@ -28,3 +28,136 @@
   lost severity; executive report not stored per check and mislabelled formula; no technical PDF; failed pages can
   verify fixes; projected counts not labelled; no automated reconciliation test; history lacks persistent / per-rule /
   category changes; no 100K+ V6 benchmark.
+
+## Phase 1 — 12 Dec 2026 (native spider, crawl depth, unified indexability)
+
+Design: `PHASE_1_TECHNICAL_DESIGN.md` (sections 1–8, design review 9.1–9.16, as built 9.17, results 9.18).
+
+* **Summary.** Spider mode in the existing `OnPageAuditEngine` (no second crawler): internal links of parsed pages
+  become audited source pages, with crawl depth, max depth and max pages. Admission is atomic (`_admit` + a SQLite
+  unique index on `dedup_key`); every page keeps its minimum known depth without a refetch. One indexability
+  evaluation (`qc6/indexability.py`) with a separate crawlability field; robots-blocked = unknown. Spider mode is
+  never switched on automatically (`NO_SEEDS`). One crawl accounting (`crawl_figures`).
+* **Files modified** (30, excluding the built `web/dist`): engine `engine/qcv5/crawler/on_page_audit_engine.py`;
+  `qc6/indexability.py` (new), `qc6/presets.py`, `qc6/workers/runner.py`, `qc6/workers/coverage.py`,
+  `qc6/inventory.py`, `qc6/compare.py`, `qc6/crawl_file.py`, `qc6/report.py`, `qc6/inspector.py`, `qc6/api/app.py`;
+  migration `qc6/db/migrations/029_spider_indexability.sql` (new); web `web/src/api.ts`, `views/Live.tsx`,
+  `views/Pages.tsx`, `views/Settings.tsx`, `styles/app.css`; scripts `scripts/bench_spider.py`,
+  `scripts/bench_admission.py` (new); tests `tests/spider_site.py`, `test_spider.py`, `test_spider_admission.py`,
+  `test_spider_recovery.py`, `test_spider_config.py`, `test_indexability.py`, `test_e2e_spider_ui.py` (new),
+  `test_spider_extras.py` (one added assertion); docs under `docs/implementation/`.
+* **Unchanged by design:** issue identity, issue rules, scoring weights, report architecture, worker architecture,
+  rate limits / concurrency, robots.txt and Crawl-delay handling, SSRF guard, pause/resume. No Redis, no Celery.
+* **Database.** PostgreSQL migration 029 (follows 028, the latest on main): `pages.crawl_depth`, `discovery_source`,
+  `discovered_from`, `indexability`, `indexability_reason`, `crawlability` (all nullable; older checks read as "not
+  recorded") and indexes `(run_id, indexability)`, `(run_id, crawl_depth)`, `(run_id, crawlability)`. Rollback SQL is
+  in the file header. Verified: fresh database (suite), existing database with main's 28 migrations and 2,000 page
+  rows (applies, rows kept, rollback works, re-apply idempotent). SQLite working file: `dedup_key` column + partial
+  unique index, back-filled on resume (first row per key wins; legacy duplicates stay unkeyed; tested).
+* **API (additive).** Site settings and run options `spider`, `max_depth` (validated 0–100); inventory filters
+  `indexability`, `reason`, `crawl_depth`, `crawl_depth_max`, `source`, `crawlability`; sort keys `crawl_depth`,
+  `indexability`, `source`, `crawlability`; page rows carry `crawlability`, `discovered_from`, `redirect_hops`; CSV
+  adds those columns; run progress adds `urls_discovered`, `pages_fetched`, `pages_audited`, `pages_pending`,
+  `pages_blocked`, `pages_failed`, `pages_http_error`, `deepest_depth`, `current_depth`; summary `spider` block; a
+  failed run without seeds has `summary.error_code = "NO_SEEDS"`; indexability summary adds `by_crawlability`;
+  compare adds a `crawlability` kind.
+* **Frontend.** Settings → Discovery (spider toggle, deepest crawl depth, most pages); Live crawl figures (discovered,
+  fetched, audited, pending, blocked by robots.txt, fetch failed, HTTP errors, depth); All pages columns
+  Indexability, Crawlability, Crawl depth, Found via (parent URL on hover) and the matching filters. Sitemap-only
+  sites are unchanged (spider off by default; `test_spider.py::test_spider_off_keeps_sitemap_only_behaviour`).
+
+### Tests
+
+Command (fresh PostgreSQL 16 database, commit `488c3e3`):
+
+```
+QC6_TEST_DATABASE_URL=postgresql://postgres@127.0.0.1:5440/qc6_full python -m pytest -q -p no:warnings -rfEs tests
+```
+
+Result: **347 passed, 0 failed, 0 skipped, in 714.4 s (11 min 54 s)**. Includes the Playwright suites
+(`test_e2e_ui.py` with axe, `test_e2e_signin.py`, `test_e2e_spider_ui.py`), migration tests, API tests, and the
+Phase 1 files. Frontend: `cd web && node_modules/.bin/tsc --noEmit -p . && npm run build`, clean. Repetition of
+timing-sensitive tests: SIGKILL recovery 20/20; concurrent admission / depth / pause tests 3/3 runs.
+
+### Benchmarks (stand-in site on 127.0.0.1, Page check, Standard preset 12 req/s, images on)
+
+Commit `488c3e3` except the 5K sitemap column (commit `bfd5c59`; the later commits do not touch sitemap-only code
+paths). Each mode in its own process.
+
+| Measure | 5K sitemap | 5K spider | 10K sitemap | 10K spider |
+|---|---|---|---|---|
+| End to end (s) | 534.5 | 536.1 | 975.0 | 977.1 |
+| Crawl (s) | 496.3 | 496.4 | 913.0 | 913.1 |
+| Achieved req/s | 11.99 | 11.99 | 12.0 | 11.99 |
+| HTTP requests | 7752 | 7752 | 12752 | 12752 |
+| URLs discovered | 5000 | 5351 | 10000 | 10351 |
+| Pages admitted by links | 0 | 350 | 0 | 350 |
+| Pages fetched | 5000 | 5351 | 10000 | 10351 |
+| Pages audited | 5000 | 5301 | 10000 | 10301 |
+| Links seen / duplicates | n/a | 214,200 / 198,550 | n/a | 424,200 / 393,550 |
+| Robots-blocked | 0 | 0 | 0 | 0 |
+| HTTP errors | 0 | 50 | 0 | 50 |
+| SQLite flush avg / p95 (ms) | 26.36 / 52.76 | 28.47 / 53.4 | 33.13 / 59.15 | 33.28 / 55.92 |
+| PostgreSQL import (s) | 2.97 | 2.93 | 5.81 | 6.01 |
+| Engine RSS peak (MB) | 284.4 | 289.0 | 312.3 | 317.5 |
+| Process peak RSS (MB) | 547.5 | 516.9 | 711.2 | 710.8 |
+| Spider structures (bytes / per URL) | n/a | 2,127,230 / 397.5 | n/a | 3,664,750 / 354.0 |
+| Spider queue wait p50 / p95 (s) | n/a | 466 / 471 | n/a | 882 / 888 |
+| Depth corrections | n/a | 0 | n/a | 0 |
+
+Comparable earlier measurements (same machine type, same site, same driver):
+
+| Measure | Pre-review Phase 1, 5K sitemap | Pre-review Phase 1, 5K spider | Final, 5K sitemap | Final, 5K spider |
+|---|---|---|---|---|
+| End to end (s) | 533.9 | 535.1 | 534.5 | 536.1 |
+| Crawl (s) | 496.3 | 496.3 | 496.3 | 496.4 |
+| SQLite flush avg / p95 (ms) | 25.8 / 48.9 | 26.3 / 49.3 | 26.36 / 52.76 | 28.47 / 53.4 |
+| PostgreSQL import (s) | 2.67 | 2.75 | 2.97 | 2.93 |
+| Engine RSS peak (MB) | 286 | 289 | 284.4 | 289.0 |
+| Process peak RSS (MB) | 559 | 571 | 547.5 | 516.9 |
+
+Reading: the corrections cost no crawl time (the crawl is bound by the agreed 12 req/s; both modes send the same
+7,752 / 12,752 requests). SQLite flush p95 is ~3–4 ms higher at 5K (within run-to-run noise at 10K, where spider is
+lower than sitemap). No performance improvement is claimed. The Phase 0 baseline (10 min 18 s for 5,000 pages) was
+a **Full** check with real-visitor stages and is **not comparable** with these Page checks. The stand-in site has
+no robots.txt-disallowed pages (robots-blocked accounting is covered by tests). The 50 HTTP errors in spider mode are
+link-only 404 pages the sitemap run only link-checks. Spider queue wait is long by design: link-found pages (depth 1)
+wait behind all 5,000 / 10,000 sitemap seeds (depth 0).
+
+### Admission memory (`python scripts/bench_admission.py 50000 100000 300000`, no network)
+
+| URLs | Spider structures | Bytes / URL | tracemalloc current / peak | RSS growth | SQLite file (bytes / URL) | Admit / write µs per URL |
+|---|---|---|---|---|---|---|
+| 50,000 | 20.4 MB | 407 | 14.0 / 43.0 MB | 129.4 MB | 43.5 MB (869) | 61.2 / 61.4 |
+| 100,000 | 38.6 MB | 386 | 25.5 / 85.9 MB | 254.3 MB | 86.7 MB (867) | 63.7 / 78.2 |
+| 300,000 | 110.4 MB | 368 | 70.0 / 254.1 MB | 588.4 MB | 263.5 MB (878) | 68.9 / 94.5 |
+
+The spider's own structures measure **~370–410 bytes per URL (110 MB at 300K)**: the earlier 30 MB estimate was
+wrong by ~3.7x. Below the 256 MB threshold set in 9.5, so the compact key form was not built. RSS growth is larger
+than the structures because it includes the benchmark's own input list and the row dicts held until each write
+(freed memory is not returned to the OS); tracemalloc peak is dominated by those transient rows.
+
+### Defects found and fixed during validation
+
+1. Depth-fix `UPDATE` did not use the dedup-key index (bound key cannot prove the partial-index condition): now
+   `SEARCH USING INDEX idx_opsp_dedup`.
+2. Settings help text still described the removed no-sitemap fallback.
+3. The final progress snapshot did not carry `spider=true`, so short spider runs showed "Crawl depth" instead of
+   "Deepest depth" on Live.
+4. Benchmark scripts did not clean temporary files on exceptions / SIGTERM.
+
+### Known limitations and deferred work
+
+* Benchmarks use a local stand-in site, not production CDN latency; 100K+ end-to-end spider crawls **NOT RUN**
+  (memory is measured by the admission benchmark instead).
+* A page beyond `max_depth` that the final depth pass later admits gets its earlier link-status check plus one page
+  fetch (two requests, one audited row).
+* Canonical / hreflang targets are not spider seeds; JavaScript-only links are not discovered; no per-directory
+  depth limits (roadmap, later phases).
+* A database that applied the pre-review 029 from this branch (never merged) must drop its `schema_migrations` row
+  for 029 to receive the two added columns; main and production databases are unaffected.
+* Housekeeping note: to free disk during this work, a 21 GB working folder from an earlier 300K speed benchmark run
+  in this container (`/tmp/qc300_work`) and pytest temporary folders were removed; no database, repository or user
+  data was deleted.
+
+**Phase 1 status:** acceptance criteria met on the evidence above; ready for review, not merged.
