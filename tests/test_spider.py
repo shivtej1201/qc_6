@@ -348,3 +348,71 @@ def test_accounting_blocked_failed_and_pending(tmp_path):
         assert acc["urls_discovered"] == len(rows(db)) == stats["spider"]["inventory_rows"]
         assert acc["accounting_ok"] and acc["admitted_links_ok"]
         assert site.hits("/private/x") == 0
+
+
+def _edge_site(base):
+    from spider_site import page
+    return {"/": (200, HTML, page("Home", [("/loop-a", "loop"), ("/busy", "busy"), ("/chain1", "chain"),
+                                          ("https://elsewhere.example/x", "ext"), ("/ok", "ok")])),
+            "/loop-a": (301, {"Location": "/loop-b"}, ""), "/loop-b": (301, {"Location": "/loop-a"}, ""),
+            "/busy": (429, {"Content-Type": "text/html", "Retry-After": "0"}, "<h1>slow down</h1>"),
+            "/chain1": (301, {"Location": "/chain2"}, ""), "/chain2": (302, {"Location": "/ok"}, ""),
+            "/ok": (200, HTML, page("OK", []))}
+
+
+def test_redirect_loop_chain_and_429_in_a_real_crawl(tmp_path):
+    """A redirect loop is a confirmed answer (crawled / REDIRECT with loop), a chain keeps its hops, a 429 is a failed
+    fetch (unknown), an external link is never crawled; the accounting adds up."""
+    from qc6 import indexability as IX
+    from qcv5.crawler.on_page_audit_engine import crawl_figures
+    with SpiderSite(sitemap=False, extra=_edge_site) as site:
+        db, stats, _ = crawl(site, tmp_path)
+        b = site.base
+        c = sqlite3.connect(db)
+        c.row_factory = sqlite3.Row
+        got = {r["normalized_source_url"][len(b):]: r for r in c.execute(
+            "SELECT normalized_source_url, source_page_url AS url, final_url, crawl_state, http_status, initial_http_status,"
+            " redirect_count, redirect_chain, robots_status, error_type, waf_status, content_type"
+            " FROM on_page_source_pages WHERE job_id = 'J1'")}
+        fig = crawl_figures(c, "J1")
+        c.close()
+        loop = IX.from_row(dict(got["/loop-a"]))
+        assert (loop.status, loop.reason, loop.crawlability) == ("non_indexable", "REDIRECT", "crawled"), loop
+        assert loop.details.get("loop") is True
+        busy = IX.from_row(dict(got["/busy"]))
+        assert (busy.status, busy.reason, busy.crawlability) == ("unknown", "CRAWL_FAILED", "fetch_failed"), busy
+        chain = IX.from_row(dict(got["/chain1"]))
+        assert chain.reason == "REDIRECT" and chain.details["hops"] == 2 and len(chain.details["chain"]) >= 2
+        assert not any("elsewhere" in u for u in got)
+        assert fig["pages_failed"] >= 1 and fig["accounting_ok"]
+        assert fig["urls_discovered"] == len(got) == fig["pages_pending"] + fig["pages_blocked"] + fig["pages_fetched"]
+        assert stats["counter_reconciliation"]["passed"]
+
+
+def test_legacy_file_without_dedup_keys_and_duplicate_rows_resumes_safely(tmp_path):
+    """Older working files have no dedup_key (and may hold two variants of one page). The back-fill keys the first row
+    of each key, leaves the later duplicate unkeyed instead of failing on the unique index, and the crawl completes
+    with no new duplicate."""
+    with SpiderSite() as site:
+        db = str(tmp_path / "c.db")
+        eng = make_engine(db, site)
+        seed(eng, site, urls=("/", "/c", "/c?utm_source=old"), source="sitemap")
+        eng.close()
+        c = sqlite3.connect(db)
+        c.execute("UPDATE on_page_source_pages SET dedup_key = ''")          # what an older file looks like
+        c.commit()
+        c.close()
+        eng = make_engine(db, site)
+        stats = asyncio.run(eng.run())
+        eng.close()
+        c = sqlite3.connect(db)
+        keyed = c.execute("SELECT COUNT(*), COUNT(DISTINCT dedup_key) FROM on_page_source_pages "
+                          "WHERE dedup_key <> ''").fetchone()
+        blank = c.execute("SELECT normalized_source_url FROM on_page_source_pages WHERE dedup_key = ''").fetchall()
+        n = c.execute("SELECT COUNT(*) FROM on_page_source_pages").fetchone()[0]
+        c.close()
+        assert keyed[0] == keyed[1]                                          # no key twice
+        assert len(blank) <= 1                                              # at most the legacy duplicate stays unkeyed
+        assert stats["status"] == "COMPLETED" and stats["counter_reconciliation"]["passed"]
+        assert n == stats["spider"]["inventory_rows"]
+        assert site.hits("/c") <= 2                                         # the two legacy rows, never a third fetch
