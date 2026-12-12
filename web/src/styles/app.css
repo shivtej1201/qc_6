@@ -913,3 +913,9 @@ td.num .chip[class*="co2-"] { margin-left: 6px; font-size: 11px; }
 .settings-server-row > label { flex: 1; min-width: 0; }
 .settings-title { margin: 28px 0 4px; }
 .settings-save { position: sticky; bottom: 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; box-shadow: var(--shadow); width: fit-content; }
+/* Live run: crawl progress (Phase 1 spider) */
+.crawl-kpis { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.crawl-kpis .kpi { cursor: default; }
+.crawl-kpis .kpi:hover { transform: none; border-color: var(--line); }
+@media (max-width: 1180px) { .crawl-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 640px) { .crawl-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } .crawl-kpis .kpi:last-child { grid-column: auto; } }
