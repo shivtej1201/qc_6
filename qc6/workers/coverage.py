@@ -364,7 +364,7 @@ async def run_coverage(pool, run_id: int, site: Dict[str, Any], urls: List[str],
             fin = crawl_progress(c, job)
             c.close()
             fin.pop("_ms", None)
-            prog.update(fin, stage="analysing", current_depth=None)
+            prog.update(fin, stage="analysing", current_depth=None, spider=bool(eng.spider))
         except sqlite3.Error:
             pass
         await conn.execute("UPDATE runs SET progress = progress || $2::jsonb WHERE id = $1", run_id, prog)

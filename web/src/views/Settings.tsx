@@ -16,7 +16,7 @@ const SITE_GROUPS: { title: string; lede: string; fields: Field[] }[] = [
   ] },
   { title: "Discovery", lede: "How QC finds the pages to check: the sitemap (or your list), and with spider mode the links between pages too.", fields: [
     { key: "spider", label: "Follow internal links (spider mode)", kind: "bool", def: false,
-      help: "Starts at the home page, adds the sitemap pages, and fetches and checks every page they link to on this site, within the crawl scope and robots.txt. Off: the sitemap or your list only. A site with no sitemap is always crawled from its home page." },
+      help: "Starts at the home page, adds the sitemap pages, and fetches and checks every page they link to on this site, within the crawl scope and robots.txt. Off: the sitemap or your list only; with no sitemap and no list the check stops and says so (it never switches spider mode on by itself)." },
     { key: "max_depth", label: "Deepest crawl depth", kind: "int", min: 0, max: 100, def: 10,
       help: "Links followed from a starting page (home page, sitemap page or listed page = 0). Pages deeper than this are not fetched." },
     { key: "max_pages", label: "Most pages in one check", kind: "int", min: 1, max: 1000000, def: 300000,
