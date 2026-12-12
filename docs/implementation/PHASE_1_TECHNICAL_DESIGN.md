@@ -529,8 +529,15 @@ Runs: 5K sitemap-only, 5K spider, 10K sitemap-only, 10K spider, admission 50K/10
 
 *Baseline already measured on the pre-review branch (commit deaeea3), 5K sitemap-only:* 533.9 s end to end, crawl
 496.3 s, 11.99 req/s achieved of 12, 7,752 requests, 5,000 discovered / fetched / audited, SQLite flush 25.8 ms avg /
-48.9 ms p95 (270,923 rows), PostgreSQL pages import 2.67 s, engine RSS peak 286 MB, process peak RSS 559 MB. The 5K
-spider run on the same commit was in progress when this was written; both are re-run after the corrections.
+48.9 ms p95 (270,923 rows), PostgreSQL pages import 2.67 s, engine RSS peak 286 MB, process peak RSS 559 MB.
+
+*5K spider, same commit:* 535.1 s end to end, crawl 496.3 s, 11.99 req/s, **7,752 requests (same as sitemap-only)**,
+5,351 pages audited (5,000 sitemap + home + 350 link-only: 200 `/c/` pages, 100 `/old/` 301s, 50 `/gone/` 404s),
+depth 0: 5,001, depth 1: 350; links seen 214,200, duplicates 198,550 (92.7%, rejected in memory, no request);
+SQLite flush 26.3 ms avg / 49.3 ms p95 (276,173 rows); PostgreSQL pages import 2.75 s; engine RSS peak 289 MB (+2.6 MB),
+process peak RSS 571 MB (+11.5 MB). No extra requests because the link-only URLs were already status-checked in
+sitemap-only mode; spider mode now audits them instead (the page fetch seeds the link check). Both runs are repeated
+after the corrections, with the per-structure memory figures of 9.5.
 
 ### 9.12 API contract changes (revised; all additive except the removed fallback field)
 
