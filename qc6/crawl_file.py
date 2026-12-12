@@ -19,6 +19,8 @@ import zipfile
 from datetime import datetime, timezone
 from typing import Any, Dict, Iterator, List, Optional
 
+from qc6.indexability import CRAWLABILITY
+
 FORMAT, VERSION = "qc6-crawl", 1
 EXT = ".qccrawl"
 MAX_UNPACKED = 4 << 30          # refuse files that unpack to more than 4 GB
@@ -56,7 +58,8 @@ async def save(pool, site: Dict[str, Any], run_id: int, path: Optional[str] = No
                 with z.open("pages.jsonl", "w", force_zip64=True) as f:
                     async for r in conn.cursor("""SELECT p.url, p.path, p.http_status, p.final_url, p.title, p.facts, p.fetched_at,
                                                          p.crawl_depth, p.discovery_source, p.indexability,
-                                                         p.indexability_reason, t.name AS template
+                                                         p.indexability_reason, p.crawlability, p.discovered_from,
+                                                         t.name AS template
                                                   FROM pages p LEFT JOIN templates t ON t.id = p.template_id
                                                   WHERE p.run_id = $1 ORDER BY p.id""", run_id, prefetch=BATCH):
                         d = dict(r)
@@ -147,8 +150,9 @@ async def open_file(pool, me: Dict[str, Any], path: str, filename: str = "") -> 
                 async def flush_pages():
                     if batch:
                         await conn.executemany("""INSERT INTO pages (run_id, url, path, template_id, http_status, final_url, title, facts, fetched_at,
-                                                                      crawl_depth, discovery_source, indexability, indexability_reason)
-                                                  VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::text::timestamptz,$10,$11,$12,$13)
+                                                                      crawl_depth, discovery_source, indexability, indexability_reason,
+                                                                      crawlability, discovered_from)
+                                                  VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::text::timestamptz,$10,$11,$12,$13,$14,$15)
                                                   ON CONFLICT (run_id, url) DO NOTHING""", batch)
                         batch.clear()
                 for p in _lines(z, "pages.jsonl"):
@@ -162,7 +166,9 @@ async def open_file(pool, me: Dict[str, Any], path: str, filename: str = "") -> 
                                   p.get("crawl_depth") if isinstance(p.get("crawl_depth"), int) else None,
                                   str(p["discovery_source"])[:20] if p.get("discovery_source") else None,
                                   p.get("indexability") if p.get("indexability") in ("indexable", "non_indexable", "unknown") else None,
-                                  str(p["indexability_reason"])[:40] if p.get("indexability_reason") else None))
+                                  str(p["indexability_reason"])[:40] if p.get("indexability_reason") else None,
+                                  p.get("crawlability") if p.get("crawlability") in CRAWLABILITY else None,
+                                  str(p.get("discovered_from") or "")[:2000] if p.get("discovered_from") is not None else None))
                     stats["pages"] += 1
                     if len(batch) >= BATCH:
                         await flush_pages()

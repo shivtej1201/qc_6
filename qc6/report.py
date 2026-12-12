@@ -17,6 +17,16 @@ SEV_COLOR = {"critical": "#B42318", "high": "#C4320A", "medium": "#B54708", "low
 _pdf_lock = asyncio.Semaphore(2)               # at most two PDFs rendering at once per API process
 
 
+def _crawlability_line(ix: Dict[str, Any], n) -> str:
+    """Crawlability is reported apart from indexability: robots.txt stops crawling, not indexing."""
+    bc = ix.get("by_crawlability") or {}
+    if not any(bc.get(k) for k in ("crawled", "robots_blocked", "fetch_failed", "pending")):
+        return ""
+    return ("<p class='muted'>Crawlability: "
+            f"{n(bc.get('crawled', 0))} crawled, {n(bc.get('robots_blocked', 0))} blocked by robots.txt "
+            f"(indexability unknown), {n(bc.get('fetch_failed', 0))} fetch failed, {n(bc.get('pending', 0))} not fetched yet.</p>")
+
+
 def e(v: Any) -> str:
     return html.escape("" if v is None else str(v), quote=True)
 
@@ -133,7 +143,7 @@ def render_html(d: Dict[str, Any]) -> str:
                      "<table class='grid'><tr><th>Why</th><th class='num'>Pages</th></tr>"
                      + "".join(f"<tr><td>{e(r['label'])}</td><td class='num'>{n(r['pages'])}</td></tr>"
                                for r in ix["reasons"] if r["reason"] != "INDEXABLE")
-                     + "</table></section>")
+                     + "</table>" + _crawlability_line(ix, n) + "</section>")
     pt = ins["page_types"]["items"][:10]
     if pt:
         parts.append("<section><h2>Page types</h2><table class='grid'><tr><th>Page type</th><th class='num'>Pages</th><th class='num'>Open fixes</th>"

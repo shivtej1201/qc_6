@@ -202,22 +202,16 @@ def spider_hosts(site: Dict[str, Any]) -> set:
 
 
 def crawl_progress(c: sqlite3.Connection, job: str) -> Dict[str, Any]:
-    """Live figures of one coverage crawl from its SQLite working file: URLs discovered (inventory rows), pages fetched
-    (requested), pages audited (parsed), pending, failed, the deepest crawl depth reached so far."""
-    r = c.execute(
-        """SELECT COUNT(*),
-                  COALESCE(SUM(crawl_state != 'PENDING'), 0),
-                  COALESCE(SUM(crawl_state != 'PENDING' AND COALESCE(robots_status, '') != 'DISALLOWED'), 0),
-                  COALESCE(SUM(crawl_state = 'COMPLETED'), 0),
-                  COALESCE(SUM(crawl_state = 'PENDING'), 0),
-                  COALESCE(SUM(crawl_state != 'PENDING' AND (COALESCE(error_type, '') != '' OR COALESCE(http_status, 0) >= 400)), 0),
-                  COALESCE(SUM(response_time_ms), 0),
-                  MAX(CASE WHEN crawl_state != 'PENDING' THEN COALESCE(crawl_depth, 0) END)
-           FROM on_page_source_pages WHERE job_id = ?""", (job,)).fetchone()
-    total, done, fetched, audited, pending, failed, ms, deepest = r
-    return {"pages_done": int(done), "pages_total": int(total), "pages_failed": int(failed), "urls_discovered": int(total),
-            "pages_fetched": int(fetched), "pages_audited": int(audited), "pages_pending": int(pending),
-            "deepest_depth": None if deepest is None else int(deepest), "_ms": float(ms or 0)}
+    """Live figures of one coverage crawl from its SQLite working file, from the engine's single accounting
+    (qcv5 crawl_figures): discovered = pending + blocked by robots.txt + fetched; fetched = failed (no usable answer)
+    + crawled (some of which answered with an HTTP error); audited = parsed pages; the deepest depth fetched so far."""
+    from qcv5.crawler.on_page_audit_engine import crawl_figures
+    f = crawl_figures(c, job)
+    f.pop("accounting_ok", None)
+    f.pop("seeds", None)
+    f["pages_total"] = f["urls_discovered"]
+    f["pages_done"] = f["urls_discovered"] - f["pages_pending"]
+    return f
 
 
 def identity_headers(site: Dict[str, Any]) -> Dict[str, str]:
@@ -340,11 +334,10 @@ async def run_coverage(pool, run_id: int, site: Dict[str, Any], urls: List[str],
             except sqlite3.Error:
                 continue
             try:
-                await record_minute(prog["pages_done"], prog["pages_failed"], prog.pop("_ms"))
+                await record_minute(prog["pages_done"], prog["pages_failed"] + prog["pages_http_error"], prog.pop("_ms"))
             except Exception:
                 log.warning("per-minute figures for run %s not saved", run_id)
-            prog.update(stage="coverage", spider=bool(eng.spider), current_depth=eng._spider_depth_now if eng.spider else None,
-                        spider_fallback=bool(sp["fallback"]))
+            prog.update(stage="coverage", spider=bool(eng.spider), current_depth=eng._spider_depth_now if eng.spider else None)
             async with pool.acquire() as conn:
                 await conn.execute("UPDATE runs SET progress = progress || $2::jsonb WHERE id = $1", run_id, prog)
                 await notify(conn, run_id, "progress", **prog)
@@ -398,7 +391,7 @@ async def run_coverage(pool, run_id: int, site: Dict[str, Any], urls: List[str],
                                 robots_raw=_primary_robots(eng, site), weight=weight)
     out["facts"] = fact_counts
     if stats.get("spider"):
-        out["spider"] = {**stats["spider"], "fallback": sp["fallback"]}
+        out["spider"] = dict(stats["spider"])
     from qc6 import reuse as _reuse
     out["links_reused_from_previous"] = await asyncio.to_thread(_reuse.reused_count, db_path, job)
     out["timings"] = steps.out
@@ -588,18 +581,20 @@ async def import_coverage(pool, run_id: int, site: Dict[str, Any], db_path: str,
             wpages = (weight or {}).get("pages") or {}
             await conn.executemany(
                 """INSERT INTO pages (run_id, url, path, template_id, http_status, final_url, title, facts, fetched_at,
-                                      crawl_depth, discovery_source, indexability, indexability_reason)
-                   VALUES ($1,$2,$3,$4,$5,$6,$7,$8, now(), $9, $10, $11, $12) ON CONFLICT (run_id, url) DO NOTHING""",
+                                      crawl_depth, discovery_source, indexability, indexability_reason, crawlability,
+                                      discovered_from)
+                   VALUES ($1,$2,$3,$4,$5,$6,$7,$8, now(), $9, $10, $11, $12, $13, $14) ON CONFLICT (run_id, url) DO NOTHING""",
                 [(run_id, r["url"], urllib.parse.urlsplit(r["url"]).path or "/",
                   db_tpl.get(page_tpl.get(r["url"], -1)), r["http_status"], r["final_url"], r["page_title"],
                   {**{k: r[k] for k in ("h1_count", "title_length", "meta_description_length", "word_count", "internal_links",
                                         "external_links", "noindex", "canonical_url", "schema_types", "js_rendering_suspected")},
                    **_compare_facts(r, wpages),
                    "indexability": idx_of[r["url"]].details,
-                   **({"discovered_from": r["discovered_from"]} if r["discovered_from"] else {}),
+                   **_redirect_facts(r),
                    **({"site_page_type": page_type_label(r["page_type"], r["business"])}
                       if page_type_label(r["page_type"], r["business"]) else {})},
-                  r["crawl_depth"], r["discovery_source"] or None, idx_of[r["url"]].status, idx_of[r["url"]].reason)
+                  r["crawl_depth"], r["discovery_source"] or None, idx_of[r["url"]].status, idx_of[r["url"]].reason,
+                  idx_of[r["url"]].crawlability, r["discovered_from"] or "")
                  for r in pages])
 
     # issues -> findings -> fixes
@@ -729,6 +724,22 @@ async def import_coverage(pool, run_id: int, site: Dict[str, Any], db_path: str,
     return summary
 
 
+REDIRECT_HOPS_KEPT = 10
+
+
+def _redirect_facts(r) -> Dict[str, Any]:
+    """The first answer and the redirect chain of a page that redirected (at most 10 hops kept; redirect_hops is the
+    full count). Pages that answered directly add nothing."""
+    from qc6.indexability import _chain
+    chain = _chain(r["redirect_chain"])
+    hops = max(len(chain), int(r["redirect_count"] or 0))
+    if not hops:
+        return {}
+    keep = [{"url": str(h.get("url", ""))[:500], "status": h.get("status")} if isinstance(h, dict) else h
+            for h in chain[:REDIRECT_HOPS_KEPT]]
+    return {"requested_status": r["initial_http_status"], "redirect_chain": keep, "redirect_hops": hops}
+
+
 def _pages_sql(c: sqlite3.Connection) -> str:
     """One row per inventory page with the SEO row's facts and every signal the indexability evaluation reads. Columns
     an older working file doesn't have read as empty. (Before Phase 1 this query was gated on a column that never
@@ -739,7 +750,7 @@ def _pages_sql(c: sqlite3.Connection) -> str:
     return f"""SELECT s.source_page_url AS url, s.http_status, s.final_url, s.source_sitemap, s.page_title, s.page_type, s.business,
                       s.response_time_ms, s.redirect_count, s.crawl_state, s.initial_http_status, s.robots_status, s.error_type,
                       s.waf_status, s.content_type, {col(S, "crawl_depth", "s", "NULL")}, {col(S, "discovery_source", "s")},
-                      {col(S, "discovered_from", "s")},
+                      {col(S, "discovered_from", "s")}, {col(S, "redirect_chain", "s")},
                       {col(P, "meta_description", "p")}, {col(P, "h1_text", "p")}, p.h1_count, p.title_length,
                       p.meta_description_length, p.word_count, p.internal_links, p.external_links, p.noindex,
                       '' AS canonical_url, p.schema_types, p.js_rendering_suspected,

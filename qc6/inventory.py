@@ -11,7 +11,9 @@ STATUS = {"2xx": "p.http_status BETWEEN 200 AND 299", "3xx": "p.http_status BETW
           "4xx": "p.http_status BETWEEN 400 AND 499", "5xx": "p.http_status >= 500", "none": "p.http_status IS NULL"}
 SORTS = {"segment": "segment", "url": "p.url", "status": "p.http_status", "fixes": "open_fixes", "type": "template_name", "depth": "depth",
          "authority": "authority", "words": "words", "co2": "co2_g", "ref_domains": "ref_domains",
-         "crawl_depth": "p.crawl_depth", "indexability": "p.indexability_reason", "source": "p.discovery_source"}
+         "crawl_depth": "p.crawl_depth", "indexability": "p.indexability_reason", "source": "p.discovery_source",
+         "crawlability": "p.crawlability"}
+CRAWLABILITY = ("crawled", "robots_blocked", "fetch_failed", "pending")
 
 
 async def checks_with_pages(pool, site_id: int) -> List[Dict[str, Any]]:
@@ -51,6 +53,10 @@ def _filters(f: Dict[str, Any], args: List[Any]) -> List[str]:
         where.append("p.indexability IS NULL")
     if f.get("reason"):
         where.append(f"p.indexability_reason = {bind(str(f['reason'])[:40])}")
+    if f.get("crawlability") in CRAWLABILITY:
+        where.append(f"p.crawlability = {bind(f['crawlability'])}")
+    elif f.get("crawlability") == "not_recorded":
+        where.append("p.crawlability IS NULL")
     if f.get("crawl_depth") not in (None, ""):
         where.append(f"p.crawl_depth = {bind(int(f['crawl_depth']))}")
     if f.get("crawl_depth_max") not in (None, ""):
@@ -96,7 +102,8 @@ def _query(f: Dict[str, Any], run_id: int, prev: Optional[int], site_id: int, wi
       SELECT p.url, p.http_status, p.final_url, p.title, t.name AS template_name, p.template_id,
              coalesce(p.facts->>'noindex', '0') IN ('1', 'true') AS noindex,
              CASE p.indexability WHEN 'indexable' THEN true WHEN 'non_indexable' THEN false END AS indexable,
-             p.indexability, p.indexability_reason, p.crawl_depth, p.discovery_source,
+             p.indexability, p.indexability_reason, p.crawl_depth, p.discovery_source, p.crawlability, p.discovered_from,
+             (p.facts->>'redirect_hops')::int AS redirect_hops,
              CASE WHEN coalesce(p.facts->>'canonical_url', '') = '' THEN 'missing'
                   WHEN p.facts->>'canonical_url' IN (p.url, coalesce(p.final_url, p.url)) THEN 'self' ELSE 'other' END AS canonical,
              p.facts->>'canonical_url' AS canonical_url,
@@ -175,8 +182,8 @@ async def _gone(pool, run_id: int, prev: Optional[int], f: Dict[str, Any], limit
             "changes": {"gone": total}}
 
 
-CSV_COLUMNS = ["url", "http_status", "template_name", "segment", "topic", "title", "indexability", "indexability_reason", "crawl_depth",
-               "discovery_source", "noindex", "canonical", "canonical_url", "depth", "inlinks",
+CSV_COLUMNS = ["url", "http_status", "template_name", "segment", "topic", "title", "indexability", "indexability_reason", "crawlability",
+               "crawl_depth", "discovery_source", "discovered_from", "redirect_hops", "noindex", "canonical", "canonical_url", "depth", "inlinks",
                "authority", "words", "co2_g", "co2_rating", "ref_domains", "backlinks", "open_fixes", "change", "previous_status"]
 
 

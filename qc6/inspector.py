@@ -312,7 +312,7 @@ def analyse(html: str, url: str, *, status: Optional[int] = None, final_url: Opt
                       robots_status="DISALLOWED" if robots_verdict and not robots_verdict["allowed"] else "ALLOWED",
                       robots_rule=(robots_verdict or {}).get("rule") or "", meta_robots=" , ".join(robots_meta),
                       x_robots_tag=hdr.get("x-robots-tag", ""), canonical=canon[0]["href"] if canon else "",
-                      canonicals=[c_["href"] for c_ in canon])
+                      canonicals=[c_["href"] for c_ in canon], redirect_chain=redirects or [])
     indexing = {"indexable": ixr.indexable is True, "indexability": ixr.as_dict(),
                 "noindex": noindex, "directives": sorted(directives), "meta_robots": robots_meta,
                 "x_robots_tag": hdr.get("x-robots-tag", ""), "canonical": canon_url, "canonicals": len(canon),

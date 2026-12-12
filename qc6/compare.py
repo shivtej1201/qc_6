@@ -62,6 +62,9 @@ KINDS: "OrderedDict[str, Tuple[str, str, str, str]]" = OrderedDict([
     ("indexability", ("Indexability changed", "o.indexability IS NOT NULL AND n.indexability IS NOT NULL "
                                              "AND (o.indexability, o.indexability_reason) IS DISTINCT FROM (n.indexability, n.indexability_reason)",
                       "o.indexability || ' (' || o.indexability_reason || ')'", "n.indexability || ' (' || n.indexability_reason || ')'")),
+    ("crawlability", ("Crawlability changed", "o.crawlability IS NOT NULL AND n.crawlability IS NOT NULL "
+                                             "AND o.crawlability IS DISTINCT FROM n.crawlability",
+                      "o.crawlability", "n.crawlability")),
     ("template", ("Page type changed", "o.template_id IS DISTINCT FROM n.template_id",
                   "(SELECT name FROM templates WHERE id = o.template_id)", "(SELECT name FROM templates WHERE id = n.template_id)")),
     ("words", ("Words changed by 20%+", f"{_num('word_count', 'o')} > 0 AND {_num('word_count', 'n')} IS NOT NULL "

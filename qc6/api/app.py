@@ -2020,7 +2020,7 @@ async def pages(site_id: int, q: str = "", limit: int = Query(50, le=500), me=De
 
 
 INVENTORY_FILTERS = ("status", "template", "segment", "topic", "indexable", "indexability", "reason", "canonical", "depth_min",
-                     "crawl_depth", "crawl_depth_max", "source", "fixes", "change", "q")
+                     "crawl_depth", "crawl_depth_max", "source", "crawlability", "fixes", "change", "q")
 
 
 async def _inventory_run(site_id: int, run: Optional[int], pool) -> int:
