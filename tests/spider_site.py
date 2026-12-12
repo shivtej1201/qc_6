@@ -18,6 +18,7 @@ Link graph (depth from the home page):
 from __future__ import annotations
 
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Dict, List, Tuple
 
@@ -69,9 +70,14 @@ def build(base: str) -> Dict[str, Tuple[int, Dict[str, str], str]]:
 
 
 class SpiderSite:
-    def __init__(self, sitemap: bool = True):
+    """`extra` adds or replaces pages ({path: (status, headers, body)}, or a callable(base) returning that dict);
+    `delays` holds seconds to wait before answering a path (prefix match when the key ends with '*')."""
+
+    def __init__(self, sitemap: bool = True, extra=None, delays: Dict[str, float] = None):
         self.requests: List[str] = []
         self.sitemap = sitemap
+        self.delays = dict(delays or {})
+        self._lock = threading.Lock()
         site = self
 
         class H(BaseHTTPRequestHandler):
@@ -79,8 +85,12 @@ class SpiderSite:
                 pass
 
             def do_GET(self):
-                site.requests.append(self.path)
+                with site._lock:
+                    site.requests.append(self.path)
                 key = self.path.split("?", 1)[0]
+                wait = site.delay_for(key)
+                if wait:
+                    time.sleep(wait)
                 spec = site.pages.get(key)
                 if spec is None or (key == "/sitemap.xml" and not site.sitemap):
                     spec = (404, {"Content-Type": "text/html"}, "<h1>404</h1>")
@@ -99,6 +109,8 @@ class SpiderSite:
         self.port = self.httpd.server_address[1]
         self.base = f"http://127.0.0.1:{self.port}"
         self.pages = build(self.base)
+        if extra:
+            self.pages.update(extra(self.base) if callable(extra) else extra)
         self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
 
     def __enter__(self):
@@ -107,6 +119,12 @@ class SpiderSite:
 
     def __exit__(self, *exc):
         self.httpd.shutdown()
+
+    def delay_for(self, path: str) -> float:
+        v = self.delays.get(path)
+        if v is None:
+            v = next((d for k, d in self.delays.items() if k.endswith("*") and path.startswith(k[:-1])), 0.0)
+        return float(v() if callable(v) else v)
 
     def hits(self, path: str) -> int:
         """Requests for exactly this path (query string included)."""

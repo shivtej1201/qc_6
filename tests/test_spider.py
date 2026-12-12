@@ -113,7 +113,7 @@ def test_scope_and_robots_excluded_urls_are_never_requested(tmp_path):
         assert site.hits("/skip/x") == 0 and b + "/skip/x" not in r     # outside the crawl scope: no request at all
         assert site.hits("/private/x") == 0                # disallowed by robots.txt: recorded, not requested
         assert r[b + "/private/x"]["state"] == "BLOCKED" and r[b + "/private/x"]["robots"] == "DISALLOWED"
-        assert stats["spider"]["rejected"]["scope"] >= 1 and stats["spider"]["rejected"]["robots"] == 1
+        assert stats["spider"]["rejected"]["scope"] >= 1 and stats["spider"]["robots_blocked"] == 1   # admitted, not requested
 
 
 def test_pages_beyond_max_depth_are_not_fetched(tmp_path):

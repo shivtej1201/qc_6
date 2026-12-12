@@ -8,6 +8,7 @@ import os
 import random
 import re
 import sqlite3
+import sys
 import time
 import urllib.parse
 import uuid
@@ -771,6 +772,44 @@ class RobotsCache:
         return (await self.check(client, url))[0]
 
 
+# One definition of a crawl's figures (docs/implementation/PHASE_1_TECHNICAL_DESIGN.md 9.8), used by the live progress,
+# the run summary and the end-of-run invariant. Crawlability of an inventory row:
+#   pending         not fetched yet
+#   robots_blocked  disallowed by robots.txt, no request sent (robots_status DISALLOWED)
+#   fetch_failed    request sent, no usable answer: no HTTP status, a WAF / challenge page, or 429
+#   crawled         an HTTP answer was received
+CRAWLABILITY_SQL = """CASE
+    WHEN crawl_state = 'PENDING' THEN 'pending'
+    WHEN COALESCE(robots_status, '') = 'DISALLOWED' THEN 'robots_blocked'
+    WHEN initial_http_status IS NULL OR http_status IS NULL OR http_status = 429
+         OR COALESCE(waf_status, 'NONE') NOT IN ('NONE', 'ORIGIN_FORBIDDEN', '') THEN 'fetch_failed'
+    ELSE 'crawled' END"""
+
+
+def crawl_figures(conn: sqlite3.Connection, job_id: str) -> Dict[str, Any]:
+    """URLs discovered / pending / blocked / fetched / failed / HTTP errors / audited, deepest depth, seeds, and the
+    accounting invariant (discovered = pending + blocked + fetched)."""
+    has_seo = conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'on_page_seo_pages'").fetchone()
+    r = conn.execute(f"""
+        SELECT COUNT(*),
+               COALESCE(SUM(c = 'pending'), 0), COALESCE(SUM(c = 'robots_blocked'), 0),
+               COALESCE(SUM(c = 'fetch_failed'), 0), COALESCE(SUM(c = 'crawled'), 0),
+               COALESCE(SUM(c = 'crawled' AND http_status >= 400), 0),
+               MAX(CASE WHEN c NOT IN ('pending', 'robots_blocked') THEN COALESCE(crawl_depth, 0) END),
+               COALESCE(SUM(COALESCE(discovery_source, '') <> 'link'), 0),
+               COALESCE(SUM(response_time_ms), 0)
+          FROM (SELECT {CRAWLABILITY_SQL} AS c, http_status, crawl_depth, discovery_source, response_time_ms
+                  FROM on_page_source_pages WHERE job_id = ?)""", (job_id,)).fetchone()
+    total, pending, blocked, failed, crawled, http_err, deepest, seeds, ms = r
+    audited = conn.execute("SELECT COUNT(*) FROM on_page_seo_pages WHERE job_id = ?", (job_id,)).fetchone()[0] if has_seo else 0
+    fetched = int(failed) + int(crawled)
+    return {"urls_discovered": int(total), "pages_pending": int(pending), "pages_blocked": int(blocked),
+            "pages_fetched": fetched, "pages_failed": int(failed), "pages_http_error": int(http_err),
+            "pages_audited": int(audited), "deepest_depth": None if deepest is None else int(deepest),
+            "seeds": int(seeds), "_ms": float(ms or 0),
+            "accounting_ok": int(total) == int(pending) + int(blocked) + fetched}
+
+
 class _ScopedRules:
     """Spider mode: navigation links on the site's own hosts that fall outside the crawl scope are excluded like any
     other excluded URL (on_page_excluded_urls, reason "Outside the crawl scope"): recorded, never requested."""
@@ -930,6 +969,13 @@ class OnPageAuditEngine:
         self._spider_stats: Counter = Counter()
         self._spider_depth_now = 0
         self._spider_depth_max = 0
+        self._spider_fetched: Set[str] = set()            # normalized URLs whose fetch started (this run or before)
+        self._spider_uncommitted = 0                      # admitted PENDING rows not yet committed by the writer
+        self._spider_extra: List[Dict[str, Any]] = []     # writer: admissions without a parent packet (final pass)
+        self._spider_flush_out: Tuple[List[Dict[str, Any]], int] = ([], 0)
+        self._spider_lowered_after_fetch = 0              # a fetched page found again closer to a seed
+        self._spider_resumed = False                      # this run continues a crawl that already fetched pages
+        self._spider_queue_ms: List[float] = []           # commit -> fetch start, bounded reservoir
 
         self.classifier = Classifier()
         self.robots = RobotsCache(allow_local=allow_local, before_fetch=self._pace_if_primary)
@@ -1200,7 +1246,15 @@ class OnPageAuditEngine:
                 conn.execute(f"ALTER TABLE on_page_source_pages ADD COLUMN {col} {decl}")
             except sqlite3.OperationalError:
                 pass
+        # spider admission key (qc6.url_lists.dedup_key): unique per job, so the database itself refuses a second row for
+        # the same page whatever the in-memory state; '' = not keyed (rows of crawls without spider mode)
+        try:
+            conn.execute("ALTER TABLE on_page_source_pages ADD COLUMN dedup_key TEXT DEFAULT ''")
+        except sqlite3.OperationalError:
+            pass
         conn.execute("CREATE INDEX IF NOT EXISTS idx_opsp_norm ON on_page_source_pages(job_id, normalized_source_url)")
+        conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_opsp_dedup ON on_page_source_pages(job_id, dedup_key) "
+                     "WHERE dedup_key <> ''")
         conn.commit()
         ensure_on_page_image_schema(conn)
 
@@ -3179,6 +3233,7 @@ class OnPageAuditEngine:
         iincs: Counter = Counter()
         iupd: List[Dict[str, Any]] = []
         force = False
+        barriers: List[asyncio.Event] = []
         last_flush = time.monotonic()
         last_reconcile = time.monotonic()
         last_progress = 0.0
@@ -3209,6 +3264,9 @@ class OnPageAuditEngine:
                     dests.append(pkt[1])
                 elif kind == "status":
                     force = True
+                elif kind == "barrier":                    # spider: commit now and tell the waiter
+                    force = True
+                    barriers.append(pkt[1])
             m["write_q_peak"] = max(m["write_q_peak"], q.qsize())
             now = time.monotonic()
             pending = len(src_u) + len(sseeds) + len(dests) + len(iupd)
@@ -3225,6 +3283,11 @@ class OnPageAuditEngine:
                     irels, iseeds, iincs, iupd,
                 )
                 self._reservoir_add(m["db_flush_ms"], (time.perf_counter() - t0) * 1000.0)
+                if self.spider:                            # committed: feed the rows found, settle admissions
+                    self._spider_after_flush()
+                for ev in barriers:
+                    ev.set()
+                barriers = []
                 m["db_flushes"] += 1
                 m["db_rows_written"] += (len(src_u) * 2 + len(rels) + len(seeds) + len(sseeds) + len(dests) * 2
                                          + len(irels) + len(iseeds) + len(iupd))
@@ -3278,26 +3341,45 @@ class OnPageAuditEngine:
             return url
 
     def _spider_load(self) -> None:
-        """Resume-aware: every inventory row's key and depth (seeds and discovered pages), and the next row id."""
+        """Resume-aware: every inventory row's key and depth (seeds and discovered pages), the authoritative admitted
+        count (COUNT(*) of the inventory), the pages already fetched and the next row id. Rows without a dedup_key
+        (seeds, older working files) get theirs here; the first row of a key wins, later duplicates stay unkeyed."""
         self._spider_keys = {}
         self._spider_heap = []
         self._spider_unfetched = {}
+        self._spider_fetched = set()
         self._spider_stats = Counter()
+        self._spider_uncommitted = 0
+        self._spider_extra = []
+        self._spider_lowered_after_fetch = 0
         rows = 0
         top = 0
-        for norm, depth, sid in self.conn.execute(
-                "SELECT normalized_source_url, COALESCE(crawl_depth, 0), source_page_id FROM on_page_source_pages WHERE job_id = ?",
-                (self.job_id,)):
+        backfill: List[Tuple[str, str]] = []
+        for norm, depth, sid, dkey, state in self.conn.execute(
+                "SELECT normalized_source_url, COALESCE(crawl_depth, 0), source_page_id, COALESCE(dedup_key, ''), crawl_state "
+                "FROM on_page_source_pages WHERE job_id = ? ORDER BY rowid", (self.job_id,)):
             rows += 1
-            k = self._spider_key_of(norm)
             d = int(depth or 0)
+            k = dkey or self._spider_key_of(norm)
             old = self._spider_keys.get(k)
-            if old is None or d < old[0]:
+            if old is None:
                 self._spider_keys[k] = (d, norm)
+                if not dkey:
+                    backfill.append((k, norm))
+            elif d < old[0]:
+                self._spider_keys[k] = (d, old[1])
+            if state != "PENDING":
+                self._spider_fetched.add(norm)
             if isinstance(sid, str) and sid.startswith("SRC_") and sid[4:].isdigit():
                 top = max(top, int(sid[4:]))
-        self._spider_rows = rows
+        if backfill:
+            with self.conn:
+                self.conn.executemany(
+                    "UPDATE OR IGNORE on_page_source_pages SET dedup_key = ? WHERE job_id = ? AND normalized_source_url = ? "
+                    "AND COALESCE(dedup_key, '') = ''", [(k, self.job_id, n) for k, n in backfill])
+        self._spider_rows = rows                            # admitted = inventory rows (seeds included)
         self._spider_next_id = top + 1
+        self._spider_resumed = bool(self._spider_fetched)   # pages fetched by an earlier run: exact depths at the end
 
     def _spider_follows(self, item: Dict[str, Any], res: Dict[str, Any], seo_row: Optional[Dict[str, Any]]) -> bool:
         """May this fetched page's links be followed? 2xx HTML on one of the crawl hosts, not nofollow, not at the
@@ -3314,78 +3396,92 @@ class OnPageAuditEngine:
         if seo_row is not None and int(seo_row.get("nofollow") or 0):
             self._spider_stats["page_nofollow"] += 1
             return False
-        depth = int(item.get("crawl_depth") or 0)
+        depth = self._spider_depth_of(item)
         if self.spider_max_depth is not None and depth >= self.spider_max_depth:
             self._spider_stats["page_at_max_depth"] += 1
             return False
         return True
 
-    async def _spider_candidates(self, client: httpx.AsyncClient, item: Dict[str, Any], res: Dict[str, Any],
-                                 rels: List[Dict[str, Any]], seo_row: Optional[Dict[str, Any]]):
-        """Pick the links of one parsed page that become new source pages. Returns (rows to insert in the page's
-        own transaction, depth corrections, items to feed). The key set is reserved before any await, so two parse
-        workers can never add the same page twice."""
-        rows: List[Dict[str, Any]] = []
-        fixes: List[Dict[str, Any]] = []
-        feed: List[Dict[str, Any]] = []
-        if not self._spider_follows(item, res, seo_row):
-            return rows, fixes, feed
+    def _spider_depth_of(self, item: Dict[str, Any]) -> int:
+        """The page's current (minimum known) depth: it may have been lowered while the page was in flight."""
+        norm = item["normalized_source_url"]
+        known = self._spider_keys.get(self._spider_key_of(norm))
+        d = int(item.get("crawl_depth") or 0)
+        return min(d, known[0]) if known is not None and known[1] == norm else d
+
+    def _spider_link_target(self, url: str, scope: Any, link_types: Any, rel: Any) -> Optional[str]:
+        """The candidate rules shared by live discovery and the final depth pass: a followable navigation link to an
+        HTML page on one of the crawl hosts. Returns the rejection reason, or None when the link may be followed."""
+        types = link_types if isinstance(link_types, (set, frozenset, list, tuple)) else [link_types]
+        if not (set(types) & self.SPIDER_LINK_TYPES):
+            return "type"
+        if not url.startswith(("http://", "https://")):
+            return "type"
+        parts = urllib.parse.urlsplit(url)
+        host = (parts.hostname or "").lower()
+        if scope != "INTERNAL" or (self.spider_hosts and host not in self.spider_hosts):
+            return "external"
+        if "nofollow" in str(rel or "").lower().split():
+            return "nofollow"
+        if self.SPIDER_SKIP_EXT.search(parts.path or ""):
+            return "not_a_page"
+        if self.spider_filter is not None:
+            try:
+                if self.spider_filter(url):
+                    return "scope"
+            except Exception:                              # noqa: BLE001  a bad hook never stops the crawl
+                pass
+        return None
+
+    def _spider_lower(self, key: str, depth: int, fixes: List[Dict[str, Any]]) -> bool:
+        """Keep the minimum known depth of an inventory row, whatever its crawl state (no refetch). Returns True when
+        the depth was lowered."""
+        known = self._spider_keys.get(key)
+        if known is None or depth >= known[0]:
+            return False
+        norm = known[1]
+        self._spider_keys[key] = (depth, norm)
+        queued = self._spider_unfetched.get(norm)
+        if queued is not None:                             # still waiting: the heap re-sorts it
+            queued["crawl_depth"] = depth
+        if norm in self._spider_fetched:                   # its links were followed at the old depth: final pass
+            self._spider_lowered_after_fetch += 1
+        fixes.append({"job_id": self.job_id, "dedup_key": key, "normalized_source_url": norm, "crawl_depth": depth})
+        return True
+
+    def _admit(self, key: str, url: str, depth: int, parent: str) -> Optional[Dict[str, Any]]:
+        """ATOMIC ADMISSION. Decides in one synchronous step (no await: every parse worker runs on this event loop,
+        so no other worker can interleave) whether the URL becomes a new inventory row: not known, within the depth
+        limit, within max_pages. Reserves the key, counts the slot and assigns the row id. Whatever happens after
+        (robots.txt lookup, the writer) only changes the row's state; the SQLite unique index on dedup_key refuses a
+        duplicate row even if this bookkeeping were wrong (see _write_spider_parts)."""
         st = self._spider_stats
-        depth = int(item.get("crawl_depth") or 0) + 1
-        parent = item["source_page_url"]
+        if key in self._spider_keys:
+            st["duplicate"] += 1
+            return None
+        if self.spider_max_depth is not None and depth > self.spider_max_depth:
+            st["depth"] += 1
+            return None
+        if self._spider_rows >= self.spider_max_pages:
+            st["limit"] += 1
+            return None
+        self._spider_keys[key] = (depth, url)
+        self._spider_rows += 1
+        st["admitted"] += 1
+        sid = f"SRC_{self._spider_next_id:06d}"
+        self._spider_next_id += 1
+        return {"job_id": self.job_id, "source_page_url": url, "source_page_id": sid, "normalized_source_url": url,
+                "dedup_key": key, "language": URLNormalizer.detect_language(url).upper() or "UNKNOWN",
+                "crawl_depth": depth, "discovery_source": "link", "discovered_from": parent, "crawl_state": "PENDING",
+                "robots_status": "PENDING", "error_type": "", "error_message": "", "remark": "", "checked_at": None}
+
+    async def _spider_settle(self, client: httpx.AsyncClient, admitted: List[Dict[str, Any]]):
+        """robots.txt for admitted rows (state only; the slot is already counted). Returns (rows, feed items)."""
+        rows: List[Dict[str, Any]] = []
+        feed: List[Dict[str, Any]] = []
         now = utc_now_iso()
-        for er in rels:
-            if not er.get("is_http") or er.get("not_requested"):
-                continue
-            if not (set(er.get("link_types") or [er.get("found_url_type")]) & self.SPIDER_LINK_TYPES):
-                continue
-            st["links_seen"] += 1
-            url = er["normalized_found_url"]
-            parts = urllib.parse.urlsplit(url)
-            host = (parts.hostname or "").lower()
-            if er.get("found_url_scope") != "INTERNAL" or (self.spider_hosts and host not in self.spider_hosts):
-                st["external"] += 1
-                continue
-            if "nofollow" in str(er.get("rel") or "").lower().split():
-                st["nofollow"] += 1
-                continue
-            if self.SPIDER_SKIP_EXT.search(parts.path or ""):
-                st["not_a_page"] += 1
-                continue
-            key = self._spider_key_of(url)
-            known = self._spider_keys.get(key)
-            if known is not None:
-                st["duplicate"] += 1
-                if depth < known[0]:                       # found again closer to a seed: keep the smaller depth
-                    self._spider_keys[key] = (depth, known[1])
-                    queued = self._spider_unfetched.get(known[1])
-                    if queued is not None:
-                        queued["crawl_depth"] = depth
-                        fixes.append({"job_id": self.job_id, "normalized_source_url": known[1], "crawl_depth": depth})
-                continue
-            if self.spider_filter is not None:
-                try:
-                    why = self.spider_filter(url)
-                except Exception:                          # noqa: BLE001
-                    why = None
-                if why:
-                    st["scope"] += 1
-                    continue
-            if self.spider_max_depth is not None and depth > self.spider_max_depth:
-                st["depth"] += 1
-                continue
-            if self._spider_rows >= self.spider_max_pages:
-                st["limit"] += 1
-                continue
-            # reserve (no await above this line for this URL)
-            self._spider_keys[key] = (depth, url)
-            self._spider_rows += 1
-            sid = f"SRC_{self._spider_next_id:06d}"
-            self._spider_next_id += 1
-            row = {"job_id": self.job_id, "source_page_url": url, "source_page_id": sid, "normalized_source_url": url,
-                   "language": URLNormalizer.detect_language(url).upper() or "UNKNOWN", "crawl_depth": depth,
-                   "discovery_source": "link", "discovered_from": parent, "crawl_state": "PENDING",
-                   "robots_status": "PENDING", "error_type": "", "error_message": "", "remark": "", "checked_at": None}
+        for row in admitted:
+            url = row["normalized_source_url"]
             self._pending_source_norms.add(url)           # a link check of this URL waits for its page fetch
             try:
                 ok, why = await self.robots.check(client, url)
@@ -3393,22 +3489,62 @@ class OnPageAuditEngine:
                 ok, why = True, ""
             if not ok:                                     # recorded, never requested
                 self._pending_source_norms.discard(url)
-                st["robots"] += 1
+                self._spider_stats["robots"] += 1
                 row.update(crawl_state="BLOCKED", robots_status="DISALLOWED", error_type="ROBOTS_BLOCKED",
                            error_message=f"Disallowed by robots.txt {why}".strip(),
                            remark="Found through a link; disallowed by robots.txt, not requested", checked_at=now)
                 rows.append(row)
                 continue
-            st["enqueued"] += 1
+            self._spider_stats["enqueued"] += 1
             rows.append(row)
-            it = {"source_page_url": url, "normalized_source_url": url, "source_page_id": sid,
-                  "language": row["language"], "waf_requeues": 0, "crawl_depth": depth, "discovery_source": "link"}
-            feed.append(it)
+            feed.append({"source_page_url": url, "normalized_source_url": url, "source_page_id": row["source_page_id"],
+                         "language": row["language"], "waf_requeues": 0, "crawl_depth": row["crawl_depth"],
+                         "discovery_source": "link"})
+        self._spider_uncommitted += len(feed)              # fed only once the writer has committed their rows
+        return rows, feed
+
+    async def _spider_candidates(self, client: httpx.AsyncClient, item: Dict[str, Any], res: Dict[str, Any],
+                                 rels: List[Dict[str, Any]], seo_row: Optional[Dict[str, Any]]):
+        """Pick the links of one parsed page that become new source pages. Returns (rows to insert in the page's own
+        transaction, depth corrections, items to feed once those rows are committed)."""
+        fixes: List[Dict[str, Any]] = []
+        if not self._spider_follows(item, res, seo_row):
+            return [], fixes, []
+        st = self._spider_stats
+        depth = self._spider_depth_of(item) + 1
+        parent = item["source_page_url"]
+        admitted: List[Dict[str, Any]] = []
+        for er in rels:
+            if not er.get("is_http") or er.get("not_requested"):
+                continue
+            types = er.get("link_types") or [er.get("found_url_type")]
+            if not (set(types) & self.SPIDER_LINK_TYPES):
+                continue
+            st["links_seen"] += 1
+            url = er["normalized_found_url"]
+            why = self._spider_link_target(url, er.get("found_url_scope"), types, er.get("rel"))
+            if why is not None:
+                st[why] += 1
+                continue
+            key = self._spider_key_of(url)
+            if key in self._spider_keys:
+                st["duplicate"] += 1
+                self._spider_lower(key, depth, fixes)
+                continue
+            row = self._admit(key, url, depth, parent)
+            if row is not None:
+                admitted.append(row)
+        rows, feed = await self._spider_settle(client, admitted)
         return rows, fixes, feed
 
     def _spider_push(self, items: List[Dict[str, Any]]) -> None:
+        now = time.monotonic()
         for it in items:
             self._spider_seq += 1
+            it["_t_push"] = now
+            known = self._spider_keys.get(self._spider_key_of(it["normalized_source_url"]))
+            if known is not None and known[0] < int(it.get("crawl_depth") or 0):
+                it["crawl_depth"] = known[0]               # lowered between admission and commit
             self._spider_unfetched[it["normalized_source_url"]] = it
             heapq.heappush(self._spider_heap, (int(it.get("crawl_depth") or 0), self._spider_seq, it))
 
@@ -3426,40 +3562,196 @@ class OnPageAuditEngine:
 
     def _write_spider_parts(self, source_updates: List[Dict[str, Any]]) -> Counter:
         """Discovered pages are inserted in the SAME transaction that marks the page that found them done: after a
-        crash either the parent is still PENDING (fetched again, finds the same links, INSERT OR IGNORE) or the parent
-        and every page it found are on disk. Returns the exact rows inserted per crawl_state."""
+        crash either the parent is still PENDING (fetched again, finds the same links) or the parent and every page
+        it found are on disk. INSERT OR IGNORE against the primary key AND the unique dedup_key: an ignored row is an
+        admission conflict (counted; its slot is released after the commit and it is never fed). Records in
+        self._spider_flush_out the feed items whose rows were committed. Returns rows inserted per crawl_state."""
         out: Counter = Counter()
-        rows = [r for su in source_updates for r in (su.get("_spider") or [])]
-        if rows:
-            for state in ("PENDING", "BLOCKED"):
-                part = [r for r in rows if r["crawl_state"] == state]
-                if not part:
-                    continue
-                cur = self.conn.executemany(
-                    """INSERT OR IGNORE INTO on_page_source_pages (
-                           job_id, source_page_url, source_page_id, source_sitemap, source_sitemap_number,
-                           normalized_source_url, language, crawl_state, crawl_depth, discovery_source, discovered_from,
-                           robots_status, error_type, error_message, remark, checked_at)
-                       VALUES (:job_id, :source_page_url, :source_page_id, '', 0, :normalized_source_url, :language,
-                               :crawl_state, :crawl_depth, :discovery_source, :discovered_from, :robots_status,
-                               :error_type, :error_message, :remark, :checked_at)""", part)
-                out[state] += max(0, cur.rowcount)
-        fixes = [f for su in source_updates for f in (su.get("_depth_fix") or [])]
-        if fixes:
+        parts = list(source_updates) + list(self._spider_extra)
+        rows = [r for su in parts for r in (su.get("_spider") or [])]
+        feed = {it["normalized_source_url"]: it for su in parts for it in (su.get("_spider_feed") or [])}
+        committed: List[Dict[str, Any]] = []
+        conflicts = 0
+        for r in rows:
+            cur = self.conn.execute(
+                """INSERT OR IGNORE INTO on_page_source_pages (
+                       job_id, source_page_url, source_page_id, source_sitemap, source_sitemap_number,
+                       normalized_source_url, language, crawl_state, crawl_depth, discovery_source, discovered_from,
+                       robots_status, error_type, error_message, remark, checked_at, dedup_key)
+                   VALUES (:job_id, :source_page_url, :source_page_id, '', 0, :normalized_source_url, :language,
+                           :crawl_state, :crawl_depth, :discovery_source, :discovered_from, :robots_status,
+                           :error_type, :error_message, :remark, :checked_at, :dedup_key)""", r)
+            if cur.rowcount == 1:
+                out[r["crawl_state"]] += 1
+                it = feed.get(r["normalized_source_url"])
+                if it is not None:
+                    committed.append(it)
+            else:
+                conflicts += 1
+        fixes = [f for su in parts for f in (su.get("_depth_fix") or [])]
+        if fixes:                                          # the minimum known depth, whatever the crawl state
             self.conn.executemany(
                 "UPDATE on_page_source_pages SET crawl_depth = :crawl_depth WHERE job_id = :job_id "
-                "AND normalized_source_url = :normalized_source_url AND crawl_state = 'PENDING' AND crawl_depth > :crawl_depth",
-                fixes)
+                "AND dedup_key = :dedup_key AND crawl_depth > :crawl_depth", fixes)
+        self._spider_flush_out = (committed, conflicts, len(feed))
         return out
+
+    def _spider_release(self, rows: List[Dict[str, Any]], feed: List[Dict[str, Any]]) -> None:
+        """Undo admissions whose rows never reached the writer (the parent's packet was lost to an error): free the
+        keys and the slots so the parent, still PENDING, admits them again when it is fetched again."""
+        for r in rows:
+            k = r.get("dedup_key")
+            if k and self._spider_keys.get(k, (0, None))[1] == r["normalized_source_url"]:
+                del self._spider_keys[k]
+                self._spider_rows -= 1
+            self._pending_source_norms.discard(r["normalized_source_url"])
+        self._spider_uncommitted = max(0, self._spider_uncommitted - len(feed))
+
+    def _spider_after_flush(self) -> None:
+        """On the event loop, after the writer's transaction committed: feed the committed rows, release the slots of
+        conflicting rows, settle the uncommitted count."""
+        committed, conflicts, fed = self._spider_flush_out
+        self._spider_flush_out = ([], 0, 0)
+        self._spider_extra = []
+        if conflicts:
+            self._spider_rows -= conflicts
+            self._spider_stats["admission_conflicts"] += conflicts
+        self._spider_uncommitted = max(0, self._spider_uncommitted - fed)
+        if committed:
+            self._spider_push(committed)
+
+    def _spider_bfs_sync(self) -> Tuple[Dict[str, int], List[Tuple[str, str, int, str]]]:
+        """FINAL DEPTH PASS (read-only connection; runs in a thread). Breadth-first search from every seed over the
+        persisted links of fetched, followable pages (on_page_link_relationships: every link of every parsed page is
+        stored, followed or not). Returns (key -> shortest depth for inventory rows whose stored depth is larger,
+        [(key, url, depth, parent)] for followable targets not in the inventory that are now within the depth limit)."""
+        ro = sqlite3.connect(f"file:{self.db_path}?mode=ro", uri=True, timeout=30)
+        try:
+            by_src: Dict[str, str] = {}        # source_page_url / normalized url -> key
+            depth_of: Dict[str, int] = {}      # key -> stored depth
+            seeds: List[str] = []
+            node_url: Dict[str, Tuple[str, str]] = {}   # key -> (source_page_url, normalized url)
+            follow: Set[str] = set()
+            nofollow_pages = {r[0] for r in ro.execute(
+                "SELECT source_page_url FROM on_page_seo_pages WHERE job_id = ? AND COALESCE(nofollow, 0) <> 0", (self.job_id,))}
+            for spu, norm, dkey, depth, src, state, st, ctype, final in ro.execute(
+                    "SELECT source_page_url, normalized_source_url, COALESCE(dedup_key, ''), COALESCE(crawl_depth, 0), "
+                    "COALESCE(discovery_source, ''), crawl_state, http_status, COALESCE(content_type, ''), "
+                    "COALESCE(final_url, '') FROM on_page_source_pages WHERE job_id = ?", (self.job_id,)):
+                k = dkey or self._spider_key_of(norm)
+                if k in depth_of and depth_of[k] <= int(depth):
+                    by_src[spu] = k
+                    continue
+                by_src[spu] = by_src[norm] = k
+                depth_of[k] = int(depth)
+                node_url[k] = (spu, norm)
+                if src != "link":
+                    seeds.append(k)
+                host = (urllib.parse.urlsplit(final or norm).hostname or "").lower()
+                if (state == "COMPLETED" and st is not None and 200 <= int(st) <= 299
+                        and (not ctype or "html" in ctype.lower())
+                        and (not self.spider_hosts or host in self.spider_hosts) and spu not in nofollow_pages):
+                    follow.add(k)
+            edges: Dict[str, List[Tuple[str, str]]] = {}
+            for spu, url, ltypes, ftype, scope, rel in ro.execute(
+                    "SELECT source_page_url, normalized_found_url, link_types, found_url_type, found_url_scope, rel "
+                    "FROM on_page_link_relationships WHERE job_id = ?", (self.job_id,)):
+                sk = by_src.get(spu)
+                if sk is None or sk not in follow:
+                    continue
+                try:
+                    types = json.loads(ltypes) if ltypes else [ftype]
+                except ValueError:
+                    types = [ftype]
+                if self._spider_link_target(url, scope, types or [ftype], rel) is not None:
+                    continue
+                edges.setdefault(sk, []).append((self._spider_key_of(url), url))
+        finally:
+            ro.close()
+        best: Dict[str, int] = {k: 0 for k in seeds}
+        parent_of: Dict[str, str] = {}
+        frontier = list(best)
+        d = 0
+        limit = self.spider_max_depth
+        while frontier:
+            nxt: List[str] = []
+            for k in frontier:
+                if limit is not None and d >= limit:
+                    continue
+                for ck, url in edges.get(k, ()):
+                    if ck in best:
+                        continue
+                    best[ck] = d + 1
+                    parent_of[ck] = k
+                    node_url.setdefault(ck, (url, url))
+                    nxt.append(ck)
+            frontier = nxt
+            d += 1
+        lower = {k: v for k, v in best.items() if k in depth_of and v < depth_of[k]}
+        new = [(k, node_url[k][1], v, node_url[parent_of[k]][0]) for k, v in best.items()
+               if k not in depth_of and k in parent_of]
+        new.sort(key=lambda t: t[2])
+        return lower, new
+
+    async def _spider_final_pass(self, client: httpx.AsyncClient, flush) -> int:
+        """Exact minimum depths after the crawl, without refetching: needed only when a fetched page was later found
+        closer to a seed (its links were followed at the old depth), or when this run resumed an earlier crawl.
+        Lowers stored depths and admits pages that became reachable within the depth limit. Returns how many new
+        pages were queued (the producer crawls them, then this runs again until nothing changes)."""
+        if not (self._spider_lowered_after_fetch or self._spider_resumed):
+            return 0
+        self._spider_lowered_after_fetch = 0
+        self._spider_resumed = False
+        await flush()                                      # every committed link is on disk before reading
+        lower, new = await asyncio.to_thread(self._spider_bfs_sync)
+        fixes: List[Dict[str, Any]] = []
+        for k, dep in lower.items():
+            self._spider_lower(k, dep, fixes)
+        self._spider_lowered_after_fetch = 0                # those pages' links are in `new` already
+        self._spider_stats["depth_corrections"] += len(fixes)
+        admitted = [r for r in (self._admit(k, url, dep, parent) for k, url, dep, parent in new) if r is not None]
+        rows, feed = await self._spider_settle(client, admitted)
+        if rows or fixes:
+            self._spider_extra.append({"_spider": rows, "_depth_fix": fixes, "_spider_feed": feed})
+            await flush()
+        self._spider_stats["admitted_by_depth_pass"] += len(admitted)
+        return len(feed)
+
+    def spider_memory_bytes(self) -> int:
+        """Bytes held by the spider's own structures (key map, heap, unfetched map, fetched set), measured with
+        sys.getsizeof over the containers and the objects they hold (strings shared between them counted once)."""
+        seen: Set[int] = set()
+
+        def size(o) -> int:
+            if id(o) in seen:
+                return 0
+            seen.add(id(o))
+            return sys.getsizeof(o)
+        total = size(self._spider_keys) + size(self._spider_heap) + size(self._spider_unfetched) + size(self._spider_fetched)
+        for k, v in self._spider_keys.items():
+            total += size(k) + size(v) + size(v[1])
+        for n in self._spider_fetched:
+            total += size(n)
+        for t in self._spider_heap:
+            total += size(t) + size(t[2])
+        return total
 
     def spider_summary(self) -> Dict[str, Any]:
         st = self._spider_stats
+        q = sorted(self._spider_queue_ms)
+        mem = self.spider_memory_bytes()
         return {"enabled": bool(self.spider), "max_depth": self.spider_max_depth, "max_pages": self.spider_max_pages,
-                "links_seen": st["links_seen"], "enqueued": st["enqueued"],
+                "links_seen": st["links_seen"], "admitted": st["admitted"], "enqueued": st["enqueued"],
+                "robots_blocked": st["robots"],
                 "rejected": {k: st[k] for k in ("external", "nofollow", "not_a_page", "duplicate", "scope", "depth",
-                                                "limit", "robots") if st[k]},
+                                                "limit") if st[k]},
                 "pages_not_followed": {k: st[k] for k in ("page_nofollow", "page_at_max_depth") if st[k]},
-                "inventory_rows": self._spider_rows, "deepest_fetched": self._spider_depth_max}
+                "admission_conflicts": st["admission_conflicts"], "depth_corrections": st["depth_corrections"],
+                "admitted_by_depth_pass": st["admitted_by_depth_pass"],
+                "inventory_rows": self._spider_rows, "deepest_fetched": self._spider_depth_max,
+                "queue_ms_p50": round(q[len(q) // 2], 1) if q else None,
+                "queue_ms_p95": round(q[max(0, int(len(q) * 0.95) - 1)], 1) if q else None,
+                "memory_bytes": mem, "memory_bytes_per_url": round(mem / max(1, len(self._spider_keys)), 1)}
 
     def _load_run_state(self) -> List[Tuple[str, str]]:
         """Resume-aware load: one authoritative reconciliation + in-memory registry from the DB cache."""
@@ -3643,31 +3935,52 @@ class OnPageAuditEngine:
                 self._spider_depth_max = max(self._spider_depth_max, d)
                 await fetch_q.put(it)
 
+            async def writer_barrier() -> None:
+                """Spider: make the writer commit what it holds now (and feed the rows found); wait for it."""
+                ev = asyncio.Event()
+                await write_q.put(("barrier", ev))
+                await ev.wait()
+
+            async def wait_discovered(n: Optional[int]) -> List[Dict[str, Any]]:
+                """Spider: the next discovered pages, waiting while pages are in flight or found-but-uncommitted."""
+                items = take_discovered(n)
+                while not items and not self._stop_requested and (src_outstanding > 1 or self._spider_uncommitted > 0):
+                    if src_outstanding <= 1:                 # nothing in flight: only the writer holds new pages
+                        await writer_barrier()
+                    else:
+                        await asyncio.sleep(0.02)
+                    items = take_discovered(n)
+                return items
+
             async def source_producer():
                 nonlocal src_outstanding, requeue_sources
                 items = pending_sources
-                while items and not self._stop_requested:
-                    requeue_sources = []
-                    src_idle.clear()
-                    src_outstanding += 1  # guard so the pass can't look idle while feeding
-                    while not self._stop_requested:
-                        for it in items:
-                            if self._stop_requested:
+                while True:
+                    while items and not self._stop_requested:
+                        requeue_sources = []
+                        src_idle.clear()
+                        src_outstanding += 1  # guard so the pass can't look idle while feeding
+                        while not self._stop_requested:
+                            for it in items:
+                                if self._stop_requested:
+                                    break
+                                await feed(it)
+                            if not self.spider:
                                 break
-                            await feed(it)
-                        if not self.spider:
-                            break
-                        # spider: pages found by the pages in flight join this pass, shallowest first, until nothing
-                        # is in flight and nothing new was found
-                        items = take_discovered(64)
-                        while not items and not self._stop_requested and src_outstanding > 1:
-                            await asyncio.sleep(0.02)
-                            items = take_discovered(64)
-                        if not items:
-                            break
-                    finish_source_item()
-                    await src_idle.wait()
-                    items = requeue_sources + take_discovered()
+                            # spider: pages found by the pages in flight join this pass, shallowest first, until
+                            # nothing is in flight, nothing found is waiting for its commit and nothing new was found
+                            items = await wait_discovered(64)
+                            if not items:
+                                break
+                        finish_source_item()
+                        await src_idle.wait()
+                        items = requeue_sources + (await wait_discovered(None) if self.spider else [])
+                    if not self.spider or self._stop_requested or (feed_budget[0] is not None and feed_budget[0] <= 0):
+                        break
+                    # exact minimum depths; pages that became reachable within the depth limit are crawled too
+                    if not await self._spider_final_pass(client, writer_barrier):
+                        break
+                    items = await wait_discovered(None)
                 for _ in range(page_workers):                # one stop signal per page worker
                     await fetch_q.put(None)
 
@@ -3711,7 +4024,12 @@ class OnPageAuditEngine:
                         continue
                     try:
                         norm_src = item["normalized_source_url"]
-                        self._spider_unfetched.pop(norm_src, None)
+                        if self.spider:
+                            self._spider_unfetched.pop(norm_src, None)
+                            self._spider_fetched.add(norm_src)
+                            tp = item.pop("_t_push", None)
+                            if tp is not None:
+                                self._reservoir_add(self._spider_queue_ms, (time.monotonic() - tp) * 1000.0)
                         try:
                             res = await self._unless_stopped(
                                 self.fetch_url_manual_redirects(client, norm_src, need_body=True, kind="source"))
@@ -3746,6 +4064,7 @@ class OnPageAuditEngine:
                     if pkt is None:
                         break
                     item, fetch_res = pkt
+                    sp_handoff = None
                     try:
                         src_url = item["source_page_url"]
                         html = fetch_res.get("html") or ""
@@ -3948,22 +4267,24 @@ class OnPageAuditEngine:
                                 src_update["_spider"] = sp_rows
                             if sp_fix:
                                 src_update["_depth_fix"] = sp_fix
-                        else:
-                            sp_feed = []
+                            if sp_feed:                     # fed by the writer once these rows are committed
+                                src_update["_spider_feed"] = sp_feed
+                            sp_handoff = (sp_rows, sp_feed)
                         self._rels_discovered += len(rel_rows)
                         self._img_rels_discovered += len(img_rows)
                         # Seeds are enqueued to the writer BEFORE any destination/image result can exist.
                         await write_q.put(("source", src_update, rel_rows, cache_seeds, reuse_incs,
                                            img_rows, img_seeds, img_incs))
+                        sp_handoff = None                   # the writer owns the admitted rows now
                         self._run_sources_done += 1
-                        if sp_feed:
-                            self._spider_push(sp_feed)
                         for u, sc in new_dests:
                             await self._schedule_destination(u, sc)
                         for u, it, ie in new_imgs:
                             await self._schedule_image(u, it, ie)
                     except Exception as e:
                         print(f"[PIPELINE] parse/persist error for {item.get('source_page_url')}: {e!r} (left PENDING)", flush=True)
+                        if sp_handoff:
+                            self._spider_release(*sp_handoff)   # the page stays PENDING and rediscovers them
                     finally:
                         finish_source_item()
 
@@ -4135,6 +4456,9 @@ class OnPageAuditEngine:
         if max_source_pages_this_run is not None or self._stop_requested:
             stats = self.sync_job_counters(status_override="RUNNING")
             stats["performance"] = perf
+            fig = crawl_figures(self.conn, self.job_id)
+            fig.pop("_ms", None)
+            stats["accounting"] = fig
             if self.spider:
                 stats["spider"] = self.spider_summary()
             return stats
@@ -4164,8 +4488,14 @@ class OnPageAuditEngine:
         final_stats["updated_at"] = now
         final_stats["counter_reconciliation"] = {"passed": not diffs, "diffs": diffs}
         final_stats["performance"] = perf
+        fig = crawl_figures(self.conn, self.job_id)
+        fig.pop("_ms", None)
+        final_stats["accounting"] = fig
         if self.spider:
             final_stats["spider"] = self.spider_summary()
+            final_stats["accounting"]["admitted_links_ok"] = \
+                fig["urls_discovered"] - fig["seeds"] == self._spider_rows - fig["seeds"] and \
+                self._spider_rows == fig["urls_discovered"]
         self._write_progress_json(final_stats)
         return final_stats
 
