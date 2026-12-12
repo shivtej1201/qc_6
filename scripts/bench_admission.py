@@ -72,6 +72,8 @@ def one(n: int) -> dict:
     rows = eng.conn.execute("SELECT COUNT(*), COUNT(DISTINCT dedup_key) FROM on_page_source_pages").fetchone()
     eng.close()
     size = os.path.getsize(db) + (os.path.getsize(db + "-wal") if os.path.exists(db + "-wal") else 0)
+    import shutil
+    shutil.rmtree(tmp, ignore_errors=True)
     return {"urls": n, "rows": rows[0], "unique_keys": rows[1],
             "admit_us_per_url": round(t_admit / n * 1e6, 2), "write_us_per_url": round(t_write / n * 1e6, 2),
             "tracemalloc_current_mb": round(cur / 1e6, 1), "tracemalloc_peak_mb": round(peak / 1e6, 1),
