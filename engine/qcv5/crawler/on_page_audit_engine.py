@@ -3446,6 +3446,7 @@ class OnPageAuditEngine:
             queued["crawl_depth"] = depth
         if norm in self._spider_fetched:                   # its links were followed at the old depth: final pass
             self._spider_lowered_after_fetch += 1
+            self._spider_stats["depth_corrections"] += 1   # a fetched page's stored depth lowered (no refetch)
         fixes.append({"job_id": self.job_id, "dedup_key": key, "normalized_source_url": norm, "crawl_depth": depth})
         return True
 
@@ -3708,7 +3709,6 @@ class OnPageAuditEngine:
         for k, dep in lower.items():
             self._spider_lower(k, dep, fixes)
         self._spider_lowered_after_fetch = 0                # those pages' links are in `new` already
-        self._spider_stats["depth_corrections"] += len(fixes)
         admitted = [r for r in (self._admit(k, url, dep, parent) for k, url, dep, parent in new) if r is not None]
         rows, feed = await self._spider_settle(client, admitted)
         if rows or fixes:

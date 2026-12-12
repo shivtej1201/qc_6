@@ -242,3 +242,109 @@ def test_crash_before_flush_recovers_without_duplicates(tmp_path, monkeypatch):
             if path not in ("/c", "/b2"):
                 assert site.hits(path) == h, path
         assert r2[site.base + "/a/deep/deeper/deepest"]["state"] == "COMPLETED"
+
+
+HTML = {"Content-Type": "text/html; charset=utf-8"}
+
+
+def _shortcut_site(base):
+    from spider_site import page
+    return {"/": (200, HTML, page("Home", [("/fast1", "fast"), ("/slow", "slow")])),
+            "/fast1": (200, HTML, page("F1", [("/fast2", "f2")])),
+            "/fast2": (200, HTML, page("F2", [("/deep-first", "deep")])),
+            "/slow": (200, HTML, page("Slow", [("/deep-first", "deep")])),
+            "/deep-first": (200, HTML, page("Deep first", [("/deep-child", "child")])),
+            "/deep-child": (200, HTML, page("Deep child", []))}
+
+
+def test_shorter_path_found_after_fetch_lowers_depth_without_refetch(tmp_path):
+    """Design review correction 4: /deep-first is fetched at depth 3 (home -> fast1 -> fast2) before the slow page
+    reveals a depth-2 path. Its stored depth drops to 2 without a second request, and /deep-child, which was beyond
+    max_depth at depth 4, becomes depth 3 and is crawled by the final depth pass."""
+    with SpiderSite(sitemap=False, extra=_shortcut_site, delays={"/slow": 2.0}) as site:
+        db = str(tmp_path / "c.db")
+        eng = make_engine(db, site, max_depth=3)
+        eng.flush_interval_sec = 0.05
+        seed(eng, site)
+        stats = asyncio.run(eng.run())
+        eng.close()
+        r, b = rows(db), site.base
+        assert r[b + "/deep-first"]["depth"] == 2 and r[b + "/deep-first"]["state"] == "COMPLETED"
+        assert site.hits("/deep-first") == 1
+        assert r[b + "/deep-child"]["depth"] == 3 and r[b + "/deep-child"]["state"] == "COMPLETED"
+        # one link-status check while it was beyond max_depth, then one page fetch once the depth pass admitted it
+        assert site.hits("/deep-child") <= 2
+        c = sqlite3.connect(db)
+        assert c.execute("SELECT COUNT(*) FROM on_page_seo_pages WHERE source_page_url = ?",
+                         (b + "/deep-child",)).fetchone()[0] == 1
+        c.close()
+        sp = stats["spider"]
+        assert sp["depth_corrections"] >= 1 and sp["admitted_by_depth_pass"] == 1
+        assert stats["counter_reconciliation"]["passed"]
+
+
+def _bfs(db, base, job="J1"):
+    """Independent shortest-path depths over the persisted link graph from the seeds, through crawled 2xx pages."""
+    c = sqlite3.connect(db)
+    src = {u: (s, st) for u, s, st in c.execute(
+        "SELECT normalized_source_url, discovery_source, http_status FROM on_page_source_pages WHERE job_id = ?", (job,))}
+    edges = {}
+    for a, z in c.execute("SELECT source_page_url, normalized_found_url FROM on_page_link_relationships "
+                          "WHERE job_id = ? AND UPPER(found_url_scope) = 'INTERNAL'", (job,)):
+        edges.setdefault(a, set()).add(z)
+    c.close()
+    depth = {u: 0 for u, (s, _) in src.items() if s != "link"}
+    frontier = list(depth)
+    while frontier:
+        nxt = []
+        for u in frontier:
+            if not (src.get(u) and src[u][1] and 200 <= src[u][1] < 300):
+                continue
+            for v in edges.get(u, ()):
+                if v in src and v not in depth:
+                    depth[v] = depth[u] + 1
+                    nxt.append(v)
+        frontier = nxt
+    return depth
+
+
+def test_final_depths_match_independent_bfs(tmp_path):
+    with SpiderSite(extra=lambda base: {**_shortcut_site(base), "/": (200, HTML, __import__("spider_site").page(
+            "Home", [("/fast1", "fast"), ("/slow", "slow"), ("/a", "a"), ("/b", "b")]))},
+            delays={"/slow": 1.0, "/b": 0.5}) as site:
+        db = str(tmp_path / "c.db")
+        eng = make_engine(db, site, max_depth=4)
+        eng.flush_interval_sec = 0.05
+        seed(eng, site)
+        asyncio.run(eng.run())
+        eng.close()
+        expected = _bfs(db, site.base)
+        got = {u: v["depth"] for u, v in rows(db).items() if u in expected}
+        assert got == expected
+        assert len(got) > 10
+
+
+def test_accounting_blocked_failed_and_pending(tmp_path):
+    """discovered = pending + blocked + fetched, with robots-blocked, 404/500 and not-yet-fetched pages present."""
+    with SpiderSite() as site:
+        db = str(tmp_path / "c.db")
+        eng = make_engine(db, site)
+        seed(eng, site)
+        asyncio.run(eng.run(max_source_pages_this_run=6))
+        c = sqlite3.connect(db)
+        from qcv5.crawler.on_page_audit_engine import crawl_figures
+        part = crawl_figures(c, "J1")
+        c.close()
+        assert part["pages_pending"] > 0 and part["pages_blocked"] == 1
+        assert part["urls_discovered"] == part["pages_pending"] + part["pages_blocked"] + part["pages_fetched"]
+        eng.close()
+        eng = make_engine(db, site)
+        stats = asyncio.run(eng.run())
+        eng.close()
+        acc = stats["accounting"]
+        assert acc["pages_pending"] == 0 and acc["pages_blocked"] == 1
+        assert acc["pages_http_error"] >= 2                         # /gone 404 and /oops 500
+        assert acc["urls_discovered"] == acc["pages_blocked"] + acc["pages_fetched"]
+        assert acc["urls_discovered"] == len(rows(db)) == stats["spider"]["inventory_rows"]
+        assert acc["accounting_ok"] and acc["admitted_links_ok"]
+        assert site.hits("/private/x") == 0
