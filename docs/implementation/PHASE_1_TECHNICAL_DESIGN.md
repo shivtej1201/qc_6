@@ -109,8 +109,8 @@ New engine attributes (all off by default, so V5 callers and existing tests beha
     `BLOCKED` row (`robots_status=DISALLOWED`, `error_type=ROBOTS_BLOCKED`) **without any request**, so it shows as
     "blocked by robots.txt" in the inventory and indexability. It counts towards the page limit.
 
-Rejections are counted per reason in `metrics["spider"]` (`external`, `scope`, `binary`, `duplicate`, `depth`,
-`limit`, `nofollow`, `robots`), returned in the run stats and stored in the run summary.
+Rejections are counted per reason (`external`, `nofollow`, `not_a_page`, `duplicate`, `scope`, `depth`, `limit`,
+`robots`), returned in the run stats (`stats["spider"]`) and stored in the run summary (`summary.spider`).
 
 **Persistence (crash-safe):** accepted candidates travel inside the parent's `source` packet (`src_update["_spider"]`)
 and are inserted by the single writer in **the same SQLite transaction** that marks the parent `COMPLETED`
@@ -233,8 +233,8 @@ Old working files get the columns on open; their rows read as depth 0 / source '
 | `PATCH /api/v2/sites/{id}` | accepts `spider` (bool) and `max_depth` (0..100) |
 | `GET /api/v2/sites/{id}` | `settings.spider`, `settings.max_depth` returned (existing settings passthrough) |
 | `POST /api/v2/sites/{id}/runs` | options `spider`, `max_depth` |
-| run `progress` (SSE + `GET /runs/{id}`) | adds `urls_discovered`, `pages_fetched`, `pages_audited`, `pages_pending`, `pages_failed`, `current_depth`, `spider` |
-| run `summary` | adds `spider: {discovered, enqueued, rejected: {...}, max_depth_reached}` |
+| run `progress` (SSE + `GET /runs/{id}`) | adds `urls_discovered`, `pages_fetched`, `pages_audited`, `pages_pending`, `pages_failed`, `current_depth`, `deepest_depth`, `spider`, `spider_fallback` |
+| run `summary` | adds `spider: {enabled, max_depth, max_pages, links_seen, enqueued, rejected: {...}, pages_not_followed: {...}, inventory_rows, deepest_fetched, fallback}` |
 | `GET /api/v2/sites/{id}/inventory` (+ `.csv`) | rows add `crawl_depth`, `discovery_source`, `indexable`, `indexability`, `indexability_reason`; filters `indexability=indexable|non_indexable|unknown`, `crawl_depth`, `discovery_source`. The old `indexable=yes|no` filter keeps working, now mapped to the unified field |
 | compare (`/compare/pages`) | "indexability changed" uses the stored status |
 | executive report data | indexable / non-indexable / unknown page counts by reason |
@@ -280,7 +280,7 @@ Fixture sites served by a local aiohttp/http.server on 127.0.0.1 (no external ne
 * Spider: home → 3 pages → further pages; link-only pages with no sitemap; sitemap + link to the same URL;
   `/a`, `/a?utm_source=x`, `/A#top` duplicates; external links not fetched; fragments; relative URLs; scope-excluded
   and robots-disallowed URLs never requested (asserted on the server's request log).
-* Depth: home 0, direct 1, second level 2, beyond `max_depth` never requested, redirect does not add depth, resume keeps depth.
+* Depth: home 0, direct 1, second level 2, beyond `max_depth` never fetched as a page (see 9.2), redirect does not add depth, resume keeps depth.
 * Recovery: pause during discovery (`max_source_pages_this_run`/`request_stop`), resume, simulated crash (process
   stops before flush), no duplicate rows, finished pages not requested again (request log).
 * Indexability: unit table for every precedence row and conflicting signals, plus an end-to-end crawl with each case.
