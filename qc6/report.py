@@ -71,8 +71,10 @@ async def gather(pool, site: Dict[str, Any]) -> Dict[str, Any]:
                                 ORDER BY CASE f.severity WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 ELSE 3 END,
                                          f.pages_affected DESC LIMIT 10""", site["id"])
     run = await pool.fetchrow("SELECT id, finished_at, summary FROM runs WHERE id = $1", ins["last_run_id"]) if ins["last_run_id"] else None
+    from qc6 import indexability
+    ix = await indexability.summary(pool, checks[0]["id"]) if checks else None
     return {"site": site, "insights": ins, "compare": cmp, "opps": opps, "fixes": [dict(r) for r in fixes],
-            "run": dict(run) if run else None}
+            "run": dict(run) if run else None, "indexability": ix}
 
 
 def render_html(d: Dict[str, Any]) -> str:
@@ -121,6 +123,17 @@ def render_html(d: Dict[str, Any]) -> str:
                          + "".join(f"<tr><td class='num'><b>{round(p['score'])}</b></td><td class='mono'>{e(p['url'])}</td><td>{e(label.get(p['bucket']))}</td>"
                                    f"<td>{e(' '.join(p['reasons'])[:300])}</td></tr>" for p in top)
                          + f"</table><p class='muted'>{e(o['basis'])} Based on {round(o['confidence'] * 100)}% of the model.</p></section>")
+    ix = d.get("indexability")
+    if ix and ix["total"] and ix["by_status"].get("not_recorded", 0) < ix["total"]:
+        bs = ix["by_status"]
+        parts.append("<section><h2>Indexability</h2><div class='facts'>"
+                     f"<div><b>{n(bs.get('indexable', 0))}</b><span>indexable pages</span></div>"
+                     f"<div><b>{n(bs.get('non_indexable', 0))}</b><span>non-indexable</span></div>"
+                     f"<div><b>{n(bs.get('unknown', 0))}</b><span>unknown (not fetched or no answer)</span></div></div>"
+                     "<table class='grid'><tr><th>Why</th><th class='num'>Pages</th></tr>"
+                     + "".join(f"<tr><td>{e(r['label'])}</td><td class='num'>{n(r['pages'])}</td></tr>"
+                               for r in ix["reasons"] if r["reason"] != "INDEXABLE")
+                     + "</table></section>")
     pt = ins["page_types"]["items"][:10]
     if pt:
         parts.append("<section><h2>Page types</h2><table class='grid'><tr><th>Page type</th><th class='num'>Pages</th><th class='num'>Open fixes</th>"

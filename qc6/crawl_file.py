@@ -55,7 +55,8 @@ async def save(pool, site: Dict[str, Any], run_id: int, path: Optional[str] = No
             async with conn.transaction():
                 with z.open("pages.jsonl", "w", force_zip64=True) as f:
                     async for r in conn.cursor("""SELECT p.url, p.path, p.http_status, p.final_url, p.title, p.facts, p.fetched_at,
-                                                         t.name AS template
+                                                         p.crawl_depth, p.discovery_source, p.indexability,
+                                                         p.indexability_reason, t.name AS template
                                                   FROM pages p LEFT JOIN templates t ON t.id = p.template_id
                                                   WHERE p.run_id = $1 ORDER BY p.id""", run_id, prefetch=BATCH):
                         d = dict(r)
@@ -145,8 +146,10 @@ async def open_file(pool, me: Dict[str, Any], path: str, filename: str = "") -> 
 
                 async def flush_pages():
                     if batch:
-                        await conn.executemany("""INSERT INTO pages (run_id, url, path, template_id, http_status, final_url, title, facts, fetched_at)
-                                                  VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::text::timestamptz) ON CONFLICT (run_id, url) DO NOTHING""", batch)
+                        await conn.executemany("""INSERT INTO pages (run_id, url, path, template_id, http_status, final_url, title, facts, fetched_at,
+                                                                      crawl_depth, discovery_source, indexability, indexability_reason)
+                                                  VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::text::timestamptz,$10,$11,$12,$13)
+                                                  ON CONFLICT (run_id, url) DO NOTHING""", batch)
                         batch.clear()
                 for p in _lines(z, "pages.jsonl"):
                     url = str(p.get("url") or "")
@@ -155,7 +158,11 @@ async def open_file(pool, me: Dict[str, Any], path: str, filename: str = "") -> 
                     st = p.get("http_status")
                     batch.append((rid, url, str(p.get("path") or urllib.parse.urlsplit(url).path or "/"), await tpl(p.get("template")),
                                   int(st) if isinstance(st, int) else None, p.get("final_url"), p.get("title"),
-                                  p.get("facts") if isinstance(p.get("facts"), dict) else {}, p.get("fetched_at")))
+                                  p.get("facts") if isinstance(p.get("facts"), dict) else {}, p.get("fetched_at"),
+                                  p.get("crawl_depth") if isinstance(p.get("crawl_depth"), int) else None,
+                                  str(p["discovery_source"])[:20] if p.get("discovery_source") else None,
+                                  p.get("indexability") if p.get("indexability") in ("indexable", "non_indexable", "unknown") else None,
+                                  str(p["indexability_reason"])[:40] if p.get("indexability_reason") else None))
                     stats["pages"] += 1
                     if len(batch) >= BATCH:
                         await flush_pages()
