@@ -781,6 +781,8 @@ class RobotsCache:
 CRAWLABILITY_SQL = """CASE
     WHEN crawl_state = 'PENDING' THEN 'pending'
     WHEN COALESCE(robots_status, '') = 'DISALLOWED' THEN 'robots_blocked'
+    WHEN COALESCE(error_type, '') = 'Redirect Loop' AND (COALESCE(redirect_count, 0) > 0
+         OR COALESCE(initial_http_status, 0) BETWEEN 300 AND 399) THEN 'crawled'
     WHEN initial_http_status IS NULL OR http_status IS NULL OR http_status = 429
          OR COALESCE(waf_status, 'NONE') NOT IN ('NONE', 'ORIGIN_FORBIDDEN', '') THEN 'fetch_failed'
     ELSE 'crawled' END"""

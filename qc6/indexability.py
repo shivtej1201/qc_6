@@ -3,23 +3,27 @@ technical audit, report data, check comparison and the single-URL inspector. No 
 
 Result: status (indexable | non_indexable | unknown), a stable reason code and the evidence used.
 
-Precedence (first match wins) -- see docs/implementation/PHASE_1_TECHNICAL_DESIGN.md section 2.4:
+Precedence (first match wins) -- see docs/implementation/PHASE_1_TECHNICAL_DESIGN.md section 9.6:
 
-  1  not fetched yet                                            unknown        UNKNOWN
-  2  disallowed by robots.txt (no request sent)                 non_indexable  ROBOTS_BLOCKED
-  3  no HTTP answer, or a WAF / challenge answer instead        unknown        CRAWL_FAILED
-  4  the requested URL redirected                               non_indexable  REDIRECT
-  5  final status is not 200                                    non_indexable  NON_200_STATUS
-  6  200 HTML that was not parsed                               unknown        UNKNOWN
-  7  X-Robots-Tag noindex / none                                non_indexable  NOINDEX_HEADER
-  8  meta robots noindex / none                                 non_indexable  NOINDEX_META
-  9  canonical present but unusable                             indexable      CANONICAL_INVALID
- 10  valid canonical pointing to another URL                    non_indexable  CANONICALIZED
- 11  otherwise                                                  indexable      INDEXABLE
+  #   condition                                                  crawlability    status         reason
+  1   not fetched yet                                            pending         unknown        UNKNOWN
+  2   disallowed by robots.txt (no request sent)                 robots_blocked  unknown        ROBOTS_BLOCKED
+  3   no answer (timeout, DNS, TLS, reset), WAF/challenge, 429   fetch_failed    unknown        CRAWL_FAILED
+  4   3xx: the requested URL redirected (incl. loops)            crawled         non_indexable  REDIRECT
+  5   4xx except 429 (401/403 from the origin, 404, 410 ...)     crawled         non_indexable  NON_200_STATUS
+  6   5xx after the engine's retries (transient for 500-504)     crawled         non_indexable  NON_200_STATUS
+  7   2xx other than 200 (204, 206 ...)                          crawled         non_indexable  NON_200_STATUS
+  8   200 HTML that was not parsed                               crawled         unknown        UNKNOWN
+  9   X-Robots-Tag noindex / none                                crawled         non_indexable  NOINDEX_HEADER
+ 10   meta robots noindex / none                                 crawled         non_indexable  NOINDEX_META
+ 11   canonical present but unusable                             crawled         indexable      CANONICAL_INVALID
+ 12   valid canonical pointing to another URL                    crawled         non_indexable  CANONICALIZED
+ 13   otherwise (non-HTML: header signals only)                  crawled         indexable      INDEXABLE
 
-A failed fetch is never a confirmed answer; a robots-blocked page is never "inspected and indexable"; a redirect and a
-non-200 answer are distinct; header and meta robots are both read. Search engines ignore an invalid canonical, so the
-page stays indexable and the reason says why its canonical was not used.
+robots.txt stops crawling, not indexing (a disallowed URL can be indexed from links), so a robots-blocked page is
+"unknown", never "non-indexable"; crawlability says why. A failed fetch is never a confirmed answer; a 3xx/4xx/5xx is.
+Header and meta robots are both read. Search engines ignore an invalid canonical, so the page stays indexable and the
+reason says why its canonical was not used.
 """
 from __future__ import annotations
 
@@ -44,6 +48,11 @@ LABELS = {
     "UNKNOWN": "Not inspected",
 }
 WAF_STATES = ("NONE", "ORIGIN_FORBIDDEN", "", None)
+CRAWLED, ROBOTS_BLOCKED, FETCH_FAILED, PENDING = "crawled", "robots_blocked", "fetch_failed", "pending"
+CRAWLABILITY = (CRAWLED, ROBOTS_BLOCKED, FETCH_FAILED, PENDING)
+CRAWLABILITY_LABELS = {CRAWLED: "Crawled", ROBOTS_BLOCKED: "Blocked by robots.txt",
+                       FETCH_FAILED: "Fetch failed (no answer, block page or 429)", PENDING: "Not fetched yet"}
+TRANSIENT_5XX = (500, 502, 503, 504)
 
 
 @dataclass(frozen=True)
@@ -51,6 +60,7 @@ class Indexability:
     status: str
     reason: str
     details: Dict[str, Any] = field(default_factory=dict)
+    crawlability: str = CRAWLED
 
     @property
     def indexable(self) -> Optional[bool]:
@@ -59,7 +69,8 @@ class Indexability:
 
     def as_dict(self) -> Dict[str, Any]:
         return {"indexable": self.indexable, "status": self.status, "reason": self.reason, "label": LABELS[self.reason],
-                "details": self.details}
+                "details": self.details, "crawlability": self.crawlability,
+                "crawlability_label": CRAWLABILITY_LABELS[self.crawlability]}
 
 
 def robots_tokens(values: Iterable[str]) -> set:
@@ -114,7 +125,7 @@ def evaluate(*, crawl_state: Optional[str], http_status: Optional[int] = None, i
              redirect_count: int = 0, url: str = "", final_url: str = "", robots_status: str = "", error_type: str = "",
              waf_status: str = "", content_type: str = "", parsed: bool = False, meta_robots: str = "",
              x_robots_tag: str = "", canonical: str = "", canonicals: Iterable[str] = (),
-             robots_rule: str = "") -> Indexability:
+             robots_rule: str = "", redirect_chain: Iterable[Any] = ()) -> Indexability:
     """The one indexability evaluation (see the module docstring for the precedence)."""
     state = (crawl_state or "").upper()
     ev: Dict[str, Any] = {}
@@ -124,22 +135,35 @@ def evaluate(*, crawl_state: Optional[str], http_status: Optional[int] = None, i
         ev["final_url"] = final_url
     # 1 not fetched
     if state in ("", "PENDING"):
-        return Indexability(UNKNOWN, "UNKNOWN", {**ev, "why": "not fetched in this check"})
-    # 2 robots.txt
+        return Indexability(UNKNOWN, "UNKNOWN", {**ev, "why": "not fetched in this check"}, PENDING)
+    # 2 robots.txt: crawling is not allowed, so indexability is not known
     if (robots_status or "").upper() == "DISALLOWED" or (error_type or "").upper() == "ROBOTS_BLOCKED":
-        return Indexability(NON_INDEXABLE, "ROBOTS_BLOCKED", {**ev, **({"rule": robots_rule} if robots_rule else {})})
-    # 3 no real answer from the page
-    waf = (waf_status or "").upper() or None
-    if http_status is None or waf not in WAF_STATES:
-        return Indexability(UNKNOWN, "CRAWL_FAILED", {**ev, **({"error": error_type} if error_type else {}),
-                                                      **({"waf": waf_status} if waf not in WAF_STATES else {})})
-    # 4 redirect
+        return Indexability(UNKNOWN, "ROBOTS_BLOCKED", {**ev, "why": "not inspected (robots.txt)",
+                                                        **({"robots_rule": robots_rule} if robots_rule else {})},
+                            ROBOTS_BLOCKED)
     first = initial_http_status if initial_http_status is not None else http_status
-    if int(redirect_count or 0) > 0 or (first is not None and 300 <= first <= 399):
-        return Indexability(NON_INDEXABLE, "REDIRECT", {**ev, "initial_status": first, "final_url": final_url or ""})
-    # 5 not 200
+    loop = (error_type or "") == "Redirect Loop"
+    redirected = int(redirect_count or 0) > 0 or (first is not None and 300 <= first <= 399)
+    # 3 no real answer from the page (a redirect loop did answer: row 4)
+    waf = (waf_status or "").upper() or None
+    if not (loop and redirected) and (http_status is None or http_status == 429 or waf not in WAF_STATES):
+        return Indexability(UNKNOWN, "CRAWL_FAILED", {**ev, **({"error": error_type} if error_type else {}),
+                                                      **({"rate_limited": True} if http_status == 429 else {}),
+                                                      **({"waf": waf_status} if waf not in WAF_STATES else {})},
+                            FETCH_FAILED)
+    # 4 redirect
+    if redirected or loop:
+        d = {**ev, "initial_status": first, "final_url": final_url or "", "hops": int(redirect_count or 0)}
+        if loop:
+            d["loop"] = True
+        if redirect_chain:
+            d["chain"] = list(redirect_chain)[:10]
+        return Indexability(NON_INDEXABLE, "REDIRECT", d, CRAWLED)
+    # 5-7 any final status other than 200
     if http_status != 200:
-        return Indexability(NON_INDEXABLE, "NON_200_STATUS", ev)
+        if 500 <= http_status <= 599:
+            ev["transient"] = http_status in TRANSIENT_5XX
+        return Indexability(NON_INDEXABLE, "NON_200_STATUS", ev, CRAWLED)
     ctype = (content_type or "").lower()
     html = not ctype or "html" in ctype
     header = robots_tokens([x_robots_tag])
@@ -183,11 +207,26 @@ def from_row(r: Dict[str, Any]) -> Indexability:
                     robots_status=g("robots_status", ""), error_type=g("error_type", ""), waf_status=g("waf_status", ""),
                     content_type=g("content_type", ""), parsed=g("seo_parsed", 0) == 1,
                     meta_robots=g("meta_robots", ""), x_robots_tag=g("x_robots_tag", ""),
-                    canonical=g("canonical_href", ""))
+                    canonical=g("canonical_href", ""), redirect_chain=_chain(g("redirect_chain", "")))
+
+
+def _chain(v: Any) -> list:
+    """The stored redirect chain (JSON text or a list) as a list of hops; [] when absent or unreadable."""
+    if isinstance(v, list):
+        return v
+    if not v:
+        return []
+    try:
+        import json
+        out = json.loads(v)
+        return out if isinstance(out, list) else []
+    except (ValueError, TypeError):
+        return []
 
 
 SQL_FILTER = {INDEXABLE: "p.indexability = 'indexable'", NON_INDEXABLE: "p.indexability = 'non_indexable'",
               UNKNOWN: "p.indexability = 'unknown'"}
+CRAWL_FILTER = {c: f"p.crawlability = '{c}'" for c in CRAWLABILITY}
 
 
 async def summary(pool, run_id: int) -> Dict[str, Any]:
@@ -203,4 +242,10 @@ async def summary(pool, run_id: int) -> Dict[str, Any]:
         if r["reason"]:
             reasons.append({"status": r["status"], "reason": r["reason"], "label": LABELS.get(r["reason"], r["reason"]),
                             "pages": r["pages"]})
-    return {"run_id": run_id, "total": sum(by_status.values()), "by_status": by_status, "reasons": reasons}
+    crawl = await pool.fetch("""SELECT coalesce(crawlability, 'not_recorded') AS c, count(*) AS pages
+                                FROM pages WHERE run_id = $1 GROUP BY 1""", run_id)
+    by_crawl: Dict[str, int] = {c: 0 for c in (*CRAWLABILITY, "not_recorded")}
+    for r in crawl:
+        by_crawl[r["c"]] = by_crawl.get(r["c"], 0) + r["pages"]
+    return {"run_id": run_id, "total": sum(by_status.values()), "by_status": by_status, "reasons": reasons,
+            "by_crawlability": by_crawl}
