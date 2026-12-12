@@ -10,7 +10,9 @@ with tests, and is recorded in `IMPLEMENTATION_STATUS.md`.
 `PHASE_1_TECHNICAL_DESIGN.md`; record: `IMPLEMENTATION_STATUS.md`). Items 1–3 below are done as described, with
 these decisions: links beyond the max depth still get their one link status check but are never fetched as pages;
 with spider on, scope-excluded links are not requested at all; a page already fetched keeps the depth it was fetched
-at. A redirecting URL is audited at its final address under its own row; the target becomes a separate row only
+at **was** the first rule; after the design review a page always keeps its minimum known depth (lowered without a
+refetch, section 9.4). Spider mode is never switched on automatically: spider off and no sitemap fails with
+`NO_SEEDS`. robots.txt-blocked pages are indexability *unknown* with crawlability *robots_blocked*. A redirecting URL is audited at its final address under its own row; the target becomes a separate row only
 when a page links to it. Carried to later phases: canonical and hreflang targets are not used as spider seeds; JavaScript-only
 links are not discovered (the crawl reads HTML); no per-directory depth limits.
 

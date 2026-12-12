@@ -68,6 +68,8 @@ async def main(a) -> dict:
         "SELECT discovery_source, count(*) AS n FROM pages WHERE run_id = $1 GROUP BY 1", rid)}
     ix = {x["indexability"] or "not_recorded": x["n"] for x in await pool.fetch(
         "SELECT indexability, count(*) AS n FROM pages WHERE run_id = $1 GROUP BY 1", rid)}
+    crawl = {x["crawlability"] or "not_recorded": x["n"] for x in await pool.fetch(
+        "SELECT crawlability, count(*) AS n FROM pages WHERE run_id = $1 GROUP BY 1", rid)}
     depth = {str(x["crawl_depth"]): x["n"] for x in await pool.fetch(
         "SELECT crawl_depth, count(*) AS n FROM pages WHERE run_id = $1 GROUP BY 1 ORDER BY 1", rid)}
     await pool.close()
@@ -75,7 +77,11 @@ async def main(a) -> dict:
     seen, dup = sp.get("links_seen") or 0, (sp.get("rejected") or {}).get("duplicate") or 0
     return {
         "mode": a.mode, "pages_on_site": a.pages, "run_id": rid, "status": r["status"], "seconds": round(took, 1),
-        "pages_in_check": sum(by.values()), "by_source": by, "by_depth": depth, "indexability": ix,
+        "pages_in_check": sum(by.values()), "by_source": by, "by_depth": depth, "indexability": ix, "crawlability": crawl,
+        "accounting": {k: prog.get(k) for k in ("urls_discovered", "pages_pending", "pages_blocked", "pages_fetched",
+                                                "pages_failed", "pages_http_error", "pages_audited", "deepest_depth")},
+        "spider_memory_bytes": sp.get("memory_bytes"), "spider_memory_bytes_per_url": sp.get("memory_bytes_per_url"),
+        "spider_queue_ms_p50": sp.get("queue_ms_p50"), "spider_queue_ms_p95": sp.get("queue_ms_p95"),
         "urls_discovered": prog.get("urls_discovered"), "pages_fetched": prog.get("pages_fetched"),
         "pages_audited": prog.get("pages_audited"), "pages_failed": prog.get("pages_failed"),
         "pages_per_sec": round(sum(by.values()) / max(took, 1e-6), 2),

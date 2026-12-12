@@ -612,3 +612,24 @@ frontend; no Redis / Celery; no scoring or issue-identity change; no Phase 2 rul
 | Memory above budget at 300K | decided on the measured numbers (9.5), compact key form ready |
 | Single-loop admission assumption | asserted by a test that runs parse workers concurrently; any future move of parsing to threads must keep `_admit` on the loop (comment + test) |
 | Benchmarks on a stand-in site, not production CDN latency | stated with every result; production timing unchanged in rate (same limits) |
+
+### 9.17 As built: deviations from 9.1–9.16
+
+The corrections were implemented as approved, with these differences (all deliberate, all tested):
+
+| Section | Approved text | As built | Why |
+|---|---|---|---|
+| 9.4 | Online re-expansion: when a fetched page is lowered, read its stored links and offer them to `_admit` at the new depth, then a final BFS pass | Lowering is online (memory + SQLite, any state). Re-expansion runs **inside the final pass**: `_spider_final_pass` flushes the writer, runs one BFS over the persisted followable edges (`on_page_link_relationships`, same link rules as live admission via `_spider_link_target`), lowers every stored depth that differs and admits URLs that became reachable within `max_depth`; the producer crawls them and the pass repeats until it admits nothing. It runs only when a fetched page was lowered or the run resumed an earlier crawl | One BFS gives the exact minimum for every row at once and reads only committed links; a per-page online read would race the writer and repeat work. No page is requested again either way |
+| 9.4 | `depth_corrections` = rows changed by the final pass | `depth_corrections` = every time a **fetched** page's stored depth was lowered (online or in the pass); `admitted_by_depth_pass` counts pages admitted by the pass | Counts the case the review asked about (shorter path found after fetch) directly |
+| 9.4 test | the deeper child is "admitted and fetched" with one request | The child gets its usual link-status check while it is beyond `max_depth` (existing behaviour for links not followed) and one page fetch after the pass admits it: at most two requests, one audited row | Link status checks of unfollowed links are an existing feature, kept |
+| 9.2 | error code `NO_SEEDS` | No `error_code` column exists on `runs`; the code is stored as `runs.summary.error_code = "NO_SEEDS"` and `runs.error` starts with `NO_SEEDS:` followed by the message; run event `no_seeds` lists the sitemap addresses tried | No schema change for one field; additive for API clients |
+| 9.5 | `bench_admission.py` with 40% duplicates and tracking variants | The benchmark admits unique realistic URLs (duplicates are rejected before any allocation, so they do not add memory); duplicate handling is covered by `test_spider_admission.py` and measured in the 5K spider run (92.7% of links are duplicates) | Measures the worst case for memory |
+| 9.5 | compact key form if bytes/URL × max_pages > 256 MB | Not built: measured 368–407 bytes/URL → 110 MB at 300K (below the threshold) | Decided on the numbers |
+| 9.8 | accounting invariant | `crawl_figures()` classifies every inventory row once with `CRAWLABILITY_SQL` (pending / robots_blocked / fetch_failed / crawled); live progress, final progress and the engine stats read the same function. A redirect loop (error `Redirect Loop` after a 3xx) is `crawled` / `REDIRECT` | One definition everywhere |
+
+Test names as built: `test_spider.py::test_shorter_path_found_after_fetch_lowers_depth_without_refetch`,
+`::test_final_depths_match_independent_bfs`, `::test_accounting_blocked_failed_and_pending`;
+`test_spider_admission.py` (5 repetitions of concurrent discovery with random delays at `max_pages=137`, unique index,
+URL variants, memory guard); `test_spider_recovery.py` (SIGKILL of a worker process mid-crawl and resume on the same
+SQLite file, with and without a page limit; repeated pauses keep the page limit); `test_spider_config.py` (`NO_SEEDS`
+with zero page requests; spider on without sitemap starts from home).
