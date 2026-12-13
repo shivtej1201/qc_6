@@ -160,3 +160,44 @@ def test_generic_fixes_move_to_specific_rules(pg_pool):
         finally:
             await pool.close()
     asyncio.run(main())
+
+
+# ------------------------------------------------------------------ duplicate prevention (V5 vs V6-native checks)
+def _v5(code, category="ON_PAGE_SEO", page="https://www.example.com/p/1", **kw):
+    base = next(r for r in ROWS if r["rule_code"] == code)
+    return map_issue(dict(base, page_url=page, category=category, **kw), TID, HOST)
+
+
+def test_native_check_wins_over_the_same_v5_problem_on_the_same_page():
+    from qc6.workers.analysis import Item
+    from qc6.workers.coverage import drop_overlaps
+    p1, p2 = "https://www.example.com/p/1", "https://www.example.com/p/2"
+    v5_p1, v5_p2 = _v5("TITLE_TOO_LONG", page=p1), _v5("TITLE_TOO_LONG", page=p2)
+    native = Item("TITLE_OVER_PIXELS", p1, "coverage", TID, "", {"value": "640 px"}, {})
+    other = Item("H2_MISSING", p1, "coverage", TID)
+    kept, dropped = drop_overlaps([v5_p1, v5_p2, native, other])
+    assert dropped == {"TITLE_TOO_LONG": 1}
+    assert v5_p1 not in kept and v5_p2 in kept and native in kept and other in kept   # p2 has no native twin: kept
+    assert native.evidence["also_reported_by_v5"] == "TITLE_TOO_LONG"
+    # the generic fix's key moves to the native finding as a split: superseded, never shown as fixed
+    assert native.legacy.key == v5_p1.legacy.key and native.legacy.kind == "split"
+
+
+def test_heavy_asset_needs_the_same_file():
+    from qc6.workers.analysis import Item
+    from qc6.workers.coverage import drop_overlaps
+    v5 = next(map_issue(r, TID, HOST) for r in ROWS if r["rule_code"] == "LARGE_IMAGE")
+    same = Item("HEAVY_ASSET", v5.page_url, "coverage", TID, v5.subject, {"value": "image 1.2 MB"}, {})
+    other = Item("HEAVY_ASSET", v5.page_url, "coverage", TID, v5.subject + "x", {"value": "js 2 MB"}, {})
+    kept, dropped = drop_overlaps([v5, other])
+    assert v5 in kept and dropped == {}
+    kept, dropped = drop_overlaps([v5, same, other])
+    assert v5 not in kept and dropped == {"HEAVY_ASSET": 1}
+    assert same.legacy.key == v5.legacy.key and same.legacy.kind == v5.legacy.kind   # same rule, same file
+
+
+def test_no_native_check_means_nothing_dropped():
+    from qc6.workers.coverage import drop_overlaps
+    items = [it for r in ROWS if (it := map_issue(r, TID, HOST))]
+    kept, dropped = drop_overlaps(list(items))
+    assert kept == items and dropped == {}

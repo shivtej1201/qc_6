@@ -215,6 +215,40 @@ def map_issues(issues, template_of, host: str) -> Tuple[List[Item], Dict[str, in
     return items, unmapped
 
 
+# A V5 check and a V6-native check that report the same problem on the same page: the native one is kept (it is
+# measured, e.g. pixel width rather than characters); the V5 finding is dropped and its old generic key travels on the
+# native finding, so the generic fix is superseded rather than shown as fixed. Only where both fired on the page:
+# where only one did, it stays (their thresholds differ; see PHASE_2_RULE_COVERAGE_AUDIT.md, duplicate reporting).
+OVERLAP = {"TITLE_TOO_LONG": "TITLE_OVER_PIXELS", "DESCRIPTION_TOO_LONG": "DESCRIPTION_OVER_PIXELS",
+           "CONTENT_DUPLICATE": "NEAR_DUPLICATE", "HEAVY_ASSET": "HEAVY_ASSET"}
+SAME_SUBJECT = {"HEAVY_ASSET"}          # the same file, not just the same page
+
+
+def drop_overlaps(items: List[Item]) -> Tuple[List[Item], Dict[str, int]]:
+    """Remove V5 findings a native check already reports on the same page (OVERLAP). Returns the kept items and the
+    number dropped per V5 rule, for the run summary."""
+    native: Dict[Tuple[str, str, str], Item] = {}
+    for it in items:
+        if it.rule in OVERLAP.values() and "v5_rule" not in it.evidence:
+            native.setdefault((it.rule, it.page_url, it.subject if it.rule in SAME_SUBJECT else ""), it)
+    if not native:
+        return items, {}
+    kept: List[Item] = []
+    dropped: Dict[str, int] = {}
+    for it in items:
+        twin = OVERLAP.get(it.rule) if "v5_rule" in it.evidence else None
+        nat = native.get((twin, it.page_url, it.subject if twin in SAME_SUBJECT else "")) if twin else None
+        if nat is None:
+            kept.append(it)
+            continue
+        dropped[it.rule] = dropped.get(it.rule, 0) + 1
+        nat.evidence.setdefault("also_reported_by_v5", it.evidence["v5_rule"])
+        if it.legacy is not None and nat.legacy is None:
+            same = nat.rule == it.rule and nat.subject == it.subject
+            nat.legacy = it.legacy if same else Legacy(it.legacy.key, "split", it.legacy.v5_code)
+    return kept, dropped
+
+
 def _mapped(m: "v5_map.Mapping", r, code: str, page: str, target: str, template_id: Optional[int], ev: Dict[str, Any]) -> Item:
     """A V5 row as its specific Phase 2 rule, carrying the key the same row had as a generic check (qc6.remap)."""
     detail = (r["detail"] or "").strip()
@@ -749,6 +783,7 @@ async def import_coverage(pool, run_id: int, site: Dict[str, Any], db_path: str,
                                      sem={u: r["sem"] for u, r in (page_scans or {}).items() if isinstance(r, dict) and r.get("sem")},
                                      texts={u: r["text"] for u, r in (page_scans or {}).items() if isinstance(r, dict) and r.get("text")})
     steps.done("link_intelligence")
+    items, overlaps = drop_overlaps(items)
     applied = await apply(pool, run_id, site["id"], items, template_names=names, spot=spot is not None)
     steps.done("fixes")
     complete = int(stats.get("source_pages_pending") or 0) == 0
@@ -756,7 +791,7 @@ async def import_coverage(pool, run_id: int, site: Dict[str, Any], db_path: str,
     # a spot check doesn't speak for the whole site: no health score from it
     sc = await snapshot_score(pool, run_id, site["id"], len(pages)) if spot is None else {"score": None}
     steps.done("lifecycle_and_score")
-    summary = {"pages": len(pages), "templates": len(db_tpl), "issues_v5": len(issues), "unmapped_v5_codes": unmapped, **applied, "lifecycle": moved,
+    summary = {"pages": len(pages), "templates": len(db_tpl), "issues_v5": len(issues), "unmapped_v5_codes": unmapped, "v5_duplicates_dropped": overlaps, **applied, "lifecycle": moved,
                "page_weight": {k: weight[k] for k in ("measured", "assets", "seconds")} if weight else None,
                "link_graph": graph,
                "score": sc.get("score"), "trust_gate": pkg.get("final_qc_status"), "zip": pkg.get("zip_path"),
