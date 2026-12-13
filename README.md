@@ -946,14 +946,16 @@ fix status (`superseded`), one nullable column and the `fix_remaps` ledger. It d
 
 * A V5 problem that sat under the generic "Page check" / "Link check" moves to its specific rule. It keeps its
   status, findings, comments, owner and ticket link (`fixes_renamed` in the check summary).
-* A generic fix that now becomes one fix per address is marked `superseded`. It stays readable as history, is never
-  counted as open or fixed, and points to the fixes that replaced it (`fixes_superseded`).
+* A generic fix is marked `superseded` when it is split into one fix per address, or when it collides with a
+  specific fix that already exists for the same problem. It stays readable as history, is never counted as open or
+  fixed, and points to the fixes that replaced it (`fixes_superseded`).
 * Group tickets follow the renamed issue types.
-* That one check costs about 2.3x a normal fix update. In the validation benchmark (local database, synthetic data,
+* That one check costs about 2.2–2.3x a normal fix update. In the validation benchmark (local database, synthetic data,
   8 problems per page) this was 16.9 s instead of 7.3 s at 5K pages, and 32.9 s instead of 15.2 s at 10K pages.
   Later checks are back to normal (6.4 s and 12.0 s). The crawl itself is not affected. Real sites with more
   problems per page will take longer.
-* Checks of the **same site** wait for each other during this step (per-site lock). Other sites are not blocked.
+* Every fix update takes a per-site lock, not only the first remap. Checks of the **same site** wait for each other
+  while their fixes are updated; other sites are not blocked.
 
 **Rolling back.** Stop the workers. Run `python scripts/phase2_identity_rollback.py` (dry run), then add `--apply`.
 After that, run the SQL in the header of `030_fix_remaps.sql`. Successor fixes created after the upgrade stay. Details
