@@ -281,6 +281,8 @@ async def run_extras(pool, run_id: int, site: Dict[str, Any], max_templates: int
     tpl = {r["template_id"]: r for r in rows}
     applied = await apply(pool, run_id, site["id"], items, template_pages={k: v["page_count"] for k, v in tpl.items()},
                           template_names={k: v["name"] for k, v in tpl.items()}, project_templates=True)
-    await close_run(pool, run_id, site["id"], ["integration"], complete=True, outcomes=unsure)
+    # Phase 3.1: one page per template is checked; only those pages (and so their templates) can verify a fix.
+    await close_run(pool, run_id, site["id"], ["integration"], complete=True, outcomes=unsure,
+                    templates={r["template_id"] for r in rows if r["url"] not in unsure})
     return {"extras": {k: v for k, v in cfg.items() if v}, "extras_pages": len(rows),
             **{f"extras_{k}": v for k, v in applied.items()}, "extras_report": report}

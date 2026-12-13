@@ -203,8 +203,8 @@ Branch `feature/qc6-phase3-1-fix-verification`. Gap G1 in the Phase 3 proposal.
   2xx (parsed), 404 or 410 (page removed; the event carries `detail.basis = "page_removed"`), or a redirect whose
   final status is one of those. Anything else (3xx still unresolved, 401/403, 429, 5xx, other 4xx, timeout,
   DNS/network, robots-blocked, not fetched, not parsed, unknown) holds the fix in its current status and writes one
-  `unverified` event per fix per run (`detail = {pages, example, why}`). Pages not in the check keep the earlier
-  rule (full check: verified; spot check: only covered pages).
+  `unverified` event per fix per run (`detail = {pages, example, why}`). Pages the check didn't inspect at all
+  verify nothing (see "Final verification policy" below).
 * **Where.** `qc6/workers/analysis.py` (`page_outcome`, `page_outcomes`, `visit_outcomes`, `close_run(outcomes=)`),
   wired into coverage, visit, custom-JS and integration (Nu, LanguageTool, Lighthouse) closes. Journeys unchanged.
 * **Insights.** `fix_flow` runs gain `verified_removed` and `unverified`. Held fixes never count as verified or
@@ -255,7 +255,58 @@ conclusive. A check finishing (nothing pending) is not proof that every relevant
   The LCP element had no column, so visits stored before a pause came back without it. The template could then
   miss the majority, the finding disappeared, and `close_run` verified the fix (a wrong finding, wrong evidence
   and a false verification). It is now stored inside `visits.render_diff` under `_lcp_element` (no migration) and
-  taken back out when visits are read after a resume. Visits stored before this change still lack it.
+  taken back out when visits are read after a resume. Visits stored before this change still lack it (handled below: held, never guessed).
+
+### Final verification policy (same branch)
+
+**Absence from discovery is never proof of resolution. Only direct, conclusive inspection can verify a page-level
+fix.** A missing sitemap entry, a missing internal link, or a page absent from the crawl inventory, a URL list or
+the spider's results says nothing about a fix. This now applies to complete, uncut checks as well as to cut ones.
+
+| Page result in this check | Decision |
+|---|---|
+| 2xx fetched and parsed | eligible (verified if the problem is gone) |
+| 404 / 410 on the page itself | eligible, verified as a page removal (`basis = page_removed`) |
+| 3xx | eligible only by where it ended (`pages.http_status` is the final status); an unresolved redirect is held |
+| 401/403, 429, 5xx, other 4xx, timeout, DNS/network, robots-blocked, not fetched, not parsed, unknown | held (`unverified` event) |
+| Not discovered, not reached, excluded by depth, omitted by a cap | kept as is (no event) |
+
+What each close treats as inspected:
+
+* **Coverage, whole-site check** (`coverage.inspected_pages`): the pages the check has a record of (`pages` rows;
+  failed ones are then held by their outcome), robots.txt when it answered 2xx or 404/410, and the sitemaps that
+  supplied its pages (`options._sitemaps`). A fix is judged only when every page it was last found on is in that
+  set. Cross-page rules (duplicates, orphans, sitemap membership, sitemap files) are judged only by a whole-site
+  check the limits didn't cut (`close_run(judge_cross_page=)`); a cut check or a spot check leaves them as they are.
+  `coverage_partial` is still reported for cut checks.
+* **Coverage, spot check**: its own URLs, as before.
+* **Visits** (`visit_stage.close_visits`): template fixes only for templates with at least one successful visit
+  in this check (`close_run(templates=)`); a template not sampled, or whose visits all failed, keeps its fixes.
+  JavaScript flags only from pages where the snippets ran on the visit.
+* **Custom JavaScript stage** (`js_stage.close_js`): only pages the snippets ran on. A page left out by
+  `js_max_pages` keeps its fixes; a page that didn't load holds them (`js_page_error`).
+* **Integrations** (Nu, LanguageTool, Lighthouse): only the templates whose page was actually checked (one page
+  per template, top 10 by size). Tool or fetch failures hold, as before.
+* **Journeys**: only journeys that ran and passed, as before.
+
+Held or kept fixes keep their status, owner, ticket, history and `updated_at`; no `verified`, `regressed` or
+resolved event is written for them, and template fixes are not closed because some of their pages were absent.
+Closing the same check twice gives the same result (the `unverified` event is written once per fix and check).
+Phase 2 remap and `superseded` fixes are untouched.
+
+**Visits paused before the LCP element was stored.** Successful visits now always store `_lcp_element` (empty when
+the page reported none), so a successful visit row without the key is known to predate the change
+(`VisitResult.lcp_known = False`); no element is invented for it. Per template, if the visits with a known element
+can't decide `LCP_IMAGE_LAZY` on their own but the unknown ones could tip it, there is no finding and the
+template's open `LCP_IMAGE_LAZY` fix is held (`unverified`, `why = lcp_evidence_missing`). When the known visits
+decide it either way, the verdict stands.
+
+**Follow-up, not built: direct recheck of previously known URLs.** A bounded pass that requests URLs with open
+fixes which the check didn't rediscover would let a removed page (404/410) close its fixes. It is not built in
+this phase because it would be a material change: the URLs would have to go through the crawl as extra seeds
+(`discovery_source = 'recheck'`) to keep the same robots.txt, rate, concurrency, SSRF and redirect handling, and the
+report, page counts and score would need to treat those pages as rechecked rather than discovered. Until then,
+such fixes stay open until a check inspects their page.
 
 ### Truncation sources
 
@@ -278,22 +329,27 @@ them.
 
 ### Tests and performance
 
-`tests/test_fix_verification.py`: 97 tests. They include end-to-end runs through the real worker and crawler:
-a sitemap list cut at creation, then paused and resumed; a spider check cut by `max_pages`; and a deep, then
-shallow, then deep spider sequence. Mutation checks were run for each fix: the old uncaught `fetch_page`, list
-truncation not carried, depth ignored, and the LCP element not stored. Each made its tests fail and passed again
-when restored. Results of the full suite are in the Phase 3.1 report.
+`tests/test_fix_verification.py`: 112 tests. They include end-to-end runs through the real worker and crawler:
+a sitemap list cut at creation, then paused and resumed; a spider check cut by `max_pages`; a deep, then shallow,
+then deep spider sequence; and a complete, uncut spider check after the only link to a page was removed. Policy
+tests cover a page omitted from a complete sitemap check, a template fix with absent pages, cross-page fixes in
+cut, spot and uncut checks, robots.txt, visit templates not sampled, legacy visit rows without the LCP element,
+the JavaScript stage cap and page failures, and integration templates not checked. Mutation checks: restoring the
+old absence rule, ignoring `templates`, ignoring `hold`, treating legacy LCP rows as known, dropping the JavaScript
+page set and always judging cross-page rules each made tests fail, and they passed again when restored.
 
-On a 10K-page check with 2,000 open fixes (median of 5): `page_outcomes` 2–3 ms, depth query plus classification
-about 1 ms, `covered_pages` about 4 ms for a partial check. `close_run` took 0.49–0.65 s in all cases; that time is
-dominated by the existing per-fix update, so the spread is noise. At 60K pages with 20K fixes, a complete close
-took 4.9 s and a partial one 5.0–5.1 s (+3–4%).
+On a 10K-page check with 2,000 open fixes (median of 5, inspected set plus `close_run`): complete 0.51 s, partial
+(half the site reached) 0.31 s. A partial close is quicker because unreached fixes are skipped without writes; the
+time is dominated by the existing per-fix update.
 
 ### Limitations
 
-* A complete, uncut sitemap or spider check still verifies fixes on pages that are no longer in the sitemap or no
-  longer linked (verification by absence, the original rule kept for complete checks).
-* Visits stored before this change, then resumed after it, have no LCP element.
+* Fixes on pages a check no longer discovers (dropped from the sitemap, unlinked, beyond the limits) stay open
+  until a check inspects the page again; the direct recheck pass above is a follow-up.
+* Cross-page findings recorded on URLs the check doesn't fetch (for example `NOT_IN_SITEMAP` on a linked URL
+  variant with tracking parameters) can only be verified once that exact URL is inspected.
+* Template fixes from visits and integrations are judged from the sampled pages of the template (as before);
+  a template outside the sample keeps its fixes.
 * A journey that errors (could not run) is reported as failed (existing journey behaviour).
-* The spider's depth and page-limit signals are conservative. A spider check of a site deeper than `max_depth`
-  (default 10) is always partial, so absent pages there are never verified by absence.
+* The spider's depth and page-limit signals are conservative: a spider check of a site deeper than `max_depth`
+  (default 10) is always partial, so cross-page fixes there are not judged.

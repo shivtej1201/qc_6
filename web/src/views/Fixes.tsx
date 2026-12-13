@@ -202,7 +202,8 @@ const UNSURE: Record<string, string> = {
   visit_no_response: "browser got no HTTP answer", visit_unknown: "browser visit status unknown",
   fetch_error: "page couldn't be fetched (network error)", journey_failed: "journey step failed",
   page_not_fetched: "page couldn't be fetched", nu_error: "HTML checker failed", languagetool_error: "spelling checker failed",
-  lighthouse_error: "Lighthouse / PageSpeed failed",
+  lighthouse_error: "Lighthouse / PageSpeed failed", js_page_error: "page didn't load for your JavaScript",
+  lcp_evidence_missing: "main image not recorded on a resumed visit",
 };
 
 function eventText(e: { kind: string; detail: any; actor: string | null }, members: Member[]): string {

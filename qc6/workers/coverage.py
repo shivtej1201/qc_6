@@ -36,8 +36,8 @@ from qc6 import seo_checks
 from qc6.components import component as component_of
 from qc6.product import extract as product_extract
 from qc6.settings import settings
-from qc6.workers.analysis import (Item, apply, close_run, covered_pages, notify, page_outcomes, snapshot_score, spot_pages,
-                                  truncation)
+from qc6.workers.analysis import (REMOVED, Item, apply, close_run, covered_pages, notify, page_outcome, page_outcomes,
+                                  snapshot_score, spot_pages, truncation)
 
 log = logging.getLogger("qc6.coverage")
 
@@ -600,6 +600,17 @@ def _store_page_checks(db_path: str, job: str, scans: Dict[str, Any]) -> None:
         c.close()
 
 
+async def inspected_pages(pool, run_id: int, robots_raw: Optional[Dict[str, Any]], run_opts: Dict[str, Any]) -> set:
+    """What a whole-site check inspected directly: every page it has a record of (failed ones are then held by their
+    outcome), robots.txt when it answered conclusively (2xx, or 404 / 410: none), and the sitemaps
+    that supplied its pages."""
+    reach = await covered_pages(pool, run_id)
+    if robots_raw and robots_raw.get("url") and page_outcome(robots_raw.get("status")) in (None, REMOVED):
+        reach.add(robots_raw["url"])
+    reach.update(u for u in (run_opts.get("_sitemaps") or []) if isinstance(u, str) and u)   # each gave pages
+    return reach
+
+
 async def import_coverage(pool, run_id: int, site: Dict[str, Any], db_path: str, job: str,
                           fingerprints: Dict[str, int], stats: Dict[str, Any], pkg: Dict[str, Any],
                           text_fps: Optional[Dict[str, int]] = None, products: Optional[Dict[str, Any]] = None,
@@ -803,14 +814,19 @@ async def import_coverage(pool, run_id: int, site: Dict[str, Any], db_path: str,
     steps.done("fixes")
     complete = int(stats.get("source_pages_pending") or 0) == 0     # processing finished (nothing pending) ...
     reach = spot
-    deepest = (await pool.fetchval("SELECT max(crawl_depth) FROM pages WHERE run_id = $1", run_id)
-               if (stats.get("spider") or {}).get("enabled") and spot is None else None)
-    cut = None if spot is not None else truncation(await pool.fetchval("SELECT options FROM runs WHERE id = $1", run_id),
-                                                   stats, deepest)
-    if cut:                                            # ... but coverage was partial: speak only for the pages reached
-        reach = await covered_pages(pool, run_id)
+    cut = None
+    if spot is None:
+        # A fix is verified only from pages this check inspected: absence from the sitemap, the link inventory or the
+        # spider's results is never proof (Phase 3.1). Inspected = the pages it has a record of (failed ones are held
+        # by their outcome) plus the site files it read: robots.txt when it answered, the sitemaps it read.
+        run_opts = await pool.fetchval("SELECT options FROM runs WHERE id = $1", run_id) or {}
+        deepest = (await pool.fetchval("SELECT max(crawl_depth) FROM pages WHERE run_id = $1", run_id)
+                   if (stats.get("spider") or {}).get("enabled") else None)
+        cut = truncation(run_opts, stats, deepest)
+        reach = await inspected_pages(pool, run_id, robots_raw, run_opts)
     moved = await close_run(pool, run_id, site["id"], ["coverage"], complete=complete, pages=reach,
-                            outcomes=await page_outcomes(pool, run_id))     # failed pages verify nothing (Phase 3.1)
+                            outcomes=await page_outcomes(pool, run_id),     # failed pages verify nothing (Phase 3.1)
+                            judge_cross_page=spot is None and not cut)      # duplicates, orphans ...: the whole site only
     if cut:
         moved["coverage_partial"] = cut
     # a spot check doesn't speak for the whole site: no health score from it

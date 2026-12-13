@@ -97,11 +97,13 @@ async def _check(pool, sid, items, pages, spot=None, again=False):
     rid = await _run(pool, sid, spot)
     await _pages(pool, rid, pages)
     await analysis.apply(pool, rid, sid, items, spot=spot is not None)
-    sp = set(spot) if spot else None
-    out = await close_run(pool, rid, sid, ["coverage"], complete=True, pages=sp, outcomes=await page_outcomes(pool, rid))
+    # whole-site check: only the pages it has a record of (import_coverage's inspected_pages), cross-page rules judged
+    sp = set(spot) if spot else await covered_pages(pool, rid)
+    out = await close_run(pool, rid, sid, ["coverage"], complete=True, pages=sp, outcomes=await page_outcomes(pool, rid),
+                          judge_cross_page=not spot)
     if again:                                              # the same check closed twice (retry / resume)
         out = {"first": out, "second": await close_run(pool, rid, sid, ["coverage"], complete=True, pages=sp,
-                                                       outcomes=await page_outcomes(pool, rid))}
+                                                       outcomes=await page_outcomes(pool, rid), judge_cross_page=not spot)}
     return rid, out
 
 
@@ -202,12 +204,17 @@ def test_template_fix_waits_while_any_of_its_pages_is_inconclusive(pg_pool):
     _go(pg_pool, body)
 
 
-def test_pages_outside_the_check_keep_the_earlier_rule(pg_pool):
+def test_pages_outside_the_check_are_not_verified(pg_pool):
+    """Final policy: a page this check has no record of (not discovered, not reached) says nothing. Before: verified."""
     async def body(pool):
         sid, tid, _ = await _site(pool, "Outside")
         await _check(pool, sid, [page_item(A)], {A: OK})
-        _, out = await _check(pool, sid, [], {B: SERVER})                 # A isn't in this check at all
-        assert (await _fix(pool, sid, "TITLE_OVER_PIXELS", A))["status"] == "verified"
+        f0 = await _fix(pool, sid, "TITLE_OVER_PIXELS", A)
+        _, out = await _check(pool, sid, [], {B: SERVER}, again=True)      # A isn't in this check at all
+        f = await _fix(pool, sid, "TITLE_OVER_PIXELS", A)
+        assert (f["status"], f["regressed"], f["updated_at"]) == ("open", False, f0["updated_at"])
+        assert [k for k, _ in await _events(pool, f["id"])] == ["found"]  # no verified / unverified / regressed event
+        assert out["first"] == {} and out["second"] == {}
     _go(pg_pool, body)
 
 
@@ -437,13 +444,83 @@ def test_truncated_check_keeps_fixes_of_unreached_pages(pg_pool):
     _go(pg_pool, body)
 
 
-def test_complete_check_keeps_the_full_check_rule(pg_pool):
+def test_page_omitted_from_a_complete_sitemap_check_is_not_verified(pg_pool):
+    """A complete, uncut check whose sitemap no longer lists B: A (inspected, fixed) verifies; B stays as it was."""
     async def body(pool):
         sid, tid, _ = await _site(pool, "Whole")
         await _check(pool, sid, [page_item(A), page_item(B)], {A: OK, B: OK})
-        _, out = await _check(pool, sid, [], {A: OK})                     # B gone from the sitemap: full check verifies
-        assert {u: (await _fix(pool, sid, "TITLE_OVER_PIXELS", u))["status"] for u in (A, B)} == {A: "verified", B: "verified"}
+        _, out = await _check(pool, sid, [], {A: OK})                     # B gone from the sitemap
+        assert {u: (await _fix(pool, sid, "TITLE_OVER_PIXELS", u))["status"] for u in (A, B)} == {A: "verified", B: "open"}
+        fb = await _fix(pool, sid, "TITLE_OVER_PIXELS", B)
+        assert [k for k, _ in await _events(pool, fb["id"])] == ["found"] and out == {"verified": 1}
+        _, out = await _check(pool, sid, [], {B: GONE404})                # requested directly later: 404 = removal
+        fb = await _fix(pool, sid, "TITLE_OVER_PIXELS", B)
+        assert fb["status"] == "verified" and (await _events(pool, fb["id"]))[-1][1]["basis"] == "page_removed"
     _go(pg_pool, body)
+
+
+def test_template_fix_is_not_closed_because_some_pages_are_absent(pg_pool):
+    async def body(pool):
+        sid, tid, _ = await _site(pool, "TplAbsent")
+        await _check(pool, sid, [tpl_item(A, tid), tpl_item(B, tid), tpl_item(C, tid)], {A: OK, B: OK, C: OK})
+        _, out = await _check(pool, sid, [], {A: OK, B: OK}, again=True)  # C not in this check
+        f = await _fix(pool, sid, "TITLE_MISSING")
+        assert f["status"] == "open" and [k for k, _ in await _events(pool, f["id"])] == ["found"]
+        _, out = await _check(pool, sid, [], {A: OK, B: OK, C: OK})       # every page it was found on inspected
+        assert (await _fix(pool, sid, "TITLE_MISSING"))["status"] == "verified"
+    _go(pg_pool, body)
+
+
+def test_cross_page_fix_is_judged_only_by_an_uncut_whole_site_check(pg_pool):
+    """Orphans, duplicates, sitemap membership need the whole site: an uncut check judges them (from its inspected
+    pages), a check the limits cut or a spot check never does."""
+    async def body(pool):
+        sid, tid, _ = await _site(pool, "Cross")
+        item = Item("ORPHAN_PAGE", A, "coverage", fields={"value": "no links"})
+        await _check(pool, sid, [item], {A: OK, B: OK})
+        _, out = await _partial_check(pool, sid, [], {A: OK, B: OK})      # cut by a limit: says nothing
+        assert (await _fix(pool, sid, "ORPHAN_PAGE"))["status"] == "open"
+        _, out = await _check(pool, sid, [], {A: OK}, spot=[A])           # spot check: says nothing
+        assert (await _fix(pool, sid, "ORPHAN_PAGE"))["status"] == "open"
+        _, out = await _check(pool, sid, [], {A: OK, B: OK})              # whole site, uncut, A inspected: verified
+        assert (await _fix(pool, sid, "ORPHAN_PAGE"))["status"] == "verified"
+    _go(pg_pool, body)
+
+
+@pytest.mark.parametrize("robots, sitemaps, want", [
+    ({"url": f"{BASE}/robots.txt", "status": 200}, [], {A, f"{BASE}/robots.txt"}),
+    ({"url": f"{BASE}/robots.txt", "status": 404}, [], {A, f"{BASE}/robots.txt"}),   # answered: there is none
+    ({"url": f"{BASE}/robots.txt", "status": 503}, [], {A}),                          # no conclusive answer
+    ({"url": f"{BASE}/robots.txt", "status": None, "error": "ConnectError"}, [], {A}),
+    (None, [f"{BASE}/sitemap.xml", ""], {A, f"{BASE}/sitemap.xml"}),                  # sitemaps that gave pages
+])
+def test_inspected_pages_of_a_whole_site_check(pg_pool, robots, sitemaps, want):
+    from qc6.workers.coverage import inspected_pages
+
+    async def body(pool):
+        sid, tid, _ = await _site(pool, "Reach")
+        rid = await _run(pool, sid)
+        await _pages(pool, rid, {A: OK})
+        return await inspected_pages(pool, rid, robots, {"_sitemaps": sitemaps})
+    assert _go(pg_pool, body) == want
+
+
+def test_robots_txt_fix_verifies_only_when_robots_txt_answered(pg_pool):
+    from qc6.workers.coverage import inspected_pages
+    robots = f"{BASE}/robots.txt"
+
+    async def body(pool):
+        sid, tid, _ = await _site(pool, "Robots")
+        await _check(pool, sid, [Item("ROBOTS_TXT_SITEMAP", robots, "coverage", fields={"value": "no Sitemap line"})], {A: OK})
+        out = []
+        for raw in ({"url": robots, "status": 503}, {"url": robots, "status": 200}):
+            rid = await _run(pool, sid)
+            await _pages(pool, rid, {A: OK})
+            await close_run(pool, rid, sid, ["coverage"], complete=True, judge_cross_page=True,
+                            pages=await inspected_pages(pool, rid, raw, {}), outcomes=await page_outcomes(pool, rid))
+            out.append((await _fix(pool, sid, "ROBOTS_TXT_SITEMAP"))["status"])
+        return out
+    assert _go(pg_pool, body) == ["open", "verified"]
 
 
 def test_discovery_flags_the_page_limit(monkeypatch):
@@ -884,7 +961,9 @@ def test_lcp_element_is_stored_and_read_back():
     v = VisitResult(url=A, device="mobile", template_id=7, render_diff={"h1_text": "Hi"}, lcp_element=lazy)
     stored = stored_diff(v)
     assert stored == {"h1_text": "Hi", LCP_KEY: lazy} and v.render_diff == {"h1_text": "Hi"}   # the live object unchanged
-    assert stored_diff(VisitResult(url=A, device="mobile", template_id=7, render_diff={"x": 1})) == {"x": 1}
+    # an ok visit with no LCP element stores an empty one (known: none); a failed visit stores none at all
+    assert stored_diff(VisitResult(url=A, device="mobile", template_id=7, render_diff={"x": 1})) == {"x": 1, LCP_KEY: {}}
+    assert stored_diff(VisitResult(url=A, device="mobile", template_id=7, status="failed", render_diff={"x": 1})) == {"x": 1}
     row = {"page_url": A, "device": "mobile", "template_id": 7, "status": "ok", "http_status": 200, "vitals": {},
            "a11y": [], "render_diff": stored, "console": [], "consent": {}, "screenshot": None, "timeline": [],
            "error": None, "duration_ms": 1}
@@ -970,3 +1049,225 @@ def test_spider_limit_classification_survives_pause_and_resume(tmp_path):
         assert len(rows(db)) == 60
     assert truncation({}, stats) == "spider_max_pages"
     assert truncation({}, {"spider": {**stats["spider"], "rejected": {}}}) == "spider_max_pages"   # even with the counter lost
+
+
+# ================================================================== Phase 3.1 final policy: stages verify only what they inspected
+async def _visit_check(pool, sid, site, visits, legacy=()):
+    """One visit stage, the way run_visit_stage ends: visits stored as on_result stores them (`legacy` URLs stored
+    the way they were before the LCP element was kept), read back, judged, applied and closed."""
+    from qc6.workers.visit_stage import _all_results, close_visits, findings_from, stored_diff
+    rid = await _run(pool, sid)
+    for v in visits:
+        diff = v.render_diff if v.url in legacy else stored_diff(v)
+        await pool.execute("INSERT INTO visits (run_id, page_url, template_id, device, status, http_status, vitals, render_diff) "
+                           "VALUES ($1,$2,$3,$4,$5,$6,$7,$8)", rid, v.url, v.template_id, v.device, v.status, v.http_status,
+                           v.vitals, diff)
+    results = await _all_results(pool, rid)
+    f = findings_from(results, "www.example.com")
+    await analysis.apply(pool, rid, sid, f["items"])
+    return await close_visits(pool, rid, site, results, f["challenged"] == 0, f["lcp_unknown"], None)
+
+
+def _visit(url, tid, lcp=None, status="ok", http=200, js=None):
+    return VisitResult(url=url, device="mobile", template_id=tid, status=status, http_status=http, vitals={"LCP": 1500},
+                       lcp_element=lcp or {}, render_diff={"custom_js": js} if js is not None else {})
+
+
+LAZY = {"tag": "IMG", "loading": "lazy", "src": "/hero.jpg"}
+EAGER = {"tag": "IMG", "loading": "eager", "src": "/hero.jpg"}
+
+
+def test_visit_template_not_sampled_is_not_verified(pg_pool):
+    async def body(pool):
+        sid, t1, _ = await _site(pool, "VisitTpl")
+        t2 = await pool.fetchval("INSERT INTO templates (site_id, fingerprint, name) VALUES ($1,2,'Shop') RETURNING id", sid)
+        site = {"id": sid, "settings": {}}
+        await _visit_check(pool, sid, site, [_visit(A, t1, LAZY), _visit(B, t1, LAZY), _visit(C, t2, LAZY)])
+        await _visit_check(pool, sid, site, [_visit(A, t1, EAGER), _visit(B, t1, EAGER)])   # t2 not sampled this time
+        st = {r["template_id"]: (r["status"], r["id"]) for r in await pool.fetch(
+            "SELECT id, template_id, status FROM fixes WHERE site_id = $1 AND rule = 'LCP_IMAGE_LAZY'", sid)}
+        assert st[t1][0] == "verified" and st[t2][0] == "open"
+        assert [k for k, _ in await _events(pool, st[t2][1])] == ["found"]
+        await _visit_check(pool, sid, site, [_visit(C, t2, status="failed", http=None)])   # only a failed visit: held
+        assert (await pool.fetchrow("SELECT status FROM fixes WHERE id = $1", st[t2][1]))["status"] == "open"
+    _go(pg_pool, body)
+
+
+def test_legacy_paused_visits_without_lcp_cannot_verify(pg_pool):
+    """A check paused before the LCP element was stored, resumed after the change: two of its three visits come back
+    without the element. The one new visit shows no lazy image, but the two unknown could be the majority: the fix
+    is held ('lcp_evidence_missing'), not verified, and no element is invented."""
+    async def body(pool):
+        sid, tid, _ = await _site(pool, "LcpLegacy")
+        site = {"id": sid, "settings": {}}
+        a, b, c = (f"{BASE}/a/{i}" for i in range(3))
+        await _visit_check(pool, sid, site, [_visit(a, tid, LAZY), _visit(b, tid, LAZY), _visit(c, tid, LAZY)])
+        fid = (await _fix(pool, sid, "LCP_IMAGE_LAZY"))["id"]
+        out = await _visit_check(pool, sid, site, [_visit(a, tid, LAZY), _visit(b, tid, LAZY), _visit(c, tid, EAGER)],
+                                 legacy={a, b})
+        f = await _fix(pool, sid, "LCP_IMAGE_LAZY")
+        ev = await _events(pool, fid)
+        assert f["status"] == "open" and ev[-1][0] == "unverified" and ev[-1][1]["why"] == "lcp_evidence_missing"
+        assert out.get("verified") is None
+        # enough visits with a known element to decide: 3 known not lazy outweigh 1 unknown -> verified
+        d = f"{BASE}/a/3"
+        await _visit_check(pool, sid, site, [_visit(a, tid, EAGER), _visit(b, tid, EAGER), _visit(c, tid, EAGER),
+                                             _visit(d, tid, LAZY)], legacy={d})
+        assert (await _fix(pool, sid, "LCP_IMAGE_LAZY"))["status"] == "verified"
+    _go(pg_pool, body)
+
+
+def test_legacy_visit_rows_alone_never_produce_an_lcp_finding():
+    from qc6.workers.visit_stage import _result_of, findings_from
+    row = {"page_url": A, "device": "mobile", "template_id": 7, "status": "ok", "http_status": 200, "vitals": {},
+           "a11y": [], "render_diff": {"h1_text": "Hi"}, "console": [], "consent": {}, "screenshot": None,
+           "timeline": [], "error": None, "duration_ms": 1}
+    v = _result_of(row)
+    assert v.lcp_known is False and v.lcp_element == {}                  # unknown, not fabricated
+    f = findings_from([v], "www.example.com")
+    assert not [i for i in f["items"] if i.rule == "LCP_IMAGE_LAZY"] and f["lcp_unknown"] == {7: A}   # held, not judged
+    assert _result_of({**row, "status": "failed"}).lcp_known is True     # a failed visit never had one
+
+
+def test_custom_js_fix_needs_its_own_pages_inspected(pg_pool):
+    """Visits: a JavaScript flag (one fix per snippet) is verified only once every page it was found on was visited
+    with the snippets run; a page not visited this time says nothing."""
+    async def body(pool):
+        sid, tid, _ = await _site(pool, "VisitJs")
+        site = {"id": sid, "settings": {}}
+        flag = {"promo": {"flag": True, "value": 1}}
+        await _visit_check(pool, sid, site, [_visit(A, tid, js=flag), _visit(B, tid, js=flag)])
+        fid = (await _fix(pool, sid, "CUSTOM_JS_FLAG"))["id"]
+        await _visit_check(pool, sid, site, [_visit(A, tid, js={"promo": {"flag": False}})])     # B not visited
+        assert (await _fix(pool, sid, "CUSTOM_JS_FLAG"))["status"] == "open"
+        assert [k for k, _ in await _events(pool, fid)] == ["found"]
+        await _visit_check(pool, sid, site, [_visit(A, tid, js={}), _visit(B, tid, js={})])      # both, no flag
+        assert (await _fix(pool, sid, "CUSTOM_JS_FLAG"))["status"] == "verified"
+    _go(pg_pool, body)
+
+
+def test_javascript_stage_verifies_only_pages_it_ran_on(pg_pool):
+    from qc6.workers.js_stage import close_js
+
+    async def body(pool):
+        sid, tid, _ = await _site(pool, "JsStage")
+        site = {"id": sid, "settings": {}}
+
+        async def one(js):                                  # js: url -> facts.custom_js (absent: left out by the cap)
+            rid = await _run(pool, sid)
+            await _pages(pool, rid, {u: OK for u in (A, B, C)})
+            items = [Item("CUSTOM_JS_FLAG", u, "visit", tid, name, {"value": "1"}) for u, v in js.items()
+                     for name, r in v.items() if isinstance(r, dict) and r.get("flag")]
+            await analysis.apply(pool, rid, sid, items)
+            found = [{"url": u, "template_id": tid, "js": v} for u, v in js.items()]
+            return await close_js(pool, rid, site, found, None)
+
+        def status(subject):
+            return pool.fetchval("SELECT status FROM fixes WHERE site_id = $1 AND rule = 'CUSTOM_JS_FLAG' AND subject = $2",
+                                 sid, subject)
+        f = {"flag": True, "value": 1}
+        await one({A: {"on_a": f}, B: {"on_b": f}, C: {"on_c": f}})        # one snippet flags each page
+        out = await one({A: {"on_a": {"flag": False}}, B: {"(page)": {"error": "Page did not load"}}})   # C capped
+        assert {s: await status(s) for s in ("on_a", "on_b", "on_c")} == {"on_a": "verified", "on_b": "open", "on_c": "open"}
+        assert out["verified"] == 1 and out["unverified"] == 1                # B held with a reason, C silently kept
+        fb = (await pool.fetchrow("SELECT id FROM fixes WHERE site_id = $1 AND subject = 'on_b'", sid))["id"]
+        fc = (await pool.fetchrow("SELECT id FROM fixes WHERE site_id = $1 AND subject = 'on_c'", sid))["id"]
+        assert (await _events(pool, fb))[-1][1]["why"] == "js_page_error" and [k for k, _ in await _events(pool, fc)] == ["found"]
+    _go(pg_pool, body)
+
+
+def test_integration_template_not_checked_is_not_verified(pg_pool, monkeypatch):
+    """The free checks look at one page per template (top 10 by size): a template outside that set keeps its fixes."""
+    from fixture_site import FixtureSite
+    from qc6.workers import extras
+    real = httpx.AsyncHTTPTransport()
+
+    async def handler(req: httpx.Request):
+        if req.url.host == "nu.test":
+            return httpx.Response(200, json={"messages": [{"type": "error", "lastLine": 3, "message": "Stray end tag."}]})
+        return await real.handle_async_request(req)
+    site_srv = FixtureSite()
+    extras.set_transport(httpx.MockTransport(handler))
+    monkeypatch.setenv("QC6_NU_URL", "http://nu.test")
+    for k in ("QC6_LANGUAGETOOL_URL", "QC6_LIGHTHOUSE_CMD", "QC6_PSI_KEY", "QC6_PAGESPEED_KEY"):
+        monkeypatch.delenv(k, raising=False)
+
+    async def body(pool):
+        ws = await services.create_workspace(pool, "Tpl Co", "t@tplint.test", "Tom")
+        sid = await services.create_site(pool, ws["workspace_id"], "TplInt", site_srv.base, {})
+        t1 = await pool.fetchval("INSERT INTO templates (site_id, fingerprint, name, page_count) VALUES ($1,1,'Products',9) RETURNING id", sid)
+        t2 = await pool.fetchval("INSERT INTO templates (site_id, fingerprint, name, page_count) VALUES ($1,2,'Other',1) RETURNING id", sid)
+        site = dict(await pool.fetchrow("SELECT * FROM sites WHERE id = $1", sid))
+
+        async def one(max_templates):
+            rid = await pool.fetchval("INSERT INTO runs (site_id, kind, status) VALUES ($1,'full','running') RETURNING id", sid)
+            for t, path in ((t1, "/product/1"), (t2, "/")):
+                await pool.execute("INSERT INTO pages (run_id, url, path, template_id, http_status) VALUES ($1,$2,$3,$4,200)",
+                                   rid, site_srv.base + path, path, t)
+            return await extras.run_extras(pool, rid, site, max_templates=max_templates)
+        await one(10)
+        fixes = {r["template_id"]: r["id"] for r in await pool.fetch(
+            "SELECT id, template_id FROM fixes WHERE site_id = $1 AND rule = 'HTML_INVALID'", sid)}
+        assert set(fixes) == {t1, t2}
+
+        async def clean(req: httpx.Request):
+            if req.url.host == "nu.test":
+                return httpx.Response(200, json={"messages": []})
+            return await real.handle_async_request(req)
+        extras.set_transport(httpx.MockTransport(clean))
+        await one(1)                                                      # only the biggest template is checked
+        st = {t: await pool.fetchval("SELECT status FROM fixes WHERE id = $1", i) for t, i in fixes.items()}
+        assert st == {t1: "verified", t2: "open"}
+        assert [k for k, _ in await _events(pool, fixes[t2])] == ["found"]
+    try:
+        _go(pg_pool, body)
+    finally:
+        extras.set_transport(None)
+        site_srv.close()
+
+
+def test_spider_page_no_longer_linked_is_not_verified(pg_pool, tmp_path, monkeypatch):
+    """A complete, uncut spider check: /flaky was found through a link from /c. The link is removed, so the next
+    check never discovers it. Its fixes keep their status, get no event, and their history and times are unchanged."""
+    from spider_site import SpiderSite, page
+    from qc6.settings import settings
+    from qc6.workers.runner import CLAIM_SQL, execute_run
+    monkeypatch.setattr(settings, "data_dir", str(tmp_path))
+    html = {"Content-Type": "text/html; charset=utf-8"}
+    no_title = '<!doctype html><html lang="en"><head><meta charset="utf-8"></head><body><h1>Flaky</h1><p>' + "words " * 60 + "</p></body></html>"
+
+    with SpiderSite(sitemap=False, extra={"/c": (200, html, page("C", [("/flaky", "flaky")])),
+                                          "/flaky": (200, html, no_title)}) as site:
+        flaky = site.base + "/flaky"
+
+        async def check(pool, sid):
+            await pool.execute("UPDATE runs SET status = 'cancelled' WHERE status IN ('queued', 'running', 'pausing')")
+            rid = await services.start_run(pool, sid, "coverage", {"images": False})
+            assert await pool.fetchval(CLAIM_SQL, "w-unlinked") == rid
+            await execute_run(pool, rid)
+            run = await pool.fetchrow("SELECT status, error, summary FROM runs WHERE id = $1", rid)
+            assert run["status"] == "completed", run["error"]
+            return rid, run["summary"]
+
+        async def body(pool):
+            ws = await services.create_workspace(pool, "Unlinked Co", "u@unlinked.test", "Una")
+            sid = await services.create_site(pool, ws["workspace_id"], "Unlinked", site.base,
+                                             {"rate_rps": 50, "scope": {"exclude": ["/skip/*"]}, "spider": True})
+            r1, _ = await check(pool, sid)
+            only = [r["fix_id"] for r in await pool.fetch(
+                "SELECT fix_id FROM findings WHERE run_id = $1 GROUP BY fix_id HAVING bool_and(page_url = $2)", r1, flaky)]
+            before = {r["id"]: (r["status"], r["updated_at"]) for r in await pool.fetch(
+                "SELECT id, status, updated_at FROM fixes WHERE id = ANY($1::bigint[])", only)}
+            ev1 = {f: await _events(pool, f) for f in only}
+            site.pages["/c"] = (200, html, page("C", []))                  # the only link to /flaky is gone
+            r2, s2 = await check(pool, sid)
+            discovered = await pool.fetchval("SELECT count(*) FROM pages WHERE run_id = $1 AND url = $2", r2, flaky)
+            after = {r["id"]: (r["status"], r["updated_at"]) for r in await pool.fetch(
+                "SELECT id, status, updated_at FROM fixes WHERE id = ANY($1::bigint[])", only)}
+            ev2 = {f: await _events(pool, f) for f in only}
+            return only, before, after, ev1, ev2, discovered, s2
+        only, before, after, ev1, ev2, discovered, s2 = _go(pg_pool, body)
+
+    assert only and discovered == 0 and "coverage_partial" not in s2["lifecycle"]   # complete, uncut check
+    assert after == before and set(s for s, _ in after.values()) == {"open"}        # before the final policy: verified
+    assert ev2 == ev1

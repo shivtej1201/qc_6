@@ -248,14 +248,22 @@ async def spot_pages(pool, run_id: int) -> Optional[set]:
 
 async def close_run(pool, run_id: int, site_id: int, sources: List[str], complete: bool = True,
                     pages: Optional[set] = None, rules: Optional[List[str]] = None,
-                    outcomes: Optional[Dict[str, str]] = None, subjects: Optional[set] = None) -> Dict[str, int]:
-    """Lifecycle for fixes of the given sources after a run. Only a complete run can verify a fix.
-    pages: for a spot check, the URLs it covered; a fix it didn't see is verified only if every page the fix was last
-    found on is among them (a check of 3 URLs says nothing about the other 3,00,000 pages).
+                    outcomes: Optional[Dict[str, str]] = None, subjects: Optional[set] = None,
+                    judge_cross_page: bool = False, templates: Optional[set] = None,
+                    hold: Optional[Dict[int, Dict[str, Any]]] = None) -> Dict[str, int]:
+    """Lifecycle for fixes of the given sources after a run. Only a complete run can verify a fix, and only from pages
+    it inspected: absence from the sitemap, the link inventory, a URL list or the spider's results is never proof.
+    pages: the URLs this check inspected (spot check: its URLs; whole-site check: the pages it has a record of, plus
+    the site files it read). A fix it didn't see is verified only if every page the fix was last found on is among
+    them. Cross-page rules (duplicates, orphans, sitemap membership ...) need the whole site: they are judged only
+    when judge_cross_page (a whole-site check the limits didn't cut), otherwise they stay as they are.
+    templates: (visits) the templates this check inspected conclusively; a template fix it didn't see is verified only
+    if its template is among them (None in the set: a fix with no template may be judged).
+    hold: fix id -> detail for fixes whose evidence in this check was incomplete (one 'unverified' event, kept).
     outcomes: page_outcomes / visit_outcomes of this check (URL -> REMOVED or why it was inconclusive). A fix it didn't
     see stays as it is when any page it was last found on was inconclusive (one 'unverified' event per fix and check);
     a fix whose last pages were all removed (404 / 410) is verified with basis 'page_removed'. Full and spot checks
-    alike. Pages not in this check keep the earlier rule (full check: verified; spot check: see pages).
+    alike.
     subjects: when given, a fix it didn't see is verified only if its subject is in the set (journeys: only the
     journeys that ran and passed in this check; one that wasn't run says nothing about its own fix)."""
     outcomes = outcomes or {}
@@ -263,7 +271,7 @@ async def close_run(pool, run_id: int, site_id: int, sources: List[str], complet
     async with pool.acquire() as conn:
         async with conn.transaction():
             await remap.lock_site(conn, site_id)
-            rows = await conn.fetch("SELECT id, status, last_seen_run, rule, subject FROM fixes WHERE site_id = $1 AND source = ANY($2::text[]) "
+            rows = await conn.fetch("SELECT id, status, last_seen_run, rule, subject, template_id FROM fixes WHERE site_id = $1 AND source = ANY($2::text[]) "
                                     "AND ($3::text[] IS NULL OR rule = ANY($3::text[])) AND status <> 'superseded'", site_id, sources, rules)
             seen_ids = {r["fix_id"] for r in await conn.fetch("SELECT DISTINCT fix_id FROM findings WHERE run_id = $1", run_id)}
             covered: Dict[int, bool] = {}
@@ -277,6 +285,7 @@ async def close_run(pool, run_id: int, site_id: int, sources: List[str], complet
             held: Dict[int, Dict[str, Any]] = {}
             removed: set = set()
             open_unseen = [r["id"] for r in rows if r["id"] not in seen_ids and r["status"] in VERIFIABLE_STATES]
+            open_unseen_set = set(open_unseen)
             if open_unseen and outcomes and complete:
                 bad = [u for u, o in outcomes.items() if o != REMOVED]
                 gone = [u for u, o in outcomes.items() if o == REMOVED]
@@ -291,11 +300,17 @@ async def close_run(pool, run_id: int, site_id: int, sources: List[str], complet
                                              "why": outcomes.get(r["example"], "unknown")}
                     elif r["all_removed"]:
                         removed.add(r["fix_id"])
+            for fid, d in (hold or {}).items():                    # evidence incomplete in this check (e.g. LCP element)
+                if fid in open_unseen_set and complete:
+                    held.setdefault(fid, d)
             for r in rows:
                 seen = r["id"] in seen_ids
                 if not seen and not complete:
                     continue
-                if not seen and pages is not None and (not covered.get(r["id"], False) or cross_page(r["rule"], r["subject"])):
+                if not seen and pages is not None and (not covered.get(r["id"], False)
+                                                       or (cross_page(r["rule"], r["subject"]) and not judge_cross_page)):
+                    continue                                       # not inspected in this check: nothing is known
+                if not seen and templates is not None and r["template_id"] not in templates:
                     continue
                 if not seen and r["id"] in held:                   # no conclusive answer from its page(s): keep as is
                     continue

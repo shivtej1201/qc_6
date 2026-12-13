@@ -82,6 +82,7 @@ class VisitResult:
     timeline: List[Dict[str, Any]] = field(default_factory=list)
     error: Optional[str] = None
     duration_ms: int = 0
+    lcp_known: bool = True        # False: a stored visit from before the LCP element was kept (Phase 3.1)
 
 
 def is_primary(host: str, primary: str) -> bool:
