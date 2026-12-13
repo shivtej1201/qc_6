@@ -112,7 +112,10 @@ async def nu_check(html: str) -> Dict[str, Any]:
         r = await c.post(os.environ["QC6_NU_URL"].rstrip("/") + "/?out=json", content=html.encode("utf-8"),
                          headers={"Content-Type": "text/html; charset=utf-8"})
         r.raise_for_status()
-        msgs = r.json().get("messages", [])
+        body = r.json()
+    msgs = body.get("messages") if isinstance(body, dict) else None
+    if not isinstance(msgs, list) or any(m.get("type") == "non-document-error" for m in msgs):
+        raise ValueError("Nu returned no result for the page")   # its own failure: nothing was checked (Phase 3.1)
     errors = [m for m in msgs if m.get("type") == "error"]
     return {"errors": len(errors), "first": [f"line {m.get('lastLine', '?')}: {m.get('message', '')[:120]}" for m in errors[:3]]}
 
@@ -122,7 +125,10 @@ async def language_check(text: str, language: str) -> Dict[str, Any]:
         r = await c.post(os.environ["QC6_LANGUAGETOOL_URL"].rstrip("/") + "/v2/check",
                          data={"text": text, "language": language, "enabledOnly": "false"})
         r.raise_for_status()
-        matches = r.json().get("matches", [])
+        body = r.json()
+    matches = body.get("matches") if isinstance(body, dict) else None
+    if not isinstance(matches, list):
+        raise ValueError("LanguageTool returned no result for the text")   # nothing was checked (Phase 3.1)
     keep = [m for m in matches if (m.get("rule", {}).get("category", {}).get("id") in ("TYPOS", "GRAMMAR", "CONFUSED_WORDS"))]
     words = []
     for m in keep[:5]:
@@ -215,6 +221,22 @@ def _why_code(fetch_why: Optional[str]) -> str:
     return "fetch_error" if fetch_why.startswith("fetch_error") else fetch_why
 
 
+INTEGRATION_RULES = ("HTML_INVALID", "SPELLING", "LAB_PERFORMANCE", "LAB_ACCESSIBILITY", "FIELD_EXPERIENCE_POOR")
+FIELD_METRICS = 3                                   # LCP, INP, CLS (see FIELD)
+
+
+def lab_complete(rule: str, lh: Dict[str, Any]) -> bool:
+    """Did Lighthouse / PageSpeed answer this rule's question for the page? A missing category score, or real-user data
+    that is missing, site-wide only, or lacks a metric, is no answer (its absence must not verify a fix)."""
+    if rule == "LAB_PERFORMANCE":
+        return (lh.get("scores") or {}).get("performance") is not None
+    if rule == "LAB_ACCESSIBILITY":
+        return (lh.get("scores") or {}).get("accessibility") is not None
+    field = lh.get("field") or {}
+    return (lh.get("field_scope") == "page" and len(field) >= FIELD_METRICS
+            and all(v.get("p75") is not None and v.get("rating") for v in field.values()))
+
+
 async def run_extras(pool, run_id: int, site: Dict[str, Any], max_templates: int = 10) -> Dict[str, Any]:
     cfg = configured()
     if not any(cfg.values()):
@@ -227,6 +249,9 @@ async def run_extras(pool, run_id: int, site: Dict[str, Any], max_templates: int
     items: List[Item] = []
     report: Dict[str, Any] = {"pages": []}
     unsure: Dict[str, str] = {}
+    # Phase 3.1 scope audit: each rule is judged only on the pages its own tool answered completely for in this check
+    judged: Dict[str, set] = {rule: set() for rule in INTEGRATION_RULES}
+    unsure_by: Dict[str, Dict[str, str]] = {rule: {} for rule in INTEGRATION_RULES}
     for r in rows:
         entry: Dict[str, Any] = {"url": r["url"], "template": r["name"]}
         html, fetch_why = (await fetch_page(r["url"], site)) if (cfg["nu"] or cfg["languagetool"]) else (None, None)
@@ -277,12 +302,31 @@ async def run_extras(pool, run_id: int, site: Dict[str, Any], max_templates: int
                next((k for k in ("nu_error", "languagetool_error", "lighthouse_error") if k in entry), None))
         if why:
             unsure[r["url"]] = why
+        u = r["url"]
+        for rule, tool, key in (("HTML_INVALID", "nu", "nu"), ("SPELLING", "languagetool", "languagetool")):
+            if not cfg[tool]:
+                continue                                        # not configured: this check says nothing
+            if key in entry:
+                judged[rule].add(u)
+            else:
+                unsure_by[rule][u] = f"{key}_error" if f"{key}_error" in entry else _why_code(fetch_why or "unknown")
+        if cfg["lighthouse"] or cfg["psi"]:
+            lh = entry.get("lighthouse")
+            for rule in ("LAB_PERFORMANCE", "LAB_ACCESSIBILITY", "FIELD_EXPERIENCE_POOR"):
+                if lh is None:
+                    unsure_by[rule][u] = "lighthouse_error"
+                elif lab_complete(rule, lh):
+                    judged[rule].add(u)
+                elif rule != "FIELD_EXPERIENCE_POOR" or lh.get("source") == "pagespeed":
+                    unsure_by[rule][u] = "tool_incomplete"  # local Lighthouse never has field data: nothing to say
     from qc6.workers.analysis import apply, close_run
     tpl = {r["template_id"]: r for r in rows}
     applied = await apply(pool, run_id, site["id"], items, template_pages={k: v["page_count"] for k, v in tpl.items()},
                           template_names={k: v["name"] for k, v in tpl.items()}, project_templates=True)
-    # Phase 3.1: one page per template is checked; only those pages (and so their templates) can verify a fix.
-    await close_run(pool, run_id, site["id"], ["integration"], complete=True, outcomes=unsure,
-                    templates={r["template_id"] for r in rows if r["url"] not in unsure})
+    # Phase 3.1: one page per template is checked. A fix is judged only on the page it was found on, and only when
+    # that rule's own tool answered completely for it in this check (another page of the template says nothing).
+    for rule in INTEGRATION_RULES:
+        await close_run(pool, run_id, site["id"], ["integration"], complete=True, rules=[rule], pages=judged[rule],
+                        outcomes=unsure_by[rule])
     return {"extras": {k: v for k, v in cfg.items() if v}, "extras_pages": len(rows),
             **{f"extras_{k}": v for k, v in applied.items()}, "extras_report": report}

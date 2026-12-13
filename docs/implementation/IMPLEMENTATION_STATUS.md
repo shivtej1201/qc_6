@@ -308,6 +308,72 @@ this phase because it would be a material change: the URLs would have to go thro
 report, page counts and score would need to treat those pages as rechecked rather than discovered. Until then,
 such fixes stay open until a check inspects their page.
 
+### Verification-scope audit (same branch)
+
+The audit checked which pages and resources each fix's verdict was actually drawn from. Gaps found and closed:
+
+* **Visit template rules.** The 25 visits per template are a fresh random sample, and the device is random per
+  visit. A template fix is now judged only when every page (and device) its last findings were recorded on had an ok
+  visit in this check. If any of them was not visited, failed, was challenged or was not sampled, the fix keeps its
+  status with no event. One successful visit of a different page decides nothing, and no sampling threshold is
+  assumed. A page that still shows the problem, below the template's half-of-the-sample threshold, holds the fix
+  (`still_seen`). `ACCESS_CHALLENGED` is host-level and is still judged by any challenge-free check.
+  `CUSTOM_JS_FLAG` uses the same page-and-device rule.
+* **Integrations (Nu, LanguageTool, Lighthouse/PageSpeed).** Sampling and requests are unchanged: one page per
+  template, top 10 templates. Each fix is now judged only from the page it was found on, and only by a tool that ran
+  and answered fully. These answers keep the fix:
+  * the tool is not configured (nothing judged, no event);
+  * the request failed (held with `<tool>_error`);
+  * the answer was incomplete (held with `tool_incomplete`): Nu without a message list or with a
+    `non-document-error`, LanguageTool without `matches`, a Lighthouse category score missing, or PageSpeed field
+    data that is origin-only or missing a metric.
+
+  Local Lighthouse has no field data, so it never judges `FIELD_EXPERIENCE_POOR`.
+* **Coverage checkers that failed or didn't run.** Each rule is judged only on the pages its checker ran on. A fix
+  whose last findings fall outside that set keeps its status with no event. The checkers covered are:
+  * robots.txt lint;
+  * the http -> https request (now a timeout is no answer, only a refused connection is);
+  * the environment audit;
+  * page weight;
+  * security headers (only pages with headers);
+  * link graph;
+  * Search Console (spot checks, stale data, failure);
+  * URL Inspection (only inspected URLs);
+  * hreflang target checks;
+  * semantic clustering (embeddings fallback or failure);
+  * `ROBOTS_TXT_BLOCKS_ASSETS` when more than 5,000 assets would have been listed.
+
+  A page whose own SEO / signal / semantic scan raised holds its fixes (`checks_incomplete`). So does every
+  page when the image or pagination checks raised.
+* **Rules that depend on another URL's answer** are now judged like cross-page rules, only by a spot-free, uncut,
+  complete check:
+  * canonical targets (broken / noindex / redirect);
+  * hreflang targets;
+  * links to noindex / non-canonical pages;
+  * semantic similarity;
+  * low relevance;
+  * blocked assets.
+
+  A link-target fix is kept when this check could not validate the target (`LINK_NOT_VERIFIED`, unresolved
+  redirect, access denied, robots-blocked, or the V5 network-error codes).
+* **Cross-page verdicts need every page to have answered.** In an uncut, complete check where any page failed (5xx,
+  timeout, network or other non-final outcome), open cross-page and site-dependent fixes are held (`site_incomplete`)
+  instead of verified. Robots-blocked pages and removed pages (404/410) do not count as failures. *Decision for
+  review:* this hold is strict (one failed page holds every unseen cross-page fix), and robots-blocked pages are
+  exempt because the site asks for them not to be fetched.
+
+No change was needed for:
+* the other robots.txt rules (judged from the fetched file, or kept when the fetch failed);
+* sitemap files and sitemap membership;
+* `NOT_IN_SITEMAP`: recorded on the linked URL itself, so a URL variant (tracking parameters) that the check doesn't
+  fetch stays unchanged;
+* orphans and duplicates, beyond the cross-page rules above;
+* top-10 template selection;
+* page removal, depth, caps, resume, LCP and superseded fixes.
+
+Low, out of scope: a Lighthouse category with a null score is read as 0. That gives a false finding, not a false
+verification.
+
 ### Truncation sources
 
 Partial coverage is decided at close time from data stored with the run, so a repeated close gets the same answer.
@@ -329,7 +395,7 @@ them.
 
 ### Tests and performance
 
-`tests/test_fix_verification.py`: 112 tests. They include end-to-end runs through the real worker and crawler:
+`tests/test_fix_verification.py`: 135 tests. They include end-to-end runs through the real worker and crawler:
 a sitemap list cut at creation, then paused and resumed; a spider check cut by `max_pages`; a deep, then shallow,
 then deep spider sequence; and a complete, uncut spider check after the only link to a page was removed. Policy
 tests cover a page omitted from a complete sitemap check, a template fix with absent pages, cross-page fixes in
@@ -337,6 +403,20 @@ cut, spot and uncut checks, robots.txt, visit templates not sampled, legacy visi
 the JavaScript stage cap and page failures, and integration templates not checked. Mutation checks: restoring the
 old absence rule, ignoring `templates`, ignoring `hold`, treating legacy LCP rows as known, dropping the JavaScript
 page set and always judging cross-page rules each made tests fail, and they passed again when restored.
+The scope audit added 23 tests:
+* a template visit of another page, or on another device;
+* below-threshold `still_seen`;
+* the host-level challenge;
+* integration fixes from another page, an unconfigured tool or an incomplete answer;
+* `lab_complete`;
+* site-dependent rules in cut, spot and `site_incomplete` checks;
+* checkers that didn't run;
+* the http redirect timeout;
+* unvalidated link targets;
+* a URL variant;
+* an end-to-end check where the robots.txt lint and one page's SEO scan fail.
+
+Each of the 13 mutations of the new rules made at least one of these tests fail.
 
 On a 10K-page check with 2,000 open fixes (median of 5, inspected set plus `close_run`): complete 0.51 s, partial
 (half the site reached) 0.31 s. A partial close is quicker because unreached fixes are skipped without writes; the
@@ -348,8 +428,10 @@ time is dominated by the existing per-fix update.
   until a check inspects the page again; the direct recheck pass above is a follow-up.
 * Cross-page findings recorded on URLs the check doesn't fetch (for example `NOT_IN_SITEMAP` on a linked URL
   variant with tracking parameters) can only be verified once that exact URL is inspected.
-* Template fixes from visits and integrations are judged from the sampled pages of the template (as before);
-  a template outside the sample keeps its fixes.
+* Template fixes from visits and integrations are judged only when the exact pages they were found on are in this
+  check's sample. Because the sample is random, a visit fix can stay open for several checks; the direct recheck
+  follow-up would close this gap.
+* A single failed page holds every unseen cross-page fix (`site_incomplete`) until a check where every page answers.
 * A journey that errors (could not run) is reported as failed (existing journey behaviour).
 * The spider's depth and page-limit signals are conservative: a spider check of a site deeper than `max_depth`
   (default 10) is always partial, so cross-page fixes there are not judged.

@@ -67,8 +67,8 @@ async def http_redirect(site: Dict[str, Any], allow_private: bool = False) -> Op
                                      transport=safe_transport(allow_private),
                                      event_hooks={"request": [httpx_hook(site)]}) as c:
             r = await c.get(http_url)
-    except Exception:                                  # noqa: BLE001  port 80 closed or refused: nothing answers over http
-        return None
+    except httpx.ConnectError:                         # port 80 closed or refused: nothing answers over http
+        return None                                    # (a timeout or any other error raises: no answer, Phase 3.1)
     final = str(r.url)
     if urllib.parse.urlsplit(final).scheme == "https":
         return None

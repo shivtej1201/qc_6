@@ -204,6 +204,9 @@ const UNSURE: Record<string, string> = {
   page_not_fetched: "page couldn't be fetched", nu_error: "HTML checker failed", languagetool_error: "spelling checker failed",
   lighthouse_error: "Lighthouse / PageSpeed failed", js_page_error: "page didn't load for your JavaScript",
   lcp_evidence_missing: "main image not recorded on a resumed visit",
+  still_seen: "problem still seen on a page, under the template threshold",
+  site_incomplete: "other pages gave no usable answer, so site-wide problems can't be judged",
+  checks_incomplete: "some checks didn't run on this page", tool_incomplete: "the tool returned an incomplete result",
 };
 
 function eventText(e: { kind: string; detail: any; actor: string | null }, members: Member[]): string {

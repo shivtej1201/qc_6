@@ -941,6 +941,7 @@ def test_shallow_spider_check_keeps_fixes_of_deeper_pages(pg_pool, tmp_path, mon
             st2 = {r["id"]: r["status"] for r in await pool.fetch("SELECT id, status FROM fixes WHERE id = ANY($1::bigint[])", deep + shallow_page)}
             hist2 = {f: await _events(pool, f) for f in deep}
             site.pages["/a/deep/deeper/deepest"] = (200, html, page("Deepest fixed", []))
+            site.pages["/oops"] = (200, html, page("Oops fixed", []))     # every page answers: site-wide verdicts judged
             r3, s3 = await check(pool, sid, {})
             st3 = {(r["status"], r["regressed"]) for r in await pool.fetch(
                 "SELECT status, regressed FROM fixes WHERE id = ANY($1::bigint[])", deep)}
@@ -1065,7 +1066,7 @@ async def _visit_check(pool, sid, site, visits, legacy=()):
     results = await _all_results(pool, rid)
     f = findings_from(results, "www.example.com")
     await analysis.apply(pool, rid, sid, f["items"])
-    return await close_visits(pool, rid, site, results, f["challenged"] == 0, f["lcp_unknown"], None)
+    return await close_visits(pool, rid, site, results, f["challenged"] == 0, f["lcp_unknown"], None, f["below"])
 
 
 def _visit(url, tid, lcp=None, status="ok", http=200, js=None):
@@ -1271,3 +1272,302 @@ def test_spider_page_no_longer_linked_is_not_verified(pg_pool, tmp_path, monkeyp
     assert only and discovered == 0 and "coverage_partial" not in s2["lifecycle"]   # complete, uncut check
     assert after == before and set(s for s, _ in after.values()) == {"open"}        # before the final policy: verified
     assert ev2 == ev1
+
+
+# ================================================================== Phase 3.1 verification-scope audit
+def test_one_good_visit_of_another_page_does_not_close_a_template_fix(pg_pool):
+    """The sample is random: a template fix found on A and B is judged only once A and B themselves had a good visit
+    (on the device it was found on). Another page of the template, or the other device, says nothing."""
+    async def body(pool):
+        sid, tid, _ = await _site(pool, "VisitScope")
+        site = {"id": sid, "settings": {}}
+        a, b, d = (f"{BASE}/a/{x}" for x in ("a", "b", "d"))
+        await _visit_check(pool, sid, site, [_visit(a, tid, LAZY), _visit(b, tid, LAZY), _visit(d, tid, EAGER)])
+        fid = (await _fix(pool, sid, "LCP_IMAGE_LAZY"))["id"]
+        out = await _visit_check(pool, sid, site, [_visit(d, tid, EAGER)])            # only an unaffected page
+        assert (await _fix(pool, sid, "LCP_IMAGE_LAZY"))["status"] == "open" and out.get("verified") is None
+        assert [k for k, _ in await _events(pool, fid)] == ["found"]                    # kept, no event
+        desk = [VisitResult(url=u, device="desktop", template_id=tid, status="ok", http_status=200, lcp_element=EAGER)
+                for u in (a, b)]
+        await _visit_check(pool, sid, site, desk)                                       # A and B, other device
+        assert (await _fix(pool, sid, "LCP_IMAGE_LAZY"))["status"] == "open"
+        await _visit_check(pool, sid, site, [_visit(a, tid, EAGER), _visit(b, tid, EAGER), _visit(d, tid, EAGER)])
+        assert (await _fix(pool, sid, "LCP_IMAGE_LAZY"))["status"] == "verified"
+    _go(pg_pool, body)
+
+
+def test_problem_still_seen_below_the_threshold_holds_the_fix(pg_pool):
+    """A was found lazy; now A is still lazy but three clean pages push it under half the sample: the finding is gone,
+    yet A was inspected and isn't fixed. Held ('still_seen'), not verified."""
+    async def body(pool):
+        sid, tid, _ = await _site(pool, "Below")
+        site = {"id": sid, "settings": {}}
+        a, b, c, d = (f"{BASE}/a/{x}" for x in "abcd")
+        await _visit_check(pool, sid, site, [_visit(a, tid, LAZY)])
+        fid = (await _fix(pool, sid, "LCP_IMAGE_LAZY"))["id"]
+        await _visit_check(pool, sid, site, [_visit(a, tid, LAZY), _visit(b, tid, EAGER), _visit(c, tid, EAGER),
+                                             _visit(d, tid, EAGER)])
+        ev = await _events(pool, fid)
+        assert (await _fix(pool, sid, "LCP_IMAGE_LAZY"))["status"] == "open"
+        assert ev[-1][0] == "unverified" and ev[-1][1]["why"] == "still_seen" and ev[-1][1]["example"] == a
+    _go(pg_pool, body)
+
+
+def test_access_challenge_is_judged_for_the_host(pg_pool):
+    async def body(pool):
+        sid, tid, _ = await _site(pool, "Challenge")
+        site = {"id": sid, "settings": {}}
+        await _visit_check(pool, sid, site, [VisitResult(url=A, device="mobile", template_id=tid, status="challenged",
+                                                         error="cloudflare")])
+        assert (await _fix(pool, sid, "ACCESS_CHALLENGED"))["status"] == "open"
+        await _visit_check(pool, sid, site, [_visit(B, tid, EAGER)])                   # any good visit, no challenge
+        assert (await _fix(pool, sid, "ACCESS_CHALLENGED"))["status"] == "verified"
+    _go(pg_pool, body)
+
+
+@pytest.mark.parametrize("lh, rule, want", [
+    ({"scores": {"performance": 50, "accessibility": 95}}, "LAB_PERFORMANCE", True),
+    ({"scores": {"accessibility": 95}}, "LAB_PERFORMANCE", False),                   # category missing
+    ({"scores": {"performance": 50}}, "LAB_ACCESSIBILITY", False),
+    ({"scores": {}, "field": {}, "field_scope": None}, "FIELD_EXPERIENCE_POOR", False),   # local Lighthouse: no field
+    ({"field_scope": "site", "field": {k: {"p75": 1, "rating": "fast"} for k in "abc"}}, "FIELD_EXPERIENCE_POOR", False),
+    ({"field_scope": "page", "field": {k: {"p75": 1, "rating": "fast"} for k in "ab"}}, "FIELD_EXPERIENCE_POOR", False),
+    ({"field_scope": "page", "field": {"a": {"p75": None, "rating": "fast"}, "b": {"p75": 1, "rating": "fast"},
+                                       "c": {"p75": 1, "rating": "fast"}}}, "FIELD_EXPERIENCE_POOR", False),
+    ({"field_scope": "page", "field": {k: {"p75": 1, "rating": "fast"} for k in "abc"}}, "FIELD_EXPERIENCE_POOR", True),
+])
+def test_lighthouse_answer_must_be_complete(lh, rule, want):
+    from qc6.workers.extras import lab_complete
+    assert lab_complete(rule, lh) is want
+
+
+@pytest.mark.parametrize("tool, body", [
+    ("nu", {}), ("nu", {"messages": [{"type": "non-document-error", "message": "IO error"}]}), ("nu", []),
+    ("languagetool", {}), ("languagetool", {"matches": None}),
+])
+def test_incomplete_tool_answers_are_errors(monkeypatch, tool, body):
+    from qc6.workers import extras
+    extras.set_transport(httpx.MockTransport(lambda req: httpx.Response(200, json=body)))
+    monkeypatch.setenv("QC6_NU_URL", "http://nu.test")
+    monkeypatch.setenv("QC6_LANGUAGETOOL_URL", "http://lt.test")
+    try:
+        with pytest.raises(ValueError):
+            asyncio.run(extras.nu_check("<p>x</p>") if tool == "nu" else extras.language_check("x", "en-US"))
+    finally:
+        extras.set_transport(None)
+
+
+def _integration_env(monkeypatch, handler, nu=True, lt=False, psi=False):
+    from qc6.workers import extras
+    extras.set_transport(httpx.MockTransport(handler))
+    for k, on, v in (("QC6_NU_URL", nu, "http://nu.test"), ("QC6_LANGUAGETOOL_URL", lt, "http://lt.test")):
+        monkeypatch.setenv(k, v) if on else monkeypatch.delenv(k, raising=False)
+    monkeypatch.delenv("QC6_LIGHTHOUSE_CMD", raising=False)
+    monkeypatch.delenv("QC6_PSI_API_KEY", raising=False)
+    monkeypatch.setenv("QC6_PSI", "1") if psi else monkeypatch.delenv("QC6_PSI", raising=False)
+
+
+def test_integration_fix_needs_its_own_page_and_its_own_tool(pg_pool, monkeypatch):
+    """SPELLING found on /product/2 is not closed by checking /product/1 of the same template, nor by a check where
+    LanguageTool isn't set up, nor by an answer without its result list; only by /product/2 checked cleanly."""
+    from fixture_site import FixtureSite
+    from qc6.workers import extras
+    real = httpx.AsyncHTTPTransport()
+    state = {"lt": "typo"}
+
+    async def handler(req: httpx.Request):
+        if req.url.host == "lt.test":
+            if state["lt"] == "typo":
+                return httpx.Response(200, json={"matches": [{"rule": {"category": {"id": "TYPOS"}},
+                                                              "context": {"text": "teh", "offset": 0, "length": 3}}]})
+            return httpx.Response(200, json={"matches": []} if state["lt"] == "clean" else {"software": {}})
+        return await real.handle_async_request(req)
+    site_srv = FixtureSite()
+
+    async def body(pool):
+        ws = await services.create_workspace(pool, "Int Co", "i@intscope.test", "Ivy")
+        sid = await services.create_site(pool, ws["workspace_id"], "IntScope", site_srv.base, {})
+        tid = await pool.fetchval("INSERT INTO templates (site_id, fingerprint, name, page_count) VALUES ($1,1,'Products',9) RETURNING id", sid)
+        site = dict(await pool.fetchrow("SELECT * FROM sites WHERE id = $1", sid))
+
+        async def one(path):
+            rid = await pool.fetchval("INSERT INTO runs (site_id, kind, status) VALUES ($1,'full','running') RETURNING id", sid)
+            await pool.execute("INSERT INTO pages (run_id, url, path, template_id, http_status) VALUES ($1,$2,$3,$4,200)",
+                               rid, site_srv.base + path, path, tid)
+            await extras.run_extras(pool, rid, site)
+            f = await _fix(pool, sid, "SPELLING")
+            return f["status"], [k for k, _ in await _events(pool, f["id"])]
+        _integration_env(monkeypatch, handler, nu=False, lt=True)
+        assert (await one("/product/2"))[0] == "open"
+        state["lt"] = "clean"
+        assert await one("/product/1") == ("open", ["found"])               # another page of the template
+        _integration_env(monkeypatch, handler, nu=True, lt=False)
+        assert (await one("/product/2"))[0] == "open"                        # LanguageTool not set up this time
+        _integration_env(monkeypatch, handler, nu=False, lt=True)
+        state["lt"] = "broken"
+        st, ev = await one("/product/2")
+        assert st == "open" and ev[-1] == "unverified"                       # no result list: a tool error
+        state["lt"] = "clean"
+        assert (await one("/product/2"))[0] == "verified"
+    try:
+        _go(pg_pool, body)
+    finally:
+        extras.set_transport(None)
+        site_srv.close()
+
+
+def test_site_dependent_fixes_need_an_uncut_check_where_every_page_answered(pg_pool):
+    """A canonical pointing at a broken page is judged from the target's answer: a cut check, a spot check, or a
+    check where another page failed can't judge it; an uncut check where every page answered can."""
+    async def body(pool):
+        sid, tid, _ = await _site(pool, "SiteDep")
+        item = Item("CANONICAL_TO_BROKEN", A, "coverage", subject=B, fields={"value": B})
+        await _check(pool, sid, [item], {A: OK, B: GONE404})
+        _, out = await _partial_check(pool, sid, [], {A: OK})
+        assert (await _fix(pool, sid, "CANONICAL_TO_BROKEN"))["status"] == "open"
+        await _check(pool, sid, [], {A: OK}, spot=[A])
+        assert (await _fix(pool, sid, "CANONICAL_TO_BROKEN"))["status"] == "open"
+        rid = await _run(pool, sid)
+        await _pages(pool, rid, {A: OK, C: SERVER})
+        reach, outs = await covered_pages(pool, rid), await page_outcomes(pool, rid)
+        out = await close_run(pool, rid, sid, ["coverage"], pages=reach, outcomes=outs, judge_cross_page=False,
+                              cross_page_hold={"pages": 1, "example": C, "why": "site_incomplete"})
+        f = await _fix(pool, sid, "CANONICAL_TO_BROKEN")
+        assert f["status"] == "open" and (await _events(pool, f["id"]))[-1][1]["why"] == "site_incomplete"
+        await _check(pool, sid, [], {A: OK, B: OK})
+        assert (await _fix(pool, sid, "CANONICAL_TO_BROKEN"))["status"] == "verified"
+    _go(pg_pool, body)
+
+
+def test_checker_that_did_not_run_keeps_its_fixes(pg_pool):
+    """Page weight not measured, a robots.txt lint that failed, the http -> https request not made (spot check) or
+    timed out: their rules are not judged, so their fixes keep their status with no event."""
+    from qc6.workers.analysis import not_inspected
+    home = f"{BASE}/"
+
+    async def body(pool):
+        sid, tid, _ = await _site(pool, "NotRun")
+        items = [Item("PAGE_WEIGHT_HEAVY", A, "coverage", tid, "", {"value": "3 MB"}),
+                 Item("ROBOTS_TXT_SITEMAP", f"{BASE}/robots.txt", "coverage", None, "none", {"value": "no Sitemap"}),
+                 Item("HTTP_NOT_REDIRECTED", home, "coverage", None, "www.example.com", {"value": "200"})]
+        await _check(pool, sid, items, {A: OK, home: OK, f"{BASE}/robots.txt": OK})
+        rid = await _run(pool, sid)
+        await _pages(pool, rid, {A: OK, home: OK, f"{BASE}/robots.txt": OK})
+        rule_pages = {"PAGE_WEIGHT_HEAVY": set(), "ROBOTS_TXT_SITEMAP": set(), "HTTP_NOT_REDIRECTED": set()}
+        keep = await not_inspected(pool, sid, ["coverage"], rule_pages)
+        out = await close_run(pool, rid, sid, ["coverage"], pages=await covered_pages(pool, rid), judge_cross_page=True,
+                              outcomes=await page_outcomes(pool, rid), keep=keep)
+        st = {r["rule"]: r["status"] for r in await pool.fetch("SELECT rule, status FROM fixes WHERE site_id = $1", sid)}
+        assert set(st.values()) == {"open"} and out == {}
+        keep = await not_inspected(pool, sid, ["coverage"], {"PAGE_WEIGHT_HEAVY": {A}, "ROBOTS_TXT_SITEMAP": {f"{BASE}/robots.txt"},
+                                                            "HTTP_NOT_REDIRECTED": {home}})
+        assert keep == set()                                                    # each ran on its page: judged
+    _go(pg_pool, body)
+
+
+def test_http_redirect_timeout_is_not_an_answer(monkeypatch):
+    from qc6 import security_checks
+    import qcv5.crawler.safe_net as sn
+
+    def transport(exc):
+        return httpx.MockTransport(lambda req: (_ for _ in ()).throw(exc))
+    site = {"base_url": "https://www.example.com/", "primary_host": "www.example.com", "access_token": "t", "settings": {}}
+    monkeypatch.setattr(sn, "safe_transport", lambda allow: transport(httpx.ConnectError("refused")))
+    assert asyncio.run(security_checks.http_redirect(site)) is None          # nothing listens on http: no problem
+    monkeypatch.setattr(sn, "safe_transport", lambda allow: transport(httpx.ReadTimeout("slow")))
+    with pytest.raises(httpx.ReadTimeout):
+        asyncio.run(security_checks.http_redirect(site))                      # no answer: the rule isn't judged
+
+
+def test_link_target_that_could_not_be_validated_keeps_its_fixes(pg_pool):
+    from qc6.workers.coverage import _link_targets_unsure
+    t = f"{BASE}/target"
+
+    async def body(pool):
+        sid, tid, _ = await _site(pool, "LinkUnsure")
+        await _check(pool, sid, [Item("BROKEN_LINK", A, "coverage", tid, t, {"value": 404}),
+                                 Item("LINK_CHECK", A, "coverage", tid, f"SOME_CODE|{t}", {"value": "x"})], {A: OK})
+        ids = {r["id"] for r in await pool.fetch("SELECT id FROM fixes WHERE site_id = $1", sid)}
+        assert await _link_targets_unsure(pool, sid, [Item("LINK_NOT_VERIFIED", A, "coverage", tid, t, {})]) == ids
+        assert await _link_targets_unsure(pool, sid, [Item("LINK_CHECK", A, "coverage", tid, f"NETWORK_ERROR|{t}", {})]) == ids
+        assert await _link_targets_unsure(pool, sid, [Item("LINK_NOT_VERIFIED", A, "coverage", tid, f"{BASE}/other", {})]) == set()
+    _go(pg_pool, body)
+
+
+def test_url_variant_outside_the_inspected_set_is_kept(pg_pool):
+    """NOT_IN_SITEMAP is recorded on the linked URL (here a tracking-parameter variant), which no check fetches."""
+    variant = f"{BASE}/a/one?utm_source=x"
+
+    async def body(pool):
+        sid, tid, _ = await _site(pool, "Variant")
+        await _check(pool, sid, [Item("NOT_IN_SITEMAP", variant, "coverage", fields={"value": "linked"})], {A: OK})
+        f0 = await _fix(pool, sid, "NOT_IN_SITEMAP")
+        await _check(pool, sid, [], {A: OK, B: OK}, again=True)              # complete, uncut, every page answered
+        f = await _fix(pool, sid, "NOT_IN_SITEMAP")
+        assert (f["status"], f["updated_at"]) == ("open", f0["updated_at"])
+        assert [k for k, _ in await _events(pool, f["id"])] == ["found"]
+    _go(pg_pool, body)
+
+
+def test_failed_checkers_in_a_real_check_keep_their_fixes(pg_pool, tmp_path, monkeypatch):
+    """End to end through the worker: check 1 finds robots.txt without a Sitemap line and problems on /c. Check 2 has
+    the robots.txt lint and /c's SEO scan fail: those fixes stay open (robots: no event; /c: 'checks_incomplete').
+    Check 3 runs everything again after the fixes: verified."""
+    from spider_site import SpiderSite, page
+    from qc6 import robots_check, seo_checks
+    from qc6.settings import settings
+    from qc6.workers.runner import CLAIM_SQL, execute_run
+    monkeypatch.setattr(settings, "data_dir", str(tmp_path))
+    html = {"Content-Type": "text/html; charset=utf-8"}
+    with SpiderSite(sitemap=False) as site:
+        c_url = site.base + "/c"
+
+        async def check(pool, sid):
+            await pool.execute("UPDATE runs SET status = 'cancelled' WHERE status IN ('queued', 'running', 'pausing')")
+            rid = await services.start_run(pool, sid, "coverage", {"images": False})
+            assert await pool.fetchval(CLAIM_SQL, "w-scope") == rid
+            await execute_run(pool, rid)
+            run = await pool.fetchrow("SELECT status, error FROM runs WHERE id = $1", rid)
+            assert run["status"] == "completed", run["error"]
+            return rid
+
+        async def body(pool):
+            ws = await services.create_workspace(pool, "Scope Co", "s@scope.test", "Sam")
+            sid = await services.create_site(pool, ws["workspace_id"], "Scope", site.base,
+                                             {"rate_rps": 50, "scope": {"exclude": ["/skip/*"]}, "spider": True})
+            r1 = await check(pool, sid)
+            robots = (await _fix(pool, sid, "ROBOTS_TXT_SITEMAP"))["id"]
+            on_c = [r["fix_id"] for r in await pool.fetch(
+                "SELECT fix_id FROM findings WHERE run_id = $1 GROUP BY fix_id HAVING bool_and(page_url = $2)", r1, c_url)]
+            real_lint, real_scan = robots_check.lint, seo_checks.scan
+
+            def scan(html_, url, **kw):
+                if url.rstrip("/") == c_url:
+                    raise RuntimeError("scanner bug")
+                return real_scan(html_, url, **kw)
+            monkeypatch.setattr(robots_check, "lint", lambda raw, assets: (_ for _ in ()).throw(RuntimeError("lint bug")))
+            monkeypatch.setattr(seo_checks, "scan", scan)
+            site.pages["/robots.txt"] = (200, {"Content-Type": "text/plain"},
+                                         f"User-agent: *\nDisallow: /private/\nSitemap: {site.base}/sitemap.xml\n")
+            site.pages["/c"] = (200, html, page("C fixed", []))
+            r2 = await check(pool, sid)
+            st2 = await pool.fetchval("SELECT status FROM fixes WHERE id = $1", robots)
+            ev_robots = [k for k, _ in await _events(pool, robots)]
+            c_after = {r["id"]: r["status"] for r in await pool.fetch("SELECT id, status FROM fixes WHERE id = ANY($1::bigint[])", on_c)}
+            c_why = {d["why"] for k, d in [e for f in on_c for e in await _events(pool, f)] if k == "unverified"}
+            monkeypatch.setattr(robots_check, "lint", real_lint)
+            monkeypatch.setattr(seo_checks, "scan", real_scan)
+            site.pages["/oops"] = (200, html, page("Oops fixed", []))   # every page answers: cross-page rules judged too
+            r3 = await check(pool, sid)
+            st3 = await pool.fetchval("SELECT status FROM fixes WHERE id = $1", robots)
+            again = {r["fix_id"] for r in await pool.fetch(
+                "SELECT fix_id FROM findings WHERE run_id = $1 AND fix_id = ANY($2::bigint[])", r3, on_c)}
+            gone = [f for f in on_c if f not in again]                     # problems the edit to /c really removed
+            assert gone
+            c3 = {r["status"] for r in await pool.fetch("SELECT status FROM fixes WHERE id = ANY($1::bigint[])", gone)}
+            return on_c, st2, ev_robots, c_after, c_why, st3, c3
+        on_c, st2, ev_robots, c_after, c_why, st3, c3 = _go(pg_pool, body)
+
+    assert on_c and st2 == "open" and ev_robots == ["found"]                 # lint failed: not judged, no event
+    assert set(c_after.values()) == {"open"} and c_why == {"checks_incomplete"}
+    assert st3 == "verified" and c3 == {"verified"}

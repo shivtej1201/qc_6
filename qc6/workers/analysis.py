@@ -240,6 +240,33 @@ def cross_page(rule: str, subject: str) -> bool:
     return rule in CROSS_PAGE_RULES or (subject or "") in CROSS_PAGE_SUBJECTS or (subject or "").startswith("SITEMAP_")
 
 
+# Problems recorded on one page whose verdict depends on another address or the rest of the site (a canonical /
+# hreflang / link target's status, how alike the other pages are, which files the crawled pages load). Their findings
+# are still recorded by spot checks (apply() is unchanged), but like cross-page rules they are verified only by a
+# whole-site check that wasn't cut and had a conclusive answer from every page (Phase 3.1 scope audit).
+SITE_DEPENDENT_RULES = {"CANONICAL_TO_BROKEN", "CANONICAL_TO_NOINDEX", "CANONICAL_TO_REDIRECT",
+                        "HREFLANG_TO_BROKEN", "HREFLANG_TO_REDIRECT", "HREFLANG_TO_NOINDEX", "HREFLANG_TO_NON_CANONICAL",
+                        "LINK_TO_NOINDEX", "LINK_TO_NON_CANONICAL", "SEMANTIC_SIMILAR", "LOW_RELEVANCE",
+                        "ROBOTS_TXT_BLOCKS_ASSETS"}
+
+
+def judged_site_wide(rule: str, subject: str) -> bool:
+    return cross_page(rule, subject) or rule in SITE_DEPENDENT_RULES
+
+
+async def not_inspected(pool, site_id: int, sources: List[str], rule_pages: Dict[str, set]) -> set:
+    """Open fixes of these rules that this check could not judge: some page the fix was last found on is not among the
+    pages where the rule's checker actually ran (rule -> those pages; an empty set: the checker didn't run at all)."""
+    if not rule_pages:
+        return set()
+    rows = await pool.fetch("""SELECT f.id, f.rule, array_agg(fd.page_url) AS pages FROM fixes f
+                               JOIN findings fd ON fd.fix_id = f.id AND fd.run_id = f.last_seen_run
+                               WHERE f.site_id = $1 AND f.source = ANY($2::text[]) AND f.rule = ANY($3::text[])
+                                 AND f.status = ANY($4::text[]) GROUP BY f.id, f.rule""",
+                            site_id, sources, list(rule_pages), list(VERIFIABLE_STATES))
+    return {r["id"] for r in rows if not set(r["pages"]) <= rule_pages[r["rule"]]}
+
+
 async def spot_pages(pool, run_id: int) -> Optional[set]:
     """The URLs of a spot check (single URL or uploaded list), or None for a check of the whole site."""
     o = await pool.fetchval("SELECT options FROM runs WHERE id = $1", run_id) or {}
@@ -250,7 +277,8 @@ async def close_run(pool, run_id: int, site_id: int, sources: List[str], complet
                     pages: Optional[set] = None, rules: Optional[List[str]] = None,
                     outcomes: Optional[Dict[str, str]] = None, subjects: Optional[set] = None,
                     judge_cross_page: bool = False, templates: Optional[set] = None,
-                    hold: Optional[Dict[int, Dict[str, Any]]] = None) -> Dict[str, int]:
+                    hold: Optional[Dict[int, Dict[str, Any]]] = None, keep: Optional[set] = None,
+                    cross_page_hold: Optional[Dict[str, Any]] = None) -> Dict[str, int]:
     """Lifecycle for fixes of the given sources after a run. Only a complete run can verify a fix, and only from pages
     it inspected: absence from the sitemap, the link inventory, a URL list or the spider's results is never proof.
     pages: the URLs this check inspected (spot check: its URLs; whole-site check: the pages it has a record of, plus
@@ -260,6 +288,9 @@ async def close_run(pool, run_id: int, site_id: int, sources: List[str], complet
     templates: (visits) the templates this check inspected conclusively; a template fix it didn't see is verified only
     if its template is among them (None in the set: a fix with no template may be judged).
     hold: fix id -> detail for fixes whose evidence in this check was incomplete (one 'unverified' event, kept).
+    keep: fix ids this check did not inspect (their checker didn't run or failed, see not_inspected): unchanged, no event.
+    cross_page_hold: detail for cross-page / site-dependent fixes of an uncut whole-site check in which some page gave
+    no conclusive answer: they are held ('unverified') instead of judged.
     outcomes: page_outcomes / visit_outcomes of this check (URL -> REMOVED or why it was inconclusive). A fix it didn't
     see stays as it is when any page it was last found on was inconclusive (one 'unverified' event per fix and check);
     a fix whose last pages were all removed (404 / 410) is verified with basis 'page_removed'. Full and spot checks
@@ -303,12 +334,21 @@ async def close_run(pool, run_id: int, site_id: int, sources: List[str], complet
             for fid, d in (hold or {}).items():                    # evidence incomplete in this check (e.g. LCP element)
                 if fid in open_unseen_set and complete:
                     held.setdefault(fid, d)
+            if cross_page_hold and complete and pages is not None:  # the site's answer was incomplete: can't judge
+                for r in rows:
+                    if (r["id"] in open_unseen_set and judged_site_wide(r["rule"], r["subject"])
+                            and covered.get(r["id"], False) and r["id"] not in (keep or ())):
+                        held.setdefault(r["id"], cross_page_hold)
             for r in rows:
                 seen = r["id"] in seen_ids
                 if not seen and not complete:
                     continue
+                if not seen and r["id"] in (keep or ()):           # its checker didn't run on its pages
+                    continue
+                if not seen and r["id"] in held:                   # no conclusive answer from its page(s): keep as is
+                    continue
                 if not seen and pages is not None and (not covered.get(r["id"], False)
-                                                       or (cross_page(r["rule"], r["subject"]) and not judge_cross_page)):
+                                                       or (judged_site_wide(r["rule"], r["subject"]) and not judge_cross_page)):
                     continue                                       # not inspected in this check: nothing is known
                 if not seen and templates is not None and r["template_id"] not in templates:
                     continue
