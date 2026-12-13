@@ -73,6 +73,7 @@ def test_legacy_key_is_the_key_the_row_had_before(r):
         return
     assert it.legacy is not None, "a row that was generic must carry its old key"
     assert it.legacy.key == _key(old) and it.legacy.v5_code == r["rule_code"]
+    assert it.evidence["component"] == old.evidence["component"]   # ticket grouping (template x component) unchanged
     assert it.legacy.kind == ("one_to_one" if _one_to_one(it, old) else "split")
 
 
@@ -201,3 +202,45 @@ def test_no_native_check_means_nothing_dropped():
     items = [it for r in ROWS if (it := map_issue(r, TID, HOST))]
     kept, dropped = drop_overlaps(list(items))
     assert kept == items and dropped == {}
+
+
+def test_new_rule_names_have_a_component():
+    from qc6.components import component
+    # META_REFRESH is also a V5 code: its rows keep the component they had (ticket groups), so it isn't relabelled
+    assert sorted(r for r in v5_map.mapped_rules() if component(r, "", "") == "Page") == ["META_REFRESH"]
+
+
+def test_opportunity_counts_new_and_legacy_content_rules(pg_pool):
+    """THIN_CONTENT / CONTENT_DUPLICATE count as a content reason exactly like their generic form did (same weight)."""
+    from qc6 import opportunity
+    from qc6.workers.analysis import Item
+
+    async def main():
+        pool = await pg_pool()
+        try:
+            ws = await services.create_workspace(pool, "Opp", "opp@v5map.test", "Opp")
+            sid = await services.create_site(pool, ws["workspace_id"], "Opp", "https://opp.test", {})
+            rid = await pool.fetchval("INSERT INTO runs (site_id, kind, status, started_at, finished_at) "
+                                      "VALUES ($1,'coverage','completed',now(),now()) RETURNING id", sid)
+            urls = {k: f"https://opp.test/{k}" for k in ("thin", "dup", "legacy", "clean")}
+            for u in urls.values():
+                await pool.execute("INSERT INTO pages (run_id, url, path, http_status, facts) VALUES ($1,$2,$3,200,"
+                                   "'{\"depth\": 1, \"inlinks\": 9}'::jsonb)", rid, u, urllib.parse.urlsplit(u).path)
+            await analysis.apply(pool, rid, sid, [
+                Item("THIN_CONTENT", urls["thin"], "coverage", None, "", {"value": "80 words"}, {"v5_rule": "THIN_CONTENT"}),
+                Item("CONTENT_DUPLICATE", urls["dup"], "coverage", None, "", {"value": "x"}, {"v5_rule": "DUPLICATE_CONTENT"}),
+                Item("PAGE_CHECK", urls["legacy"], "coverage", None, "THIN_CONTENT", {"value": "thin content", "subject": "x"}, {})])
+            out = await opportunity._compute(pool, sid, rid, 2500)
+        finally:
+            await pool.close()
+        return out, urls
+    out, urls = asyncio.run(main())
+    rows = {r["url"]: r for r in out["rows"]}
+    q = {k: rows[u]["parts"].get("Q", 0) for k, u in urls.items()}
+    assert q["thin"] == q["dup"] == q["legacy"] > 0 and q["clean"] == 0
+
+
+def test_ticket_groups_name_every_new_address_rule():
+    from qc6 import internal_tickets as T
+    new_links = {r for r in v5_map.mapped_rules() if r.startswith("LINK_") or r == "SIGNAL_URL_INSECURE_HTTP"}
+    assert new_links <= T.ADDRESS_RULES and new_links <= set(T.GROUP_NAMES) and new_links <= set(T.GROUP_FIX)

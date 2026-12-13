@@ -36,6 +36,10 @@ RULE_PREFIX = [
     ("SOURCE_", "Page response"), ("SOFT_404", "Page response"), ("SLOW_RESPONSE", "Page response"),
     ("NON_HTML_SOURCE", "Page response"), ("PAGE_TRUNCATED", "Page response"), ("NO_LINKS_EXTRACTED", "Page response"),
     ("THIN_CONTENT", "Content"), ("DUPLICATE_CONTENT", "Content"),
+    # Phase 2 rule names that aren't V5 codes (a V5 row's component still comes from its own code)
+    ("CONTENT_DUPLICATE", "Content"), ("JS_SHELL_SUSPECTED", "Page response"), ("PAGE_CLIENT_ERROR", "Page response"),
+    ("PAGE_UNREACHABLE", "Page response"), ("PAGE_TOO_LARGE_TO_AUDIT", "Page response"), ("PAGE_NO_LINKS", "Page response"),
+    ("PAGE_EMPTY", "Page markup"), ("SIGNAL_URL_INSECURE_HTTP", "Links"),
     ("INDEX_SIGNALS", "Indexing directives"), ("PAGE_NOFOLLOW", "Indexing directives"),
     ("INTERNAL_NOFOLLOW", "Indexing directives"), ("MIXED_CONTENT", "Page resources (mixed content)"),
     ("ORPHAN_PAGE", "Internal linking"), ("JS_RENDERING", "Rendering"), ("CLASSIFICATION", "Page classification"),
