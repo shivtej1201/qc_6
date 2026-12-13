@@ -244,3 +244,30 @@ def test_ticket_groups_name_every_new_address_rule():
     from qc6 import internal_tickets as T
     new_links = {r for r in v5_map.mapped_rules() if r.startswith("LINK_") or r == "SIGNAL_URL_INSECURE_HTTP"}
     assert new_links <= T.ADDRESS_RULES and new_links <= set(T.GROUP_NAMES) and new_links <= set(T.GROUP_FIX)
+
+
+# documented as intentionally not reported (PHASE_2_RULE_COVERAGE_AUDIT.md section 5): internal bookkeeping
+INTENTIONALLY_SKIPPED = {"CLASSIFICATION_NEEDS_REVIEW"}
+
+
+def test_all_127_codes_are_mapped_or_documented_as_skipped():
+    status = {}
+    for r in ROWS:
+        it = map_issue(r, TID, HOST)
+        s = "skipped" if it is None else ("generic" if it.rule in GENERIC else "specific")
+        status.setdefault(r["rule_code"], set()).add(s)
+    assert len(status) == len(codes()) >= 127
+    assert {c for c, s in status.items() if "generic" in s} == set()
+    assert {c for c, s in status.items() if "skipped" in s} == INTENTIONALLY_SKIPPED
+    assert all(s == {"specific"} for c, s in status.items() if c not in INTENTIONALLY_SKIPPED)
+
+
+@pytest.mark.parametrize("r", [r for r in ROWS if r["subject_url"] or r["found_url"]], ids=_id)
+def test_actual_target_address_is_kept(r):
+    it = map_issue(r, TID, HOST)
+    if it is None:
+        return
+    target = r["subject_url"] or r["found_url"]
+    kept = {it.subject, it.page_url, it.evidence.get("target"), it.fields.get("value"), it.fields.get("subject")}
+    if target != r["page_url"]:
+        assert target in kept, (it.rule, target)

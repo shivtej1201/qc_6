@@ -191,6 +191,8 @@ def map_issue(r: sqlite3.Row, template_id: Optional[int], host: str) -> Optional
                  "CANONICAL_ELSEWHERE": target, "SLOW_SERVER": (r["detail"] or "over 3 s")[:40]}.get(rule, "")
         if rule in ("TITLE_TOO_SHORT", "DESCRIPTION_TOO_SHORT", "H1_MULTIPLE", "URL_TOO_LONG"):
             value = (r["detail"] or "")[:120]
+        if target and target != page and target not in (subject, value):
+            ev["target"] = target                  # the image / resource address itself (evidence only, not identity)
         if rule == "SLOW_SERVER":                  # one crawler request: an estimate, never a Core Web Vital
             ms = E.response_time(r["detail"] or "")
             if ms:
