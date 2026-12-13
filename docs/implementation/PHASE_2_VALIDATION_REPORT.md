@@ -28,7 +28,7 @@ built from the emission sites in `engine/qcv5`.
 
 | Run | Result | Duration |
 |---|---|---|
-| Full backend suite, fresh DB, **including** browser e2e + axe (`test_e2e_ui.py`, `test_e2e_signin.py`, `test_e2e_spider_ui.py`) | SUITE_RESULT | SUITE_TIME |
+| Full backend suite, fresh DB, **including** browser e2e + axe (`test_e2e_ui.py`, `test_e2e_signin.py`, `test_e2e_spider_ui.py`) | **1273 passed, 0 failed, 0 skipped** (run at commit 4abe666) | 11 min 56 s |
 | `tests/test_v5_map.py` (per-row mapping, legacy keys, coverage, targets, duplicates, consumers, PostgreSQL move) | 899 passed | ~2 s |
 | `tests/test_evidence.py` (producers, API, CSV, XLSX) | 9 passed | ~1 s |
 | `tests/test_remap_identity.py` (identity: 1:1, split, collision, merge, repeat, concurrency, crash, rollback, tickets, migration) | 17 passed | ~2 s |

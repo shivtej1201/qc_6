@@ -165,3 +165,29 @@ than the structures because it includes the benchmark's own input list and the r
   data was deleted.
 
 **Phase 1 status:** acceptance criteria met on the evidence above; ready for review, not merged.
+
+## Phase 2 — 13 Dec 2026 (technical rule coverage, V5 mapping, issue identity, performance evidence)
+
+Docs: `PHASE_2_RULE_COVERAGE_AUDIT.md` (audit, duplicate cases 8.10, behaviour changes 8.11, evidence 9.1),
+`PHASE_2_IMPLEMENTATION_PLAN.md`, `PHASE_2_VALIDATION_REPORT.md` (results). Draft PR #59, stacked on Phase 1.
+
+* **Rules and mapping.** 58 new rules (193 total). `qc6/domain/v5_map.py` maps all 127 audited V5 codes: 126
+  specific, 1 intentionally skipped (`CLASSIFICATION_NEEDS_REVIEW`), 0 left on generic `PAGE_CHECK`/`LINK_CHECK`.
+  Unknown future codes still fall back to the generic rule and are counted in `summary.unmapped_v5_codes`.
+* **Identity.** Migration `030_fix_remaps.sql` and `qc6/remap.py` move existing fixes to their new rules
+  (1:1 carry-over, 1:N split, collisions). Superseded fixes stay historical. Per-site advisory lock. Rollback:
+  `scripts/phase2_identity_rollback.py`.
+* **Duplicates.** `coverage.drop_overlaps` keeps the native finding when V5 reports the same issue (title/description
+  pixels, near-duplicates, heavy assets). Remaining known cases are listed in audit 8.10.
+* **Evidence.** `qc6/evidence.py` adds FIELD, LAB, REAL_BROWSER and CRAWLER_ESTIMATE measurements. They are
+  written by PageSpeed/Lighthouse, browser visits and crawler timings/weights/CO2. They are read by the fix API,
+  Insights, CSV/XLSX exports and the UI badges. Insights no longer calls browser visits "lab data".
+* **Consumers.** Opportunity reasons, ticket groups, component labels and cross-page rules are updated. Scoring
+  formula and weights are unchanged. Compare counts now match the compare list.
+
+### Tests
+
+Fresh PostgreSQL 16 database, commit `4abe666` (later commits are docs only):
+**1273 passed, 0 failed, 0 skipped, in 716 s (11 min 56 s)**. This run includes the Playwright and axe suites.
+`tsc --noEmit` and `vite build` are clean. Benchmarks and limitations are in `PHASE_2_VALIDATION_REPORT.md`
+sections 3 and 6.
