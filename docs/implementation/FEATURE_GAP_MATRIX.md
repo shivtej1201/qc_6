@@ -15,14 +15,14 @@ or too heavy at scale).
 | URL discovery from XML sitemaps (index → child, gz, streaming, hreflang in sitemaps) | Verified | `engine/qcv5/crawler/sitemap_extractor.py`; `test_jobs.py::test_sitemap_to_report`, `test_sitemap_identity.py` |
 | URL discovery from robots.txt `Sitemap:` lines, then `/sitemap.xml` | Verified | `qc6/workers/runner.py::discover_urls` |
 | URL list / sheet upload (CSV, TSV, TXT, XLSX), single URL | Verified | `qc6/intake.py`; `test_intake.py`, `test_spot.py` |
-| **Spider mode: follow internal links to find pages** | **Missing** | Discovery is sitemap or list only. In the measured run 200 category pages were found only by links: they got a status check (`on_page_validation_cache`, `DEST_CHECK`) but were never opened, parsed or audited. A site with no sitemap stops with "No pages found" (`runner.py`) |
-| Crawl depth limit / max depth from start page | Missing | Depth is *measured* after the crawl (link intelligence), never used to limit it |
+| **Spider mode: follow internal links to find pages** | **Verified (Phase 1)** | `OnPageAuditEngine` spider (`_spider_candidates`, rows written in the parent's transaction); home page seed when spider is on; spider off + no sitemap fails with `NO_SEEDS` (no automatic activation); atomic admission (`_admit` + `dedup_key` unique index); `test_spider.py`, `test_spider_admission.py`, `test_spider_recovery.py`, `test_spider_config.py`. Was: sitemap / list only, link-only pages status-checked but never audited |
+| Crawl depth limit / max depth from start page | **Verified (Phase 1)** | site setting `max_depth` (default 10, 0..100) + run option; `crawl_depth` per page, always the minimum known depth (lowered after fetch without refetch, final BFS pass); Settings → Discovery; `test_spider.py` depth tests |
 | robots.txt (RFC 9309), Crawl-delay, honest user agent | Verified | `robots_rules.py`, `qc6/robots_delay.py`; `test_url_rules.py`, `test_seo_gaps.py` |
 | URL normalisation and deduplication | Verified | `url_normalizer.py`; `qc_url_key()` SQL (migration 026); measured: 5,651 unique link URLs = 5,651 rows |
 | Crawl scope, include / exclude patterns | Verified | `qc6/site_access.apply_scope`, `url_rules.py`; `test_url_scope.py` |
 | HTTP status codes, redirect chains and loops | Verified | engine `_validate`; measured: 100 × 301→200, 50 × 404 found and placed |
 | HTML parsing: title, description, headings, canonical, robots meta, X-Robots-Tag, hreflang, OG, schema | Verified | `html_parser.py`, `seo_audit.py`; `test_seo_checks.py` |
-| Indexability (noindex, canonical elsewhere, robots-blocked) | Incomplete | Facts are kept per page; there is no single "Indexable / Non-indexable + reason" field that reports and the URL explorer share |
+| Indexability (noindex, canonical elsewhere, robots-blocked) | **Verified (Phase 1)** | `qc6/indexability.py`: one result (indexable / non-indexable / unknown + reason + details) plus a separate crawlability (crawled / robots_blocked / fetch_failed / pending) stored per page (migration 029); robots-blocked = unknown; read by inventory, URL explorer, compare, executive report, inspector; `test_indexability.py` |
 | Hreflang | Incomplete | Target checks are V6 rules (`HREFLANG_TO_*`); return links, x-default, invalid codes, conflicts are V5 codes that arrive as a generic fix (see §3) |
 | Internal / external links, anchors, nofollow | Verified | Parquet link facts (`qc6/facts.py`), anchors report; `test_facts.py`, `test_cp3.py` |
 | Images: status, alt, size, dimensions, responsive | Verified | image validation cache; page weight; `test_page_weight.py` |
@@ -47,7 +47,7 @@ or too heavy at scale).
 | HTTP / HTTPS | Verified | `PAGE_NOT_HTTPS`, `HTTP_NOT_REDIRECTED`, `MIXED_CONTENT`, HSTS |
 | Canonical errors | Incomplete | Targets (broken / redirect / noindex / chain) are V6 rules; **missing canonical, multiple canonicals, cross-domain canonical** are V5 codes → generic fix |
 | Duplicate URLs / content | Incomplete | `NEAR_DUPLICATE`, `SEMANTIC_SIMILAR` are V6; exact `DUPLICATE_CONTENT` and `TRAILING_SLASH_DUPLICATE` are V5 codes → generic fix |
-| Orphan pages, crawl depth | Incomplete | `NOT_REACHABLE_FROM_HOME`, `DEEP_PAGE` are V6; `ORPHAN_PAGE` (sitemap URL nobody links to) → generic fix. Without spider mode, depth and orphans are measured only among sitemap pages |
+| Orphan pages, crawl depth | Incomplete | `NOT_REACHABLE_FROM_HOME`, `DEEP_PAGE` are V6; `ORPHAN_PAGE` (sitemap URL nobody links to) → generic fix (Phase 2). With spider mode (Phase 1) link-only pages are now in the graph |
 | Titles / descriptions: missing, duplicate, short, over pixels | Verified | `TITLE_*`, `DESCRIPTION_*` |
 | Title / description too long (characters), multiple title tags | Incomplete | V5 `TITLE_TOO_LONG`, `META_DESCRIPTION_TOO_LONG`, `MULTIPLE_TITLE_TAGS` → generic fix |
 | Headings | Incomplete | `H1_MISSING`, `H1_MULTIPLE`, `H1_DUPLICATE` V6; `H1_EMPTY`, `HEADING_LEVEL_SKIPPED` → generic fix |
@@ -98,7 +98,8 @@ test mentions any of these codes.
 | Item | Status | Evidence |
 |---|---|---|
 | New, confirmed fixed, came back; pages added / removed; score change | Verified | `qc6/inventory.compare`, `test_inventory.py` |
-| Persistent issues, per-rule count up / down, category score changes, indexability changes | Missing | Not in the comparison output |
+| Indexability changes | **Verified (Phase 1)** | compare kind `indexability`, measures indexable / non-indexable / unknown (`qc6/compare.py`) |
+| Persistent issues, per-rule count up / down, category score changes | Missing | Not in the comparison output |
 | Trend of the score | Verified | `score_snapshots`, Insights |
 
 ## 6. Performance (measured)

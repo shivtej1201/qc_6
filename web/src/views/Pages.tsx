@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { CrawlDiagram } from "./CrawlDiagram";
-import { api, type Compare, type CompareMeasure, type ComparePages, type SegmentRule, type Site, type TreeNode } from "../api";
+import { api, type Compare, type CompareMeasure, type ComparePages, type InvPage, type SegmentRule, type Site, type TreeNode } from "../api";
 import { go } from "../main";
 import { useViewMotion } from "../motion";
 import { DownloadMenu, ErrorBox, Icon, Sev, count, day, useLoad, useToast } from "../ui";
@@ -11,11 +11,41 @@ import { SpotCheckButton } from "./SpotCheck";
 const FILTERS: { key: string; label: string; options: [string, string][] }[] = [
   { key: "change", label: "Since the last check", options: [["", "Any"], ["new", "New pages"], ["gone", "Pages gone"], ["status", "Status changed"]] },
   { key: "status", label: "Answer", options: [["", "Any"], ["2xx", "Fine (2xx)"], ["3xx", "Redirect (3xx)"], ["4xx", "Not found / refused (4xx)"], ["5xx", "Server error (5xx)"], ["none", "No answer"]] },
-  { key: "indexable", label: "Search engines", options: [["", "Any"], ["yes", "May be indexed"], ["no", "Asked not to index"]] },
+  { key: "indexability", label: "Indexability", options: [["", "Any"], ["indexable", "Indexable"], ["non_indexable", "Non-indexable"], ["unknown", "Unknown"], ["not_recorded", "Not recorded (older checks)"]] },
+  { key: "crawlability", label: "Crawlability", options: [["", "Any"], ["crawled", "Crawled"], ["robots_blocked", "Blocked by robots.txt"], ["fetch_failed", "Fetch failed"], ["pending", "Not fetched yet"], ["not_recorded", "Not recorded (older checks)"]] },
+  { key: "crawl_depth_max", label: "Crawl depth", options: [["", "Any"], ["0", "0 (seeds only)"], ["1", "Up to 1"], ["2", "Up to 2"], ["3", "Up to 3"], ["5", "Up to 5"], ["10", "Up to 10"]] },
+  { key: "source", label: "Found via", options: [["", "Any"], ["homepage", "Home page"], ["sitemap", "Sitemap"], ["link", "Internal link"], ["supplied", "Supplied URL"]] },
   { key: "canonical", label: "Canonical", options: [["", "Any"], ["self", "Points to itself"], ["other", "Points elsewhere"], ["missing", "Missing"]] },
   { key: "fixes", label: "Open fixes", options: [["", "Any"], ["yes", "Has open fixes"], ["no", "None"]] },
 ];
 const CHANGE: Record<string, string> = { new: "New", gone: "Gone", status: "Status changed" };
+const SOURCE: Record<string, string> = { homepage: "Home page", sitemap: "Sitemap", link: "Internal link", supplied: "Supplied URL" };
+/* Crawlability is separate from indexability: robots.txt stops crawling, not indexing. */
+const CRAWL: Record<string, [string, string]> = { crawled: ["Crawled", "good"], robots_blocked: ["Blocked by robots.txt", "warn"],
+  fetch_failed: ["Fetch failed", "bad"], pending: ["Not fetched yet", ""] };
+function Crawlability({ p }: { p: InvPage }) {
+  if (p.change === "gone" || !p.crawlability) return <span className="faint">—</span>;
+  const [label, cls] = CRAWL[p.crawlability] || [p.crawlability, ""];
+  return <span><span className={`pill ${cls}`}>{label}</span>
+    {p.redirect_hops ? <span className="sub">{p.redirect_hops} redirect{p.redirect_hops > 1 ? "s" : ""}</span> : null}</span>;
+}
+/* The one indexability result (qc6/indexability.py): same labels as the report and the URL inspector. */
+const REASON: Record<string, string> = {
+  INDEXABLE: "Indexable", NOINDEX_META: "noindex in meta robots", NOINDEX_HEADER: "noindex in X-Robots-Tag", ROBOTS_BLOCKED: "Blocked by robots.txt",
+  NON_200_STATUS: "Status other than 200", REDIRECT: "Redirects", CANONICALIZED: "Canonical points elsewhere",
+  CANONICAL_INVALID: "Canonical invalid (ignored)", CRAWL_FAILED: "Could not be fetched", UNKNOWN: "Not inspected" };
+function Indexability({ p }: { p: InvPage }) {
+  if (p.change === "gone") return <>—</>;
+  if (!p.indexability) {   // checks made before the unified result was stored
+    return p.noindex ? <span className="pill warn">Not indexed</span> : p.canonical === "other" ? <span className="pill warn">Canonical elsewhere</span>
+      : <span className="faint">Not recorded</span>;
+  }
+  const label = REASON[p.indexability_reason || ""] || p.indexability_reason || "";
+  const cls = p.indexability === "indexable" ? "good" : p.indexability === "non_indexable" ? "warn" : "";
+  const word = p.indexability === "indexable" ? "Indexable" : p.indexability === "non_indexable" ? "Non-indexable" : "Unknown";
+  return <span title={label}><span className={`pill ${cls}`}>{word}</span>
+    {p.indexability_reason && p.indexability_reason !== "INDEXABLE" && <span className="sub">{label}</span>}</span>;
+}
 
 export function PagesView({ site, params }: { site: Site; params: URLSearchParams }) {
   const pick = (t: string | null) => (t === "compare" || t === "segments" || t === "structure" ? t : "pages");
@@ -116,11 +146,11 @@ function Explorer({ site, segment, topic, find }: { site: Site; segment: string;
       </div>
       <div className="table-wrap" tabIndex={0} role="region" aria-label="Pages">
         <table>
-          <thead><tr>{head("url", "Page")}{head("status", "Answer", true)}{head("type", "Page type")}<th>Search engines</th>
-            {head("depth", "Clicks from home", true)}{head("authority", "Link strength", true)}{head("fixes", "Open fixes", true)}{head("co2", "CO₂ per view", true)}
+          <thead><tr>{head("url", "Page")}{head("status", "Answer", true)}{head("type", "Page type")}{head("indexability", "Indexability")}{head("crawlability", "Crawlability")}
+            {head("crawl_depth", "Crawl depth", true)}{head("source", "Found via")}{head("depth", "Clicks from home", true)}{head("authority", "Link strength", true)}{head("fixes", "Open fixes", true)}{head("co2", "CO₂ per view", true)}
             {hasBl && head("ref_domains", "Linking domains", true)}<th>Change</th></tr></thead>
           <tbody>
-            {x && x.pages.length === 0 && <tr><td colSpan={hasBl ? 10 : 9} className="empty">No pages match these filters.</td></tr>}
+            {x && x.pages.length === 0 && <tr><td colSpan={hasBl ? 13 : 12} className="empty">No pages match these filters.</td></tr>}
             {x?.pages.map((p) => (
               <tr key={p.url} className="click" tabIndex={0} onClick={() => go("page", { url: p.url })} onKeyDown={(e) => e.key === "Enter" && go("page", { url: p.url })}>
                 <td className="title"><span className="mono">{path(p.url)}</span>{p.title && <span className="sub">{p.title}</span>}</td>
@@ -128,8 +158,10 @@ function Explorer({ site, segment, topic, find }: { site: Site; segment: string;
                 <td>{p.template_name ? <span className="chip">{p.template_name}</span> : <span className="faint">—</span>}
                   {p.segment && <span className="chip seg-chip">{p.segment}</span>}
                   {p.topic && <span className="chip seg-chip" title="Topic of the page's text">{p.topic}</span>}</td>
-                <td>{p.change === "gone" ? "—" : p.noindex ? <span className="pill warn">Not indexed</span> : p.canonical === "other" ? <span className="pill warn">Canonical elsewhere</span>
-                  : p.canonical === "missing" ? <span className="faint">No canonical</span> : <span className="faint">OK</span>}</td>
+                <td><Indexability p={p} /></td>
+                <td><Crawlability p={p} /></td>
+                <td className="num">{p.crawl_depth ?? "—"}</td>
+                <td className="nowrap" title={p.discovered_from ? `Found on ${p.discovered_from}` : undefined}>{p.discovery_source ? SOURCE[p.discovery_source] || p.discovery_source : <span className="faint">—</span>}</td>
                 <td className="num">{p.depth ?? "—"}</td>
                 <td className="num">{p.authority != null ? p.authority.toFixed(1) : "—"}</td>
                 <td className="num">{p.open_fixes ?? "—"}</td>

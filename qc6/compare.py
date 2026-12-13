@@ -56,8 +56,15 @@ KINDS: "OrderedDict[str, Tuple[str, str, str, str]]" = OrderedDict([
     ("canonical", ("Canonical changed", "coalesce(o.facts->>'canonical_url', '') <> coalesce(n.facts->>'canonical_url', '')",
                    "o.facts->>'canonical_url'", "n.facts->>'canonical_url'")),
     ("noindex", ("Noindex added or removed", f"{_noindex('o')} <> {_noindex('n')}",
-                 f"CASE WHEN {_noindex('o')} THEN 'noindex' ELSE 'indexable' END",
-                 f"CASE WHEN {_noindex('n')} THEN 'noindex' ELSE 'indexable' END")),
+                 f"CASE WHEN {_noindex('o')} THEN 'noindex' ELSE 'no noindex tag' END",
+                 f"CASE WHEN {_noindex('n')} THEN 'noindex' ELSE 'no noindex tag' END")),
+    # the unified result (qc6.indexability); only when both checks recorded it
+    ("indexability", ("Indexability changed", "o.indexability IS NOT NULL AND n.indexability IS NOT NULL "
+                                             "AND (o.indexability, o.indexability_reason) IS DISTINCT FROM (n.indexability, n.indexability_reason)",
+                      "o.indexability || ' (' || o.indexability_reason || ')'", "n.indexability || ' (' || n.indexability_reason || ')'")),
+    ("crawlability", ("Crawlability changed", "o.crawlability IS NOT NULL AND n.crawlability IS NOT NULL "
+                                             "AND o.crawlability IS DISTINCT FROM n.crawlability",
+                      "o.crawlability", "n.crawlability")),
     ("template", ("Page type changed", "o.template_id IS DISTINCT FROM n.template_id",
                   "(SELECT name FROM templates WHERE id = o.template_id)", "(SELECT name FROM templates WHERE id = n.template_id)")),
     ("words", ("Words changed by 20%+", f"{_num('word_count', 'o')} > 0 AND {_num('word_count', 'n')} IS NOT NULL "
@@ -87,6 +94,9 @@ MEASURES: List[Tuple[str, str, str, str]] = [
     ("client_error", "Not found / 4xx", "count(*) FILTER (WHERE p.http_status BETWEEN 400 AND 499)", "down"),
     ("server_error", "Server errors / no answer", "count(*) FILTER (WHERE p.http_status >= 500 OR p.http_status IS NULL)", "down"),
     ("noindex", "Noindex pages", f"count(*) FILTER (WHERE {_noindex('p')})", ""),
+    ("indexable", "Indexable pages", "count(*) FILTER (WHERE p.indexability = 'indexable')", ""),
+    ("non_indexable", "Non-indexable pages", "count(*) FILTER (WHERE p.indexability = 'non_indexable')", ""),
+    ("indexability_unknown", "Indexability unknown", "count(*) FILTER (WHERE p.indexability = 'unknown')", "down"),
     ("canonical_other", "Canonical points elsewhere",
      "count(*) FILTER (WHERE coalesce(p.facts->>'canonical_url', '') NOT IN ('', p.url, coalesce(p.final_url, p.url)))", ""),
     ("no_title", "Missing title", f"count(*) FILTER (WHERE p.http_status {_OK} AND coalesce(p.title, '') = '')", "down"),

@@ -304,8 +304,16 @@ def analyse(html: str, url: str, *, status: Optional[int] = None, final_url: Opt
             _problem(probs, "indexing", "medium", f"Invalid hreflang codes: {', '.join(bad[:5])}")
         if len(set(langs)) != len(langs):
             _problem(probs, "indexing", "low", "The same hreflang code appears more than once.")
-    indexing = {"indexable": (not noindex) and (status is None or 200 <= status < 300) and (robots_verdict or {}).get("allowed", True)
-                and (not canon_url or page_checks._norm(canon_url) == page_checks._norm(final)),
+    from qc6 import indexability as IX                # the same evaluation the crawl stores per page
+    first = (redirects or [{}])[0].get("status") if redirects else None
+    ixr = IX.evaluate(crawl_state="COMPLETED" if status is not None else "FAILED", http_status=status,
+                      initial_http_status=first if isinstance(first, int) else None, redirect_count=len(redirects or []),
+                      url=url, final_url=final, content_type=hdr.get("content-type", ""), parsed=bool(html),
+                      robots_status="DISALLOWED" if robots_verdict and not robots_verdict["allowed"] else "ALLOWED",
+                      robots_rule=(robots_verdict or {}).get("rule") or "", meta_robots=" , ".join(robots_meta),
+                      x_robots_tag=hdr.get("x-robots-tag", ""), canonical=canon[0]["href"] if canon else "",
+                      canonicals=[c_["href"] for c_ in canon], redirect_chain=redirects or [])
+    indexing = {"indexable": ixr.indexable is True, "indexability": ixr.as_dict(),
                 "noindex": noindex, "directives": sorted(directives), "meta_robots": robots_meta,
                 "x_robots_tag": hdr.get("x-robots-tag", ""), "canonical": canon_url, "canonicals": len(canon),
                 "canonical_self": bool(canon_url) and page_checks._norm(canon_url) == page_checks._norm(final),

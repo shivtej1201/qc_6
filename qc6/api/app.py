@@ -315,6 +315,8 @@ class SitePatch(BaseModel):
     staging: Optional[Dict[str, Any]] = None
     login: Optional[Dict[str, Any]] = None
     max_pages: Optional[int] = Field(default=None, ge=1, le=1_000_000)
+    spider: Optional[bool] = None                                     # follow internal links (Phase 1 native spider)
+    max_depth: Optional[int] = Field(default=None, ge=0, le=100)      # deepest crawl depth fetched when spider is on
     read_timeout: Optional[float] = Field(default=None, ge=2, le=120)
     max_retries: Optional[int] = Field(default=None, ge=0, le=5)
     custom_search: Optional[List[Dict[str, Any]]] = Field(default=None, max_length=50)
@@ -449,7 +451,8 @@ async def patch_site(site_id: int, body: SitePatch, me=Depends(current_member)):
         st["preset"] = body.preset
         if body.rate_rps is None:                          # choosing a preset sets its speed
             st["rate_rps"] = PRESETS[body.preset]["target_rps"]
-    for k in ("rate_rps", "visitors", "mobile_share", "consent", "check_schedule", "sitemap", "max_pages", "read_timeout", "max_retries"):
+    for k in ("rate_rps", "visitors", "mobile_share", "consent", "check_schedule", "sitemap", "max_pages", "read_timeout", "max_retries",
+              "spider", "max_depth"):
         v = getattr(body, k)
         if v is not None:
             st[k] = v
@@ -1001,8 +1004,14 @@ class RunIn(BaseModel):
 async def start_run(site_id: int, body: RunIn, me=Depends(current_member)):
     can_edit(me)
     await site_for(site_id, me)
-    allowed = {"urls", "sitemap", "max_pages", "rate_rps", "preset", "per_template", "visitors", "images", "fast_visits", "fast_journeys"}
+    allowed = {"urls", "sitemap", "max_pages", "rate_rps", "preset", "per_template", "visitors", "images", "fast_visits", "fast_journeys",
+               "spider", "max_depth"}
     opts = {k: v for k, v in body.options.items() if k in allowed}
+    if "spider" in opts and not isinstance(opts["spider"], bool):
+        raise problem(400, "spider is true or false")
+    if "max_depth" in opts and (not isinstance(opts["max_depth"], int) or isinstance(opts["max_depth"], bool)
+                                or not 0 <= opts["max_depth"] <= 100):
+        raise problem(400, "max_depth is a whole number from 0 to 100")
     if "urls" in opts:
         from qc6.url_lists import ListError, for_site
         if not isinstance(opts["urls"], list):
@@ -2010,7 +2019,8 @@ async def pages(site_id: int, q: str = "", limit: int = Query(50, le=500), me=De
     return {"pages": [dict(r) for r in rows]}
 
 
-INVENTORY_FILTERS = ("status", "template", "segment", "topic", "indexable", "canonical", "depth_min", "fixes", "change", "q")
+INVENTORY_FILTERS = ("status", "template", "segment", "topic", "indexable", "indexability", "reason", "canonical", "depth_min",
+                     "crawl_depth", "crawl_depth_max", "source", "crawlability", "fixes", "change", "q")
 
 
 async def _inventory_run(site_id: int, run: Optional[int], pool) -> int:
@@ -2037,7 +2047,7 @@ async def inventory(site_id: int, request: Request, run: Optional[int] = None, s
     try:
         out = await list_pages(pool, site_id, rid, f, sort, desc, limit, offset)
     except ValueError:
-        raise problem(400, "Check the filters", "template and depth_min are numbers.")
+        raise problem(400, "Check the filters", "template, depth_min, crawl_depth and crawl_depth_max are numbers.")
     out["checks"] = await checks_with_pages(pool, site_id)
     return out
 
