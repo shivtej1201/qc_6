@@ -11,6 +11,7 @@ from typing import Any, Dict, Iterable, List, Optional
 from qc6.domain import fixes as fx
 from qc6.domain import rules as R
 from qc6.domain import score as S
+from qc6 import remap
 
 
 @dataclass
@@ -22,6 +23,7 @@ class Item:
     subject: str = ""                   # part of the fix key (broken target, a11y rule id …)
     fields: Dict[str, Any] = field(default_factory=dict)    # rendering values (value, subject text …)
     evidence: Dict[str, Any] = field(default_factory=dict)
+    legacy: Optional[Any] = None        # qc6.remap.Legacy: the generic fix this finding had before Phase 2
 
 
 async def notify(conn, run_id: int, event: str, **data) -> None:
@@ -76,12 +78,15 @@ async def apply(pool, run_id: int, site_id: int, items: Iterable[Item],
         rule = R.RULES[it.rule]
         path = urllib.parse.urlsplit(it.page_url).path or "/"
         key = fx.fix_key(it.rule, rule.scope, it.template_id, it.subject, path)
-        g = groups.setdefault(key, {"item": it, "pages": set(), "rows": []})
+        g = groups.setdefault(key, {"item": it, "rule": rule, "pages": set(), "rows": []})
         g["pages"].add(it.page_url)
         g["rows"].append(it)
     new = updated = 0
+    ids: Dict[str, int] = {}
     async with pool.acquire() as conn:
         async with conn.transaction():
+            await remap.lock_site(conn, site_id)          # one apply() per site at a time (remaps, collisions)
+            plan = await remap.plan_and_rename(conn, site_id, run_id, groups)
             for key, g in groups.items():
                 it: Item = g["item"]
                 rule = R.RULES[it.rule]
@@ -107,6 +112,7 @@ async def apply(pool, run_id: int, site_id: int, items: Iterable[Item],
                        RETURNING id, (xmax = 0) AS inserted""",
                     site_id, key, it.rule, rule.severity, rule.dimension, rule.scope, it.template_id, it.subject,
                     texts["title"], n, run_id, it.source, texts, it.page_url, comp, ttpl)
+                ids[key] = row["id"]
                 if row["inserted"]:
                     new += 1
                     await conn.execute("INSERT INTO fix_events (fix_id, kind, run_id, detail) VALUES ($1,'found',$2,$3)",
@@ -117,7 +123,9 @@ async def apply(pool, run_id: int, site_id: int, items: Iterable[Item],
                     "INSERT INTO findings (run_id, fix_id, page_url, subject, evidence, source) VALUES ($1,$2,$3,$4,$5,$6) "
                     "ON CONFLICT DO NOTHING",
                     [(run_id, row["id"], r.page_url, r.subject, r.evidence, r.source) for r in g["rows"][:MAX_PAGES_PER_FIX]])
-    return {"fixes_new": new, "fixes_updated": updated, "findings": sum(len(g["rows"]) for g in groups.values())}
+            remapped = await remap.finish(conn, site_id, run_id, plan, ids)
+    return {"fixes_new": new, "fixes_updated": updated, "findings": sum(len(g["rows"]) for g in groups.values()),
+            **({f"fixes_{k}": v for k, v in remapped.items()} if remapped else {})}
 
 
 # Problems that depend on other pages (links into a page, duplicates, the sitemap): a spot check can't judge them, so it
@@ -147,8 +155,9 @@ async def close_run(pool, run_id: int, site_id: int, sources: List[str], complet
     moved = defaultdict(int)
     async with pool.acquire() as conn:
         async with conn.transaction():
+            await remap.lock_site(conn, site_id)
             rows = await conn.fetch("SELECT id, status, last_seen_run, rule, subject FROM fixes WHERE site_id = $1 AND source = ANY($2::text[]) "
-                                    "AND ($3::text[] IS NULL OR rule = ANY($3::text[]))", site_id, sources, rules)
+                                    "AND ($3::text[] IS NULL OR rule = ANY($3::text[])) AND status <> 'superseded'", site_id, sources, rules)
             seen_ids = {r["fix_id"] for r in await conn.fetch("SELECT DISTINCT fix_id FROM findings WHERE run_id = $1", run_id)}
             covered: Dict[int, bool] = {}
             if pages is not None:
@@ -171,6 +180,8 @@ async def close_run(pool, run_id: int, site_id: int, sources: List[str], complet
                     await conn.execute("INSERT INTO fix_events (fix_id, kind, run_id, detail) VALUES ($1,$2,$3,$4)",
                                        r["id"], kind, run_id, {"from": r["status"], "to": new_status})
                     moved[kind] += 1
+            if await remap.reconcile_tickets(conn, site_id):       # group tickets follow renamed issue types
+                moved["tickets_moved"] += 1
     return dict(moved)
 
 

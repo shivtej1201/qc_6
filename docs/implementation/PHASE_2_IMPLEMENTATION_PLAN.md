@@ -1,17 +1,27 @@
 # Phase 2 — Implementation plan
 
 Depends on: the audit in `PHASE_2_RULE_COVERAGE_AUDIT.md` (inventory, identity strategy, evidence proposal).
-Status: **plan only. Implementation starts after review of audit section 8 (historical identity).**
+Status: **the historical-identity mechanism (step 3) is implemented and tested, and is presented for review.
+Bulk implementation (steps 1-2 and 5-10) starts after that review.**
 
 ## Principles
 
 * One issue engine: V5 rows keep flowing through `map_issue` -> `Item` -> `apply()` -> `fixes` / `findings`.
-  No new tables, queues or workers; crawler concurrency and crawl semantics untouched.
+  No new queues or workers; crawler concurrency and crawl semantics untouched. The only schema change is the
+  additive migration 030 (`superseded` status, `fixes.superseded_by`, the `fix_remaps` ledger; audit section 7).
+* The fix identity architecture (`fix_key`, `UNIQUE (site_id, fix_key)`, one upsert), the scoring formula and the
+  Phase 1 code are unchanged.
 * The mapping is data: one table (`V5_MAP` in `qc6/domain/v5_map.py`) from V5 code (+ element category where it
   matters) to V6 rule and how to build the subject / value. `map_issue` becomes a lookup over that table, built
   once at import (no per-row registry scans).
 * Every new rule uses the existing `Rule` model (`code, scope, severity, dimension, title, why, fix, verify`) plus
-  a new optional `source_codes` tuple (the V5 codes it carries), exposed by `/api/rules`.
+  a new optional, last `source_codes` tuple (the V5 codes it carries; default `()`). There is **no `/api/rules`
+  endpoint today** (the first version of this plan was wrong about that). Fix responses keep their shape, and
+  `source_codes` is not added to them. A rules endpoint, if wanted, is a new read-only `GET /api/rules`: additive,
+  with no existing client.
+* Each `V5_MAP` entry declares its identity kind (`one_to_one` or `split`) statically. The `Item` carries
+  `legacy = Legacy(key, kind, v5_code)`, and `qc6/remap.py` handles rename, supersede, collision, merge, tickets
+  and rollback (audit section 8).
 * Nothing is invented: titles use only values V5 produced (`detail`, status, target, anchor / alt text).
 
 ## Steps
@@ -20,14 +30,22 @@ Status: **plan only. Implementation starts after review of audit section 8 (hist
 |---|---|---|---|
 | 1 | 58 new rules with texts (title / why / fix / verify), `source_codes` on new and reused rules | `qc6/domain/rules.py` | registry tests: every rule renders with typical values, title <= 140 chars, severity / dimension in the taxonomy |
 | 2 | `V5_MAP` + rewritten `map_issue`; explicit fallback for unknown codes, counted as `unmapped_v5_codes` in the run summary | `qc6/domain/v5_map.py`, `qc6/workers/coverage.py` | parameterised test over all 295 fixture rows: intended rule, severity, dimension, populated texts, evidence keeps `v5_rule` + `detail` + status + target |
-| 3 | Legacy identity: `legacy_key()` per mapping; bulk rename in `apply()`; `remapped` / `superseded` events | `qc6/workers/analysis.py`, `qc6/domain/fixes.py` | Postgres tests: a database with generic fixes, findings, events, a ticket and statuses (open, verified, wont_fix) -> run with the new mapping -> same fix ids, statuses, first_seen, findings and events kept; verified one regresses; no duplicates; second run idempotent; 1:N split; spot check |
-| 4 | Rollback script for renames (dry run + apply) | `scripts/phase2_identity_rollback.py` | test: rename -> rollback -> keys, rules, subjects identical to before |
+| 3 | **Done, for review.** Legacy identity: migration 030; `qc6/remap.py` (rename 1:1 in place; supersede on split / collision / merge; ledger + events in `apply()`'s transaction; per-site advisory lock; group-ticket reconciliation in `close_run`); `superseded` excluded from open / close_run / page issues; UI status, details and history texts | `qc6/db/migrations/030_fix_remaps.sql`, `qc6/remap.py`, `qc6/workers/analysis.py`, `qc6/domain/fixes.py`, `qc6/internal_tickets.py`, `qc6/repo/pages.py`, `web/src/*` | `tests/test_remap_identity.py` (13 PostgreSQL tests, audit 8.7). Each V5_MAP entry will then get a fixture-driven test that its `legacy.key` equals the key the current `map_issue` produces for the same row |
+| 4 | **Done, for review.** Rollback: dry run by default, `--apply`, `--site`, `--skip-incompatible`; refuses incompatible records; exit code 2 on refusal | `scripts/phase2_identity_rollback.py`, `qc6.remap.rollback` | the rollback tests in `tests/test_remap_identity.py`; CLI smoke-tested (dry run, exit codes) |
 | 5 | Consumers: `CROSS_PAGE_RULES`, `opportunity.CONTENT_SUBJECTS` (new + legacy form), ticket group names, components | `qc6/workers/analysis.py`, `qc6/opportunity.py`, `qc6/internal_tickets.py`, `qc6/components.py` | existing tests + new assertions |
 | 6 | Evidence classification module and producers | `qc6/evidence.py`, `qc6/workers/extras.py`, `qc6/workers/visit_stage.py`, `qc6/workers/coverage.py`, `qc6/page_weight.py` | unit tests per producer: type, source, unit; absent metadata stays absent |
-| 7 | Readers: Insights basis + per-metric type, Page vitals label, issue-details evidence badge | `qc6/insights.py`, `web/src/views/Insights.tsx`, `web/src/views/Page.tsx`, fix details view, `web/src/api.ts` | `tsc`, build, Playwright + axe (light and dark) |
-| 8 | Exports: `evidence_type`, `evidence_source` columns in findings / fixes CSV and XLSX; specific rule names already flow through | `qc6/export.py`, `qc6/smt_report.py` | export tests reading the files back |
+| 7 | Readers: Insights basis + per-metric type, Page vitals label, issue-details evidence badge (Field / Lab / Real browser / Crawler estimate). Field and lab values are never combined in one figure | `qc6/insights.py`, `web/src/views/Insights.tsx`, `web/src/views/Page.tsx`, fix details view, `web/src/api.ts` | **API:** `/api/fixes/{id}` and the Insights endpoint return each measurement's `type` and `source` for one finding per category. **UI:** Playwright reads the badge text for all four categories plus the corrected Insights wording; axe in light and dark. `tsc` and build |
+| 8 | Exports: `evidence_type`, `evidence_source` columns in findings / fixes CSV and XLSX; specific rule names already flow through | `qc6/export.py`, `qc6/smt_report.py` | **CSV and XLSX** generated from a run that has one FIELD, one LAB, one REAL_BROWSER and one CRAWLER_ESTIMATE finding, read back (csv module / openpyxl): each row carries its own category and source; rows without measurements stay empty, never guessed |
 | 9 | Benchmarks: mapping + rename time at 5K and 10K pages, separate from crawl and report time | `scripts/bench_mapping.py` | recorded in the validation report |
 | 10 | Full regression on a fresh database, frontend build, Playwright, migration tests; docs | `docs/implementation/*` | `PHASE_2_VALIDATION_REPORT.md` |
+
+## Performance evidence categories (preserved end to end)
+
+The four categories from audit section 9 are fixed: `FIELD` (CrUX via PSI, page or origin), `LAB` (PSI /
+Lighthouse), `REAL_BROWSER` (QC's own Playwright visits), `CRAWLER_ESTIMATE` (response time, transfer sizes, CO2
+model). One verification chain covers all of them: producer unit test -> stored `findings.evidence.measurements`
+-> API response -> UI badge -> CSV and XLSX cell. Unknown metadata (CrUX sample size, collection period) stays
+absent and is listed as a limitation.
 
 ## Not in Phase 2
 

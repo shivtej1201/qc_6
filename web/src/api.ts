@@ -85,7 +85,7 @@ export interface InternalTickets { tickets: InternalTicket[]; counts: Record<str
   placeholders: { name: string; means: string }[]; grouping?: "template_component" | "issue_type" }
 
 export type Severity = "critical" | "high" | "medium" | "low";
-export type FixStatus = "open" | "in_progress" | "fixed_pending_check" | "verified" | "wont_fix";
+export type FixStatus = "open" | "in_progress" | "fixed_pending_check" | "verified" | "wont_fix" | "superseded";
 export interface Site { id: number; name: string; base_url: string; primary_host: string; settings: Record<string, any>;
   score?: number | null; open_fixes?: number; last_run?: Run | null }
 export interface Fix { id: number; rule: string; severity: Severity; dimension: string; scope: string; title: string; status: FixStatus;

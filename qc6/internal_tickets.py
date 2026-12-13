@@ -19,7 +19,7 @@ from qc6.domain.rules import RULES
 PRIORITY = {"critical": "P1 - Critical", "high": "P2 - High", "medium": "P3 - Medium", "low": "P4 - Low"}
 SEV_RANK = {"critical": 0, "high": 1, "medium": 2, "low": 3}
 LISTED = 20                  # addresses / pages written into the ticket text; the attachment has all of them
-OPEN = "f.status NOT IN ('verified','wont_fix')"
+OPEN = "f.status NOT IN ('verified','wont_fix','superseded')"
 
 # one name per issue type, as people would write it on a ticket
 GROUP_NAMES = {

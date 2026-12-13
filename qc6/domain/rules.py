@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from typing import Dict
+from typing import Dict, Tuple
 
 SEVERITIES = ("critical", "high", "medium", "low")
 DIMENSIONS = ("technical", "links", "content", "experience", "performance", "security")
@@ -26,6 +26,9 @@ class Rule:
     why: str
     fix: str
     verify: str
+    # V5 codes this rule absorbs (Phase 2). Optional and last, so every
+    # existing positional or keyword construction stays valid.
+    source_codes: Tuple[str, ...] = ()
 
 
 RULES: Dict[str, Rule] = {}

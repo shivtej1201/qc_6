@@ -271,8 +271,14 @@ Not reused, on purpose (the evidence differs):
 
 **Issue mapping and identity**
 * `qc6/workers/coverage.py::map_issue` (the mapping), the import loop at `run_coverage` (~line 601).
-* `qc6/domain/rules.py` (new rules, `source_codes` metadata), `qc6/workers/analysis.py::apply` (legacy identity),
-  `close_run` (unchanged: works on the renamed rows).
+* `qc6/domain/rules.py` (new rules, `source_codes` metadata), `qc6/workers/analysis.py::apply` (legacy identity
+  via `qc6/remap.py`), `close_run` (per-site lock, skips `superseded`, reconciles group tickets).
+* `superseded` status consumers (section 8.3). Negative filters were updated: `internal_tickets.OPEN` and
+  `repo/pages.py` (page issue list). Every other status filter in `qc6/` is positive (`status IN ('open', ...)`),
+  so it already excludes superseded: score, dashboard, insights, metrics, feed, report, opportunity and sites.
+  Run exports read per-run findings, which a superseded fix no longer receives. Web: `FixStatus`, status label,
+  fix details (no actions, explanation) and history texts for the `remapped` / `superseded` / `replaces` /
+  `remap_reversed` events.
 * `qc6/workers/analysis.py::CROSS_PAGE_SUBJECTS` lists V5 codes as `PAGE_CHECK` subjects (`ORPHAN_PAGE`,
   `NOT_IN_SITEMAP`, `DUPLICATE_CONTENT`, `TRAILING_SLASH_DUPLICATE`, `SITEMAP_*` …) so spot checks skip them; the
   new rules must join `CROSS_PAGE_RULES`, or spot checks would start judging site-wide problems.
@@ -284,7 +290,7 @@ Not reused, on purpose (the evidence differs):
 * `qc6/components.py` (component per rule) - check defaults for the new rules.
 
 **Reads that need no change** (they use `fixes.rule / title / severity / dimension / texts` generically):
-`qc6/repo/fixes.py`, `qc6/repo/dashboard.py`, `qc6/repo/pages.py`, `qc6/export.py`, `qc6/report.py`,
+`qc6/repo/fixes.py`, `qc6/repo/dashboard.py`, `qc6/export.py`, `qc6/report.py`,
 `qc6/report_package.py`, `qc6/feed.py`, `qc6/compare.py`, `qc6/notify.py`, `qc6/metrics.py`, `qc6/inventory.py`,
 `qc6/automation.py`, `qc6/crawl_file.py`. They will be covered by the export tests, not edited.
 
@@ -298,63 +304,162 @@ Not reused, on purpose (the evidence differs):
 
 ## 7. Migrations
 
-**No schema migration is required.** The new rules are rows in the Python registry; `fixes.rule` is free text;
-`fix_events.kind` has no CHECK constraint (a `remapped` event needs none); evidence lives in `findings.evidence`
-JSONB. Historical identity is handled in code at the next run (section 8), so no offline rewrite of production data
-is needed. If review prefers an eager data migration, section 8.4 describes one.
+**One additive migration: `030_fix_remaps.sql`.** The new rules themselves need no schema change (they are rows in
+the Python registry, `fixes.rule` is free text, evidence lives in `findings.evidence` JSONB). Keeping history
+across a remap, especially 1:N splits and collisions, needs three additions:
 
-## 8. Historical issue identity — proposed strategy (for review)
+* one more fix status, `superseded` (CHECK constraint widened; existing values unchanged);
+* `fixes.superseded_by BIGINT NULL` (the one fix that replaced it, when there is exactly one);
+* the ledger table `fix_remaps`: one row per fix that QC renamed or superseded, with everything needed to reverse
+  it, and a partial unique index `(fix_id, old_key) WHERE rolled_back_at IS NULL` for idempotency.
+
+No existing row is rewritten by the migration. It was tested on a database that already had open, verified and
+wont_fix fixes, and re-running `migrate` afterwards is a no-op. Its down-migration is written in the file header;
+run it only after `scripts/phase2_identity_rollback.py --apply` has restored every remap.
+
+## 8. Historical issue identity: revised strategy (implemented and tested, pending review)
+
+This section replaces the first proposal (lazy rename, with a 1:N split handing the legacy fix to the first
+address). The fix identity architecture is unchanged: `fix_key = sha1(rule | basis)`, `UNIQUE (site_id,
+fix_key)`, one `apply()` upsert. The scoring formula, crawler and Phase 1 code are also unchanged.
 
 ### 8.1 The problem
 
-`fix_key = sha1(rule | basis)`. A generic finding today is keyed as
-`PAGE_CHECK | t:<template>|<V5 code>` (template scope) or `LINK_CHECK | s:<V5 code>|<target>` (subject scope).
-Remapping changes the rule, so the key changes. Without care, the next run would:
-1. create a brand-new fix under the specific rule (history "first seen" resets to today), and
-2. leave the old generic fix unseen, so `close_run` marks it **verified**, a false "fixed" signal.
+A generic finding is keyed today as `PAGE_CHECK | t:<template>|<V5 code>` (template scope) or
+`LINK_CHECK | s:<V5 code>|<target>` (subject scope). Remapping changes the rule, so the key changes. Without care,
+the next run would:
+1. create a new fix under the specific rule, so "first seen" resets to today and status, owner and ticket are lost;
+2. leave the old generic fix unseen, so `close_run` marks it **verified**: a false "fixed" signal.
 
-### 8.2 Proposal: re-key in place on the next run ("legacy alias")
+### 8.2 Mechanism
 
-* Each new mapping knows the key the same finding had before (`legacy_key`), computed with the old formula:
-  `PAGE_CHECK|t:<tid>|<code>` (or `p:<path pattern>|<code>` with no template) and `LINK_CHECK|s:<code>|<target>`.
-* In `apply()`, before the upsert, one bulk query per run finds fixes of this site whose `fix_key` is a legacy key
-  of a group in this batch and where no fix with the new key exists yet. Each is **updated in place**: `fix_key`,
-  `rule`, `severity`, `dimension`, `scope`, `subject` move to the new rule; `id`, `status`, `first_seen_run`,
-  assignee, tickets, notes, all `findings` and all `fix_events` stay. A `fix_events` row `kind = 'remapped'`
-  records `{old_rule, old_key, old_subject, v5_code}`.
-* The normal upsert then hits `ON CONFLICT (site_id, fix_key)` on the renamed row and updates title, texts, page
-  count and `last_seen_run` exactly as for any recurring fix. Lifecycle rules (open / regressed / verified) apply
-  unchanged: a `verified` legacy fix that is found again re-opens as **regressed**, as it would have before.
-* Cost: one `SELECT ... WHERE site_id = $1 AND fix_key = ANY($2)` plus one `UPDATE ... FROM unnest(...)` per
-  run, using the existing unique index. No per-finding queries.
+* Every remapped `Item` carries `legacy = Legacy(key, kind, v5_code)`. `key` is the key the same finding had under
+  the generic rule (`fixes.legacy_page_key()` / `legacy_link_key()`, the old formula). `kind` is `one_to_one` or
+  `split`. It is **static per mapping** in `V5_MAP`, never inferred from what one run happened to see.
+* Inside `apply()`'s existing transaction, before the upsert loop, `qc6.remap.plan_and_rename()`:
+  1. takes the per-site advisory lock;
+  2. reads the legacy fixes (`status <> 'superseded'`) and any existing destinations `FOR UPDATE`;
+  3. decides each case (table 8.3) in sorted key order, so the decisions are deterministic;
+  4. renames the 1:1 fixes in place.
+
+  The normal upsert then lands on the renamed row. After the loop, `qc6.remap.finish()` supersedes what must be
+  superseded (successor ids now exist) and writes the ledger rows and events.
+* Every change writes one `fix_remaps` row (what to restore) and the matching `fix_events` row (what people see) in
+  the same transaction as the change: `remapped` for a rename; `superseded` on the legacy fix plus `replaces` on
+  each successor.
 
 ### 8.3 Cases
 
-| Case | Behaviour |
+| Case | Decision | Legacy fix | Destination fix(es) |
+|---|---|---|---|
+| **1:1**, destination key absent, no other legacy fix maps to it | **rename in place** | same `id`, `status`, `first_seen_run`, owner, ticket fields (`ticket_url`, `ticket_key`, `raised_*`), findings, events, AI drafts. `fix_key`, `rule`, `scope`, `subject`, `severity`, `dimension` move to the new rule; `remapped` event | the same row |
+| **1:N** (`kind = split`, e.g. defect 1: one `PAGE_CHECK` per template becomes one fix per target address), or one legacy key reaching several destinations | **supersede**, reason `split` | kept as a historical record: status `superseded`, all findings, events and ticket fields stay on it; `superseded_by` NULL (no single heir); `superseded` event lists the successors | one new fix per address, each `open` with `first_seen_run` = this run and a `replaces` event pointing at the legacy fix. **No address inherits the legacy history.** This holds even when a run sees only one address |
+| **Collision**: destination `(site_id, fix_key)` already exists (a reused rule such as `BROKEN_IMAGE`, `HEAVY_ASSET` or `SCHEMA_FIELD_MISSING` already had that key) | **supersede**, reason `collision` | as above, `superseded_by` = the existing fix | **keeps** its own id, status, first_seen, owner, ticket and findings. Findings and events are **not** merged. Ticket link, ticket key and owner are copied from the legacy fix **only where the destination's field is empty**; what was copied is recorded in `fix_remaps.carried`. A `replaces` event names the legacy fix and its status |
+| **N:1 merge**: several legacy fixes map to one destination key | **supersede all**, reason `merge` | each superseded, `superseded_by` = the destination | one fix (new, or existing as in a collision); one `replaces` event per legacy fix |
+| Code not seen in the new run | nothing to remap | closes normally (`verified`): V5 no longer reports it | — |
+| Spot check (`apply(spot=True)`) | same decisions | — | site-wide figures (page count, last seen) untouched, as today |
+| Fresh database | nothing to remap | — | — |
+
+**Status reconciliation.** A renamed fix goes through the normal lifecycle: `verified` found again becomes `open`
+and *regressed*; `fixed_pending_check` found again becomes `open`; `in_progress` and `wont_fix` stay. A collision
+never changes the surviving fix's status: it already represents the problem under the specific rule, so its
+status is the current truth. The legacy status is kept in the ledger and in the `replaces` event.
+
+**Superseded fixes** are never open and never fixed. They are excluded from:
+* `close_run` (so they are never "verified");
+* the internal-ticket open definition;
+* the page's issue list;
+* the score, whose existing positive filter `status IN ('open','in_progress','fixed_pending_check')` is unchanged.
+
+People can't move them (`TRANSITIONS['superseded'] = {}`; the API rejects it), and the UI shows "Replaced by more
+specific issues" with the history and no action buttons. They still appear under "All" so the history is
+reachable.
+
+### 8.4 Tickets
+
+* **Per-fix tickets** (GitHub / Jira link and key, raised reference): a rename keeps them on the same row. A split
+  or merge leaves them on the superseded record, which stays readable; nothing is copied to "the first" new fix.
+  A collision copies them only into empty fields, as described above.
+* **Group tickets** (`issue_tickets`, one per issue type, `group_key` = `rule[:subject]`, plus
+  `@@template@@component` in that mode): `reconcile_tickets()` runs at the end of `close_run`. It moves a group
+  ticket from the old issue type to the new one only when **no open fix remains under the old type** and **the new
+  type has no ticket yet**.
+  * While old-type fixes are still open (for example, an incomplete run remapped only one template), the move
+    waits and is retried next run.
+  * If the new type already has a ticket, nothing is merged; a note is recorded.
+  * Each move is recorded in `fix_remaps.carried.tickets`.
+  * A Python twin of `group_key_sql` is kept equal by a test.
+
+### 8.5 Atomicity, idempotency, concurrency, crash-retry
+
+* **Atomic.** The rename or supersede, the ledger row and the `fix_events` row are written in `apply()`'s single
+  transaction, together with the findings of that run. Either all of them commit or none do.
+* **Idempotent.** A renamed fix no longer has the legacy key and superseded fixes are skipped, so a second run
+  finds nothing to do. The ledger insert is `ON CONFLICT (fix_id, old_key) WHERE rolled_back_at IS NULL DO
+  NOTHING`, and an event is written only when the ledger row was inserted. Tested: repeated runs add no ledger
+  rows and no `remapped` / `superseded` / `replaces` events.
+* **Concurrency.** `pg_advisory_xact_lock(0x5136, site_id)` is taken at the start of every `apply()` and
+  `close_run()` for the site (and by the rollback), so remaps for a site are serialised. Rows are also locked `FOR
+  UPDATE`. The cost is that two writers for the same site queue; different sites never wait. Tested: two `apply()`
+  calls racing on the same legacy fixes produce exactly one ledger row and one event per fix, and no duplicate
+  keys.
+* **Crash-retry.** A crash anywhere before commit rolls back the rename together with everything else, leaving no
+  partial state. The retry sees the same rows and, because decisions are sorted, makes the same decisions. Tested
+  by making `finish()` raise: the database is byte-identical afterwards, and the retry of the same run succeeds.
+
+### 8.6 Rollback
+
+Code rollback alone is unsafe after renames: old code would key the same findings as `PAGE_CHECK` again and create
+duplicates. Run `scripts/phase2_identity_rollback.py` (wrapping `qc6.remap.rollback`) first, with workers stopped:
+
+* **Dry run by default.** It reports what would be reversed and what would be refused, and changes nothing.
+  `--apply` makes the changes; `--site N` limits it to one site. Exit code 2 when anything is refused.
+* It runs newest first in one transaction under the per-site lock, with one savepoint per record.
+* **Refused** (with any refusal nothing changes, unless `--skip-incompatible`, which reverses the compatible
+  records and reports the rest):
+  * the fix changed identity again after the remap;
+  * the fix was superseded later;
+  * **another fix now holds the old key** (collision);
+  * a superseded fix is no longer superseded (changed by hand);
+  * a group ticket moved by QC was changed since, or the old issue type has another ticket.
+* **Kept, and reported:** activity since the remap. New findings stay on the same fix (`findings_since` is
+  reported) and later status changes stay (`status_now`). On a collision, fields copied to the surviving fix are
+  cleared only where they still hold the copied value; values changed since are left and reported.
+* Restores the old key, rule, scope, subject, severity, dimension and title (renames); restores the old status
+  and clears `superseded_by` (supersessions); moves group tickets back. It writes a `remap_reversed` event and
+  marks the ledger row `rolled_back_at`, so the same mapping can be applied again later.
+* Successor fixes created by a split or merge are not deleted: they hold real findings. Once the old code is back,
+  they close normally at the next complete run.
+
+### 8.7 Tests (PostgreSQL, `tests/test_remap_identity.py`, 13 tests)
+
+| Area | Covered |
 |---|---|
-| 1 legacy fix -> 1 new fix (template-scope codes: all `PAGE_CHECK` cases with a template-scope target) | renamed in place; full history kept |
-| 1 legacy fix -> N new fixes (defect 1: `PAGE_CHECK` per template that now splits per target address) | the legacy fix is renamed to the new fix of the first target (sorted), its event says `split into N`; the other targets are new fixes |
-| `LINK_CHECK` (subject = code + target) -> new subject rule (target) | 1:1, renamed |
-| New key already exists (rename ran before, or a reused rule like `BROKEN_IMAGE` / `HEAVY_ASSET` / `SCHEMA_FIELD_MISSING` already has that key) | no rename; the legacy fix is closed by `close_run` as today. Its findings stay attached to it for the runs it covered. Recorded with a `superseded` event pointing at the surviving fix so it isn't read as "fixed" |
-| Code not seen in the new run | legacy fix closes normally (`verified`), which is correct: V5 no longer reports it |
-| Spot checks (`apply(spot=True)`) | the same rename runs, so a spot check can't create a duplicate either |
-| Older runs' reports | unchanged: findings are per run and keep pointing at the same fix id, which now carries the specific rule |
-| Fresh database | no legacy rows; the lookup returns nothing |
+| 1:1 template and 1:1 subject | same id, first_seen, findings (+ new ones), ticket fields, owner; `found -> remapped -> regressed` history |
+| 1:N split | legacy superseded with its findings and in_progress status in the ledger; one new fix per address with `replaces`; split with a single address still supersedes |
+| Collision | surviving fix keeps status, first_seen and own ticket key; empty ticket URL and owner copied and recorded; findings not merged |
+| N:1 merge | both legacy fixes superseded; one destination with two `replaces` events |
+| States | verified -> regressed open; wont_fix stays; in_progress / fixed_pending_check recorded and restored by rollback |
+| Superseded | not touched by close_run, not open, score unaffected, no transitions allowed |
+| Tickets | group ticket moved; waits while the old type is still open; not moved when the new type has a ticket |
+| Repeated runs | ledger and identities unchanged; no new remap events |
+| Concurrency | two concurrent `apply()` calls: one remap per fix, no duplicate keys |
+| Crash-retry | injected failure leaves the database unchanged; retry succeeds |
+| Spot check | remaps without changing site-wide figures |
+| Rollback | dry run changes nothing; apply restores identities and keeps later findings and status; refuses old-key collision, a hand-changed superseded fix and a changed group ticket (nothing changed); `--skip-incompatible` partial; surviving-fix fields changed since are kept; re-apply after rollback |
+| Compatibility | `group_key` twin equals `group_key_sql` in both modes; migration 030 on existing data plus re-run; `Rule.source_codes` optional and last |
 
-### 8.4 Alternative (not proposed): eager data migration
+### 8.8 Backward compatibility of `source_codes` and rule metadata
 
-A Python migration step could re-key every existing generic fix at deploy time. It needs the old key formula in
-Python (PostgreSQL has no built-in SHA-1 without `pgcrypto`), runs over all sites at once, and must re-render
-texts without the run context. The lazy alias does the same per site at its next check with full context and no
-deploy-time data rewrite, so it is preferred.
-
-### 8.5 Rollback
-
-* Code rollback alone is unsafe after renames: the old code would key the same findings as `PAGE_CHECK` again and
-  create duplicates while the renamed fixes get verified.
-* `scripts/phase2_identity_rollback.py` (to be written with the change) reverses renames from the `remapped`
-  events (`fix_key`, `rule`, `severity`, `dimension`, `scope`, `subject` restored), per site or for all, in one
-  transaction, with a dry-run mode. Tested against a database with renamed fixes.
+* `Rule` gains `source_codes: Tuple[str, ...] = ()` as its **last, optional** field. Every existing construction,
+  positional or keyword, keeps working; a test pins the field order.
+* **There is no `/api/rules` endpoint today.** The earlier plan's "exposed by /api/rules" was wrong. Rules reach
+  clients only inside fix responses (`rule`, `severity`, `dimension`, texts), and those keep their shape.
+  `source_codes` is not added to any existing response. If a rules endpoint is wanted, it will be a new, read-only
+  `GET /api/rules`: purely additive, with no existing client depending on it.
+* Fix responses can now carry `status: "superseded"`. The web client's `FixStatus` type, status label and board
+  were updated; the board has no superseded column, so those records don't appear there. MCP and automation tools
+  refuse to set it.
 
 ## 9. Performance evidence — audit and proposal
 

@@ -22,7 +22,7 @@ export function day(iso: string): string {
   return new Date(iso).toLocaleDateString("en-IN", { day: "numeric", month: "short" });
 }
 export const STATUS_TEXT: Record<FixStatus, string> = {
-  open: "Open", in_progress: "In progress", fixed_pending_check: "Fixed — waiting for check", verified: "Verified", wont_fix: "Won't fix",
+  open: "Open", in_progress: "In progress", fixed_pending_check: "Fixed — waiting for check", verified: "Verified", wont_fix: "Won't fix", superseded: "Replaced by more specific issues",
 };
 export function statusPill(f: Pick<Fix, "status" | "regressed">) {
   if (f.regressed && f.status === "open") return <span className="pill new">Regressed</span>;
