@@ -45,6 +45,15 @@ async def list_fix_screenshots(db, fix_id):
         FROM findings fd WHERE fd.fix_id = $1 AND fd.evidence ? 'screenshot' ORDER BY fd.page_url LIMIT 3""", fix_id)
 
 
+async def list_fix_measurements(db, fix_id, run_id):
+    """Used by get_fix: one example per (evidence type, metric) from the fix's findings in its latest check
+    (qc6.evidence); empty when its findings carry no measurements."""
+    return await db.fetch("""SELECT DISTINCT ON (m->>'type', m->>'metric') fd.page_url, m AS measurement
+        FROM findings fd CROSS JOIN LATERAL jsonb_array_elements(
+             CASE WHEN jsonb_typeof(fd.evidence->'measurements') = 'array' THEN fd.evidence->'measurements' ELSE '[]'::jsonb END) m
+        WHERE fd.fix_id = $1 AND fd.run_id = $2 ORDER BY m->>'type', m->>'metric', fd.page_url LIMIT 12""", fix_id, run_id)
+
+
 async def list_visits_for_get_fix(db, template_id):
     """Used by get_fix."""
     return await db.fetch("""SELECT page_url, screenshot FROM visits WHERE template_id = $1 AND status = 'ok'

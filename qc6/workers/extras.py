@@ -23,6 +23,7 @@ from typing import Any, Dict, List, Optional
 
 import httpx
 
+from qc6 import evidence as E
 from qc6.settings import settings
 from qc6.workers.analysis import Item
 
@@ -131,7 +132,7 @@ async def lighthouse(url: str, device: str = "mobile") -> Dict[str, Any]:
                    if audits.get(r["id"], {}).get("score") == 0][:3]
     return {"scores": cats, "lcp_ms": (audits.get("largest-contentful-paint") or {}).get("numericValue"),
             "opportunities": [f"{t} (~{round(ms)} ms)" for t, ms in opps[:3] if ms > 0], "a11y_failed": failed_a11y,
-            "version": d.get("lighthouseVersion")}
+            "version": d.get("lighthouseVersion"), "measured_at": d.get("fetchTime")}
 
 
 PSI_URL = "https://www.googleapis.com/pagespeedonline/v5/runPagespeed"
@@ -167,7 +168,8 @@ async def pagespeed(url: str, strategy: str = "mobile") -> Dict[str, Any]:
              for k, v in (le.get("metrics") or {}).items() if k in FIELD}
     return {"scores": cats, "lcp_ms": (audits.get("largest-contentful-paint") or {}).get("numericValue"),
             "opportunities": [f"{t} (~{round(ms)} ms)" for t, ms in opps[:3] if ms > 0], "a11y_failed": failed_a11y,
-            "version": d.get("lighthouseVersion"), "source": "pagespeed", "field": field, "field_scope": scope if field else None,
+            "version": d.get("lighthouseVersion"), "source": "pagespeed",
+            "measured_at": data.get("analysisUTCTimestamp") or d.get("fetchTime"), "field": field, "field_scope": scope if field else None,
             "field_overall": (le.get("overall_category") or "").lower() or None}
 
 
@@ -220,16 +222,18 @@ async def run_extras(pool, run_id: int, site: Dict[str, Any], max_templates: int
                 perf, a11y = lh["scores"].get("performance"), lh["scores"].get("accessibility")
                 if perf is not None and perf < 90:
                     items.append(Item("LAB_PERFORMANCE", r["url"], "integration", r["template_id"], "",
-                                      {"value": perf, "subject": "; ".join(lh["opportunities"]) or "see the report"}, {"lighthouse": lh["scores"]}))
+                                      {"value": perf, "subject": "; ".join(lh["opportunities"]) or "see the report"},
+                                      {"lighthouse": lh["scores"], "measurements": E.lab(lh)}))
                 if a11y is not None and a11y < 90:
                     items.append(Item("LAB_ACCESSIBILITY", r["url"], "integration", r["template_id"], "",
-                                      {"value": a11y, "subject": "; ".join(lh["a11y_failed"]) or "see the report"}, {"lighthouse": lh["scores"]}))
+                                      {"value": a11y, "subject": "; ".join(lh["a11y_failed"]) or "see the report"},
+                                      {"lighthouse": lh["scores"], "measurements": E.lab(lh)}))
                 slow = [f"{k} {'needs work' if v['rating'] == 'average' else 'poor'}"
                         f" ({v['p75'] / 100 if 'CLS' in k else v['p75']}{'' if 'CLS' in k else ' ms'} at the 75th percentile)"
                         for k, v in (lh.get("field") or {}).items() if v["rating"] in ("slow", "average") and v["p75"] is not None]
                 if slow and lh.get("field_scope") == "page":
                     items.append(Item("FIELD_EXPERIENCE_POOR", r["url"], "integration", r["template_id"], "",
-                                      {"value": "; ".join(slow)}, {"pagespeed_field": lh["field"]}))
+                                      {"value": "; ".join(slow)}, {"pagespeed_field": lh["field"], "measurements": E.field(lh)}))
             except (asyncio.TimeoutError, OSError, ValueError, KeyError, httpx.HTTPError) as e:
                 entry["lighthouse_error"] = str(e)[:200] if isinstance(e, ValueError) else type(e).__name__
         report["pages"].append(entry)

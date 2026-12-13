@@ -489,8 +489,8 @@ def _alternates(run: Dict[str, Any], c: sqlite3.Connection, job: str):
 
 def _problems_sheet(book: _Book, extra: Dict[str, Any]) -> None:
     if extra.get("problems") is not None:
-        book.table("QC Problems", extra["problem_header"], extra["problems"], [12, 10, 50, 10, 16, 16, 20, 60, 60, 50],
+        book.table("QC Problems", extra["problem_header"], extra["problems"], [12, 10, 50, 10, 16, 16, 20, 60, 60, 50, 20],
                    note_if_empty="No problems found.")
     if extra.get("page_rows") is not None:
-        book.table("QC Problem Pages", extra["page_header"], extra["page_rows"](), [70, 10, 22, 12, 10, 50, 40, 60],
+        book.table("QC Problem Pages", extra["page_header"], extra["page_rows"](), [70, 10, 22, 12, 10, 50, 40, 60, 20, 30],
                    note_if_empty="No page has a problem.")

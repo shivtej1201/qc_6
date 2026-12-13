@@ -1238,3 +1238,53 @@ def test_search_console_overview_queries_and_settings(app_url, migrated, tmp_pat
     finally:
         os.environ.pop("GOOGLE_SERVICE_ACCOUNT_FILE", None)
         os.environ.pop("QC6_GSC_INSPECT_AUTO", None)
+
+
+def test_evidence_badges_and_insights_wording(app_url, migrated):
+    """Phase 2: every measured number says which of the four kinds it is; Insights no longer calls QC's browser visits
+    'lab data'. Axe on both views."""
+    import asyncpg
+    from playwright.async_api import async_playwright
+    from qc6 import evidence as E
+    psi = {"scores": {"performance": 42}, "lcp_ms": 4100, "source": "pagespeed", "field_scope": "page",
+           "field": {"main content (LCP)": {"p75": 4100, "rating": "slow"}}}
+    kinds = {"field": E.field(psi), "lab": E.lab(psi), "visit": E.visit({"LCP": 6000}, "mobile", None, ("LCP",)),
+             "crawler": E.response_time("4120 ms")}
+
+    async def seed():
+        c = await asyncpg.connect(migrated)
+        run = await c.fetchval("SELECT max(id) FROM runs WHERE status = 'completed'")
+        fid = await c.fetchval("SELECT fix_id FROM findings WHERE run_id = $1 ORDER BY fix_id LIMIT 1", run)
+        await c.execute("UPDATE fixes SET last_seen_run = $2 WHERE id = $1", fid, run)
+        for k, ms in kinds.items():
+            await c.execute("INSERT INTO findings (run_id, fix_id, page_url, subject, evidence, source) VALUES ($1,$2,$3,'',$4::jsonb,'coverage')",
+                            run, fid, f"https://evidence.test/{k}", json.dumps({"measurements": ms}))
+        await c.close()
+        return fid
+
+    async def go(fid):
+        async with async_playwright() as p:
+            br = await p.chromium.launch()
+            page = await br.new_page(viewport={"width": 1280, "height": 900})
+            errors = []
+            page.on("pageerror", lambda e: errors.append(str(e)))
+            await page.goto(f"{app_url}/#/fixes?fix={fid}")
+            await page.wait_for_selector(".measured [data-evidence]")
+            badges = await page.locator(".measured [data-evidence]").all_inner_texts()
+            kinds_seen = await page.eval_on_selector_all(".measured [data-evidence]", "els => els.map(e => e.dataset.evidence)")
+            bad_fix = await _axe(page)
+            await page.goto(f"{app_url}/#/insights")
+            await page.wait_for_selector("text=Speed and stability by page type")
+            card = page.locator(".panel").filter(has=page.locator("h2", has_text="Speed and stability by page type"))
+            text = await card.inner_text()
+            bad_ins = await _axe(page)
+            await br.close()
+            return badges, kinds_seen, bad_fix, text, bad_ins, errors
+    fid = asyncio.run(seed())
+    badges, kinds_seen, bad_fix, text, bad_ins, errors = asyncio.run(go(fid))
+    assert sorted(kinds_seen) == ["CRAWLER_ESTIMATE", "FIELD", "LAB", "LAB", "REAL_BROWSER"], kinds_seen   # LAB: score + LCP
+    assert {"Field data", "Lab test", "Real browser", "Crawler estimate"} <= set(badges)
+    assert "lab data" not in text.lower() and "not field data" in text and "Real browser" in text
+    assert bad_fix == [] and bad_ins == [], (bad_fix, bad_ins)
+    errors = [e for e in errors if not ("fonts.googleapis.com" in e and "connect-src" in e)]
+    assert errors == [], errors

@@ -26,6 +26,7 @@ from qc6.sqlite_ro import ro_uri
 from qc6.domain import templates as T
 from qc6.domain import fixes as fx
 from qc6.domain import v5_map
+from qc6 import evidence as E
 from qc6.remap import Legacy
 from qc6 import semantic, site_checks
 from qc6.linkgraph import main_text_words, text_simhash
@@ -190,6 +191,10 @@ def map_issue(r: sqlite3.Row, template_id: Optional[int], host: str) -> Optional
                  "CANONICAL_ELSEWHERE": target, "SLOW_SERVER": (r["detail"] or "over 3 s")[:40]}.get(rule, "")
         if rule in ("TITLE_TOO_SHORT", "DESCRIPTION_TOO_SHORT", "H1_MULTIPLE", "URL_TOO_LONG"):
             value = (r["detail"] or "")[:120]
+        if rule == "SLOW_SERVER":                  # one crawler request: an estimate, never a Core Web Vital
+            ms = E.response_time(r["detail"] or "")
+            if ms:
+                ev["measurements"] = ms
         return Item(rule, page, "coverage", template_id if rule not in BY_TEXT else None, subject, {"value": value}, ev)
     m = v5_map.resolve(code, r["category"] or "")
     if m is not None and (target or (m.subject != "target" and m.page != "target")):
@@ -268,6 +273,8 @@ def _mapped(m: "v5_map.Mapping", r, code: str, page: str, target: str, template_
     else:
         key = fx.legacy_page_key(code, template_id, urllib.parse.urlsplit(page).path or "/")
     ev = {**ev, "target": target} if target and m.subject != "target" else ev
+    if m.rule == "HEAVY_ASSET" and (n := E.bytes_from_text(detail)) is not None:   # V5's image size: crawler estimate
+        ev = {**ev, "measurements": E.transfer("file size", n)}
     return Item(m.rule, at, "coverage", template_id if m.template else None, subject, {"value": value}, ev,
                 legacy=Legacy(key, m.kind, code))
 
@@ -733,9 +740,13 @@ async def import_coverage(pool, run_id: int, site: Dict[str, Any], db_path: str,
         ok = {u for u, st in ok_status.items() if st and 200 <= st < 300}
         for url, rule, subject, fields in page_weight.findings(weight["pages"], weight["files"], weight["conf"], ok):
             w = weight["pages"].get(url) or {}
+            n = {"PAGE_WEIGHT_HEAVY": w.get("total"), "PAGE_JS_HEAVY": w.get("js")}.get(rule) if rule != "HEAVY_ASSET" \
+                else (weight["files"].get(subject) or {}).get("bytes")
+            metric = {"PAGE_WEIGHT_HEAVY": "page weight", "PAGE_JS_HEAVY": "JavaScript weight"}.get(rule, "file size")
             items.append(Item(rule, url, "coverage", db_tpl.get(page_tpl.get(url, -1)), subject, {"value": fields["value"]},
                               {"component": "Page weight", "detail": fields["value"],
-                               "weight": {k: w.get(k) for k in ("total", "html", "image", "js", "css", "font")} if w else None}))
+                               "weight": {k: w.get(k) for k in ("total", "html", "image", "js", "css", "font")} if w else None,
+                               **({"measurements": E.transfer(metric, n)} if n is not None else {})}))
     if weight:                                         # CO2 per page view (qc6.carbon): the heaviest ratings only
         from qc6 import carbon
         for url, w in (weight.get("pages") or {}).items():
@@ -744,7 +755,8 @@ async def import_coverage(pool, run_id: int, site: Dict[str, Any], db_path: str,
             if co2 and co2[1] in carbon.HIGH_RATINGS:
                 items.append(Item("PAGE_CO2_HIGH", url, "coverage", db_tpl.get(page_tpl.get(url, -1)), "",
                                   {"value": f"{co2[0]:.2f} g CO2e per view (rating {co2[1]})"},
-                                  {"component": "Page weight", "co2_g": co2[0], "rating": co2[1], "bytes": w.get("total")}))
+                                  {"component": "Page weight", "co2_g": co2[0], "rating": co2[1], "bytes": w.get("total"),
+                                   "measurements": E.co2(co2[0]) + E.transfer("page weight", w.get("total"))}))
     if page_scans:                                     # security headers and HTTPS, per page (qc6.security_checks)
         from qc6 import security_checks
         for url, res in page_scans.items():

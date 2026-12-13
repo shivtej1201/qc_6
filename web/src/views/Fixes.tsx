@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { api, type AIDraft, type AIText, type Fix, type FixImpact, type FixStatus, type Member, type Site } from "../api";
 import { go } from "../main";
 import { flash, slideIn, useViewMotion } from "../motion";
-import { Avatar, ErrorBox, Sev, count, day, statusPill, useLoad, useToast } from "../ui";
+import { Avatar, ErrorBox, Sev, count, day, statusPill, useLoad, useToast, EvidenceBadge } from "../ui";
 
 const VIEWS: [string, string][] = [["needs", "Needs you"], ["verify", "Waiting for check"], ["verified", "Verified"], ["all", "All"]];
 
@@ -155,6 +155,20 @@ function FixDrawer({ id, members, onChanged, tickets }: { id: number; members: M
                 <div className="thumbs">
                   {d.data.examples.map((x) => <img key={x.screenshot} className="shot" src={api.objectUrl(x.screenshot)} alt={`Screenshot of ${x.page_url}`} loading="lazy" />)}
                 </div>
+              </>
+            )}
+            {(d.data.measurements || []).length > 0 && (
+              <>
+                <p className="section-label" style={{ marginTop: 20 }}>Measured</p>
+                <ul className="measured" aria-label="Measurements behind this fix">
+                  {d.data.measurements!.map((m, i) => (
+                    <li key={i}>
+                      <EvidenceBadge type={m.type} />{" "}
+                      <span>{m.metric}: <b className="num">{typeof m.value === "number" ? count(m.value) : m.value}{m.unit === "ms" ? " ms" : m.unit === "bytes" ? " bytes" : m.unit === "g" ? " g" : ""}</b></span>
+                      <span className="faint"> · {m.source}{m.device ? `, ${m.device}` : ""}{m.scope === "site" ? ", whole site" : ""}{m.percentile ? `, p${m.percentile}` : ""}</span>
+                      {m.limitations && <span className="faint" style={{ display: "block", fontSize: 12 }}>{m.limitations}</span>}
+                    </li>))}
+                </ul>
               </>
             )}
             <p className="section-label" style={{ marginTop: 20 }}>Pages ({count(f.pages_affected)})</p>

@@ -139,6 +139,7 @@ def test_pagespeed_insights(pg_pool, site_srv, monkeypatch):
         assert q.get_list("category") == ["performance", "accessibility", "seo"] and q["strategy"] == "mobile" and q["key"] == "psi-key"
         slow = "/product/" in q["url"]
         return httpx.Response(200, json={
+            "analysisUTCTimestamp": "2026-12-13T08:00:00.000Z",
             "lighthouseResult": {"lighthouseVersion": "12.0.0",
                                  "categories": {"performance": {"score": 0.42 if slow else 0.95}, "seo": {"score": 1},
                                                 "accessibility": {"score": 0.97, "auditRefs": [{"id": "color-contrast"}]}},
@@ -168,10 +169,12 @@ def test_pagespeed_insights(pg_pool, site_srv, monkeypatch):
         site = dict(await pool.fetchrow("SELECT * FROM sites WHERE id = $1", sid))
         out = await extras.run_extras(pool, rid, site)
         fixes = await pool.fetch("SELECT rule, title, texts FROM fixes WHERE site_id = $1 ORDER BY rule", sid)
+        ev = {r["rule"]: r["evidence"] for r in await pool.fetch(
+            "SELECT x.rule, fd.evidence FROM findings fd JOIN fixes x ON x.id = fd.fix_id WHERE x.site_id = $1", sid)}
         await pool.close()
-        return out, fixes
+        return out, fixes, ev
     try:
-        out, fixes = asyncio.run(go())
+        out, fixes, ev = asyncio.run(go())
     finally:
         extras.set_transport(None)
     assert len(seen) == 2 and out["extras"] == {"psi": True}
@@ -182,3 +185,12 @@ def test_pagespeed_insights(pg_pool, site_srv, monkeypatch):
     assert "main content (LCP) poor (4100 ms" in why and "layout shift (CLS) needs work (0.18" in why and "INP" not in why
     page = next(p for p in out["extras_report"]["pages"] if "/product/" in p["url"])
     assert page["lighthouse"]["source"] == "pagespeed" and page["lighthouse"]["field_scope"] == "page"
+    # Phase 2: each number says what kind of measurement it is (qc6.evidence)
+    lab = {m["metric"]: m for m in ev["LAB_PERFORMANCE"]["measurements"]}
+    assert lab["LCP"] == {"metric": "LCP", "value": 4100, "unit": "ms", "type": "LAB", "source": "PageSpeed Insights (Lighthouse)",
+                          "measured_at": "2026-12-13T08:00:00.000Z", "device": "mobile", "limitations": "one simulated load, not real users"}
+    assert lab["performance score"]["value"] == 42
+    field = {m["metric"]: m for m in ev["FIELD_EXPERIENCE_POOR"]["measurements"]}
+    assert set(field) == {"LCP", "INP", "CLS"} and field["CLS"]["value"] == 0.18
+    assert all(m["type"] == "FIELD" and m["percentile"] == 75 and m["scope"] == "page" and "sample" not in m
+               for m in field.values())

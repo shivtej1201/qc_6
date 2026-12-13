@@ -21,10 +21,11 @@ from typing import Any, AsyncIterator, Dict, Iterable, List, Optional
 from qc6.history import remark
 
 SEV_ORDER = "CASE f.severity WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 ELSE 3 END"
-DETAIL_HEADER = ["Page", "Answer", "Page type", "Problem no.", "Severity", "Problem", "Found", "Remarks"]
+DETAIL_HEADER = ["Page", "Answer", "Page type", "Problem no.", "Severity", "Problem", "Found", "Remarks", "Evidence type",
+                 "Evidence source"]
 EXCEL_MAX_ROWS = 1_048_576
 PROBLEM_HEADER = ["Problem no.", "Severity", "What's wrong", "Pages", "Status", "Owner", "First found", "Why it matters", "How to fix",
-                  "How we'll know"]
+                  "How we'll know", "Evidence type"]
 
 
 def cell(v: Any) -> Any:
@@ -90,18 +91,27 @@ async def problem_rows(pool, run_id: int) -> List[List[Any]]:
                  WHERE e.fix_id = f.id AND e.kind = 'found') AS first_found
         FROM findings fd JOIN fixes f ON f.id = fd.fix_id LEFT JOIN members m ON m.id = f.owner_id
         WHERE fd.run_id = $1 GROUP BY f.id, m.name ORDER BY {SEV_ORDER}, count(DISTINCT fd.page_url) DESC, f.id""", run_id)
+    ev = {r["fix_id"]: r["t"] for r in await pool.fetch(
+        """SELECT fd.fix_id, string_agg(DISTINCT m->>'type', ', ') AS t FROM findings fd
+           CROSS JOIN LATERAL jsonb_array_elements(fd.evidence->'measurements') m
+           WHERE fd.run_id = $1 AND jsonb_typeof(fd.evidence->'measurements') = 'array' GROUP BY fd.fix_id""", run_id)}
     out = []
     for r in rows:
         t = r["texts"] or {}
         out.append([r["id"], r["severity"].title(), r["title"], r["pages"], r["status"].replace("_", " "), r["owner"] or "",
-                    r["first_found"], t.get("why", ""), t.get("fix", ""), t.get("verify", "")])
+                    r["first_found"], t.get("why", ""), t.get("fix", ""), t.get("verify", ""), ev.get(r["id"], "")])
     return out
 
 
 DETAIL_SQL = f"""
     SELECT fd.page_url, p.http_status, t.name AS page_type, f.id AS fix_id, f.severity, f.title, f.status,
            coalesce(nullif(fd.subject, ''), fd.evidence->>'value', '') AS found,
-           h.first_seen, h.n, h.days
+           h.first_seen, h.n, h.days,
+           -- what kind of measurement backs this finding (qc6.evidence); empty when it has none, never guessed
+           CASE WHEN jsonb_typeof(fd.evidence->'measurements') = 'array' THEN
+             (SELECT string_agg(DISTINCT m->>'type', ', ') FROM jsonb_array_elements(fd.evidence->'measurements') m) END AS ev_type,
+           CASE WHEN jsonb_typeof(fd.evidence->'measurements') = 'array' THEN
+             (SELECT string_agg(DISTINCT m->>'source', ', ') FROM jsonb_array_elements(fd.evidence->'measurements') m) END AS ev_source
     FROM findings fd
     JOIN fixes f ON f.id = fd.fix_id
     LEFT JOIN pages p ON p.run_id = fd.run_id AND p.url = fd.page_url
@@ -118,7 +128,7 @@ DETAIL_SQL = f"""
 def _detail(r) -> List[Any]:
     h = {"dates": sorted(d for d in (r["days"] or []) if d), "first_seen": r["first_seen"], "checks": r["n"]} if r["n"] else None
     return [r["page_url"], r["http_status"] if r["http_status"] is not None else "no answer", r["page_type"] or "", r["fix_id"],
-            r["severity"].title(), r["title"], r["found"] or "", short_remark(h)]
+            r["severity"].title(), r["title"], r["found"] or "", short_remark(h), r["ev_type"] or "", r["ev_source"] or ""]
 
 
 def short_remark(h) -> str:

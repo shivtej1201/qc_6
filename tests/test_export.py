@@ -75,7 +75,7 @@ def test_csv_one_sheet_all_sections(two):
     assert rows[d + 1] == ex.DETAIL_HEADER
     n_find = loop.run_until_complete(pool.fetchval("SELECT count(*) FROM findings WHERE run_id = $1", r2))
     assert len(detail) == n_find
-    rem = {r[0].rsplit("/", 2)[-2]: r[-1] for r in detail}
+    rem = {r[0].rsplit("/", 2)[-2]: r[ex.DETAIL_HEADER.index("Remarks")] for r in detail}
     assert rem["article"] == "New" and rem["product"].startswith("Seen before: ")
     pr = rows.index(ex.PROBLEM_HEADER)
     assert rows[pr + 1][7] and rows[pr + 1][8]                          # why it matters / how to fix: once per problem
