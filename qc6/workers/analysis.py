@@ -247,16 +247,22 @@ def cross_page(rule: str, subject: str) -> bool:
 SITE_DEPENDENT_RULES = {"CANONICAL_TO_BROKEN", "CANONICAL_TO_NOINDEX", "CANONICAL_TO_REDIRECT",
                         "HREFLANG_TO_BROKEN", "HREFLANG_TO_REDIRECT", "HREFLANG_TO_NOINDEX", "HREFLANG_TO_NON_CANONICAL",
                         "LINK_TO_NOINDEX", "LINK_TO_NON_CANONICAL", "SEMANTIC_SIMILAR", "LOW_RELEVANCE",
-                        "ROBOTS_TXT_BLOCKS_ASSETS"}
+                        "ROBOTS_TXT_BLOCKS_ASSETS",
+                        # about the host, not the page: only a whole-site check in which every page answered says
+                        # the challenge is gone (acceptance audit)
+                        "ACCESS_CHALLENGED"}
 
 
 def judged_site_wide(rule: str, subject: str) -> bool:
     return cross_page(rule, subject) or rule in SITE_DEPENDENT_RULES
 
 
-async def not_inspected(pool, site_id: int, sources: List[str], rule_pages: Dict[str, set]) -> set:
+async def not_inspected(pool, site_id: int, sources: List[str], rule_pages: Dict[str, set],
+                        handled: Iterable[str] = ()) -> set:
     """Open fixes of these rules that this check could not judge: some page the fix was last found on is not among the
-    pages where the rule's checker actually ran (rule -> those pages; an empty set: the checker didn't run at all)."""
+    pages where the rule's checker actually ran (rule -> those pages; an empty set: the checker didn't run at all).
+    handled: pages whose own outcome decides instead (removed -> verified as removed; failed, blocked or with
+    incomplete checks -> held), so a checker that naturally skips them doesn't hide that outcome."""
     if not rule_pages:
         return set()
     rows = await pool.fetch("""SELECT f.id, f.rule, array_agg(fd.page_url) AS pages FROM fixes f
@@ -264,7 +270,8 @@ async def not_inspected(pool, site_id: int, sources: List[str], rule_pages: Dict
                                WHERE f.site_id = $1 AND f.source = ANY($2::text[]) AND f.rule = ANY($3::text[])
                                  AND f.status = ANY($4::text[]) GROUP BY f.id, f.rule""",
                             site_id, sources, list(rule_pages), list(VERIFIABLE_STATES))
-    return {r["id"] for r in rows if not set(r["pages"]) <= rule_pages[r["rule"]]}
+    handled = set(handled)
+    return {r["id"] for r in rows if not set(r["pages"]) <= (rule_pages[r["rule"]] | handled)}
 
 
 async def spot_pages(pool, run_id: int) -> Optional[set]:

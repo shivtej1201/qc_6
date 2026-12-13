@@ -182,6 +182,21 @@ def pagination_findings(scans: Dict[str, Dict[str, Any]], status: Optional[Dict[
     return out
 
 
+def reciprocal_judged(scans: Dict[str, Dict[str, Any]], status: Optional[Dict[str, int]] = None) -> set:
+    """Pages for which pagination_findings() could decide PAGINATION_REL_NOT_RECIPROCAL: every rel=next / prev target
+    (a page URL other than itself) is a scanned 2xx page of this check. A target that wasn't (robots-blocked, failed,
+    not crawled) is skipped there ("can't say"), so its silence verifies nothing (Phase 3.1 acceptance audit)."""
+    ok = {u for u, s in (status or {}).items() if s and 200 <= s < 300} if status is not None else set(scans)
+    by_norm = {_norm(u) for u in scans if u in ok}
+    out = set()
+    for u, r in scans.items():
+        tg = [r.get(k) or "" for k in ("next", "prev")]
+        tg = [t for t in tg if t and _norm(t) != _norm(u) and urllib.parse.urlsplit(t).scheme in ("http", "https")]
+        if all(_norm(t) in by_norm for t in tg):
+            out.add(u)
+    return out
+
+
 def slim(res: Dict[str, Any]) -> Dict[str, Any]:
     return {k: res[k] for k in ("next", "prev", "canonical", "noindex", "page", "imgs", "no_dims", "not_responsive")}
 

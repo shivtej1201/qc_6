@@ -36,6 +36,7 @@ from qc6 import seo_checks
 from qc6.components import component as component_of
 from qc6.product import extract as product_extract
 from qc6.settings import settings
+from qc6.domain import rule_checkers as RC
 from qc6.workers.analysis import (REMOVED, VERIFIABLE_STATES, Item, apply, close_run, covered_pages, not_inspected, notify,
                                   page_outcome, page_outcomes, snapshot_score, spot_pages, truncation)
 
@@ -567,7 +568,11 @@ ROBOTS_RULES = ("ROBOTS_TXT_UNAVAILABLE", "ROBOTS_TXT_TOO_BIG", "ROBOTS_TXT_SYNT
                 "ROBOTS_TXT_BLOCKS_SITE", "ROBOTS_TXT_BLOCKS_ASSETS")
 HEADER_RULES = ("PAGE_NOT_HTTPS", "SECURITY_NO_HSTS", "SECURITY_NO_CSP", "SECURITY_NO_NOSNIFF",
                 "SECURITY_NO_FRAME_PROTECTION", "SECURITY_NO_REFERRER_POLICY")
-WEIGHT_RULES = ("PAGE_WEIGHT_HEAVY", "PAGE_JS_HEAVY", "HEAVY_ASSET", "PAGE_CO2_HIGH")
+WEIGHT_RULES = RC.rules_of("page_weight")       # incl. ASSET_NOT_COMPRESSED (acceptance audit)
+# rules decided from each HTML page's scan record (parse hook, checkpointed): a page without one says nothing
+SCAN_RULES = RC.rules_of("seo_scan", "page_signals", "page_checks", "schema")
+PRODUCT_FIELD_RULES = tuple(r for r in RC.CHECKERS["product"].rules if r != "PRODUCT_DATA_MISSING")
+NO_V6_PRODUCER = RC.CHECKERS["v5_sitemap_files"].rules   # only from imported V5 history: never judged by a V6 check
 ENV_RULES = ("ENV_URL_DEV", "ENV_URL_QA", "ENV_URL_UAT", "ENV_URL_OTHER_SUBDOMAIN")
 LINKGRAPH_RULES = ("CANONICAL_CHAIN", "CANONICAL_TO_BROKEN", "CANONICAL_TO_NOINDEX", "CANONICAL_TO_REDIRECT", "DEEP_PAGE",
                    "NEAR_DUPLICATE", "NOT_REACHABLE_FROM_HOME", "LINK_TO_NOINDEX", "LINK_TO_NON_CANONICAL",
@@ -627,6 +632,100 @@ def _store_page_checks(db_path: str, job: str, scans: Dict[str, Any]) -> None:
         c.commit()
     finally:
         c.close()
+
+
+async def close_coverage(pool, run_id: int, site_id: int, reach: Optional[set], outcomes: Dict[str, str], complete: bool,
+                         whole: bool, rule_pages: Dict[str, set], items: List[Item], fetched: Optional[set] = None,
+                         products: Optional[Dict[str, Any]] = None) -> Dict[str, int]:
+    """The coverage lifecycle (Phase 3.1). whole: a whole-site check the limits didn't cut. rule_pages: rule -> pages its
+    checker decided (qc6.domain.rule_checkers); outcomes: page_outcomes plus pages whose own checks were incomplete."""
+    keep = await not_inspected(pool, site_id, ["coverage"], rule_pages, handled=outcomes)
+    keep |= await _link_targets_unsure(pool, site_id, items)
+    if fetched is not None:                            # links to noindex / non-canonical pages: the target's own HTML
+        keep |= await _subjects_not_fetched(pool, site_id, ("LINK_TO_NOINDEX", "LINK_TO_NON_CANONICAL"), fetched)
+    # Pages that failed (5xx, timeout, network ...) gave no answer at all: while any exists, every site-wide verdict
+    # (duplicates, orphans, targets ...) is held. A robots-blocked page answered the crawl-permission question but its
+    # HTML can't be read: only rules that compare every page's content are held for it (rule_checkers); rules decided
+    # from links seen, sitemap files, or the fix's own page / target go on (targets are checked rule by rule).
+    bad = sorted(u for u, o in outcomes.items() if o not in (REMOVED, "robots_blocked"))
+    blocked = sorted(u for u, o in outcomes.items() if o == "robots_blocked")
+    hold = await _unread_page_holds(pool, site_id, blocked, products or {}) if whole and not bad and blocked else None
+    return await close_run(pool, run_id, site_id, ["coverage"], complete=complete, pages=reach, outcomes=outcomes,
+                           judge_cross_page=whole and not bad,       # the whole site, every page answered
+                           cross_page_hold={"pages": len(bad), "example": bad[0], "why": "site_incomplete"}
+                           if whole and bad else None, keep=keep, hold=hold)
+
+
+def sitemap_membership_unjudged(run_opts: Dict[str, Any], spider_on: bool) -> Dict[str, set]:
+    """V5 decides sitemap membership against the check's own source pages. That is the sitemap only when the pages came
+    from the sitemap: a URL list is not the sitemap, and the spider adds every linked page to the sources (so nothing
+    is ever 'not in the sitemap'). In those checks the membership rules are not judged (acceptance audit)."""
+    seeded = run_opts.get("_seed_source") or ("supplied" if run_opts.get("urls") and not run_opts.get("_sitemaps") else "sitemap")
+    out: Dict[str, set] = {}
+    if seeded != "sitemap" or spider_on:
+        out["NOT_IN_SITEMAP"] = set()
+    if seeded != "sitemap":
+        out["SITEMAP_SLASH_DUPLICATE"] = set()
+    return out
+
+
+def _v5_html_facts(c: sqlite3.Connection, job: str) -> Tuple[set, set]:
+    """(pages V5 parsed as 2xx HTML, pages whose hreflang return links V5 could decide). V5's reciprocity check only
+    judges targets that are audited pages with hreflang of their own: a target outside that set is skipped, so its
+    silence proves nothing (acceptance audit)."""
+    from qcv5.crawler.url_normalizer import URLNormalizer
+    try:
+        rows = c.execute("""SELECT p.source_page_url, s.normalized_source_url, s.final_url, p.hreflang_json, p.hreflang_count
+                              FROM on_page_seo_pages p JOIN on_page_source_pages s
+                                ON s.job_id = p.job_id AND s.source_page_url = p.source_page_url
+                             WHERE p.job_id = ?""", (job,)).fetchall()
+    except sqlite3.Error:
+        return set(), set()
+    keys = []
+    with_hl: set = set()
+    for page, ns, fin, _hj, n in rows:
+        try:
+            nf = URLNormalizer.normalize(str(fin)) if fin else ""
+        except Exception:                              # noqa: BLE001
+            nf = ""
+        keys.append({ns or "", nf} - {""})
+        if int(n or 0):
+            with_hl |= keys[-1]
+    judged = set()
+    for (page, _ns, _fin, hj, _n), me in zip(rows, keys):
+        try:
+            targets = [u for _, u in json.loads(hj or "[]") if u]
+        except (ValueError, TypeError):
+            continue
+        if all(t in me or t in with_hl for t in targets):
+            judged.add(page)
+    return {r[0] for r in rows}, judged
+
+
+async def _subjects_not_fetched(pool, site_id: int, rules: Tuple[str, ...], fetched: set) -> set:
+    """Open fixes of these rules whose subject (the target page) this check didn't fetch: its noindex / canonical are
+    unknown (robots-blocked, failed, not crawled), so the fix can't be judged."""
+    rows = await pool.fetch("SELECT id, subject FROM fixes WHERE site_id = $1 AND source = 'coverage' AND rule = ANY($2::text[]) "
+                            "AND status = ANY($3::text[])", site_id, list(rules), list(VERIFIABLE_STATES))
+    return {r["id"] for r in rows if (r["subject"] or "") not in fetched}
+
+
+async def _unread_page_holds(pool, site_id: int, blocked: List[str], products: Dict[str, Any]) -> Dict[int, Dict[str, Any]]:
+    """Fixes of rules that compare every page's content (duplicates, near-duplicates, topics, product data across the
+    template, assets the pages load), held while robots-blocked pages kept part of the site unread. A product-data fix
+    whose pages now have product data is decided by the pages themselves."""
+    rows = await pool.fetch("""SELECT f.id, f.rule, f.subject, array_agg(fd.page_url) AS pages FROM fixes f
+                               JOIN findings fd ON fd.fix_id = f.id AND fd.run_id = f.last_seen_run
+                               WHERE f.site_id = $1 AND f.source = 'coverage' AND f.status = ANY($2::text[])
+                               GROUP BY f.id, f.rule, f.subject""", site_id, list(VERIFIABLE_STATES))
+    out = {}
+    for r in rows:
+        if not RC.needs_every_page_content(r["rule"], r["subject"]):
+            continue
+        if r["rule"] == "PRODUCT_DATA_MISSING" and all(products.get(u) for u in r["pages"]):
+            continue
+        out[r["id"]] = {"pages": len(blocked), "example": blocked[0], "why": "robots_blocked_pages"}
+    return out
 
 
 async def _link_targets_unsure(pool, site_id: int, items: List[Item]) -> set:
@@ -742,6 +841,7 @@ async def import_coverage(pool, run_id: int, site: Dict[str, Any], db_path: str,
 
     # issues -> findings -> fixes
     issues = c.execute("SELECT * FROM on_page_issues WHERE job_id = ?", (job,)).fetchall()
+    v5_html, return_judged = _v5_html_facts(c, job)      # pages V5 parsed as HTML; hreflang return-link decidable
     c.close()
     items, unmapped = map_issues(issues, lambda u: db_tpl.get(page_tpl.get(u, -1)), site["primary_host"])
     if products:                                       # product pages: is the product's data complete?
@@ -799,6 +899,19 @@ async def import_coverage(pool, run_id: int, site: Dict[str, Any], db_path: str,
             log.warning("image / pagination checks failed (the check goes on): %s", traceback.format_exc())
             scan_failed.update({u: "checks_incomplete" for u in page_scans})
     rule_pages.update({r: set((weight or {}).get("pages") or {}) for r in WEIGHT_RULES})   # not measured: not judged
+    # Acceptance audit: every rule is judged only where its own checker ran (qc6.domain.rule_checkers)
+    scanned = set(page_scans or {})                    # pages with a scan record (lost ones: crash before checkpoint)
+    unscanned = {u for u in v5_html if u not in scanned}
+    rule_pages.update({r: set(scanned) for r in SCAN_RULES})
+    rule_pages["PAGINATION_REL_NOT_RECIPROCAL"] = page_checks.reciprocal_judged(page_scans or {}, ok_status)
+    with_product = {u for u in scanned if (products or {}).get(u)}
+    rule_pages.update({r: set(with_product) for r in PRODUCT_FIELD_RULES})   # no product data: fields not read
+    if unscanned:                                      # the template's other pages unknown: only the page's own data
+        rule_pages["PRODUCT_DATA_MISSING"] = set(with_product)
+    rule_pages.update({r: set() for r in NO_V6_PRODUCER})
+    run_opts = await pool.fetchval("SELECT options FROM runs WHERE id = $1", run_id) or {}
+    rule_pages.update(sitemap_membership_unjudged(run_opts, bool((stats.get("spider") or {}).get("enabled"))))
+    rule_pages["HREFLANG_NO_RETURN_LINK"] = return_judged
     if weight:                                         # page weight (qc6.page_weight)
         from qc6 import page_weight
         ok = {u for u, st in ok_status.items() if st and 200 <= st < 300}
@@ -864,11 +977,15 @@ async def import_coverage(pool, run_id: int, site: Dict[str, Any], db_path: str,
         rule_pages.update({r: set() for r in ENV_RULES})
     steps.done("pages_and_problems")
     graph = await _link_intelligence(pool, run_id, site, pages, page_tpl, db_tpl, text_fps or {}, items, spot=spot is not None,
+                                     scanned=scanned,
                                      signals={u: r["sig"] for u, r in (page_scans or {}).items() if isinstance(r, dict) and r.get("sig")},
                                      sem={u: r["sem"] for u, r in (page_scans or {}).items() if isinstance(r, dict) and r.get("sem")},
                                      texts={u: r["text"] for u, r in (page_scans or {}).items() if isinstance(r, dict) and r.get("text")})
     steps.done("link_intelligence")
     rule_pages.update(graph.pop("_unjudged", None) or {})
+    fetched = graph.pop("_fetched", None)
+    if unscanned:                                      # compared with every page's text: some pages' text unknown
+        rule_pages.update({r: set() for r in ("NEAR_DUPLICATE", "SEMANTIC_SIMILAR", "LOW_RELEVANCE")})
     items, overlaps = drop_overlaps(items)
     applied = await apply(pool, run_id, site["id"], items, template_names=names, spot=spot is not None)
     steps.done("fixes")
@@ -879,7 +996,6 @@ async def import_coverage(pool, run_id: int, site: Dict[str, Any], db_path: str,
         # A fix is verified only from pages this check inspected: absence from the sitemap, the link inventory or the
         # spider's results is never proof (Phase 3.1). Inspected = the pages it has a record of (failed ones are held
         # by their outcome) plus the site files it read: robots.txt when it answered, the sitemaps it read.
-        run_opts = await pool.fetchval("SELECT options FROM runs WHERE id = $1", run_id) or {}
         deepest = (await pool.fetchval("SELECT max(crawl_depth) FROM pages WHERE run_id = $1", run_id)
                    if (stats.get("spider") or {}).get("enabled") else None)
         cut = truncation(run_opts, stats, deepest)
@@ -887,15 +1003,9 @@ async def import_coverage(pool, run_id: int, site: Dict[str, Any], db_path: str,
     outcomes = await page_outcomes(pool, run_id)      # failed pages verify nothing (Phase 3.1)
     for u, why in scan_failed.items():                 # the page answered, but its own checks didn't all run
         outcomes.setdefault(u, why)
-    keep = await not_inspected(pool, site["id"], ["coverage"], rule_pages)
-    keep |= await _link_targets_unsure(pool, site["id"], items)
-    # pages that gave no conclusive answer: while any exists, site-wide verdicts (duplicates, orphans ...) are held.
-    # Robots-blocked pages don't count: the site keeps them out of every check, so they never fed such a verdict.
-    bad = sorted(u for u, o in outcomes.items() if o not in (REMOVED, "robots_blocked"))
-    moved = await close_run(pool, run_id, site["id"], ["coverage"], complete=complete, pages=reach, outcomes=outcomes,
-                            judge_cross_page=spot is None and not cut and not bad,   # the whole site, every page answered
-                            cross_page_hold={"pages": len(bad), "example": bad[0], "why": "site_incomplete"}
-                            if spot is None and not cut and bad else None, keep=keep)
+    moved = await close_coverage(pool, run_id, site["id"], reach=reach, outcomes=outcomes, complete=complete,
+                                 whole=spot is None and not cut, rule_pages=rule_pages, items=items, fetched=fetched,
+                                 products=products or {})
     if cut:
         moved["coverage_partial"] = cut
     # a spot check doesn't speak for the whole site: no health score from it
@@ -965,7 +1075,7 @@ def _compare_facts(r, wpages: Dict[str, Any]) -> Dict[str, Any]:
 async def _link_intelligence(pool, run_id: int, site: Dict[str, Any], pages, page_tpl: Dict[str, int], db_tpl: Dict[int, int],
                              text_fps: Dict[str, int], items: List[Item], spot: bool = False,
                              signals: Optional[Dict[str, Any]] = None, sem: Optional[Dict[str, str]] = None,
-                             texts: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
+                             texts: Optional[Dict[str, str]] = None, scanned: Optional[set] = None) -> Dict[str, Any]:
     """Click depth, link strength and inlinks into each page's facts; deep / unreachable pages, canonical targets and
     near-duplicates become fixes like any other finding. Uses the links already exported to Parquet."""
     from qc6 import facts, linkgraph
@@ -982,7 +1092,9 @@ async def _link_intelligence(pool, run_id: int, site: Dict[str, Any], pages, pag
                 "_unjudged": {r: set() for r in (*LINKGRAPH_RULES, *SEARCH_RULES, *INSPECTION_RULES,
                                                  *HREFLANG_TARGET_RULES, *SEMANTIC_RULES)}}
     m = res["metrics"]
+    unjudged.update(res.get("judged") or {})          # canonical targets, depth / reach: only what was decided
     if spot:                                           # a few pages are not the site's link graph
+        unjudged.update({"DEEP_PAGE": set(), "NOT_REACHABLE_FROM_HOME": set()})
         for v in m.values():
             v["depth"] = v["inlinks"] = v["authority"] = None
         res["problems"] = [p for p in res["problems"] if p[1] not in ("DEEP_PAGE", "NOT_REACHABLE_FROM_HOME")]
@@ -1025,6 +1137,8 @@ async def _link_intelligence(pool, run_id: int, site: Dict[str, Any], pages, pag
                 items.append(Item(rule, url, "coverage", db_tpl.get(page_tpl.get(url, -1)), subject, fields,
                                   {"target": subject, **({"examples": ex} if ex else {})}))
             res["hreflang_pages"] = sres["hreflang_pages"]
+            plain = set(scanned or ()) - set(signals)  # scanned pages without hreflang: nothing to point at
+            unjudged.update({r: (sres.get("judged") or {}).get(r, set()) | plain for r in HREFLANG_TARGET_RULES})
         except Exception:                              # noqa: BLE001
             log.warning("site checks failed for run %s", run_id, exc_info=True)
             unjudged.update({r: set() for r in HREFLANG_TARGET_RULES})
@@ -1066,10 +1180,15 @@ async def _link_intelligence(pool, run_id: int, site: Dict[str, Any], pages, pag
         except Exception:                              # noqa: BLE001
             log.warning("topic analysis failed for run %s", run_id, exc_info=True)
             unjudged.update({r: set() for r in SEMANTIC_RULES})
+    else:                                              # no page gave topic words: the topic analysis didn't run
+        unjudged.update({r: set() for r in SEMANTIC_RULES})
+    if not signals:                                    # no page has hreflang: decided wherever a page was scanned
+        unjudged.update({r: set(scanned or ()) for r in HREFLANG_TARGET_RULES})
     return {k: res[k] for k in ("home_found", "edges", "near_duplicate_groups", "hreflang_pages", "topics", "semantic_similar",
                                 "low_relevance", "semantic_method", "search_problems", "search_sync")
             if k in res} \
-        | {"problems": len(res["problems"]), "_unjudged": unjudged}
+        | {"problems": len(res["problems"]), "_unjudged": unjudged,
+           "_fetched": {r["url"] for r in rows if r["http_status"] is not None}}
 
 
 def _has_col(c: sqlite3.Connection, table: str, col: str) -> bool:

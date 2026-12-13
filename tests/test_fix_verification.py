@@ -1313,14 +1313,35 @@ def test_problem_still_seen_below_the_threshold_holds_the_fix(pg_pool):
     _go(pg_pool, body)
 
 
-def test_access_challenge_is_judged_for_the_host(pg_pool):
+def test_access_challenge_needs_the_challenged_page_and_a_clean_stage(pg_pool):
+    """Host-level challenge (acceptance audit): a good visit of another page says nothing (a WAF may guard one section);
+    with the challenged page loaded but another visit failed or skipped, the fix is held; only a stage in which no
+    visit was challenged, every visit loaded and the challenged page was among them verifies it."""
     async def body(pool):
         sid, tid, _ = await _site(pool, "Challenge")
         site = {"id": sid, "settings": {}}
         await _visit_check(pool, sid, site, [VisitResult(url=A, device="mobile", template_id=tid, status="challenged",
                                                          error="cloudflare")])
+        fid = (await _fix(pool, sid, "ACCESS_CHALLENGED"))["id"]
+        await _visit_check(pool, sid, site, [_visit(B, tid, EAGER)])                   # another page only
         assert (await _fix(pool, sid, "ACCESS_CHALLENGED"))["status"] == "open"
-        await _visit_check(pool, sid, site, [_visit(B, tid, EAGER)])                   # any good visit, no challenge
+        assert [k for k, _ in await _events(pool, fid)] == ["found"]
+        await _visit_check(pool, sid, site, [_visit(A, tid, EAGER), _visit(B, tid, status="failed", http=None)])
+        ev = await _events(pool, fid)
+        assert (await _fix(pool, sid, "ACCESS_CHALLENGED"))["status"] == "open"
+        assert ev[-1][0] == "unverified" and ev[-1][1]["why"] == "visits_incomplete"
+        await _visit_check(pool, sid, site, [_visit(A, tid, EAGER), _visit(C, tid, status="skipped", http=None)])
+        assert (await _fix(pool, sid, "ACCESS_CHALLENGED"))["status"] == "open"
+        await _visit_check(pool, sid, site, [_visit(A, tid, EAGER), _visit(B, tid, http=None)])     # no HTTP answer
+        assert (await _fix(pool, sid, "ACCESS_CHALLENGED"))["status"] == "open"
+        assert (await _events(pool, fid))[-1][1]["why"] == "visits_incomplete"
+        await _visit_check(pool, sid, site, [_visit(A, tid, EAGER), _visit(B, tid, http=503)])      # blocked status
+        assert (await _fix(pool, sid, "ACCESS_CHALLENGED"))["status"] == "open"
+        await _visit_check(pool, sid, site, [_visit(A, tid, status="challenged", http=None),        # still challenged
+                                             _visit(B, tid, EAGER)])
+        assert (await _fix(pool, sid, "ACCESS_CHALLENGED"))["status"] == "open"
+        assert (await _events(pool, fid))[-1][0] != "verified"
+        await _visit_check(pool, sid, site, [_visit(A, tid, EAGER), _visit(B, tid, EAGER)])
         assert (await _fix(pool, sid, "ACCESS_CHALLENGED"))["status"] == "verified"
     _go(pg_pool, body)
 
@@ -1564,10 +1585,353 @@ def test_failed_checkers_in_a_real_check_keep_their_fixes(pg_pool, tmp_path, mon
                 "SELECT fix_id FROM findings WHERE run_id = $1 AND fix_id = ANY($2::bigint[])", r3, on_c)}
             gone = [f for f in on_c if f not in again]                     # problems the edit to /c really removed
             assert gone
-            c3 = {r["status"] for r in await pool.fetch("SELECT status FROM fixes WHERE id = ANY($1::bigint[])", gone)}
-            return on_c, st2, ev_robots, c_after, c_why, st3, c3
-        on_c, st2, ev_robots, c_after, c_why, st3, c3 = _go(pg_pool, body)
+            rows3 = await pool.fetch("SELECT id, rule, status FROM fixes WHERE id = ANY($1::bigint[])", gone)
+            c3 = {r["rule"]: (r["status"], (await _events(pool, r["id"]))[-1]) for r in rows3}
+            # /private/x is still robots-blocked: its title can't be read, so the duplicate-title verdict is held; once
+            # robots.txt lets the crawler read it, the duplicate is judged and verified
+            site.pages["/robots.txt"] = (200, {"Content-Type": "text/plain"}, f"User-agent: *\nSitemap: {site.base}/sitemap.xml\n")
+            site.pages["/private/x"] = (200, html, page("Private page", []))
+            await check(pool, sid)
+            c4 = {r["rule"]: r["status"] for r in await pool.fetch("SELECT rule, status FROM fixes WHERE id = ANY($1::bigint[])", gone)}
+            return on_c, st2, ev_robots, c_after, c_why, st3, c3, c4
+        on_c, st2, ev_robots, c_after, c_why, st3, c3, c4 = _go(pg_pool, body)
 
     assert on_c and st2 == "open" and ev_robots == ["found"]                 # lint failed: not judged, no event
     assert set(c_after.values()) == {"open"} and c_why == {"checks_incomplete"}
-    assert st3 == "verified" and c3 == {"verified"}
+    assert st3 == "verified"
+    dup = c3.pop("TITLE_DUPLICATE")
+    assert dup[0] == "open" and dup[1][0] == "unverified" and dup[1][1]["why"] == "robots_blocked_pages"
+    assert all(st == "verified" for st, _ in c3.values())                   # the rest decided by /c itself
+    assert set(c4.values()) == {"verified"}
+
+
+# ================================================================== Phase 3.1 acceptance audit
+X = f"{BASE}/private/x"                                    # a robots-blocked page
+
+
+async def _cov(pool, sid, items, pages, rule_pages=None, products=None, whole=True, fetched=None):
+    """One coverage check closed by the production close (coverage.close_coverage)."""
+    from qc6.workers.coverage import close_coverage
+    rid = await _run(pool, sid)
+    await _pages(pool, rid, pages)
+    await analysis.apply(pool, rid, sid, items)
+    return await close_coverage(pool, rid, sid, reach=await covered_pages(pool, rid), outcomes=await page_outcomes(pool, rid),
+                                complete=True, whole=whole, rule_pages=rule_pages or {}, items=items, fetched=fetched,
+                                products=products)
+
+
+def test_every_rule_has_one_checker():
+    from qc6.domain.rule_checkers import CHECKERS, LEVELS, RULE_CHECKER
+    from qc6.domain.rules import RULES
+    from qc6.workers import coverage
+    listed = [r for c in CHECKERS.values() for r in c.rules]
+    assert sorted(listed) == sorted(set(listed)) and set(listed) == set(RULES) == set(RULE_CHECKER)
+    assert all(c.scope and c.conclusive and c.hold and c.evidence and c.level in LEVELS for c in CHECKERS.values())
+    assert "ASSET_NOT_COMPRESSED" in coverage.WEIGHT_RULES                    # was missing: verified unmeasured
+
+
+def test_rule_checker_doc_is_generated_from_the_registry():
+    """docs/implementation/RULE_CHECKER_MAP.md can't drift from the registry: it must equal the generated text, which
+    lists every rule once and names unmapped rules (none) and rules without a live V6 producer."""
+    import pathlib
+    from qc6.domain.rule_checkers import CHECKERS, render_markdown
+    from qc6.domain.rules import RULES
+    text = render_markdown()
+    doc = pathlib.Path(__file__).resolve().parents[1] / "docs" / "implementation" / "RULE_CHECKER_MAP.md"
+    assert doc.read_text() == text, "regenerate: python -m qc6.domain.rule_checkers > " + str(doc)
+    rows = [ln.split("|")[1].strip().strip("`") for ln in text.split("## Rules")[1].splitlines() if ln.startswith("| `")]
+    assert sorted(rows) == sorted(RULES) and len(rows) == len(set(rows)) == len(RULES)
+    assert "Unmapped rules: none." in text
+    assert all(f"`{r}`" in text.split("no live V6 producer")[1] for r in CHECKERS["v5_sitemap_files"].rules)
+
+
+def test_robots_blocked_page_holds_duplicate_rules_only(pg_pool):
+    """A robots-blocked page's title / text can't be read: duplicate verdicts are held while one exists. Rules decided
+    from the links seen (orphan: a link found proves the page is linked) and from the fix's own page go on."""
+    async def body(pool):
+        sid, tid, _ = await _site(pool, "Blocked")
+        dup = [Item("TITLE_DUPLICATE", u, "coverage", tid, "Same title", {"value": "Same title"}) for u in (A, B)]
+        orphan = Item("ORPHAN_PAGE", C, "coverage", tid, "", {"value": "no links"})
+        own = Item("TITLE_OVER_PIXELS", A, "coverage", fields={"value": "600 px"})
+        await _cov(pool, sid, dup + [orphan, own], {A: OK, B: OK, C: OK})
+        await _cov(pool, sid, [], {A: OK, B: OK, C: OK, X: ROBOTS})
+        f = await _fix(pool, sid, "TITLE_DUPLICATE")
+        ev = await _events(pool, f["id"])
+        assert f["status"] == "open" and ev[-1][1]["why"] == "robots_blocked_pages" and ev[-1][1]["example"] == X
+        assert (await _fix(pool, sid, "ORPHAN_PAGE"))["status"] == "verified"
+        assert (await _fix(pool, sid, "TITLE_OVER_PIXELS"))["status"] == "verified"
+        await _cov(pool, sid, [], {A: OK, B: OK, C: OK, X: OK})               # readable again: judged
+        assert (await _fix(pool, sid, "TITLE_DUPLICATE"))["status"] == "verified"
+    _go(pg_pool, body)
+
+
+def test_robots_blocked_page_and_product_data(pg_pool):
+    """PRODUCT_DATA_MISSING compares the template's pages: held while pages are unread, unless the fix's own page now
+    has product data (its own evidence)."""
+    async def body(pool):
+        sid, tid, _ = await _site(pool, "Product")
+        await _cov(pool, sid, [Item("PRODUCT_DATA_MISSING", u, "coverage", tid, "", {}) for u in (A, B)], {A: OK, B: OK})
+        await _cov(pool, sid, [], {A: OK, B: OK, X: ROBOTS}, products={A: {"name": "x"}})
+        f = await _fix(pool, sid, "PRODUCT_DATA_MISSING")
+        assert f["status"] == "open" and (await _events(pool, f["id"]))[-1][1]["why"] == "robots_blocked_pages"
+        await _cov(pool, sid, [], {A: OK, B: OK, X: ROBOTS}, products={A: {"name": "x"}, B: {"name": "y"}})
+        assert (await _fix(pool, sid, "PRODUCT_DATA_MISSING"))["status"] == "verified"
+    _go(pg_pool, body)
+
+
+def test_canonical_and_hreflang_targets_that_were_not_fetched_decide_nothing():
+    from qc6.linkgraph import canonical_judged
+    from qc6.site_checks import hreflang_judged
+    pages = [{"url": A, "canonical_url": X}, {"url": B, "canonical_url": C}, {"url": C, "http_status": 200},
+             {"url": X, "http_status": None},                               # robots-blocked: no request sent
+             {"url": f"{BASE}/self", "canonical_url": f"{BASE}/self"}, {"url": f"{BASE}/ext", "canonical_url": f"{BASE}/gone"},
+             {"url": f"{BASE}/lnk", "canonical_url": f"{BASE}/live"}]
+    for p in pages:
+        p.setdefault("http_status", 200)
+    j = canonical_judged(pages, {f"{BASE}/gone": (404, ""), f"{BASE}/live": (200, "")})
+    assert all(A not in s for s in j.values())                             # target blocked: nothing decided
+    assert all(B in s and f"{BASE}/self" in s and f"{BASE}/ext" in s for s in j.values())
+    assert f"{BASE}/lnk" in j["CANONICAL_TO_BROKEN"] and f"{BASE}/lnk" not in j["CANONICAL_TO_NOINDEX"]
+    sig = {A: {"hreflang": [("de", X)]}, B: {"hreflang": [("de", C)]}, C: {"hreflang": [("de", f"{BASE}/live")]}}
+    h = hreflang_judged(pages, sig, {f"{BASE}/live": (200, "")})
+    assert all(A not in s for s in h.values()) and all(B in s for s in h.values())
+    assert C in h["HREFLANG_TO_BROKEN"] and C not in h["HREFLANG_TO_NOINDEX"]
+
+
+def test_canonical_fix_kept_while_its_target_is_robots_blocked(pg_pool):
+    """CANONICAL_TO_NOINDEX on A -> X. X becomes robots-blocked: the checker can't read X (no finding), so the fix
+    keeps its status; once X is fetched and indexable, it is verified."""
+    from qc6.linkgraph import canonical_judged
+
+    async def body(pool):
+        sid, tid, _ = await _site(pool, "Canon")
+        await _cov(pool, sid, [Item("CANONICAL_TO_NOINDEX", A, "coverage", tid, X, {"value": X})], {A: OK, X: OK})
+        pages = [{"url": A, "canonical_url": X, "http_status": 200}, {"url": X, "http_status": None}]
+        await _cov(pool, sid, [], {A: OK, X: ROBOTS}, rule_pages=canonical_judged(pages, {}))
+        f = await _fix(pool, sid, "CANONICAL_TO_NOINDEX")
+        assert f["status"] == "open" and [k for k, _ in await _events(pool, f["id"])] == ["found"]
+        pages[1]["http_status"] = 200
+        await _cov(pool, sid, [], {A: OK, X: OK}, rule_pages=canonical_judged(pages, {}))
+        assert (await _fix(pool, sid, "CANONICAL_TO_NOINDEX"))["status"] == "verified"
+    _go(pg_pool, body)
+
+
+def test_link_to_noindex_needs_the_target_fetched(pg_pool):
+    async def body(pool):
+        sid, tid, _ = await _site(pool, "LinkTarget")
+        await _cov(pool, sid, [Item("LINK_TO_NOINDEX", A, "coverage", tid, X, {"value": X})], {A: OK, X: OK}, fetched={A, X})
+        await _cov(pool, sid, [], {A: OK, X: ROBOTS}, fetched={A})
+        assert (await _fix(pool, sid, "LINK_TO_NOINDEX"))["status"] == "open"
+        await _cov(pool, sid, [], {A: OK, X: OK}, fetched={A, X})
+        assert (await _fix(pool, sid, "LINK_TO_NOINDEX"))["status"] == "verified"
+    _go(pg_pool, body)
+
+
+def test_depth_and_reach_need_the_home_page(tmp_path):
+    from qc6 import linkgraph
+    home = f"{BASE}/"
+    pages = [{"url": home, "http_status": 200}, {"url": A, "http_status": 200}]
+    j = linkgraph.analyse(pages, BASE, str(tmp_path / "none.parquet"))["judged"]
+    assert j["DEEP_PAGE"] == {home} and A not in j["NOT_REACHABLE_FROM_HOME"]   # A not reached: nothing decided
+    j = linkgraph.analyse([{"url": A, "http_status": 200}], BASE, str(tmp_path / "none.parquet"))["judged"]
+    assert j["DEEP_PAGE"] == set() and j["NOT_REACHABLE_FROM_HOME"] == set()   # no home page: not judged
+
+
+def test_pagination_reciprocity_needs_the_other_page():
+    from qc6.page_checks import pagination_findings, reciprocal_judged
+    scans = {A: {"next": B}, B: {"prev": ""}, C: {"next": X}}
+    status = {A: 200, B: 200, C: 200}
+    assert {u for u, r, *_ in pagination_findings(scans, status) if r == "PAGINATION_REL_NOT_RECIPROCAL"} == {A}
+    assert reciprocal_judged(scans, status) == {A, B}                        # C -> X not scanned: can't say
+
+
+def test_sitemap_membership_only_judged_against_the_sitemap(pg_pool):
+    from qc6.workers.coverage import sitemap_membership_unjudged
+    assert sitemap_membership_unjudged({"_seed_source": "sitemap"}, False) == {}
+    assert sitemap_membership_unjudged({"_seed_source": "sitemap"}, True) == {"NOT_IN_SITEMAP": set()}
+    assert sitemap_membership_unjudged({"urls": [A]}, False) == {"NOT_IN_SITEMAP": set(), "SITEMAP_SLASH_DUPLICATE": set()}
+
+    async def body(pool):
+        sid, tid, _ = await _site(pool, "Membership")
+        await _cov(pool, sid, [Item("NOT_IN_SITEMAP", B, "coverage", fields={"value": "linked"})], {A: OK, B: OK})
+        await _cov(pool, sid, [], {A: OK, B: OK}, rule_pages=sitemap_membership_unjudged({"_seed_source": "sitemap"}, True))
+        assert (await _fix(pool, sid, "NOT_IN_SITEMAP"))["status"] == "open"   # spider: every crawled page is a source
+        await _cov(pool, sid, [], {A: OK, B: OK, X: ROBOTS})                    # sitemap check; a blocked page elsewhere
+        assert (await _fix(pool, sid, "NOT_IN_SITEMAP"))["status"] == "verified"
+    _go(pg_pool, body)
+
+
+def test_sitemap_file_rules_have_no_v6_checker(pg_pool):
+    """Per-sitemap rules (lastmod, unavailable, duplicates, size) come only from imported V5 history: a V6 check that
+    reads the sitemap still never decides them."""
+    from qc6.workers.coverage import NO_V6_PRODUCER
+    sm = f"{BASE}/sitemap.xml"
+
+    async def body(pool):
+        sid, tid, _ = await _site(pool, "SmFiles")
+        await _cov(pool, sid, [Item("SITEMAP_LASTMOD_MISSING", sm, "coverage", None, sm, {"value": "3"})], {A: OK, sm: OK})
+        await _cov(pool, sid, [], {A: OK, sm: OK}, rule_pages={r: set() for r in NO_V6_PRODUCER})
+        f = await _fix(pool, sid, "SITEMAP_LASTMOD_MISSING")
+        assert f["status"] == "open" and [k for k, _ in await _events(pool, f["id"])] == ["found"]
+    _go(pg_pool, body)
+
+
+def test_return_link_judged_only_for_targets_with_hreflang(tmp_path):
+    import sqlite3
+    from qc6.workers.coverage import _v5_html_facts
+    c = sqlite3.connect(str(tmp_path / "v5.db"))
+    c.execute("CREATE TABLE on_page_seo_pages (job_id, source_page_url, hreflang_json, hreflang_count)")
+    c.execute("CREATE TABLE on_page_source_pages (job_id, source_page_url, normalized_source_url, final_url)")
+    rows = [(A, f'[["de", "{B}"]]', 1), (B, "[]", 0), (C, f'[["de", "{A}"]]', 1)]
+    c.executemany("INSERT INTO on_page_seo_pages VALUES ('J', ?, ?, ?)", rows)
+    c.executemany("INSERT INTO on_page_source_pages VALUES ('J', ?, ?, '')", [(u, u) for u, *_ in rows])
+    html, judged = _v5_html_facts(c, "J")
+    assert html == {A, B, C} and judged == {B, C}        # A -> B: B has no hreflang, V5 skips it: not decided
+
+
+def test_removed_page_verifies_although_its_checker_skips_it(pg_pool):
+    """A checker that only measures live pages (page weight) must not hide a removal: 404 verifies as removed, a
+    failed page holds (its own outcome decides), a live page it didn't measure keeps the fix unchanged."""
+    from qc6.workers.coverage import WEIGHT_RULES
+
+    async def body(pool):
+        sid, tid, _ = await _site(pool, "Removed")
+        await _cov(pool, sid, [Item("PAGE_WEIGHT_HEAVY", u, "coverage", None, "", {"value": "3 MB"}) for u in (A,)] +
+                   [Item("ASSET_NOT_COMPRESSED", B, "coverage", None, f"{BASE}/app.js", {"value": "50 KB"}),
+                    Item("PAGE_JS_HEAVY", C, "coverage", None, "", {"value": "1 MB"})], {A: OK, B: OK, C: OK})
+        await _cov(pool, sid, [], {A: GONE404, B: SERVER, C: OK}, rule_pages={r: set() for r in WEIGHT_RULES})
+        a = await _fix(pool, sid, "PAGE_WEIGHT_HEAVY")
+        assert a["status"] == "verified" and (await _events(pool, a["id"]))[-1][1].get("basis") == "page_removed"
+        b = await _fix(pool, sid, "ASSET_NOT_COMPRESSED")
+        assert b["status"] == "open" and (await _events(pool, b["id"]))[-1][0] == "unverified"
+        c = await _fix(pool, sid, "PAGE_JS_HEAVY")
+        assert c["status"] == "open" and [k for k, _ in await _events(pool, c["id"])] == ["found"]
+    _go(pg_pool, body)
+
+
+def test_coverage_access_challenge_needs_the_whole_site(pg_pool):
+    async def body(pool):
+        sid, tid, _ = await _site(pool, "WafCov")
+        await _cov(pool, sid, [Item("ACCESS_CHALLENGED", A, "coverage", None, "www.example.com", {})], {A: OK, B: OK})
+        await _cov(pool, sid, [], {A: OK}, whole=False)                         # cut / spot: unchanged
+        assert (await _fix(pool, sid, "ACCESS_CHALLENGED"))["status"] == "open"
+        await _cov(pool, sid, [], {A: OK, B: SERVER})                           # a page gave no answer: held
+        f = await _fix(pool, sid, "ACCESS_CHALLENGED")
+        assert f["status"] == "open" and (await _events(pool, f["id"]))[-1][1]["why"] == "site_incomplete"
+        await _cov(pool, sid, [], {A: OK, B: OK})
+        assert (await _fix(pool, sid, "ACCESS_CHALLENGED"))["status"] == "verified"
+    _go(pg_pool, body)
+
+
+def test_lighthouse_null_score_is_not_measured():
+    from qc6.workers.extras import _scores, lab_complete
+    s = _scores({"categories": {"performance": {"score": None}, "accessibility": {"score": 0.97}, "seo": {}}})
+    assert s == {"performance": None, "accessibility": 97, "seo": None}
+    assert not lab_complete("LAB_PERFORMANCE", {"scores": s}) and lab_complete("LAB_ACCESSIBILITY", {"scores": s})
+    assert _scores({"categories": {"performance": {"score": 0}}}) == {"performance": 0}    # a real 0 stays 0
+
+
+def test_pagespeed_null_score_holds_and_raises_nothing(pg_pool, monkeypatch):
+    from qc6.workers import extras
+    state = {"perf": 0.5}
+
+    def handler(req: httpx.Request):
+        return httpx.Response(200, json={"lighthouseResult": {"categories": {"performance": {"score": state["perf"]},
+                                                                              "accessibility": {"score": 1}}, "audits": {}}})
+
+    async def body(pool):
+        ws = await services.create_workspace(pool, "Psi Co", "p@psi.test", "Pat")
+        sid = await services.create_site(pool, ws["workspace_id"], "Psi", BASE, {})
+        tid = await pool.fetchval("INSERT INTO templates (site_id, fingerprint, name, page_count) VALUES ($1,1,'Pages',9) RETURNING id", sid)
+        site = dict(await pool.fetchrow("SELECT * FROM sites WHERE id = $1", sid))
+
+        async def one():
+            rid = await pool.fetchval("INSERT INTO runs (site_id, kind, status) VALUES ($1,'full','running') RETURNING id", sid)
+            await pool.execute("INSERT INTO pages (run_id, url, path, template_id, http_status) VALUES ($1,$2,'/a',$3,200)", rid, A, tid)
+            await extras.run_extras(pool, rid, site)
+            f = await _fix(pool, sid, "LAB_PERFORMANCE")
+            found = await pool.fetchval("SELECT count(*) FROM findings WHERE run_id = $1", rid)
+            return f["status"], (await _events(pool, f["id"]))[-1], found
+        _integration_env(monkeypatch, handler, nu=False, lt=False, psi=True)
+        assert (await one())[0] == "open"
+        state["perf"] = None                                                  # category present, score null
+        st, ev, found = await one()
+        assert st == "open" and ev[0] == "unverified" and ev[1]["why"] == "tool_incomplete" and found == 0
+        state["perf"] = 0.95
+        assert (await one())[0] == "verified"
+    try:
+        _go(pg_pool, body)
+    finally:
+        extras.set_transport(None)
+
+
+def test_page_without_scan_record_keeps_scan_fixes(pg_pool, tmp_path, monkeypatch):
+    """End to end: a crash between checkpoints loses the parse-hook scan record of a page the crawl finished (V5 still
+    has the page). Its seo-scan fixes (TITLE_SAME_AS_H1) can't be judged there: unchanged, no event, and the
+    near-duplicate / topic verdicts are not judged either. With the record back, they are judged."""
+    from spider_site import SpiderSite, page
+    from qc6.settings import settings
+    from qc6.workers import coverage
+    from qc6.workers.runner import CLAIM_SQL, execute_run
+    monkeypatch.setattr(settings, "data_dir", str(tmp_path))
+    html = {"Content-Type": "text/html; charset=utf-8"}
+    real_import = coverage.import_coverage
+    lose = {"url": None}
+
+    async def import_losing(*a, **kw):
+        if lose["url"]:
+            for k in ("page_scans", "products", "schema"):
+                (kw.get(k) or {}).pop(lose["url"], None)
+        if lose.get("sem"):                            # no page gave topic words
+            for r in (kw.get("page_scans") or {}).values():
+                if isinstance(r, dict):
+                    r.pop("sem", None)
+        return await real_import(*a, **kw)
+    monkeypatch.setattr(coverage, "import_coverage", import_losing)
+    real_close, seen = coverage.close_coverage, []
+
+    async def close_seeing(*a, **kw):
+        seen.append(kw["rule_pages"])
+        return await real_close(*a, **kw)
+    monkeypatch.setattr(coverage, "close_coverage", close_seeing)
+    with SpiderSite(sitemap=False) as site:
+        c_url = site.base + "/c"
+
+        async def check(pool, sid):
+            await pool.execute("UPDATE runs SET status = 'cancelled' WHERE status IN ('queued', 'running', 'pausing')")
+            rid = await services.start_run(pool, sid, "coverage", {"images": False})
+            assert await pool.fetchval(CLAIM_SQL, "w-scan") == rid
+            await execute_run(pool, rid)
+            assert (await pool.fetchval("SELECT status FROM runs WHERE id = $1", rid)) == "completed"
+
+        async def body(pool):
+            ws = await services.create_workspace(pool, "Scan Co", "s@scan.test", "Sky")
+            sid = await services.create_site(pool, ws["workspace_id"], "Scan", site.base,
+                                             {"rate_rps": 50, "scope": {"exclude": ["/skip/*"]}, "spider": True})
+            await check(pool, sid)
+            f = await _fix(pool, sid, "TITLE_SAME_AS_H1", c_url)
+            assert f is not None
+            site.pages["/c"] = (200, html, page("C", []).replace("<h1>C</h1>", "<h1>Something else</h1>"))
+            lose["url"] = c_url
+            await check(pool, sid)
+            kept = (await _fix(pool, sid, "TITLE_SAME_AS_H1", c_url))["status"], [k for k, _ in await _events(pool, f["id"])]
+            lose["url"] = None
+            await check(pool, sid)
+            after = (await _fix(pool, sid, "TITLE_SAME_AS_H1", c_url))["status"]
+            lose["sem"] = True
+            await check(pool, sid)
+            return kept, after
+        kept, after = _go(pg_pool, body)
+    assert kept == ("open", ["found"]) and after == "verified"
+    # wiring (acceptance review): every rule whose checker decides only some pages reaches close_coverage with its
+    # own judged set, so none of them falls back to the generic page-inspected decision
+    from qc6.domain.rule_checkers import rules_of
+    from qc6.linkgraph import CANONICAL_RULES
+    from qc6.site_checks import HREFLANG_TARGET_RULES
+    need = {*coverage.SCAN_RULES, *coverage.PRODUCT_FIELD_RULES, *coverage.NO_V6_PRODUCER, *coverage.WEIGHT_RULES,
+            *CANONICAL_RULES, *HREFLANG_TARGET_RULES, *rules_of("security_headers", "search_console", "url_inspection"),
+            "PAGINATION_REL_NOT_RECIPROCAL", "HREFLANG_NO_RETURN_LINK", "DEEP_PAGE", "NOT_REACHABLE_FROM_HOME",
+            "NOT_IN_SITEMAP", "HTTP_NOT_REDIRECTED"}
+    assert need <= set(seen[0]), sorted(need - set(seen[0]))
+    assert seen[0]["NOT_IN_SITEMAP"] == set()                          # spider on: membership not judged
+    assert seen[-1]["SEMANTIC_SIMILAR"] == seen[-1]["LOW_RELEVANCE"] == set()   # no topic words: didn't run

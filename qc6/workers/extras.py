@@ -139,6 +139,17 @@ async def language_check(text: str, language: str) -> Dict[str, Any]:
     return {"mistakes": len(keep), "examples": words}
 
 
+def _scores(d: Dict[str, Any]) -> Dict[str, Optional[int]]:
+    """Category -> 0-100. A category Lighthouse returned without a numeric score (null when the category errored, e.g.
+    no paint) is kept as None: not measured, never 0. lab_complete() then holds its fixes ('tool_incomplete') and no
+    finding is raised, the same as a category that is missing altogether (acceptance audit)."""
+    out: Dict[str, Optional[int]] = {}
+    for k, v in (d.get("categories") or {}).items():
+        sc = (v or {}).get("score")
+        out[k] = round(sc * 100) if isinstance(sc, (int, float)) and not isinstance(sc, bool) else None
+    return out
+
+
 async def lighthouse(url: str, device: str = "mobile") -> Dict[str, Any]:
     cmd = os.environ["QC6_LIGHTHOUSE_CMD"]
     chrome = os.environ.get("QC6_CHROME_PATH") or await _playwright_chromium()
@@ -155,7 +166,7 @@ async def lighthouse(url: str, device: str = "mobile") -> Dict[str, Any]:
             d = json.load(f)
     finally:
         os.unlink(out)
-    cats = {k: round((v.get("score") or 0) * 100) for k, v in d.get("categories", {}).items()}
+    cats = _scores(d)
     audits = d.get("audits", {})
     opps = sorted(((a.get("title", k), (a.get("details") or {}).get("overallSavingsMs") or 0) for k, a in audits.items()
                    if (a.get("details") or {}).get("type") == "opportunity"), key=lambda x: -x[1])
@@ -185,7 +196,7 @@ async def pagespeed(url: str, strategy: str = "mobile") -> Dict[str, Any]:
         raise ValueError(f"PageSpeed Insights answered HTTP {r.status_code}")
     data = r.json()
     d = data.get("lighthouseResult") or {}
-    cats = {k: round((v.get("score") or 0) * 100) for k, v in d.get("categories", {}).items()}
+    cats = _scores(d)
     audits = d.get("audits", {})
     opps = sorted(((a.get("title", k), (a.get("details") or {}).get("overallSavingsMs") or 0) for k, a in audits.items()
                    if (a.get("details") or {}).get("type") == "opportunity"), key=lambda x: -x[1])

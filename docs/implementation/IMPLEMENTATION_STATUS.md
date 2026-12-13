@@ -358,21 +358,92 @@ The audit checked which pages and resources each fix's verdict was actually draw
   redirect, access denied, robots-blocked, or the V5 network-error codes).
 * **Cross-page verdicts need every page to have answered.** In an uncut, complete check where any page failed (5xx,
   timeout, network or other non-final outcome), open cross-page and site-dependent fixes are held (`site_incomplete`)
-  instead of verified. Robots-blocked pages and removed pages (404/410) do not count as failures. *Decision for
-  review:* this hold is strict (one failed page holds every unseen cross-page fix), and robots-blocked pages are
-  exempt because the site asks for them not to be fetched.
+  instead of verified. Removed pages (404/410) do not count as failures. This hold is strict: one failed page holds
+  every unseen cross-page fix. Robots-blocked pages are handled rule by rule; see the acceptance audit below, which
+  replaces the earlier blanket exemption.
 
 No change was needed for:
 * the other robots.txt rules (judged from the fetched file, or kept when the fetch failed);
-* sitemap files and sitemap membership;
+* sitemap files and sitemap membership (both revised in the acceptance audit below);
 * `NOT_IN_SITEMAP`: recorded on the linked URL itself, so a URL variant (tracking parameters) that the check doesn't
   fetch stays unchanged;
 * orphans and duplicates, beyond the cross-page rules above;
 * top-10 template selection;
 * page removal, depth, caps, resume, LCP and superseded fixes.
 
-Low, out of scope: a Lighthouse category with a null score is read as 0. That gives a false finding, not a false
-verification.
+A Lighthouse category with a null score used to be read as 0. That is fixed in the acceptance audit below.
+
+### Final acceptance audit (same branch)
+
+The machine-readable map of `rule_code -> checker -> scope level (page / page + device / template / host / whole
+site) -> evidence source -> inspected scope -> conclusive result -> failed / skipped / incomplete behaviour` is
+`qc6/domain/rule_checkers.py`. The reference [RULE_CHECKER_MAP.md](RULE_CHECKER_MAP.md) is generated from it with
+`python -m qc6.domain.rule_checkers`. Tests check that:
+* each of the 193 rules appears exactly once, and no rule is unmapped;
+* the committed file equals the generated text, so it can't drift from the registry;
+* a real coverage check hands every rule whose checker decides only some pages its own judged set.
+
+Coverage takes its rule groups from that map. Six sitemap-file rules have no live V6 producer and are always
+unchanged.
+
+**Robots-blocked pages, rule by rule.** HTTP availability, crawl permission and evidence completeness stay separate.
+A robots-blocked page is never marked successful or failed globally. Its own fixes are held by its page outcome, as
+before. For other pages' fixes, it depends on the evidence each rule needs:
+
+| Evidence the verdict needs | Rules | Robots-blocked page present |
+|---|---|---|
+| HTML / title / text of every page | title, description, H1 and content duplicates; `NEAR_DUPLICATE`; `SEMANTIC_SIMILAR`; `LOW_RELEVANCE`; `PRODUCT_DATA_MISSING` (template peers); `ROBOTS_TXT_BLOCKS_ASSETS` (assets of every page) | held (`robots_blocked_pages`). A product-data fix whose pages now have product data is decided by those pages. |
+| Internal links / link graph | `ORPHAN_PAGE`, `DEEP_PAGE`, `NOT_REACHABLE_FROM_HOME` | judged. A link or path seen through fetched pages proves the fix; links on unread pages could only add to it. |
+| Canonical / hreflang declarations of a target | `CANONICAL_TO_*`, `CANONICAL_CHAIN`, `HREFLANG_TO_*`, `HREFLANG_NO_RETURN_LINK`, `LINK_TO_NOINDEX`, `LINK_TO_NON_CANONICAL`, `PAGINATION_REL_NOT_RECIPROCAL` | unchanged only when the fix's own target is unread. Other fixes are judged. |
+| Sitemap membership | `NOT_IN_SITEMAP`, `SITEMAP_SLASH_DUPLICATE`, `NOINDEX_IN_SITEMAP` | judged (sitemap files plus the URL's own page) |
+| robots metadata only | `ROBOTS_TXT_*` (except `BLOCKS_ASSETS`), `SITEMAP_URL_BLOCKED_BY_ROBOTS` | judged from robots.txt / the URL's own outcome |
+
+**Gaps found and closed:**
+* **Unread targets.** These checkers skipped a target they hadn't fetched, so a fix's absence proved nothing:
+  * canonical targets (`linkgraph.canonical_judged`);
+  * hreflang targets (`site_checks.hreflang_judged`);
+  * V5 hreflang return links: V5 skips any target without hreflang of its own;
+  * links to noindex or non-canonical pages;
+  * pagination reciprocity (`page_checks.reciprocal_judged`).
+
+  Each rule is now judged only on pages whose targets were fetched. `NOINDEX` and `NON_CANONICAL` also need the
+  target's HTML. `BROKEN` and `REDIRECT` also accept a validated link status.
+* **Depth and reach.** `DEEP_PAGE` and `NOT_REACHABLE_FROM_HOME` are computed only when the home page is in the crawl,
+  and only for pages reached from it. They are now judged only there.
+* **Sitemap membership.** V5 compares links against the check's own source pages. A URL list is not the sitemap,
+  and the spider makes every linked page a source. So `NOT_IN_SITEMAP` is judged only in sitemap checks with the
+  spider off, and `SITEMAP_SLASH_DUPLICATE` only when the pages came from the sitemap.
+* **Sitemap-file rules.** The lastmod, unavailable, duplicate-URL and too-large rules are only written from V5
+  per-sitemap tables that V6 never fills. Their fixes exist only from imported V5 history, and a V6 check never
+  judges them.
+* **Scan records.** The parse-hook scan record is checkpointed once a minute, so a crash can lose a finished page's
+  record. These rules are now judged only on pages that have one:
+  * the SEO scan, page signals, images and pagination, and schema / EMI rules;
+  * product fields, and only when product data exists.
+
+  Near-duplicate and topic rules need every page's scan record.
+* **Page weight.** `ASSET_NOT_COMPRESSED` was missing from the page-weight rule group, so an unmeasured check
+  verified it.
+* **Topic analysis not run.** When no page gave topic words, the topic analysis was skipped, but `SEMANTIC_SIMILAR`
+  and `LOW_RELEVANCE` fell back to the generic whole-site decision and an old fix verified. Found in the release
+  review; now unchanged.
+* **Removal regression from the previous round.** A checker that skips a page (for example, weight for a 404) no
+  longer hides that page's outcome. A 404 verifies as removed again, and a failed page is held with an event.
+
+**Host-level challenge (`ACCESS_CHALLENGED`).** One successful sampled visit is not enough. A WAF can guard one
+section only, and a failed, skipped or blocked-status visit (401 / 403 / 429 / 5xx) may be the challenge in another
+form.
+* Visits: the fix is verified only when no visit was challenged, every visit loaded, and the challenged page itself
+  had an ok visit. If any visit didn't load (failed, skipped, no HTTP answer, 401 / 403 / 429 / 5xx), the fix is held
+  (`visits_incomplete`). If the challenged page wasn't sampled, or is still challenged, the fix stays open.
+* Coverage: the rule is site-wide. It is judged only by an uncut whole-site check in which every page answered,
+  including the challenged page.
+* Because the sample is random, a visit challenge fix can stay open for several checks. The direct-recheck follow-up
+  would close this.
+
+**Lighthouse completeness.** A category that is missing, has a null score or has no score key is now stored as
+`None`, not 0. The rule is held (`tool_incomplete`) and no finding is raised, the same as a missing category or a
+failed run. A real score of 0 stays 0. No missing measurement turns into a finding or a verification.
 
 ### Truncation sources
 
@@ -395,7 +466,7 @@ them.
 
 ### Tests and performance
 
-`tests/test_fix_verification.py`: 135 tests. They include end-to-end runs through the real worker and crawler:
+`tests/test_fix_verification.py`: 152 tests. They include end-to-end runs through the real worker and crawler:
 a sitemap list cut at creation, then paused and resumed; a spider check cut by `max_pages`; a deep, then shallow,
 then deep spider sequence; and a complete, uncut spider check after the only link to a page was removed. Policy
 tests cover a page omitted from a complete sitemap check, a template fix with absent pages, cross-page fixes in
@@ -417,6 +488,35 @@ The scope audit added 23 tests:
 * an end-to-end check where the robots.txt lint and one page's SEO scan fail.
 
 Each of the 13 mutations of the new rules made at least one of these tests fail.
+The acceptance audit added 16 tests and rewrote 2:
+* the checker map;
+* robots-blocked duplicate, orphan, own-page and product cases;
+* canonical / hreflang judged sets;
+* a canonical fix with a blocked target;
+* link-to-noindex targets;
+* depth / reach without the home page;
+* pagination reciprocity;
+* sitemap membership by check kind;
+* sitemap-file rules;
+* V5 return-link judgement;
+* removal through a skipping checker;
+* coverage and visit challenge;
+* Lighthouse and PageSpeed null scores;
+* an end-to-end lost scan record.
+
+The end-to-end failing-checkers test now also holds a duplicate title while `/private/x` is robots-blocked, then
+verifies it once robots.txt allows the page. Each of 16 mutations of the new rules made at least one test fail.
+
+The release review added 1 test and extended 2:
+* the generated map must equal the committed file;
+* the host challenge stays open while the challenged page is still challenged, and is held when a visit had no
+  HTTP answer or a 503;
+* in a real coverage check, every rule with a checker-specific judged set reaches the close with it, and the topic
+  rules are unchanged when the analysis didn't run.
+
+The release review's 19 mutations are the 16 above, plus a visit without an HTTP answer counted as clean, a drifted
+map file, and the topic analysis falling back when not run. All 19 made a test fail. The return-link mutation had
+survived until the wiring assertion was added.
 
 On a 10K-page check with 2,000 open fixes (median of 5, inspected set plus `close_run`): complete 0.51 s, partial
 (half the site reached) 0.31 s. A partial close is quicker because unreached fixes are skipped without writes; the
@@ -432,6 +532,9 @@ time is dominated by the existing per-fix update.
   check's sample. Because the sample is random, a visit fix can stay open for several checks; the direct recheck
   follow-up would close this gap.
 * A single failed page holds every unseen cross-page fix (`site_incomplete`) until a check where every page answers.
+* While a linked page stays robots-blocked, duplicate, near-duplicate, topic, product-peer and blocked-asset fixes
+  stay held (`robots_blocked_pages`). Their verdict needs that page's content.
+* A visit challenge fix needs the challenged page in the random sample.
 * A journey that errors (could not run) is reported as failed (existing journey behaviour).
 * The spider's depth and page-limit signals are conservative: a spider check of a site deeper than `max_depth`
   (default 10) is always partial, so cross-page fixes there are not judged.

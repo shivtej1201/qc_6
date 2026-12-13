@@ -223,6 +223,34 @@ def canonical_problems(pages: List[Dict[str, Any]], link_status: Dict[str, Tuple
     return out
 
 
+CANONICAL_RULES = ("CANONICAL_TO_BROKEN", "CANONICAL_TO_REDIRECT", "CANONICAL_TO_NOINDEX", "CANONICAL_CHAIN")
+
+
+def canonical_judged(pages: List[Dict[str, Any]], link_status: Dict[str, Tuple[Optional[int], str]]) -> Dict[str, set]:
+    """rule -> pages whose canonical rules canonical_problems() could actually decide (Phase 3.1 acceptance audit).
+    A canonical target that wasn't fetched (robots-blocked, failed, not crawled and not validated as a link) says
+    nothing; NOINDEX / CHAIN need the target's own HTML, so a target known only by its link status (2xx) decides
+    BROKEN / REDIRECT alone. No canonical, or a self canonical, decides every rule."""
+    by_url = {p["url"]: p for p in pages}
+    by_final = {p.get("final_url") or p["url"]: p for p in pages}
+    out: Dict[str, set] = {r: set() for r in CANONICAL_RULES}
+    for p in pages:
+        c = (p.get("canonical_url") or "").strip()
+        t = by_url.get(c) or by_final.get(c) if c else None
+        if not c or c in (p["url"], p.get("final_url")):
+            ok = CANONICAL_RULES
+        elif t is not None:
+            ok = CANONICAL_RULES if t.get("http_status") is not None else ()
+        elif c in link_status and link_status[c][0] is not None:
+            st, final = link_status[c]
+            ok = CANONICAL_RULES if st >= 300 or (final and final != c) else ("CANONICAL_TO_BROKEN", "CANONICAL_TO_REDIRECT")
+        else:
+            ok = ()
+        for r in ok:
+            out[r].add(p["url"])
+    return out
+
+
 def canonical_map(links_parquet: str) -> Dict[str, str]:
     """page -> its canonical address, from the canonical links the crawl recorded (one per page; the first wins)."""
     if not os.path.exists(links_parquet):
@@ -289,8 +317,14 @@ def analyse(pages: List[Dict[str, Any]], base_url: str, links_parquet: str,
                 problems.append((p["url"], "DEEP_PAGE", "", {"value": int(depth[i])}))
             elif depth[i] < 0 and inlinks[i] > 0:  # linked from somewhere, but never from a path that starts at home
                 problems.append((p["url"], "NOT_REACHABLE_FROM_HOME", "", {}))
-    for url, rule, target in canonical_problems(pages, link_status_map(links_parquet, [p.get("canonical_url") for p in pages])):
+    cstatus = link_status_map(links_parquet, [p.get("canonical_url") for p in pages])
+    for url, rule, target in canonical_problems(pages, cstatus):
         problems.append((url, rule, target, {}))
+    judged = canonical_judged(pages, cstatus)
+    # depth / reach: decided for a 2xx indexable page reached from the home page (a path seen through fetched pages
+    # proves it; links on pages the check couldn't read can only shorten it). Without the home page, nothing.
+    reached = {p["url"] for i, p in enumerate(pages) if home is not None and ok(p) and depth[i] >= 0}
+    judged.update({"DEEP_PAGE": reached, "NOT_REACHABLE_FROM_HOME": set(reached)})
     from qc6 import tech_checks                    # links to non-canonical / noindex pages, indexable parameter URLs
     problems.extend(tech_checks.link_target_problems(pages, src.tolist(), dst.tolist()))
     problems.extend(tech_checks.parameter_problems(pages))
@@ -302,4 +336,4 @@ def analyse(pages: List[Dict[str, Any]], base_url: str, links_parquet: str,
             for u in g:
                 problems.append((u, "NEAR_DUPLICATE", lead, {"value": len(g)}))
     return {"metrics": metrics, "problems": problems, "home_found": home is not None, "edges": int(len(src)),
-            "near_duplicate_groups": len(groups)}
+            "near_duplicate_groups": len(groups), "judged": judged}

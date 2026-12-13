@@ -207,6 +207,8 @@ const UNSURE: Record<string, string> = {
   still_seen: "problem still seen on a page, under the template threshold",
   site_incomplete: "other pages gave no usable answer, so site-wide problems can't be judged",
   checks_incomplete: "some checks didn't run on this page", tool_incomplete: "the tool returned an incomplete result",
+  robots_blocked_pages: "pages blocked by robots.txt couldn't be read, so comparisons across pages can't be judged",
+  visits_incomplete: "some visits didn't load, so the access challenge can't be confirmed gone",
 };
 
 function eventText(e: { kind: string; detail: any; actor: string | null }, members: Member[]): string {

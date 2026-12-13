@@ -10,7 +10,7 @@ from qc6 import evidence as E
 from qc6.crawl.budget import HostBudget
 from qc6.settings import settings
 from qc6.workers.analysis import spot_pages
-from qc6.workers.analysis import VERIFIABLE_STATES, Item, apply, close_run, notify, visit_outcomes
+from qc6.workers.analysis import REMOVED, VERIFIABLE_STATES, Item, apply, close_run, notify, visit_outcomes
 from qc6.workers.visit import VisitResult, VisitTarget, run_visits
 
 LCP_POOR_MS, CLS_POOR, INP_POOR_MS = 2500, 0.1, 200
@@ -304,7 +304,7 @@ async def close_visits(pool, run_id: int, site: Dict[str, Any], results: List[Vi
     was last found on had a successful visit in this check; one good visit of another page of the template says
     nothing (the sample is random). A page that still shows the problem, below the template threshold, holds the fix
     ('still_seen'). Failed visits hold the fixes of their pages; templates judged on visits stored without their LCP
-    element hold LCP_IMAGE_LAZY. ACCESS_CHALLENGED is about the host: any successful visit without a challenge."""
+    element hold LCP_IMAGE_LAZY. ACCESS_CHALLENGED (the host): see below."""
     ok = [r for r in results if r.status == "ok" and r.http_status is not None and 200 <= r.http_status < 300]
     seen_tpl = {r.template_id for r in ok} | ({None} if ok else set())
     outcomes = visit_outcomes(results)
@@ -320,8 +320,17 @@ async def close_visits(pool, run_id: int, site: Dict[str, Any], results: List[Vi
             hold.setdefault(fid, {"pages": 1, "example": hit[0], "why": "still_seen"})
     moved = await close_run(pool, run_id, site["id"], ["visit"], complete=complete, pages=spot, rules=tpl_rules,
                             outcomes=outcomes, templates=seen_tpl, hold=hold, keep=keep)
+    # ACCESS_CHALLENGED (host): resolved only when no visit was challenged, every visit of the stage loaded (a failed,
+    # skipped or blocked-status visit may be the challenge in another form: held), and the page that was challenged
+    # had an ok visit (a WAF can challenge one section only; another page says nothing: unchanged). Acceptance audit.
+    ac = await _affected(pool, site["id"], ["ACCESS_CHALLENGED"])
+    ac_keep = _uninspected(ac, {(r.url, r.device) for r in ok})
+    unsure = sorted(u for u, o in outcomes.items() if o != REMOVED)
+    ac_hold = {fid: {"pages": len(unsure), "example": unsure[0], "why": "visits_incomplete"}
+               for fid in ac if fid not in ac_keep} if unsure else None
     for k, v in (await close_run(pool, run_id, site["id"], ["visit"], complete=complete, pages=spot,
-                                 rules=["ACCESS_CHALLENGED"], outcomes=outcomes, templates=seen_tpl)).items():
+                                 rules=["ACCESS_CHALLENGED"], outcomes=outcomes, templates=seen_tpl,
+                                 keep=ac_keep, hold=ac_hold)).items():
         moved[k] = moved.get(k, 0) + v
     if (site.get("settings") or {}).get("custom_js_scope") != "all":       # else the JavaScript stage judges them
         ran = [r for r in ok if "custom_js" in r.render_diff]
