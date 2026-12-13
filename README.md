@@ -937,6 +937,28 @@ real-browser visits. The check page says so.
 * Every change a person makes is in the `audit_log` table (who, what, when).
 * API reads carry an `ETag`; send `If-None-Match` to get `304 Not Modified`. Responses are `no-store`.
 
+## Upgrading to the Phase 2 rules (migration 030)
+
+`python -m qc6.db.migrate` applies `030_fix_remaps.sql` after `029`. The migration is additive and quick. It adds one
+fix status (`superseded`), one nullable column and the `fix_remaps` ledger. It does not touch existing fixes.
+
+**First check of each site after the upgrade.** Fixes are moved in that check, not in the migration:
+
+* A V5 problem that sat under the generic "Page check" / "Link check" moves to its specific rule. It keeps its
+  status, findings, comments, owner and ticket link (`fixes_renamed` in the check summary).
+* A generic fix that now becomes one fix per address is marked `superseded`. It stays readable as history, is never
+  counted as open or fixed, and points to the fixes that replaced it (`fixes_superseded`).
+* Group tickets follow the renamed issue types.
+* That one check costs about 2.3x a normal fix update. In the validation benchmark (local database, synthetic data,
+  8 problems per page) this was 16.9 s instead of 7.3 s at 5K pages, and 32.9 s instead of 15.2 s at 10K pages.
+  Later checks are back to normal (6.4 s and 12.0 s). The crawl itself is not affected. Real sites with more
+  problems per page will take longer.
+* Checks of the **same site** wait for each other during this step (per-site lock). Other sites are not blocked.
+
+**Rolling back.** Stop the workers. Run `python scripts/phase2_identity_rollback.py` (dry run), then add `--apply`.
+After that, run the SQL in the header of `030_fix_remaps.sql`. Successor fixes created after the upgrade stay. Details
+are in `docs/implementation/PHASE_2_RULE_COVERAGE_AUDIT.md` (8.6, 8.9) and `PHASE_2_VALIDATION_REPORT.md`.
+
 ## From the CrawlPulse documents
 
 The CrawlPulse 3.0 feature catalog was compared with V6. Already covered by the V5 engine inside V6: redirect chains
