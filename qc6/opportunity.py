@@ -20,7 +20,7 @@ from qc6.search_console import EXPECTED_CTR, expected_ctr
 WEIGHTS = {"T": 0.25, "P": 0.25, "C": 0.15, "R": 0.15, "Q": 0.10, "L": 0.10}
 SEV = {"critical": 1.0, "high": 0.7, "medium": 0.4, "low": 0.2}
 SEV_NAMES = ["critical", "high", "medium", "low"]
-CONTENT_SUBJECTS = {"THIN_CONTENT", "DUPLICATE_CONTENT", "DUPLICATE_TITLE", "DUPLICATE_META_DESCRIPTION"}
+CONTENT_SUBJECTS = {"THIN_CONTENT", "DUPLICATE_CONTENT", "DUPLICATE_TITLE", "DUPLICATE_META_DESCRIPTION"}  # generic form (runs before Phase 2)
 BUCKETS = [("critical_fix", "Critical technical fix"), ("growth", "High organic growth"), ("ctr", "CTR improvement"),
            ("content", "Content quality refresh"), ("links", "Internal link opportunity"),
            ("consolidate", "Consolidate or remove"), ("monitor", "Monitoring only")]
@@ -82,6 +82,8 @@ async def _compute(pool, site_id: int, run_id: int, min_impressions: int) -> Dic
                                     array_agg(DISTINCT CASE WHEN f.rule = 'NEAR_DUPLICATE' THEN 'near-duplicate text'
                                                             WHEN f.rule = 'TITLE_DUPLICATE' THEN 'duplicate title'
                                                             WHEN f.rule = 'DESCRIPTION_DUPLICATE' THEN 'duplicate meta description'
+                                                            WHEN f.rule = 'THIN_CONTENT' THEN 'thin content'
+                                                            WHEN f.rule = 'CONTENT_DUPLICATE' THEN 'duplicate content'
                                                             WHEN f.rule = 'PAGE_CHECK' AND f.subject = ANY($3::text[])
                                                             THEN lower(replace(f.subject, '_', ' ')) END) AS content
                              FROM findings fd JOIN fixes f ON f.id = fd.fix_id

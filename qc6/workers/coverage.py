@@ -24,6 +24,9 @@ from qcv5.reports.on_page_csv_packager import build_on_page_csv_package
 
 from qc6.sqlite_ro import ro_uri
 from qc6.domain import templates as T
+from qc6.domain import fixes as fx
+from qc6.domain import v5_map
+from qc6.remap import Legacy
 from qc6 import semantic, site_checks
 from qc6.linkgraph import main_text_words, text_simhash
 from qc6 import schema_check
@@ -137,8 +140,9 @@ class FingerprintEngine(OnPageAuditEngine):
         self.page_checks.update(data.get("page_checks", {}))
 
 
-# V5 rule code -> V6 rule (+ how to build subject/fields). Anything else becomes PAGE_CHECK / LINK_CHECK with V5's
-# own recommended action as the fix text, so nothing V5 finds is lost.
+# V5 rule code -> V6 rule (+ how to build subject/fields). The specific branches below come first; then the Phase 2
+# table (qc6.domain.v5_map); a code in neither stays PAGE_CHECK / LINK_CHECK with V5's own recommended action as the
+# fix text (and evidence "unmapped"), so nothing V5 finds is lost.
 LINK_BROKEN = {"NOT_FOUND", "GONE", "CLIENT_ERROR", "BROKEN_REDIRECT", "REDIRECT_TO_BROKEN", "SERVER_ERROR",
                "DNS_FAILURE", "CONNECTION_FAILED", "SSL_ERROR", "REDIRECT_LOOP", "TIMEOUT"}
 DIRECT = {"H1_MISSING": "H1_MISSING", "MISSING_TITLE": "TITLE_MISSING", "META_DESCRIPTION_MISSING": "DESCRIPTION_MISSING",
@@ -187,10 +191,51 @@ def map_issue(r: sqlite3.Row, template_id: Optional[int], host: str) -> Optional
         if rule in ("TITLE_TOO_SHORT", "DESCRIPTION_TOO_SHORT", "H1_MULTIPLE", "URL_TOO_LONG"):
             value = (r["detail"] or "")[:120]
         return Item(rule, page, "coverage", template_id if rule not in BY_TEXT else None, subject, {"value": value}, ev)
-    action = ACTIONS.get(code) or (r["detail"] or human(code))
+    m = v5_map.resolve(code, r["category"] or "")
+    if m is not None and (target or (m.subject != "target" and m.page != "target")):
+        return _mapped(m, r, code, page, target, template_id, ev)
+    action = ACTIONS.get(code) or (r["detail"] or human(code))     # no Phase 2 mapping: kept, as a generic check
+    ev["unmapped"] = True
     if r["category"] in ("LINK", "INTERNAL", "EXTERNAL", "IMAGE", "BROKEN_LINK", "REDIRECT") and target:
         return Item("LINK_CHECK", page, "coverage", template_id, f"{code}|{target}", {"value": human(code), "subject": action}, ev)
     return Item("PAGE_CHECK", page, "coverage", template_id, code, {"value": human(code).lower(), "subject": action}, ev)
+
+
+def map_issues(issues, template_of, host: str) -> Tuple[List[Item], Dict[str, int]]:
+    """All V5 rows of a run as findings, plus how many rows each V5 code with no Phase 2 mapping had (kept as generic
+    checks; the run summary shows them as unmapped_v5_codes so a new V5 code is noticed, not silently absorbed)."""
+    items: List[Item] = []
+    unmapped: Dict[str, int] = {}
+    for r in issues:
+        it = map_issue(r, template_of(r["page_url"]), host)
+        if it is not None:
+            items.append(it)
+            if it.evidence.get("unmapped"):
+                unmapped[r["rule_code"]] = unmapped.get(r["rule_code"], 0) + 1
+    return items, unmapped
+
+
+def _mapped(m: "v5_map.Mapping", r, code: str, page: str, target: str, template_id: Optional[int], ev: Dict[str, Any]) -> Item:
+    """A V5 row as its specific Phase 2 rule, carrying the key the same row had as a generic check (qc6.remap)."""
+    detail = (r["detail"] or "").strip()
+    status = r["http_status"]
+    subject = {"target": target, "sitemap": page, "": ""}.get(m.subject, m.subject)
+    at = target if m.page == "target" else page
+    if m.rule == "BROKEN_IMAGE":
+        value: Any = status or code
+    elif m.rule == "HEAVY_ASSET":
+        value = f"image {detail}" if detail else "an image over 300 KB"
+    elif m.rule in ("PAGE_CLIENT_ERROR",) and status:
+        value = f"{status}" + (f", {detail[:100]}" if detail else "")
+    else:
+        value = detail[:160] or (f"status {status}" if status else human(code).lower())
+    if m.legacy == "link":
+        key = fx.legacy_link_key(code, target)
+    else:
+        key = fx.legacy_page_key(code, template_id, urllib.parse.urlsplit(page).path or "/")
+    ev = {**ev, "target": target} if target and m.subject != "target" else ev
+    return Item(m.rule, at, "coverage", template_id if m.template else None, subject, {"value": value}, ev,
+                legacy=Legacy(key, m.kind, code))
 
 
 def spider_hosts(site: Dict[str, Any]) -> set:
@@ -600,12 +645,7 @@ async def import_coverage(pool, run_id: int, site: Dict[str, Any], db_path: str,
     # issues -> findings -> fixes
     issues = c.execute("SELECT * FROM on_page_issues WHERE job_id = ?", (job,)).fetchall()
     c.close()
-    items = []
-    for r in issues:
-        tpl = db_tpl.get(page_tpl.get(r["page_url"], -1))
-        it = map_issue(r, tpl, site["primary_host"])
-        if it is not None:
-            items.append(it)
+    items, unmapped = map_issues(issues, lambda u: db_tpl.get(page_tpl.get(u, -1)), site["primary_host"])
     if products:                                       # product pages: is the product's data complete?
         from qc6.presets import page_type_label
         from qc6.product import problems as product_problems
@@ -716,7 +756,7 @@ async def import_coverage(pool, run_id: int, site: Dict[str, Any], db_path: str,
     # a spot check doesn't speak for the whole site: no health score from it
     sc = await snapshot_score(pool, run_id, site["id"], len(pages)) if spot is None else {"score": None}
     steps.done("lifecycle_and_score")
-    summary = {"pages": len(pages), "templates": len(db_tpl), "issues_v5": len(issues), **applied, "lifecycle": moved,
+    summary = {"pages": len(pages), "templates": len(db_tpl), "issues_v5": len(issues), "unmapped_v5_codes": unmapped, **applied, "lifecycle": moved,
                "page_weight": {k: weight[k] for k in ("measured", "assets", "seconds")} if weight else None,
                "link_graph": graph,
                "score": sc.get("score"), "trust_gate": pkg.get("final_qc_status"), "zip": pkg.get("zip_path"),
