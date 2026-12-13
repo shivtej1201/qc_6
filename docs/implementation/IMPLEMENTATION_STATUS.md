@@ -212,4 +212,25 @@ Branch `feature/qc6-phase3-1-fix-verification`. Gap G1 in the Phase 3 proposal.
 * **No migration.** `fix_events.kind` is free text. No scoring, crawler or HTTP change. One extra indexed query per
   close (2–8 ms on a 10K-page run).
 
-Tests: `tests/test_fix_verification.py` (49 tests).
+### Hardening (same branch)
+
+* **Page limit.** "Nothing pending" means processing finished, not that every page was reached. The page limit can
+  cut the sitemap, a URL list or the spider seeds (`runs.options._truncated`, set at discovery), or stop spider
+  admission (`summary.spider`: links refused for the limit, or inventory full, which also survives a resume). A
+  check cut short this way closes like a spot check over the pages it reached. Fixes on unreached pages keep their
+  status, and the coverage `lifecycle` shows `coverage_partial`. Spot checks and checks that weren't cut are
+  unchanged.
+* **Visits.** `visit_stage._all_results` (used after a resume) built `VisitResult` positionally, so every field
+  after `vitals` was shifted by one (a11y read as `lcp_element`, `duration_ms` read as `error`). It now uses
+  keyword arguments, and the latest row per page and device wins. A visit with status `ok` but no HTTP answer is
+  inconclusive (`visit_no_response`).
+* **Page fetches for integrations.** `extras.fetch_page` returns `(html, reason)`. It catches httpx errors, socket
+  errors and SSRF refusals (reason `fetch_error: <Exception>: <message>`, kept in the report); programming errors
+  still raise. Before, a DNS or connection error escaped and failed the whole integrations stage. `fetch_html`
+  keeps its signature for the AI and brief endpoints.
+* **Journeys.** Journey closes only touch `JOURNEY_FAILED` fixes (source `journey`), keyed by journey name. A
+  journey fix is now verified only when that journey ran and passed in this check. Before, a run limited to
+  `journey_ids`, or a disabled or deleted journey, verified the fixes of journeys that never ran. A journey that
+  errors (could not run) is still reported as failed (existing behaviour).
+
+Tests: `tests/test_fix_verification.py` (81 tests).

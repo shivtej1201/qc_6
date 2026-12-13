@@ -76,15 +76,38 @@ async def page_outcomes(pool, run_id: int) -> Dict[str, str]:
     return {r["url"]: page_outcome(r["http_status"], r["crawlability"], r["indexability_reason"]) or "unknown" for r in rows}
 
 
+def truncation(options: Optional[Dict[str, Any]], stats: Optional[Dict[str, Any]] = None) -> Optional[str]:
+    """Why a whole-site check did NOT reach every page it knew of, or None. Processing can finish (nothing pending)
+    while coverage is partial: the page limit cut the sitemap / URL list / spider seeds (options['_truncated'], set
+    at discovery), or the spider stopped admitting links at max_pages (inventory full, or links refused for the
+    limit; the inventory count survives a pause and resume)."""
+    why = (options or {}).get("_truncated")
+    if why:
+        return str(why)
+    sp = (stats or {}).get("spider") or {}
+    if sp.get("enabled") and ((sp.get("rejected") or {}).get("limit")
+                              or int(sp.get("inventory_rows") or 0) >= int(sp.get("max_pages") or 0) > 0):
+        return "spider_max_pages"
+    return None
+
+
+async def covered_pages(pool, run_id: int) -> set:
+    """The URLs a check actually has a record of (any outcome): what a partial check may speak for."""
+    return {r["url"] for r in await pool.fetch("SELECT url FROM pages WHERE run_id = $1", run_id)}
+
+
 def visit_outcomes(results: Iterable[Any]) -> Dict[str, str]:
     """The same for real-browser visits: a page is inspected only if every visit of it in this check loaded (status
-    'ok', 2xx or no status reported); removed only if every visit got 404 / 410."""
+    'ok' with a 2xx answer); removed only if every visit got 404 / 410. A browser that ran without an HTTP answer
+    for the page (no response object) inspected nothing."""
     per: Dict[str, List[Optional[str]]] = defaultdict(list)
     for v in results:
         if v.status != "ok":
-            per[v.url].append(f"visit_{v.status}")                     # failed | challenged | skipped
+            per[v.url].append(f"visit_{v.status or 'unknown'}")         # failed | challenged | skipped
+        elif v.http_status is None:
+            per[v.url].append("visit_no_response")
         else:
-            per[v.url].append(None if v.http_status is None else page_outcome(v.http_status))
+            per[v.url].append(page_outcome(v.http_status))
     out: Dict[str, str] = {}
     for url, oc in per.items():
         bad = [o for o in oc if o not in (None, REMOVED)]
@@ -214,14 +237,16 @@ async def spot_pages(pool, run_id: int) -> Optional[set]:
 
 async def close_run(pool, run_id: int, site_id: int, sources: List[str], complete: bool = True,
                     pages: Optional[set] = None, rules: Optional[List[str]] = None,
-                    outcomes: Optional[Dict[str, str]] = None) -> Dict[str, int]:
+                    outcomes: Optional[Dict[str, str]] = None, subjects: Optional[set] = None) -> Dict[str, int]:
     """Lifecycle for fixes of the given sources after a run. Only a complete run can verify a fix.
     pages: for a spot check, the URLs it covered; a fix it didn't see is verified only if every page the fix was last
     found on is among them (a check of 3 URLs says nothing about the other 3,00,000 pages).
     outcomes: page_outcomes / visit_outcomes of this check (URL -> REMOVED or why it was inconclusive). A fix it didn't
     see stays as it is when any page it was last found on was inconclusive (one 'unverified' event per fix and check);
     a fix whose last pages were all removed (404 / 410) is verified with basis 'page_removed'. Full and spot checks
-    alike. Pages not in this check keep the earlier rule (full check: verified; spot check: see pages)."""
+    alike. Pages not in this check keep the earlier rule (full check: verified; spot check: see pages).
+    subjects: when given, a fix it didn't see is verified only if its subject is in the set (journeys: only the
+    journeys that ran and passed in this check; one that wasn't run says nothing about its own fix)."""
     outcomes = outcomes or {}
     moved = defaultdict(int)
     async with pool.acquire() as conn:
@@ -262,6 +287,8 @@ async def close_run(pool, run_id: int, site_id: int, sources: List[str], complet
                 if not seen and pages is not None and (not covered.get(r["id"], False) or cross_page(r["rule"], r["subject"])):
                     continue
                 if not seen and r["id"] in held:                   # no conclusive answer from its page(s): keep as is
+                    continue
+                if not seen and subjects is not None and (r["subject"] or "") not in subjects:
                     continue
                 new_status, regressed = fx.after_run(r["status"], seen)
                 if new_status != r["status"] or regressed:

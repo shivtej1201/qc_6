@@ -148,11 +148,21 @@ async def visual_changes(pool, run_id: int, site_id: int, threshold: float = 0.1
     return sorted(out, key=lambda x: -x["changed"])
 
 
+def _result_of(r) -> VisitResult:
+    """A stored visit back as a VisitResult, field by field (the table has no lcp_element column: it stays empty)."""
+    return VisitResult(url=r["page_url"], device=r["device"], template_id=r["template_id"], status=r["status"],
+                       http_status=r["http_status"], vitals=dict(r["vitals"] or {}), a11y=list(r["a11y"] or []),
+                       render_diff=dict(r["render_diff"] or {}), console=list(r["console"] or []),
+                       consent=dict(r["consent"] or {}), screenshot=r["screenshot"], timeline=list(r["timeline"] or []),
+                       error=r["error"], duration_ms=r["duration_ms"] or 0)
+
+
 async def _all_results(pool, run_id: int) -> List[VisitResult]:
-    rows = await pool.fetch("SELECT * FROM visits WHERE run_id = $1", run_id)
-    return [VisitResult(r["page_url"], r["device"], r["template_id"], r["status"], r["http_status"], dict(r["vitals"]),
-                        list(r["a11y"]), dict(r["render_diff"]), list(r["console"]), dict(r["consent"]), r["screenshot"],
-                        list(r["timeline"]), r["error"], r["duration_ms"] or 0) for r in rows]
+    """Every visit of this run after a resume. A challenged or skipped visit is tried again on resume, so the latest
+    row of each page and device is the one that counts."""
+    rows = await pool.fetch("SELECT DISTINCT ON (page_url, device) * FROM visits WHERE run_id = $1 "
+                            "ORDER BY page_url, device, id DESC", run_id)
+    return [_result_of(r) for r in rows]
 
 
 def _p75(vals: List[float]) -> float:

@@ -199,6 +199,8 @@ const UNSURE: Record<string, string> = {
   rate_limited: "429 too many requests", access_denied: "401 / 403 access denied", http_5xx: "server error 5xx",
   http_4xx: "client error 4xx", http_1xx: "unexpected status", visit_failed: "browser visit failed",
   visit_challenged: "browser visit challenged", visit_skipped: "browser visit skipped",
+  visit_no_response: "browser got no HTTP answer", visit_unknown: "browser visit status unknown",
+  fetch_error: "page couldn't be fetched (network error)", journey_failed: "journey step failed",
   page_not_fetched: "page couldn't be fetched", nu_error: "HTML checker failed", languagetool_error: "spelling checker failed",
   lighthouse_error: "Lighthouse / PageSpeed failed",
 };

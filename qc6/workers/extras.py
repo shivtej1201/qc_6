@@ -19,7 +19,7 @@ import json
 import os
 import re
 import tempfile
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 import httpx
 
@@ -69,17 +69,42 @@ async def _client(timeout: float = 30, site_fetch: bool = False) -> httpx.AsyncC
     return httpx.AsyncClient(**kw)
 
 
-async def fetch_html(url: str, site: Dict[str, Any]) -> Optional[str]:
+def _network_errors() -> tuple:
+    """What fetching a page can raise when the network or the site fails (not a bug in QC): every httpx error
+    (DNS, connect, timeout, protocol, too many redirects), raw socket errors the pinned transport re-raises, and
+    the SSRF guard refusing an address."""
+    from qcv5.core.request_errors import SSRFRedirectBlocked
+    return (httpx.HTTPError, OSError, SSRFRedirectBlocked)
+
+
+async def fetch_page(url: str, site: Dict[str, Any]) -> Tuple[Optional[str], Optional[str]]:
+    """(html, None) when the page answered 200 with HTML; else (None, why) and nothing was inspected:
+    'fetch_refused' (not a public URL of this site), 'fetch_error: <Exception>: <message>' (network / DNS / timeout),
+    a page_outcome code for another HTTP status ('removed' for 404 / 410), or 'not_html'. Programming errors raise."""
     from qcv5.crawler.url_normalizer import URLNormalizer
     if not settings.allow_private_targets and not URLNormalizer.is_safe_url(url):
-        return None
+        return None, "fetch_refused"
     from qc6.site_access import httpx_hook, is_site_url
     if not is_site_url(url, site["primary_host"]):
-        return None
-    async with await _client(site_fetch=True) as c:
-        c.event_hooks["request"].append(httpx_hook(site))
-        r = await c.get(url, headers={"User-Agent": f"Mozilla/5.0 {settings.ua_suffix}"})
-        return r.text if r.status_code == 200 and "html" in r.headers.get("content-type", "html") else None
+        return None, "fetch_refused"
+    try:
+        async with await _client(site_fetch=True) as c:
+            c.event_hooks["request"].append(httpx_hook(site))
+            r = await c.get(url, headers={"User-Agent": f"Mozilla/5.0 {settings.ua_suffix}"})
+            text = r.text
+    except _network_errors() as e:
+        return None, f"fetch_error: {type(e).__name__}: {str(e).splitlines()[0][:160] if str(e) else ''}".rstrip(": ")
+    if r.status_code != 200:
+        from qc6.workers.analysis import page_outcome
+        return None, page_outcome(r.status_code) or f"http_{r.status_code}"
+    if "html" not in r.headers.get("content-type", "html"):
+        return None, "not_html"
+    return text, None
+
+
+async def fetch_html(url: str, site: Dict[str, Any]) -> Optional[str]:
+    """The page's HTML, or None when it couldn't be read (see fetch_page for why)."""
+    return (await fetch_page(url, site))[0]
 
 
 async def nu_check(html: str) -> Dict[str, Any]:
@@ -183,6 +208,13 @@ async def _playwright_chromium() -> str:
         await p.stop()
 
 
+def _why_code(fetch_why: Optional[str]) -> str:
+    """The outcome code close_run gets for a page the checkers couldn't read ('removed' verifies as a removal)."""
+    if not fetch_why:
+        return "page_not_fetched"
+    return "fetch_error" if fetch_why.startswith("fetch_error") else fetch_why
+
+
 async def run_extras(pool, run_id: int, site: Dict[str, Any], max_templates: int = 10) -> Dict[str, Any]:
     cfg = configured()
     if not any(cfg.values()):
@@ -197,7 +229,9 @@ async def run_extras(pool, run_id: int, site: Dict[str, Any], max_templates: int
     unsure: Dict[str, str] = {}
     for r in rows:
         entry: Dict[str, Any] = {"url": r["url"], "template": r["name"]}
-        html = await fetch_html(r["url"], site) if (cfg["nu"] or cfg["languagetool"]) else None
+        html, fetch_why = (await fetch_page(r["url"], site)) if (cfg["nu"] or cfg["languagetool"]) else (None, None)
+        if fetch_why:
+            entry["fetch_error"] = fetch_why                    # the original reason, kept for the report
         if html and cfg["nu"]:
             try:
                 nu = await nu_check(html)
@@ -239,7 +273,7 @@ async def run_extras(pool, run_id: int, site: Dict[str, Any], max_templates: int
                 entry["lighthouse_error"] = str(e)[:200] if isinstance(e, ValueError) else type(e).__name__
         report["pages"].append(entry)
         # Phase 3.1: a page a checker couldn't read or a tool failed on verifies none of its integration fixes
-        why = ("page_not_fetched" if (cfg["nu"] or cfg["languagetool"]) and not html else
+        why = (_why_code(fetch_why) if (cfg["nu"] or cfg["languagetool"]) and not html else
                next((k for k in ("nu_error", "languagetool_error", "lighthouse_error") if k in entry), None))
         if why:
             unsure[r["url"]] = why
