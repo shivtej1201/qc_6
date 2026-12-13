@@ -22,12 +22,24 @@ export function day(iso: string): string {
   return new Date(iso).toLocaleDateString("en-IN", { day: "numeric", month: "short" });
 }
 export const STATUS_TEXT: Record<FixStatus, string> = {
-  open: "Open", in_progress: "In progress", fixed_pending_check: "Fixed — waiting for check", verified: "Verified", wont_fix: "Won't fix",
+  open: "Open", in_progress: "In progress", fixed_pending_check: "Fixed — waiting for check", verified: "Verified", wont_fix: "Won't fix", superseded: "Replaced by more specific issues",
 };
 export function statusPill(f: Pick<Fix, "status" | "regressed">) {
   if (f.regressed && f.status === "open") return <span className="pill new">Regressed</span>;
   const cls = f.status === "verified" ? "good" : f.status === "in_progress" ? "warn" : f.status === "fixed_pending_check" ? "good" : "";
   return <span className={`pill ${cls}`}>{STATUS_TEXT[f.status]}</span>;
+}
+// what kind of measurement a number is (qc6/evidence.py); the text carries the meaning, never the colour alone
+export type EvidenceType = "FIELD" | "LAB" | "REAL_BROWSER" | "CRAWLER_ESTIMATE";
+export const EVIDENCE: Record<EvidenceType, [string, string]> = {
+  FIELD: ["Field data", "Real Chrome users (CrUX), 75th percentile"],
+  LAB: ["Lab test", "One simulated page load (Lighthouse), not real users"],
+  REAL_BROWSER: ["Real browser", "QC's own browser visit: a real browser, but not real users"],
+  CRAWLER_ESTIMATE: ["Crawler estimate", "From the crawler: not a browser load and not a Core Web Vital"],
+};
+export function EvidenceBadge({ type }: { type: string }) {
+  const [label, hint] = EVIDENCE[type as EvidenceType] || [type, ""];
+  return <span className={`pill ev${type === "CRAWLER_ESTIMATE" ? " estimate" : ""}`} title={hint} data-evidence={type}>{label}</span>;
 }
 export function Sev({ s }: { s: Severity }) {
   return <span className={`sev ${s}`}>{s[0].toUpperCase() + s.slice(1)}</span>;

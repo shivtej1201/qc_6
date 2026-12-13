@@ -26,6 +26,16 @@ def fix_key(rule: str, scope: str, template_id: Optional[int], subject: str, url
     return hashlib.sha1(f"{rule}|{basis}".encode()).hexdigest()[:16]
 
 
+def legacy_page_key(v5_code: str, template_id: Optional[int], url_path: str) -> str:
+    """The key a V5 finding had as a generic PAGE_CHECK (before Phase 2): one fix per template and V5 code."""
+    return fix_key("PAGE_CHECK", "template", template_id, v5_code, url_path)
+
+
+def legacy_link_key(v5_code: str, target: str) -> str:
+    """The key a V5 finding had as a generic LINK_CHECK (before Phase 2): one fix per V5 code and target."""
+    return fix_key("LINK_CHECK", "subject", None, f"{v5_code}|{target}", "/")
+
+
 def key_for(rule: str, template_id: Optional[int], subject: str, url_path: str) -> str:
     return fix_key(rule, RULES[rule].scope, template_id, subject, url_path)
 
@@ -36,6 +46,7 @@ TRANSITIONS = {
     "fixed_pending_check": {"open", "in_progress", "wont_fix"},
     "verified": {"open"},
     "wont_fix": {"open"},
+    "superseded": set(),                  # replaced by more specific fixes (qc6.remap): history only, never moves
 }
 
 

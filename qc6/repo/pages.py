@@ -30,7 +30,7 @@ async def list_findings_for_page(db, site_id, url):
     return await db.fetch("""SELECT f.id, f.title, f.severity, f.status, count(DISTINCT fd.run_id) AS checks,
                                        min(coalesce(r.finished_at, r.started_at)) AS first_seen, max(coalesce(r.finished_at, r.started_at)) AS last_seen
         FROM findings fd JOIN fixes f ON f.id = fd.fix_id JOIN runs r ON r.id = fd.run_id AND r.status = 'completed'
-        WHERE f.site_id = $1 AND fd.page_url = $2 AND f.status != 'verified'
+        WHERE f.site_id = $1 AND fd.page_url = $2 AND f.status NOT IN ('verified','superseded')
         GROUP BY f.id ORDER BY CASE f.severity WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 ELSE 3 END""", site_id, url)
 
 

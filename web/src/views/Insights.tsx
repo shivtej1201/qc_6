@@ -2,7 +2,7 @@ import { useState, type ReactNode } from "react";
 import { api, type Insights, type Site } from "../api";
 import { go } from "../main";
 import { useViewMotion } from "../motion";
-import { DownloadMenu, ErrorBox, Sev, count, day, useLoad } from "../ui";
+import { DownloadMenu, ErrorBox, Sev, count, day, useLoad, EvidenceBadge } from "../ui";
 
 /* Insights (dashboard). Charts follow the data-viz method: one axis, thin marks, legend + direct labels, hover
    tooltip, a table view for every chart, ratings shown as words (never colour alone). Series colours come from
@@ -98,6 +98,7 @@ function Body({ x }: { x: Insights }) {
         <PageTypes items={x.page_types.items} />
       </Card>
       <Card title="Speed and stability by page type" basis={x.vitals.basis} style={{ marginTop: 16 }}>
+        {x.vitals.evidence_type && <p className="basis" style={{ marginTop: 0 }}><EvidenceBadge type={x.vitals.evidence_type} /> {x.vitals.evidence_source}</p>}
         <Vitals items={x.vitals.items} />
       </Card>
       <div className="grid g-2" style={{ marginTop: 16 }}>
@@ -329,7 +330,7 @@ function Vitals({ items }: { items: Insights["vitals"]["items"] }) {
     <div className="table-wrap flat" tabIndex={0} role="region" aria-label="Speed and stability by page type">
       <table>
         <thead><tr><th>Page type</th><th>Device</th><th className="num">Visits</th><th title="Largest Contentful Paint">Main content shown</th>
-          <th title="Cumulative Layout Shift">Layout shift</th><th title="Interaction to Next Paint">Reacts to a tap</th><th title="Time to First Byte">First byte</th></tr></thead>
+          <th title="Cumulative Layout Shift">Layout shift</th><th title="Interaction to Next Paint, estimated from one scripted key press">Reacts to a tap (estimate)</th><th title="Time to First Byte">First byte</th></tr></thead>
         <tbody>{items.map((v) => (
           <tr key={`${v.template_id}-${v.device}`}>
             <td className="title">{v.name}</td><td>{v.device === "mobile" ? "Mobile" : "Desktop"}</td><td className="num">{v.visits}</td>

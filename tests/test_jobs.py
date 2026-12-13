@@ -464,7 +464,8 @@ def test_full_workbook_like_the_v5_sample(env):
     c.put(f"/api/v2/sites/{sid}/ticket-grouping", json={"mode": "template_component"}, headers=H)
     c.put(f"/api/v2/sites/{sid}/ticket-template", json={"title": "", "body": ""}, headers=H)
     assert c.get(f"/api/v2/sites/{sid}/internal-tickets").json()["template"]["is_default"]
-    assert rows("QC Problem Pages")[0] == ["Page", "Answer", "Page type", "Problem no.", "Severity", "Problem", "Found", "Remarks"]
+    assert rows("QC Problem Pages")[0] == ["Page", "Answer", "Page type", "Problem no.", "Severity", "Problem", "Found", "Remarks",
+                                            "Evidence type", "Evidence source"]
     assert len(rows("QC Problem Pages")) > 1 and rows("QC Problem Pages")[1][7] in ("New",) or "Seen before" in rows("QC Problem Pages")[1][7]
     pkg = c.get(f"/api/v2/runs/{rid}/package.zip")
     assert pkg.status_code == 200

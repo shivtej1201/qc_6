@@ -9,8 +9,8 @@ Message fields are str.format templates. Available fields: n_pages, template, su
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
-from typing import Dict
+from dataclasses import dataclass, replace
+from typing import Dict, Tuple
 
 SEVERITIES = ("critical", "high", "medium", "low")
 DIMENSIONS = ("technical", "links", "content", "experience", "performance", "security")
@@ -26,6 +26,9 @@ class Rule:
     why: str
     fix: str
     verify: str
+    # V5 codes this rule absorbs (Phase 2). Optional and last, so every
+    # existing positional or keyword construction stays valid.
+    source_codes: Tuple[str, ...] = ()
 
 
 RULES: Dict[str, Rule] = {}
@@ -563,6 +566,312 @@ _r("ROBOTS_TXT_SITEMAP", "subject", "low", "technical",
    "Add 'Sitemap: https://your-site/sitemap.xml' (a full URL) to robots.txt.",
    "The next check finds a valid Sitemap line.")
 
+# ---- Phase 2: checks the V5 engine makes that used to arrive as generic page / link checks ------------------------
+# Severity, scope and dimension: docs/implementation/PHASE_2_RULE_COVERAGE_AUDIT.md section 5. {value} is the detail
+# V5 wrote for the finding (never invented); {subject} is the address or file the problem is about.
+
+# links and resources whose status QC could not confirm or that are not usable
+_r("LINK_ACCESS_DENIED", "subject", "medium", "links",
+   "{n_pages} pages link to an address that refuses access",
+   "The address answers 401 or 403, so visitors without access hit a wall and search engines can't follow the link.",
+   "Check {subject}: link to a public page instead, or remove the link if the target is meant to be private.",
+   "The next check finds the address open, or no longer linked.")
+_r("LINK_NOT_VERIFIED", "subject", "medium", "links",
+   "{n_pages} pages link to an address QC could not verify",
+   "The address was rate-limited, blocked by a firewall or failed on the network, so QC can't say whether it works ({value}).",
+   "Open {subject} yourself. If it works, allow QC's checker (New check, Show the allow rule); if not, fix or remove the link.",
+   "The next check gets an answer from the address.")
+_r("LINK_BLOCKED_BY_ROBOTS", "subject", "low", "links",
+   "{n_pages} pages link to an address robots.txt keeps QC away from",
+   "QC respects robots.txt, so it did not check this address. Search engines are kept away from it too.",
+   "If {subject} should be found in search, allow it in robots.txt; otherwise there is nothing to fix.",
+   "The next check is allowed to check the address, or it is no longer linked.")
+_r("LINK_TO_PRIVATE_ADDRESS", "subject", "medium", "security",
+   "{n_pages} pages link to a private or internal network address",
+   "Visitors can't reach a private address, and the link exposes how the internal network is set up.",
+   "Replace the link to {subject} with its public address, or remove it.",
+   "The next check finds no link to a private address.")
+_r("LINK_REDIRECT_UNRESOLVED", "subject", "medium", "links",
+   "{n_pages} pages link to an address whose redirect couldn't be followed to the end",
+   "QC stopped following the redirects before reaching a page, so visitors may not reach one either ({value}).",
+   "Link straight to the final page, and make {subject} redirect there in one step.",
+   "The next check follows the address to a working page.")
+_r("LINK_MALFORMED", "subject", "medium", "links",
+   "{n_pages} pages contain a malformed link",
+   "The address can't be opened as written (spaces, a bad port or a broken scheme), so the link goes nowhere.",
+   "Correct the address {subject} in the page or template it comes from.",
+   "The next check finds no malformed link.")
+_r("LINK_INSECURE_HTTP", "subject", "low", "security",
+   "{n_pages} pages link to an insecure http address",
+   "Visitors leave the secure site through this link, and browsers may warn them about it.",
+   "Change the link to the https version of {subject}.",
+   "The next check finds the link on https.")
+_r("SIGNAL_URL_INSECURE_HTTP", "subject", "medium", "technical",
+   "{n_pages} pages point their canonical or hreflang at an insecure http address",
+   "Search engines are told the preferred version of the page is the http one, which is usually not what you want.",
+   "Point the canonical or hreflang tag at the https version of {subject}.",
+   "The next check finds these tags pointing at https addresses.")
+
+# pages QC was asked to check that could not be read
+_r("PAGE_CLIENT_ERROR", "page", "high", "technical",
+   "A page QC was asked to check answers with a client error",
+   "The page refused the request ({value}), so visitors and search engines arriving here see an error instead.",
+   "Make the page public, or remove it from the sitemap or list if it is not meant to be visited.",
+   "The next check gets the page.")
+_r("PAGE_UNREACHABLE", "page", "high", "technical",
+   "A page QC was asked to check could not be loaded",
+   "The request timed out, failed or ended in a broken redirect ({value}), so the page may be down for visitors too.",
+   "Check that the page loads quickly and that any redirect from it ends on a working page.",
+   "The next check loads the page.")
+_r("SITEMAP_URL_BLOCKED_BY_ROBOTS", "page", "medium", "technical",
+   "A sitemap page is blocked by robots.txt",
+   "The sitemap asks search engines to visit the page while robots.txt forbids it, so the page can't be crawled.",
+   "Allow the page in robots.txt, or remove it from the sitemap if it shouldn't be in search.",
+   "The next check finds the page allowed, or no longer in the sitemap.")
+_r("SITEMAP_URL_PRIVATE", "page", "medium", "security",
+   "A sitemap lists a private or internal network address",
+   "Search engines and visitors can't reach it, and the sitemap exposes an internal address.",
+   "Remove the address from the sitemap or replace it with the public one.",
+   "The next check finds no private address in the sitemap.")
+_r("SITEMAP_URL_REDIRECTS", "page", "medium", "technical",
+   "A sitemap page redirects",
+   "Sitemaps should list final addresses; listing one that redirects wastes crawl time ({value}).",
+   "List the final address in the sitemap instead.",
+   "The next check finds the sitemap listing the final address.")
+_r("SITEMAP_URL_NOT_HTML", "page", "low", "technical",
+   "A sitemap lists an address that isn't a web page",
+   "The sitemap is for pages; a file or document there is not audited as a page ({value}).",
+   "Remove it from the page sitemap (files can go in their own sitemap if they should be found).",
+   "The next check finds only web pages in the sitemap.")
+_r("PAGE_TOO_LARGE_TO_AUDIT", "page", "high", "technical",
+   "A page is so large that QC audited only part of it",
+   "Very large pages load slowly and search engines may also read only the first part ({value}).",
+   "Make the page smaller: split long lists into pages and remove inline data that isn't needed.",
+   "The next check reads the whole page.")
+_r("PAGE_NO_LINKS", "template", "medium", "links",
+   "{n_pages} {template} have no links QC could find",
+   "Without links visitors reach a dead end and search engines can't discover other pages from here.",
+   "Check that the {template} template's navigation and content links are plain <a href> links in the HTML.",
+   "The next check finds links on these pages.")
+_r("SOFT_404", "page", "high", "technical",
+   "A page says it was not found but answers as if it exists",
+   "Search engines may keep an error page in results, or drop a real page that looks like one ({value}).",
+   "Return a real 404 or 410 for missing pages, or fix the content if the page should exist.",
+   "The next check finds a proper status for this page.")
+
+# head tags and indexing signals
+_r("CANONICAL_MISSING", "template", "low", "technical",
+   "{n_pages} {template} have no canonical tag",
+   "Without one, search engines guess which address is the main one when the same page is reachable in several ways.",
+   "Add <link rel=\"canonical\" href=\"...\"> with the page's own full address to the {template} template.",
+   "The next check finds a canonical tag on these pages.")
+_r("CANONICAL_MULTIPLE", "template", "medium", "technical",
+   "{n_pages} {template} have more than one canonical tag",
+   "Conflicting canonical tags make search engines ignore all of them ({value}).",
+   "Keep one canonical tag in the {template} template and remove the others (often one comes from a plugin).",
+   "The next check finds one canonical tag per page.")
+_r("CANONICAL_OUTSIDE_HEAD", "template", "medium", "technical",
+   "{n_pages} {template} have their canonical tag outside the head",
+   "Search engines only read canonical tags inside <head>, so this one is ignored.",
+   "Move the canonical tag into the <head> of the {template} template.",
+   "The next check finds the canonical tag in the head.")
+_r("CANONICAL_CROSS_DOMAIN", "template", "medium", "technical",
+   "{n_pages} {template} point their canonical at another domain",
+   "Search engines may show the other domain's page instead of yours ({value}).",
+   "If the content belongs to this site, point the canonical at this site's own address.",
+   "The next check finds canonicals on this domain, or you confirm the other domain is intended.")
+_r("INDEX_SIGNALS_CONFLICT", "page", "medium", "technical",
+   "A page sends conflicting indexing signals",
+   "Its canonical, noindex and robots settings disagree, so search engines pick one and may not pick yours ({value}).",
+   "Decide whether the page should be in search, then make the canonical, robots meta and headers say the same.",
+   "The next check finds consistent signals.")
+_r("PAGE_NOFOLLOW", "template", "medium", "links",
+   "{n_pages} {template} tell search engines not to follow their links",
+   "A page-wide nofollow stops search engines discovering and valuing the pages these link to.",
+   "Remove nofollow from the robots meta tag (or X-Robots-Tag header) of the {template} template unless it is intended.",
+   "The next check finds no page-wide nofollow.")
+_r("INTERNAL_NOFOLLOW", "template", "low", "links",
+   "{n_pages} {template} mark links to your own pages as nofollow",
+   "Search engines may not follow or value these internal links, which weakens the pages they point to.",
+   "Remove rel=\"nofollow\" from internal links in the {template} template.",
+   "The next check finds internal links without nofollow.")
+_r("META_REFRESH", "template", "medium", "technical",
+   "{n_pages} {template} redirect with a meta refresh",
+   "A timed refresh is slow for visitors and a weaker signal than a real redirect for search engines.",
+   "Replace the meta refresh with a server redirect (301 for permanent moves).",
+   "The next check finds no meta refresh.")
+_r("TITLE_MULTIPLE", "template", "medium", "technical",
+   "{n_pages} {template} have more than one title tag",
+   "Search engines pick one of them, and it may not be the one you wrote ({value}).",
+   "Keep one <title> in the {template} template and remove the others.",
+   "The next check finds one title per page.")
+_r("TITLE_TOO_LONG", "template", "low", "content",
+   "{n_pages} {template} have a title that is too long",
+   "Search results cut long titles off, so the end of the title isn't seen ({value}).",
+   "Keep titles to about 60 characters with the most important words first.",
+   "The next check finds shorter titles.")
+_r("DESCRIPTION_TOO_LONG", "template", "low", "content",
+   "{n_pages} {template} have a meta description that is too long",
+   "Search results cut long descriptions off, so part of the message is lost ({value}).",
+   "Keep descriptions to about 155 characters and put the key point first.",
+   "The next check finds shorter descriptions.")
+_r("DESCRIPTION_MULTIPLE", "template", "low", "technical",
+   "{n_pages} {template} have more than one meta description",
+   "Search engines pick one, or neither, so the text shown in results is unpredictable.",
+   "Keep one meta description in the {template} template and remove the others.",
+   "The next check finds one meta description per page.")
+_r("H1_EMPTY", "template", "low", "content",
+   "{n_pages} {template} have an empty main heading",
+   "The H1 tag is there but has no text, so it tells visitors and search engines nothing.",
+   "Fill the H1 of the {template} template with the page's main topic.",
+   "The next check finds text in the H1.")
+_r("HEADING_LEVEL_SKIPPED", "template", "low", "content",
+   "{n_pages} {template} skip heading levels",
+   "Screen reader users navigate by headings; jumping levels makes the structure hard to follow ({value}).",
+   "Use headings in order (H2 under H1, H3 under H2) in the {template} template; style them with CSS instead.",
+   "The next check finds headings in order.")
+_r("OPEN_GRAPH_INCOMPLETE", "template", "low", "content",
+   "{n_pages} {template} have incomplete social sharing tags",
+   "When the page is shared, social networks show a poor preview or guess the image and title ({value}).",
+   "Add og:title, og:description, og:image and og:url to the {template} template.",
+   "The next check finds complete sharing tags.")
+_r("HTML_LANG_MISSING", "template", "low", "experience",
+   "{n_pages} {template} don't declare their language",
+   "Screen readers may read the page in the wrong accent, and browsers can't offer translation correctly.",
+   "Add lang=\"...\" (for example lang=\"en\") to the <html> tag of the {template} template.",
+   "The next check finds a language on these pages.")
+_r("VIEWPORT_MISSING", "template", "medium", "experience",
+   "{n_pages} {template} have no viewport tag",
+   "Phones show the desktop layout zoomed out, which is hard to read and use.",
+   "Add <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"> to the {template} template.",
+   "The next check finds a viewport tag.")
+_r("CHARSET_MISSING", "template", "low", "technical",
+   "{n_pages} {template} don't declare their character set",
+   "Browsers may show accented letters and symbols as garbage when they guess the encoding wrong.",
+   "Add <meta charset=\"utf-8\"> near the top of the <head> of the {template} template.",
+   "The next check finds a character set.")
+_r("HTML_STRUCTURE_INCOMPLETE", "template", "low", "technical",
+   "{n_pages} {template} are missing basic HTML structure",
+   "Without <html>, <head> or <body> browsers and search engines have to guess where things belong ({value}).",
+   "Make the {template} template output a complete HTML document.",
+   "The next check finds the full structure.")
+_r("PAGE_EMPTY", "template", "high", "content",
+   "{n_pages} {template} are empty",
+   "The page answered but sent no content, so visitors see a blank page and search engines have nothing to index.",
+   "Check what the {template} template returns: a server or template error is often sending an empty page.",
+   "The next check finds content on these pages.")
+_r("JS_SHELL_SUSPECTED", "template", "medium", "experience",
+   "{n_pages} {template} seem to need JavaScript to show their content",
+   "The HTML holds almost no text, so search engines that don't run scripts, and slow devices, may see an empty page ({value}).",
+   "Render the main content on the server (or pre-render it) for the {template} template.",
+   "The next check finds the content in the HTML.")
+_r("THIN_CONTENT", "template", "low", "content",
+   "{n_pages} {template} have very little text",
+   "Pages with little to read rarely rank and may be seen as low quality ({value}).",
+   "Add useful text that answers what visitors come for, or merge these pages into stronger ones.",
+   "The next check finds more text on these pages.")
+_r("CONTENT_DUPLICATE", "template", "medium", "content",
+   "{n_pages} {template} have the same text as other pages",
+   "Search engines pick one copy to show and may ignore the others ({value}).",
+   "Make each page's text different, or point the copies' canonical at the main one.",
+   "The next check finds the text unique, or the copies pointing at the main page.")
+_r("URL_DOUBLE_SLASH", "template", "low", "technical",
+   "{n_pages} {template} have a double slash in their address",
+   "Addresses with // can be a second copy of the page and usually come from a link-building bug.",
+   "Fix the template or link that builds the address, and redirect the // version.",
+   "The next check finds no double slashes.")
+_r("SITEMAP_URL_PARAMETERS", "page", "low", "technical",
+   "A sitemap page has query parameters in its address",
+   "Parameters often mark filtered, tracked or duplicate versions; sitemaps should list the clean address.",
+   "List the address without parameters in the sitemap, if that is the real page.",
+   "The next check finds a clean address in the sitemap.")
+
+# structured data
+_r("SCHEMA_JSON_INVALID", "template", "medium", "content",
+   "{n_pages} {template} have structured data that can't be read",
+   "A JSON-LD block has a syntax error, so search engines ignore all of it ({value}).",
+   "Fix the JSON-LD in the {template} template (a validator shows the exact error).",
+   "The next check reads all structured data on these pages.")
+_r("SCHEMA_MISSING", "template", "low", "content",
+   "{n_pages} {template} have no structured data",
+   "Structured data helps search engines understand the page and can earn richer results.",
+   "Add JSON-LD (schema.org) that fits the page type, filled from the page's own data.",
+   "The next check finds structured data on these pages.")
+
+# international
+_r("HREFLANG_INVALID_CODE", "template", "medium", "technical",
+   "{n_pages} {template} use an invalid hreflang language code",
+   "Search engines ignore hreflang tags with codes they don't recognise ({value}).",
+   "Use ISO language codes, with an optional region (en, en-GB, pt-BR), in the {template} template.",
+   "The next check finds valid codes.")
+_r("HREFLANG_NO_SELF", "template", "low", "technical",
+   "{n_pages} {template} don't list themselves in their hreflang tags",
+   "Each language version should name itself too; without it search engines may ignore the set.",
+   "Add an hreflang tag pointing at the page itself to the {template} template.",
+   "The next check finds the self reference.")
+_r("HREFLANG_NO_X_DEFAULT", "template", "low", "technical",
+   "{n_pages} {template} have no x-default hreflang",
+   "Visitors whose language isn't listed get no default page from search engines.",
+   "Add hreflang=\"x-default\" pointing at the page for everyone else.",
+   "The next check finds an x-default.")
+_r("HREFLANG_CONFLICT", "template", "medium", "technical",
+   "{n_pages} {template} give one language several addresses",
+   "Search engines can't tell which address is meant for that language ({value}).",
+   "Keep one address per language in the {template} template's hreflang tags.",
+   "The next check finds one address per language.")
+_r("HREFLANG_NO_RETURN_LINK", "template", "medium", "technical",
+   "{n_pages} {template} name language versions that don't link back",
+   "Hreflang only counts when both pages point at each other ({value}).",
+   "Add the matching hreflang tag on the other language version.",
+   "The next check finds the return links.")
+
+# site structure and sitemaps
+_r("SITEMAP_SLASH_DUPLICATE", "template", "medium", "technical",
+   "{n_pages} {template} are listed with and without a trailing slash",
+   "Two addresses for one page split its signals and waste crawl time ({value}).",
+   "Pick one form, redirect the other, and list only that one in the sitemap.",
+   "The next check finds one address per page.")
+_r("ORPHAN_PAGE", "template", "low", "links",
+   "{n_pages} {template} have no links from the other checked pages",
+   "Visitors can't find these pages by browsing, and search engines treat them as less important.",
+   "Link to these pages from relevant pages, menus or category pages.",
+   "The next check finds links to these pages.")
+_r("NOT_IN_SITEMAP", "template", "low", "technical",
+   "{n_pages} linked pages are missing from the sitemap",
+   "Pages that should be in search are found faster when the sitemap lists them.",
+   "Add these pages to the sitemap, or noindex or redirect them if they shouldn't be in search.",
+   "The next check finds them in the sitemap.")
+_r("SITEMAP_LASTMOD_INVALID", "subject", "low", "technical",
+   "{n_pages} pages in a sitemap have an unreadable last-modified date",
+   "Search engines ignore dates they can't read, so they can't tell what changed ({value}).",
+   "Write dates in {subject} in W3C format, for example 2026-12-13 or 2026-12-13T10:00:00+05:30.",
+   "The next check finds valid dates.")
+_r("SITEMAP_LASTMOD_FUTURE", "subject", "low", "technical",
+   "{n_pages} pages in a sitemap have a last-modified date in the future",
+   "Future dates are wrong, and search engines may stop trusting the sitemap's dates ({value}).",
+   "Set the dates in {subject} from each page's real last change.",
+   "The next check finds no future dates.")
+_r("SITEMAP_LASTMOD_MISSING", "subject", "low", "technical",
+   "A sitemap gives no last-modified dates",
+   "Without dates search engines can't tell which pages changed and recrawl them less efficiently ({value}).",
+   "Add a <lastmod> for each page in {subject}, from the page's real last change.",
+   "The next check finds dates in the sitemap.")
+_r("SITEMAP_UNAVAILABLE", "subject", "high", "technical",
+   "A sitemap could not be fetched",
+   "Search engines can't read it either, so the pages it lists are found more slowly ({value}).",
+   "Make {subject} load (check its address, server errors and robots.txt).",
+   "The next check fetches the sitemap.")
+_r("SITEMAP_TOO_LARGE", "subject", "high", "technical",
+   "A sitemap is over the size limit",
+   "Search engines stop at 50,000 addresses or 50 MB per file, so the rest are ignored ({value}).",
+   "Split {subject} into several sitemaps listed in a sitemap index.",
+   "The next check finds each sitemap within the limits.")
+_r("SITEMAP_DUPLICATE_URLS", "subject", "low", "technical",
+   "A sitemap lists the same address more than once",
+   "Repeats waste the sitemap's limit and suggest the file is built incorrectly ({value}).",
+   "List each address once in {subject}.",
+   "The next check finds no repeats.")
+
 # ---- checks carried over from the V5 page check without a dedicated V6 text yet ------------------------------------
 _r("PAGE_CHECK", "template", "medium", "content",
    "{n_pages} {template}: {value}",
@@ -781,3 +1090,13 @@ def lint_copy() -> list[str]:
         if r.scope not in ("template", "subject", "page") or r.severity not in SEVERITIES or r.dimension not in DIMENSIONS:
             problems.append(f"{code}: bad scope/severity/dimension")
     return problems
+
+
+def _attach_source_codes() -> None:
+    """Rule.source_codes from the Phase 2 V5 mapping table (qc6.domain.v5_map), so the table stays the one source."""
+    from qc6.domain.v5_map import source_codes
+    for rule, codes in source_codes().items():
+        RULES[rule] = replace(RULES[rule], source_codes=codes)
+
+
+_attach_source_codes()

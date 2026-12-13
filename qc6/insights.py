@@ -146,7 +146,11 @@ async def _vitals(pool, last: Optional[int]) -> Dict[str, Any]:
         m = {k: (round(r[k], 3) if k == "cls" else round(r[k])) if r[k] is not None else None for k in ("lcp", "cls", "inp", "ttfb")}
         items.append({"template_id": r["template_id"], "name": r["name"], "device": r["device"], "visits": r["n"],
                       **m, "rating": {k: rate(k, m[k]) for k in m}})
-    return {"items": items, "basis": "75th percentile of real-browser visits in the latest check (lab data, not field data)"}
+    from qc6 import evidence as E
+    return {"items": items, "evidence_type": E.REAL_BROWSER, "evidence_source": E.SRC_VISIT,
+            "basis": "QC's own browser visits in the latest check, 75th percentile per page type and device "
+                     "(a real browser, but not field data from real users; reacting to a tap is estimated from one "
+                     "scripted key press)"}
 
 
 async def _visits(pool, last: Optional[int]) -> Dict[str, Any]:

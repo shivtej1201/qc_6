@@ -85,7 +85,7 @@ export interface InternalTickets { tickets: InternalTicket[]; counts: Record<str
   placeholders: { name: string; means: string }[]; grouping?: "template_component" | "issue_type" }
 
 export type Severity = "critical" | "high" | "medium" | "low";
-export type FixStatus = "open" | "in_progress" | "fixed_pending_check" | "verified" | "wont_fix";
+export type FixStatus = "open" | "in_progress" | "fixed_pending_check" | "verified" | "wont_fix" | "superseded";
 export interface Site { id: number; name: string; base_url: string; primary_host: string; settings: Record<string, any>;
   score?: number | null; open_fixes?: number; last_run?: Run | null }
 export interface Fix { id: number; rule: string; severity: Severity; dimension: string; scope: string; title: string; status: FixStatus;
@@ -115,7 +115,7 @@ export interface Insights {
   time_to_verify: { median_days: Record<string, number>; median_hours?: Record<string, number>; count: number; basis: string };
   page_types: { items: { template_id: number; name: string; pages: number; open_fixes: number; worst: Severity | null; visited: number; trouble: number }[]; basis: string };
   vitals: { items: { template_id: number; name: string; device: string; visits: number; lcp: number | null; cls: number | null; inp: number | null;
-    ttfb: number | null; rating: Record<string, string | null> }[]; basis: string };
+    ttfb: number | null; rating: Record<string, string | null> }[]; basis: string; evidence_type?: string; evidence_source?: string };
   visits: { by_status: Record<string, number>; total?: number; reasons: { reason: string; visits: number }[]; basis: string };
   crawl: { status_mix: Record<string, number>; pages_by_run: { run_id: number; at: string; pages: number | null; minutes: number | null }[]; basis: string };
   owners: { items: { id: number; name: string; open: number; waiting: number; verified_30d: number }[]; basis: string };
@@ -224,6 +224,9 @@ export interface SearchData {
 export interface AIDraft { id: number; kind: "fix_steps" | "title_description"; model: string; page_url: string | null; status: "draft" | "approved" | "rejected";
   evidence: Record<string, any>; draft: AIText; final: AIText | null; decided_by_name?: string | null; created_at: string }
 export interface AIText { title?: string; description?: string; steps: string[]; reason: string; check?: string; warnings: string[] }
+/** One measured value behind a finding, with what kind of measurement it is (qc6/evidence.py). Only known fields are present. */
+export interface Measurement { page_url: string; metric: string; value: number | string; unit: string; type: string; type_label: string;
+  source: string; measured_at?: string; device?: string; sample?: number; scope?: string; percentile?: number; limitations?: string }
 export interface SpotStarted { run_id: number; urls: number; other_hosts: number; other_examples: string[]; duplicates: number; spot: boolean; label: string }
 
 export const api = {
@@ -237,7 +240,7 @@ export const api = {
     req<{ fixes: Fix[]; counts: Record<string, number> }>("GET", `/api/v2/sites/${sid}/fixes?${new URLSearchParams({ view, q, limit: String(limit) })}`),
   recheckFix: (id: number) => req<{ run_id: number; pages: number; kind: string }>("POST", `/api/v2/fixes/${id}/recheck`),
   fixImpact: (id: number) => req<FixImpact>("GET", `/api/v2/fixes/${id}/impact`),
-  fix: (id: number) => req<{ fix: Fix; pages: string[]; examples: { page_url: string; screenshot: string }[];
+  fix: (id: number) => req<{ fix: Fix; pages: string[]; examples: { page_url: string; screenshot: string }[]; measurements?: Measurement[];
     events: { kind: string; detail: any; created_at: string; actor: string | null }[]; page_history?: Record<string, string> }>("GET", `/api/v2/fixes/${id}`),
   patchFix: (id: number, b: Record<string, unknown>) => req<Fix>("PATCH", `/api/v2/fixes/${id}`, b),
   runs: (sid: number) => req<{ runs: Run[] }>("GET", `/api/v2/sites/${sid}/runs`),

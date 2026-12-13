@@ -23,7 +23,7 @@ or too heavy at scale).
 | HTTP status codes, redirect chains and loops | Verified | engine `_validate`; measured: 100 × 301→200, 50 × 404 found and placed |
 | HTML parsing: title, description, headings, canonical, robots meta, X-Robots-Tag, hreflang, OG, schema | Verified | `html_parser.py`, `seo_audit.py`; `test_seo_checks.py` |
 | Indexability (noindex, canonical elsewhere, robots-blocked) | **Verified (Phase 1)** | `qc6/indexability.py`: one result (indexable / non-indexable / unknown + reason + details) plus a separate crawlability (crawled / robots_blocked / fetch_failed / pending) stored per page (migration 029); robots-blocked = unknown; read by inventory, URL explorer, compare, executive report, inspector; `test_indexability.py` |
-| Hreflang | Incomplete | Target checks are V6 rules (`HREFLANG_TO_*`); return links, x-default, invalid codes, conflicts are V5 codes that arrive as a generic fix (see §3) |
+| Hreflang | **Verified (Phase 2)** | Target checks `HREFLANG_TO_*`; V5 return links, x-default, self reference, invalid codes and conflicts are now `HREFLANG_NO_RETURN_LINK` / `NO_X_DEFAULT` / `NO_SELF` / `INVALID_CODE` / `CONFLICT` (`qc6/domain/v5_map.py`); `test_v5_map.py` |
 | Internal / external links, anchors, nofollow | Verified | Parquet link facts (`qc6/facts.py`), anchors report; `test_facts.py`, `test_cp3.py` |
 | Images: status, alt, size, dimensions, responsive | Verified | image validation cache; page weight; `test_page_weight.py` |
 | Structured data: JSON-LD, Microdata, RDFa; schema.org field checks | Verified | `qc6/schema_check.py`; `test_schema_emi.py` |
@@ -45,28 +45,29 @@ or too heavy at scale).
 | 4xx / 5xx pages, broken links, broken images | Verified | `PAGE_NOT_FOUND`, `PAGE_SERVER_ERROR`, `BROKEN_LINK`, `BROKEN_IMAGE` |
 | Redirect chains, loops, redirected links | Verified | `REDIRECT_CHAIN`, `REDIRECT_LOOP`, `REDIRECTED_LINK` |
 | HTTP / HTTPS | Verified | `PAGE_NOT_HTTPS`, `HTTP_NOT_REDIRECTED`, `MIXED_CONTENT`, HSTS |
-| Canonical errors | Incomplete | Targets (broken / redirect / noindex / chain) are V6 rules; **missing canonical, multiple canonicals, cross-domain canonical** are V5 codes → generic fix |
-| Duplicate URLs / content | Incomplete | `NEAR_DUPLICATE`, `SEMANTIC_SIMILAR` are V6; exact `DUPLICATE_CONTENT` and `TRAILING_SLASH_DUPLICATE` are V5 codes → generic fix |
-| Orphan pages, crawl depth | Incomplete | `NOT_REACHABLE_FROM_HOME`, `DEEP_PAGE` are V6; `ORPHAN_PAGE` (sitemap URL nobody links to) → generic fix (Phase 2). With spider mode (Phase 1) link-only pages are now in the graph |
+| Canonical errors | **Verified (Phase 2)** | Targets (broken / redirect / noindex / chain) are V6 rules; missing, multiple, outside `<head>` and cross-domain canonicals are `CANONICAL_MISSING` / `MULTIPLE` / `OUTSIDE_HEAD` / `CROSS_DOMAIN` |
+| Duplicate URLs / content | **Verified (Phase 2)** | `NEAR_DUPLICATE`, `SEMANTIC_SIMILAR`; V5 exact duplicates and trailing-slash twins are `CONTENT_DUPLICATE` / `SITEMAP_SLASH_DUPLICATE` |
+| Orphan pages, crawl depth | **Verified (Phase 2)** | `NOT_REACHABLE_FROM_HOME`, `DEEP_PAGE`, and `ORPHAN_PAGE` (sitemap URL nobody links to, a cross-page rule: dropped on spot checks). With spider mode (Phase 1) link-only pages are in the graph |
 | Titles / descriptions: missing, duplicate, short, over pixels | Verified | `TITLE_*`, `DESCRIPTION_*` |
-| Title / description too long (characters), multiple title tags | Incomplete | V5 `TITLE_TOO_LONG`, `META_DESCRIPTION_TOO_LONG`, `MULTIPLE_TITLE_TAGS` → generic fix |
-| Headings | Incomplete | `H1_MISSING`, `H1_MULTIPLE`, `H1_DUPLICATE` V6; `H1_EMPTY`, `HEADING_LEVEL_SKIPPED` → generic fix |
-| Thin content | Incomplete | V5 `THIN_CONTENT` → generic fix |
+| Title / description too long (characters), multiple title tags | **Verified (Phase 2)** | `TITLE_TOO_LONG`, `DESCRIPTION_TOO_LONG`, `TITLE_MULTIPLE`, `DESCRIPTION_MULTIPLE` |
+| Headings | **Verified (Phase 2)** | `H1_MISSING`, `H1_MULTIPLE`, `H1_DUPLICATE`, `H1_EMPTY`, `HEADING_LEVEL_SKIPPED` |
+| Thin content | **Verified (Phase 2)** | `THIN_CONTENT` (also counted as a content reason in opportunities) |
 | Soft 404 | **Broken (severity)** | V5 rates `SOFT_404` HIGH; V6 stores it as `PAGE_CHECK` = medium, **content** dimension |
-| Open Graph | Incomplete | V5 `OPEN_GRAPH_INCOMPLETE` → generic fix (measured: 5,000 pages) |
-| Structured data missing / invalid | Incomplete | V6 schema field rules exist; V5 `STRUCTURED_DATA_*` → generic fix |
+| Open Graph | **Verified (Phase 2)** | `OPEN_GRAPH_INCOMPLETE` |
+| Structured data missing / invalid | **Verified (Phase 2)** | `SCHEMA_JSON_INVALID`, `SCHEMA_MISSING`; missing `@context` / `@type` reuse `SCHEMA_FIELD_MISSING` |
 | Pagination | Verified | `PAGINATION_*` |
-| Sitemap hygiene (URL redirects, parameters, lastmod, duplicates, not in sitemap) | Incomplete | All V5 `SITEMAP_*` / `NOT_IN_SITEMAP` → generic fix |
+| Sitemap hygiene (URL redirects, parameters, lastmod, duplicates, not in sitemap) | **Verified (Phase 2)** | `SITEMAP_URL_REDIRECTS` / `PARAMETERS` / `BLOCKED_BY_ROBOTS` / `PRIVATE` / `NOT_HTML`, `SITEMAP_LASTMOD_INVALID` / `FUTURE` / `MISSING`, `SITEMAP_UNAVAILABLE` / `TOO_LARGE` / `DUPLICATE_URLS`, `NOT_IN_SITEMAP` (one fix per sitemap file where the problem is the file) |
 | PageSpeed Insights: lab and CrUX field data (LCP, INP, CLS) | Verified | `engine/qcv5/integrations/pagespeed.py`, `qc6/workers/extras.py`; `LAB_PERFORMANCE`, `FIELD_EXPERIENCE_POOR` |
 | Real-browser web-vitals (LCP, CLS, INP estimate) | Verified | `qc6/workers/visit.py` (web-vitals library) |
 | Field vs lab vs crawler estimate labelled separately | Incomplete | Stored apart, but reports and fix texts don't consistently label which kind a number is |
 
-**The generic-fix gap.** `qc6/workers/coverage.py::map_issue` maps about 35 V5 rule codes to specific V6 rules;
-every other V5 code becomes `PAGE_CHECK` (medium, content, template scope) or `LINK_CHECK` (medium, links) with the
-V5 code as the subject. Roughly 70 real SEO checks take this path (the rest of the 107 unmapped string constants are
-categories such as `ANCHOR`, `IMAGE`). Effects: V5 severity is lost, the dimension is wrong for technical problems
-(soft 404, missing canonical, sitemap redirects), so category scores are skewed, and the fix text is generic. Only one
-test mentions any of these codes.
+**The generic-fix gap (closed in Phase 2).** Before Phase 2, `map_issue` mapped about 35 V5 codes to specific
+rules and every other code became `PAGE_CHECK` / `LINK_CHECK`, losing severity and dimension. Phase 2 adds 58 rules
+and `qc6/domain/v5_map.py`: all 127 V5 codes in the emission fixture (295 rows, every emission path) now reach a
+specific rule, checked row by row against the approved audit proposal in `tests/test_v5_map.py`. A code with no
+mapping still becomes a generic check, flagged `unmapped` in its evidence and counted in the run summary as
+`unmapped_v5_codes`. Existing generic fixes keep their history: 1:1 moves rename the fix in place, splits supersede
+it (audit section 8).
 
 ## 3. Issue engine and scoring
 

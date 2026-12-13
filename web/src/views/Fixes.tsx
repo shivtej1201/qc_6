@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { api, type AIDraft, type AIText, type Fix, type FixImpact, type FixStatus, type Member, type Site } from "../api";
 import { go } from "../main";
 import { flash, slideIn, useViewMotion } from "../motion";
-import { Avatar, ErrorBox, Sev, count, day, statusPill, useLoad, useToast } from "../ui";
+import { Avatar, ErrorBox, Sev, count, day, statusPill, useLoad, useToast, EvidenceBadge } from "../ui";
 
 const VIEWS: [string, string][] = [["needs", "Needs you"], ["verify", "Waiting for check"], ["verified", "Verified"], ["all", "All"]];
 
@@ -131,7 +131,8 @@ function FixDrawer({ id, members, onChanged, tickets }: { id: number; members: M
             </div>
             {f.status === "verified" && <ImpactSection fixId={id} />}
             <AISection fixId={id} onChanged={() => d.reload()} />
-            <div className="row">
+            {f.status === "superseded" && <p className="muted">This issue was replaced by more specific issues (one per address or a more precise check). Its pages, history and ticket are kept here for reference; work on the issues that replaced it.</p>}
+            {f.status !== "superseded" && <div className="row">
               {f.status !== "in_progress" && f.status !== "verified" && <button className="btn" disabled={busy} onClick={() => change({ status: "in_progress" }, "Marked as in progress.")}>Start working</button>}
               {["open", "in_progress"].includes(f.status) && <button className="btn primary" disabled={busy} onClick={() => change({ status: "fixed_pending_check" }, "Marked fixed. The next check will confirm it.")}>I've fixed it</button>}
               {f.status !== "verified" && f.source !== "journey" && <button className="btn" disabled={busy} onClick={async () => {
@@ -147,13 +148,27 @@ function FixDrawer({ id, members, onChanged, tickets }: { id: number; members: M
                     try { const t = await api.createTicket(id); toast(`Ticket ${t.key} created.`); d.reload(); onChanged(); }
                     catch (e: any) { toast(e.detail || e.message); } finally { setBusy(false); }
                   }}>Create ticket</button>}
-            </div>
+            </div>}
             {d.data.examples.length > 0 && (
               <>
                 <p className="section-label" style={{ marginTop: 20 }}>What a visitor saw</p>
                 <div className="thumbs">
                   {d.data.examples.map((x) => <img key={x.screenshot} className="shot" src={api.objectUrl(x.screenshot)} alt={`Screenshot of ${x.page_url}`} loading="lazy" />)}
                 </div>
+              </>
+            )}
+            {(d.data.measurements || []).length > 0 && (
+              <>
+                <p className="section-label" style={{ marginTop: 20 }}>Measured</p>
+                <ul className="measured" aria-label="Measurements behind this fix">
+                  {d.data.measurements!.map((m, i) => (
+                    <li key={i}>
+                      <EvidenceBadge type={m.type} />{" "}
+                      <span>{m.metric}: <b className="num">{typeof m.value === "number" ? count(m.value) : m.value}{m.unit === "ms" ? " ms" : m.unit === "bytes" ? " bytes" : m.unit === "g" ? " g" : ""}</b></span>
+                      <span className="faint"> · {m.source}{m.device ? `, ${m.device}` : ""}{m.scope === "site" ? ", whole site" : ""}{m.percentile ? `, p${m.percentile}` : ""}</span>
+                      {m.limitations && <span className="faint" style={{ display: "block", fontSize: 12 }}>{m.limitations}</span>}
+                    </li>))}
+                </ul>
               </>
             )}
             <p className="section-label" style={{ marginTop: 20 }}>Pages ({count(f.pages_affected)})</p>
@@ -187,6 +202,10 @@ function eventText(e: { kind: string; detail: any; actor: string | null }, membe
     case "verified": return "The check confirmed it's fixed";
     case "comment": return `${who}: ${e.detail?.text}`;
     case "ticket": return `${who} linked a ticket`;
+    case "remapped": return `Now reported as a more specific issue (was ${e.detail?.from_rule || "a general check"}${e.detail?.v5_code ? `: ${e.detail.v5_code}` : ""}); history kept`;
+    case "superseded": return `Replaced by ${count((e.detail?.successors || []).length)} more specific issue${(e.detail?.successors || []).length === 1 ? "" : "s"}`;
+    case "replaces": return `Takes over from issue #${e.detail?.fix} (${e.detail?.rule}, was ${String(e.detail?.status || "").replace(/_/g, " ")})`;
+    case "remap_reversed": return "The change to a more specific issue was undone";
     default: return e.kind;
   }
 }

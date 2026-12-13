@@ -627,7 +627,11 @@ async def get_fix(fix_id: int, me=Depends(current_member)):
     if not shots and f["template_id"] is not None:
         shots = await repo.list_visits_for_get_fix(pool, f["template_id"])
     events = await repo.list_fix_events_for_get_fix(pool, fix_id)
+    meas = await repo.list_fix_measurements(pool, fix_id, f["last_seen_run"]) if f["last_seen_run"] else []
+    from qc6 import evidence as E
     return {"fix": fix_out(f), "pages": [r["page_url"] for r in pages],
+            "measurements": [{"page_url": r["page_url"], **r["measurement"],
+                              "type_label": E.LABELS.get(r["measurement"].get("type"), "")} for r in meas],
             "page_history": {r["page_url"]: history.remark(hist.get((fix_id, r["page_url"]))) for r in pages},
             "examples": [dict(r) for r in shots if r["screenshot"]], "events": [dict(e) for e in events]}
 

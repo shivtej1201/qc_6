@@ -6,6 +6,7 @@ import random
 from collections import defaultdict
 from typing import Any, Dict, List, Optional
 
+from qc6 import evidence as E
 from qc6.crawl.budget import HostBudget
 from qc6.settings import settings
 from qc6.workers.analysis import spot_pages
@@ -14,6 +15,7 @@ from qc6.workers.visit import VisitResult, VisitTarget, run_visits
 
 LCP_POOR_MS, CLS_POOR, INP_POOR_MS = 2500, 0.1, 200
 SERIOUS = {"serious", "critical"}
+VITAL_OF = {"LAYOUT_SHIFT": "CLS", "SLOW_MAIN_CONTENT": "LCP", "SLOW_RESPONSE_TO_TAP": "INP"}
 
 
 async def plan(pool, run_id: int, per_template: int = 25, mobile_share: float = 0.6, seed: int = 11,
@@ -64,6 +66,7 @@ def findings_from(results: List[VisitResult], host: str) -> Dict[str, Any]:
         if r.status == "ok":
             by_tpl[r.template_id].append(r)
     items: List[Item] = []
+    measured_at = E.now_iso()
     for tpl, vs in by_tpl.items():
         n = len(vs)
         need = max(1, (n + 1) // 2)
@@ -75,8 +78,10 @@ def findings_from(results: List[VisitResult], host: str) -> Dict[str, Any]:
             h = hits(pred)
             if len(h) >= need:
                 for v in h:
-                    items.append(Item(rule, v.url, "visit", tpl, subject, {"value": value_fn(h)},
-                                      {"device": v.device, "vitals": v.vitals, "screenshot": v.screenshot}))
+                    ev = {"device": v.device, "vitals": v.vitals, "screenshot": v.screenshot}
+                    if rule in VITAL_OF:                   # QC's own browser visit: real browser, not field data
+                        ev["measurements"] = E.visit(v.vitals, v.device, measured_at, (VITAL_OF[rule],))
+                    items.append(Item(rule, v.url, "visit", tpl, subject, {"value": value_fn(h)}, ev))
 
         p75 = lambda key: (lambda h: _p75([v.vitals.get(key) for v in h if v.vitals.get(key) is not None]))
         add("LAYOUT_SHIFT", lambda v: (v.vitals.get("CLS") or 0) > CLS_POOR, lambda h: f"{p75('CLS')(h):.2f}")

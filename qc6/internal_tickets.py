@@ -19,7 +19,7 @@ from qc6.domain.rules import RULES
 PRIORITY = {"critical": "P1 - Critical", "high": "P2 - High", "medium": "P3 - Medium", "low": "P4 - Low"}
 SEV_RANK = {"critical": 0, "high": 1, "medium": 2, "low": 3}
 LISTED = 20                  # addresses / pages written into the ticket text; the attachment has all of them
-OPEN = "f.status NOT IN ('verified','wont_fix')"
+OPEN = "f.status NOT IN ('verified','wont_fix','superseded')"
 
 # one name per issue type, as people would write it on a ticket
 GROUP_NAMES = {
@@ -31,6 +31,15 @@ GROUP_NAMES = {
     "ACCESS_CHALLENGED": "Hosts that block QC as a bot", "H1_MISSING": "Pages without a main heading (H1)",
     "TITLE_MISSING": "Pages without a title", "DESCRIPTION_MISSING": "Pages without a meta description",
     "SLOW_SERVER": "Slow server responses", "MIXED_CONTENT": "Insecure (http) content on https pages",
+    # Phase 2: V5 checks with their own rule
+    "LINK_ACCESS_DENIED": "Links to addresses that refuse access (401 / 403)",
+    "LINK_NOT_VERIFIED": "Links QC could not verify (rate-limited, firewall, network)",
+    "LINK_BLOCKED_BY_ROBOTS": "Links to addresses blocked by robots.txt", "LINK_TO_PRIVATE_ADDRESS": "Links to private network addresses",
+    "LINK_REDIRECT_UNRESOLVED": "Links whose redirects can't be followed", "LINK_MALFORMED": "Malformed links",
+    "LINK_INSECURE_HTTP": "Links to insecure http addresses", "SIGNAL_URL_INSECURE_HTTP": "Canonical / hreflang on http addresses",
+    "PAGE_CLIENT_ERROR": "Pages that answer with a client error", "PAGE_UNREACHABLE": "Pages that could not be loaded",
+    "SOFT_404": "Pages that look like 'not found' but answer 200", "NOT_IN_SITEMAP": "Linked pages missing from the sitemap",
+    "ORPHAN_PAGE": "Pages with no internal links to them",
 }
 # what to do, written for the whole group (the per-URL rule text names one address)
 GROUP_FIX = {
@@ -40,10 +49,22 @@ GROUP_FIX = {
                        "final address (column 'Goes to'), so no redirect is needed.",
     "BROKEN_IMAGE": "For each image in the attachment: restore it at its address, or correct the image address on the pages listed.",
     "LINK_CHECK": "Fix each link in the attachment as its 'Detail' column says.",
+    **{r: "For each address in the attachment: " + t for r, t in {
+        "LINK_ACCESS_DENIED": "link to a public page instead, or remove the link on the pages listed.",
+        "LINK_NOT_VERIFIED": "open it yourself; if it works, allow QC's checker, otherwise fix or remove the link.",
+        "LINK_BLOCKED_BY_ROBOTS": "allow it in robots.txt if it should be found in search; otherwise nothing to do.",
+        "LINK_TO_PRIVATE_ADDRESS": "replace the link with the public address, or remove it.",
+        "LINK_REDIRECT_UNRESOLVED": "link straight to the final page and make the redirect a single step.",
+        "LINK_MALFORMED": "correct the address in the page or template it comes from.",
+        "LINK_INSECURE_HTTP": "change the link to its https version.",
+        "SIGNAL_URL_INSECURE_HTTP": "point the canonical or hreflang tag at the https version.",
+    }.items()},
     "NEAR_DUPLICATE": "For each group in the attachment: merge the pages, make their main text different, or point the copies' "
                       "canonical at the main page.",
 }
-ADDRESS_RULES = {"BROKEN_LINK", "REDIRECTED_LINK", "BROKEN_IMAGE", "LINK_CHECK", "JOURNEY_FAILED", "ACCESS_CHALLENGED"}
+ADDRESS_RULES = {"BROKEN_LINK", "REDIRECTED_LINK", "BROKEN_IMAGE", "LINK_CHECK", "JOURNEY_FAILED", "ACCESS_CHALLENGED",
+                 "LINK_ACCESS_DENIED", "LINK_NOT_VERIFIED", "LINK_BLOCKED_BY_ROBOTS", "LINK_TO_PRIVATE_ADDRESS",
+                 "LINK_REDIRECT_UNRESOLVED", "LINK_MALFORMED", "LINK_INSECURE_HTTP", "SIGNAL_URL_INSECURE_HTTP"}
 
 DEFAULT_TITLE = "[{ticket_id}] {site}: {issue} - {affected}"
 DEFAULT_BODY = """Ticket: {ticket_id}

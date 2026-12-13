@@ -4,12 +4,12 @@ import { Inspector } from "./Inspector";
 import { api, type Site } from "../api";
 import { go } from "../main";
 import { useViewMotion } from "../motion";
-import { ErrorBox, Sev, count, day, useLoad } from "../ui";
+import { ErrorBox, Sev, count, day, useLoad, EvidenceBadge } from "../ui";
 
 const BANDS: Record<string, [number, number, (v: number) => string]> = {
   LCP: [2500, 4000, (v) => `${(v / 1000).toFixed(1)} s`], CLS: [0.1, 0.25, (v) => v.toFixed(2)], INP: [200, 500, (v) => `${Math.round(v)} ms`],
 };
-const LABEL: Record<string, string> = { LCP: "Main content appears", CLS: "Layout shift", INP: "Response to input" };
+const LABEL: Record<string, string> = { LCP: "Main content appears", CLS: "Layout shift", INP: "Response to input (estimate)" };
 
 export function PageView({ site, params }: { site: Site; params: URLSearchParams }) {
   const url = params.get("url") || "";
@@ -78,7 +78,8 @@ export function PageView({ site, params }: { site: Site; params: URLSearchParams
         <div className="grid">
           {v && (
             <div className="panel" data-reveal>
-              <p className="section-label">Experience</p>
+              <p className="section-label">Experience <EvidenceBadge type="REAL_BROWSER" /></p>
+              <p className="faint" style={{ fontSize: 12, margin: "0 0 10px" }}>From QC's own browser visit{v.device ? ` (${v.device})` : ""}: a real browser, not field data from real users.</p>
               <div className="grid" style={{ gap: 14 }}>
                 {Object.entries(BANDS).map(([k, [good, poor, fmt]]) => {
                   const val = v.vitals?.[k];
