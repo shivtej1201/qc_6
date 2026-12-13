@@ -398,7 +398,8 @@ from qc6.workers.analysis import covered_pages, truncation  # noqa: E402
     ({"_truncated": "max_pages_seeds"}, {}, "max_pages_seeds"),
     ({}, {"spider": {"enabled": True, "max_pages": 3, "inventory_rows": 3, "rejected": {"limit": 7}}}, "spider_max_pages"),
     ({}, {"spider": {"enabled": True, "max_pages": 3, "inventory_rows": 3, "rejected": {}}}, "spider_max_pages"),   # resumed: count lost
-    ({}, {"spider": {"enabled": True, "max_pages": 300000, "inventory_rows": 40, "rejected": {"depth": 2}}}, None),  # finished below the limit
+    ({}, {"spider": {"enabled": True, "max_pages": 300000, "inventory_rows": 40, "rejected": {"depth": 2}}}, "spider_max_depth"),
+    ({}, {"spider": {"enabled": True, "max_pages": 300000, "inventory_rows": 40, "rejected": {"external": 9}}}, None),  # nothing cut
     ({}, {"spider": {"enabled": False, "max_pages": 3, "inventory_rows": 3}}, None),
     (None, None, None),
 ])
@@ -713,3 +714,259 @@ def test_journeys_only_verify_their_own_journey(pg_pool, monkeypatch):
     assert out["journey_lifecycle"] == {"verified": 1}
     assert st2 == {"Buy": "open", "Search": "verified", "Login": "open"} and out2["journey_lifecycle"] == {}
     assert page_status == "open"                                          # journeys never touch page fixes
+
+
+# ================================================================== Phase 3.1 coverage safety
+# ------------------------------------------------------------------ 1. URL lists cut before the check starts
+def test_list_truncation_reads_new_and_legacy_lists():
+    from qc6.jobs import list_truncation
+    assert list_truncation({"note": {}, "intake": {"capped": False}}) is None                 # complete list
+    assert list_truncation({"note": {"capped": False}, "intake": None}) is None
+    assert list_truncation({"note": {"truncated": "max_pages"}, "intake": {}}) == "max_pages"
+    assert list_truncation({"note": {"capped": True}, "intake": {}}) == "list_cap"           # lists made before 3.1
+    assert list_truncation({"note": {}, "intake": {"capped": True}}) == "list_cap"
+
+
+async def _wait_list(pool, lid):
+    for _ in range(300):
+        row = await pool.fetchrow("SELECT * FROM url_lists WHERE id = $1", lid)
+        if row["status"] != "extracting":
+            return row
+        await asyncio.sleep(0.1)
+    raise AssertionError("list still extracting")
+
+
+def test_list_capped_during_creation_marks_the_check_partial(pg_pool, monkeypatch):
+    from qc6 import intake, jobs
+    monkeypatch.setattr(intake, "MAX_URLS", 3)                         # the intake's own limit (sheets, pasted, sitemaps)
+
+    async def body(pool):
+        ws = await services.create_workspace(pool, "Cap Co", "cap@cap.test", "Cal")
+        me = {"workspace_id": ws["workspace_id"], "id": ws["member_id"], "role": "owner"}
+        whole = await jobs.from_text(pool, me, "\n".join(f"{BASE}/w/{i}" for i in range(3)))
+        cut = await jobs.from_text(pool, me, "\n".join(f"{BASE}/c/{i}" for i in range(5)))
+        rows = {k: await pool.fetchrow("SELECT * FROM url_lists WHERE id = $1", v) for k, v in (("whole", whole), ("cut", cut))}
+        runs = {}
+        for k, lid in (("whole", whole), ("cut", cut)):
+            await pool.execute("UPDATE runs SET status = 'cancelled' WHERE status IN ('queued','running')")
+            rid = await jobs.start_crawl(pool, me, lid)
+            runs[k] = await pool.fetchval("SELECT options FROM runs WHERE id = $1", rid)
+        return rows, runs
+    rows, runs = _go(pg_pool, body)
+    assert rows["whole"]["url_count"] == 3 and not rows["whole"]["note"].get("truncated")
+    assert rows["cut"]["url_count"] == 3 and rows["cut"]["note"]["truncated"] == "list_cap"
+    assert "_truncated" not in runs["whole"] and runs["cut"]["_truncated"] == "list_cap"    # stored with the run
+
+
+def test_sitemap_list_cut_then_paused_and_resumed_keeps_omitted_fixes(pg_pool, tmp_path, monkeypatch):
+    """The sitemap -> list -> crawl flow. The sitemap lists 90 pages; the page limit (20 here) cuts the list when it
+    is made. The check of those 20 pages is a whole-site check (a sitemap list) that is paused and resumed: fixes
+    on the 70 pages left out keep their status and get no event (before: verified by absence)."""
+    from fixture_site import FixtureSite
+    from qc6 import jobs
+    from qc6.settings import settings
+    from qc6.workers.runner import execute_run
+    monkeypatch.setattr(settings, "data_dir", str(tmp_path))
+    monkeypatch.setattr(jobs, "MAX_URLS", 20)
+    srv = FixtureSite()
+
+    async def body(pool):
+        ws = await services.create_workspace(pool, "List Co", "l@list.test", "Lu")
+        me = {"workspace_id": ws["workspace_id"], "id": ws["member_id"], "role": "owner"}
+        lid = await jobs.from_sitemap(pool, me, srv.base + "/sitemap.xml")
+        row = await _wait_list(pool, lid)
+        assert row["status"] == "ready", row["error"]
+        sid = row["site_id"]
+        await pool.execute("UPDATE sites SET settings = settings || '{\"rate_rps\": 6}'::jsonb WHERE id = $1", sid)
+        listed = set(row["urls"])
+        omitted = [u for u in (f"{srv.base}/city/{i}" for i in range(20, 30)) if u not in listed][:3]
+        earlier = await _run(pool, sid)
+        await analysis.apply(pool, earlier, sid, [page_item(u) for u in omitted])     # found by an earlier check
+        rid = await jobs.start_crawl(pool, me, lid)
+        task = asyncio.create_task(execute_run(pool, rid))
+        for _ in range(150):
+            await asyncio.sleep(0.2)
+            if 2 <= int((await pool.fetchval("SELECT progress FROM runs WHERE id = $1", rid) or {}).get("pages_done", 0)) < 18:
+                break
+        await pool.execute("UPDATE runs SET status = 'pausing' WHERE id = $1", rid)
+        paused = await asyncio.wait_for(task, 60)
+        await pool.execute("UPDATE runs SET status = 'queued' WHERE id = $1", rid)    # resume
+        await execute_run(pool, rid)
+        run = await pool.fetchrow("SELECT status, error, options, summary FROM runs WHERE id = $1", rid)
+        fixes = [await _fix(pool, sid, "TITLE_OVER_PIXELS", u) for u in omitted]
+        events = [await _events(pool, f["id"]) for f in fixes]
+        again = await close_run(pool, rid, sid, ["coverage"], complete=True, pages=await covered_pages(pool, rid),
+                                outcomes=await page_outcomes(pool, rid))          # a repeated close
+        return row, paused, run, fixes, events, again
+    try:
+        row, paused, run, fixes, events, again = _go(pg_pool, body)
+    finally:
+        srv.close()
+    assert row["url_count"] == 20 and row["note"]["truncated"] == "max_pages"
+    assert paused.get("paused") and run["status"] == "completed", run["error"]
+    assert run["options"]["_truncated"] == "max_pages" and run["options"].get("spot") is None
+    assert run["summary"]["lifecycle"]["coverage_partial"] == "max_pages"
+    assert {f["status"] for f in fixes} == {"open"} and all([k for k, _ in ev] == ["found"] for ev in events)
+    assert again.get("verified") is None and again.get("unverified_events", 0) == 0
+
+
+# ------------------------------------------------------------------ 2. spider depth
+@pytest.mark.parametrize("stats, deepest, want", [
+    ({"spider": {"enabled": True, "max_depth": 1, "max_pages": 99, "inventory_rows": 4, "rejected": {"depth": 3}}}, None, "spider_max_depth"),
+    ({"spider": {"enabled": True, "max_depth": 1, "max_pages": 99, "inventory_rows": 4,
+                 "pages_not_followed": {"page_at_max_depth": 2}}}, None, "spider_max_depth"),
+    ({"spider": {"enabled": True, "max_depth": 1, "max_pages": 99, "inventory_rows": 4}}, 1, "spider_max_depth"),   # resumed
+    ({"spider": {"enabled": True, "max_depth": 10, "max_pages": 99, "inventory_rows": 4}}, 3, None),                 # within depth
+])
+def test_truncation_depth_limit(stats, deepest, want):
+    assert truncation({}, stats, deepest) == want
+
+
+def test_shallow_spider_check_keeps_fixes_of_deeper_pages(pg_pool, tmp_path, monkeypatch):
+    """/a/deep/deeper/deepest sits at depth 4. A deep check finds a problem there; a check at max_depth=1 never
+    reaches it (its status and history stay); a later deep check that inspects it again verifies the fix."""
+    from spider_site import SpiderSite, page
+    from qc6.settings import settings
+    from qc6.workers.runner import CLAIM_SQL, execute_run
+    monkeypatch.setattr(settings, "data_dir", str(tmp_path))
+    html = {"Content-Type": "text/html; charset=utf-8"}
+    bad = '<!doctype html><html lang="en"><head><meta charset="utf-8"></head><body><h1>Deepest</h1><p>' + "words " * 60 + "</p></body></html>"
+
+    with SpiderSite(sitemap=False, extra={"/a/deep/deeper/deepest": (200, html, bad),
+                                          "/b": (200, html, '<!doctype html><html lang="en"><head><meta charset="utf-8"></head><body>'
+                                                 '<h1>B</h1><p>' + "words " * 60 + '</p><a href="/b/one">one</a></body></html>')}) as site:
+        deep_url, b_url = site.base + "/a/deep/deeper/deepest", site.base + "/b"
+
+        async def check(pool, sid, opts):
+            await pool.execute("UPDATE runs SET status = 'cancelled' WHERE status IN ('queued', 'running', 'pausing')")
+            rid = await services.start_run(pool, sid, "coverage", {"images": False, **opts})
+            assert await pool.fetchval(CLAIM_SQL, "w-depth") == rid
+            await execute_run(pool, rid)
+            run = await pool.fetchrow("SELECT status, error, summary FROM runs WHERE id = $1", rid)
+            assert run["status"] == "completed", run["error"]
+            return rid, run["summary"]
+
+        async def body(pool):
+            ws = await services.create_workspace(pool, "Depth Co", "d@depth.test", "Dee")
+            sid = await services.create_site(pool, ws["workspace_id"], "Depth", site.base,
+                                             {"rate_rps": 50, "scope": {"exclude": ["/skip/*"]}, "spider": True})
+
+            async def fixes_only_on(rid, url):
+                return [r["fix_id"] for r in await pool.fetch(
+                    "SELECT fix_id FROM findings WHERE run_id = $1 GROUP BY fix_id HAVING bool_and(page_url = $2)", rid, url)]
+            r1, s1 = await check(pool, sid, {})
+            deep, shallow_page = await fixes_only_on(r1, deep_url), await fixes_only_on(r1, b_url)
+            assert deep and shallow_page and "coverage_partial" not in s1["lifecycle"]
+            hist1 = {f: await _events(pool, f) for f in deep}
+            site.pages["/b"] = (200, html, page("B fixed", [("/b/one", "one")]))         # in-depth page fixed
+            r2, s2 = await check(pool, sid, {"max_depth": 1})
+            reached = {r["url"] for r in await pool.fetch("SELECT url FROM pages WHERE run_id = $1", r2)}
+            st2 = {r["id"]: r["status"] for r in await pool.fetch("SELECT id, status FROM fixes WHERE id = ANY($1::bigint[])", deep + shallow_page)}
+            hist2 = {f: await _events(pool, f) for f in deep}
+            site.pages["/a/deep/deeper/deepest"] = (200, html, page("Deepest fixed", []))
+            r3, s3 = await check(pool, sid, {})
+            st3 = {(r["status"], r["regressed"]) for r in await pool.fetch(
+                "SELECT status, regressed FROM fixes WHERE id = ANY($1::bigint[])", deep)}
+            return deep, shallow_page, reached, s2, st2, hist1, hist2, s3, st3
+        deep, shallow_page, reached, s2, st2, hist1, hist2, s3, st3 = _go(pg_pool, body)
+
+    assert deep_url not in reached and b_url in reached
+    assert s2["lifecycle"]["coverage_partial"] == "spider_max_depth"
+    assert {st2[f] for f in deep} == {"open"} and hist2 == hist1          # untouched: same status, no new event
+    assert {st2[f] for f in shallow_page} == {"verified"}                 # in-depth pages verify as before
+    assert "coverage_partial" not in s3["lifecycle"] and st3 == {("verified", False)}
+
+
+# ------------------------------------------------------------------ 3. LCP element survives a resume
+def test_lcp_element_is_stored_and_read_back():
+    from qc6.workers.visit_stage import LCP_KEY, _result_of, stored_diff
+    lazy = {"tag": "IMG", "loading": "lazy", "fetchpriority": "", "src": "/hero.jpg"}
+    v = VisitResult(url=A, device="mobile", template_id=7, render_diff={"h1_text": "Hi"}, lcp_element=lazy)
+    stored = stored_diff(v)
+    assert stored == {"h1_text": "Hi", LCP_KEY: lazy} and v.render_diff == {"h1_text": "Hi"}   # the live object unchanged
+    assert stored_diff(VisitResult(url=A, device="mobile", template_id=7, render_diff={"x": 1})) == {"x": 1}
+    row = {"page_url": A, "device": "mobile", "template_id": 7, "status": "ok", "http_status": 200, "vitals": {},
+           "a11y": [], "render_diff": stored, "console": [], "consent": {}, "screenshot": None, "timeline": [],
+           "error": None, "duration_ms": 1}
+    back = _result_of(row)
+    assert back.lcp_element == lazy and back.render_diff == {"h1_text": "Hi"}
+
+
+def test_resumed_visit_stage_still_finds_lazy_lcp(pg_pool):
+    """Before: visits stored before a pause came back with no LCP element, so LCP_IMAGE_LAZY missed the template's
+    majority, the finding vanished and close_run verified the fix. Visits are stored the way on_result stores them."""
+    from qc6.workers.visit_stage import _all_results, findings_from, stored_diff
+    lazy = {"tag": "IMG", "loading": "lazy", "src": "/hero.jpg"}
+
+    async def body(pool):
+        sid, tid, _ = await _site(pool, "Lcp")
+        rid = await _run(pool, sid)
+        for i in range(3):
+            v = VisitResult(url=f"{BASE}/a/{i}", device="mobile", template_id=tid, status="ok", http_status=200,
+                            vitals={"LCP": 1800}, lcp_element=lazy)
+            await pool.execute("INSERT INTO visits (run_id, page_url, template_id, device, status, http_status, vitals, render_diff) "
+                               "VALUES ($1,$2,$3,$4,$5,$6,$7,$8)", rid, v.url, tid, v.device, v.status, v.http_status, v.vitals, stored_diff(v))
+        return await _all_results(pool, rid)
+    res = _go(pg_pool, body)
+    items = findings_from(res, "www.example.com")["items"]
+    assert sorted(it.page_url for it in items if it.rule == "LCP_IMAGE_LAZY") == [f"{BASE}/a/{i}" for i in range(3)]
+
+
+# ------------------------------------------------------------------ 5. every truncation source, at and over the cap
+class _FakeExtractor:
+    """Stands in for SitemapExtractor: returns `n` URLs, optionally with the outer-loop 'truncated' error."""
+    n, error = 0, False
+
+    def __init__(self, allow_local=False, max_urls=0, use_browser_fallback=False):
+        self.max_urls = max_urls
+        self.client = type("C", (), {"headers": {}, "event_hooks": {"request": []}})()
+        self.robots_manager = type("R", (), {"user_agent": ""})()
+
+    async def extract_all(self, sitemaps, progress_callback=None):
+        got = min(self.n, self.max_urls)                       # the inner loop stops at max_urls without an error
+        errs = [f"Reached configured limit of {self.max_urls} extracted URLs. Extraction truncated."] if self.error else []
+        return {"unique_urls": [{"normalized_url": f"{BASE}/s/{i}"} for i in range(got)], "errors": errs}
+
+    async def close(self):
+        pass
+
+
+@pytest.mark.parametrize("n, error, want", [
+    (2, False, None),              # below the cap: nothing cut
+    (3, False, "max_pages"),       # inner loop stopped exactly at the cap (no error): conservative, may have had more
+    (9, False, "max_pages"),       # the inner loop refused the rest silently
+    (9, True, "max_pages"),        # the outer loop said so
+])
+def test_sitemap_reader_cap(monkeypatch, n, error, want):
+    from qcv5.crawler import sitemap_extractor
+    from qc6.workers.runner import discover_urls
+    monkeypatch.setattr(_FakeExtractor, "n", n)
+    monkeypatch.setattr(_FakeExtractor, "error", error)
+    monkeypatch.setattr(sitemap_extractor, "SitemapExtractor", _FakeExtractor)
+    site = {"base_url": BASE, "primary_host": "www.example.com", "access_token": "t", "settings": {"max_pages": 3}}
+    opts = {"sitemap": f"{BASE}/sitemap.xml"}
+    urls = asyncio.run(discover_urls(site, opts))
+    assert len(urls) == min(n, 3) and opts.get("_truncated") == want
+
+
+def test_spider_limit_classification_survives_pause_and_resume(tmp_path):
+    """The engine's own resume test setup: three pauses, then the rest, at max_pages=60. The final stats come from
+    the resumed engine (its refused-for-the-limit counter restarted), yet the check is still classified as cut."""
+    from spider_site import SpiderSite
+    from test_spider_recovery import make_engine, rows, seed, tree
+    with SpiderSite(sitemap=False, extra=tree) as site:
+        db = str(tmp_path / "c.db")
+        eng = make_engine(db, site, max_pages=60)
+        seed(eng, site)
+        asyncio.run(eng.run(max_source_pages_this_run=12))
+        eng.close()
+        for _ in range(3):
+            eng = make_engine(db, site, max_pages=60)
+            asyncio.run(eng.run(max_source_pages_this_run=15))
+            eng.close()
+        eng = make_engine(db, site, max_pages=60)
+        stats = asyncio.run(eng.run())
+        eng.close()
+        assert len(rows(db)) == 60
+    assert truncation({}, stats) == "spider_max_pages"
+    assert truncation({}, {"spider": {**stats["spider"], "rejected": {}}}) == "spider_max_pages"   # even with the counter lost

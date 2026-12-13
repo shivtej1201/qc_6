@@ -803,7 +803,10 @@ async def import_coverage(pool, run_id: int, site: Dict[str, Any], db_path: str,
     steps.done("fixes")
     complete = int(stats.get("source_pages_pending") or 0) == 0     # processing finished (nothing pending) ...
     reach = spot
-    cut = None if spot is not None else truncation(await pool.fetchval("SELECT options FROM runs WHERE id = $1", run_id), stats)
+    deepest = (await pool.fetchval("SELECT max(crawl_depth) FROM pages WHERE run_id = $1", run_id)
+               if (stats.get("spider") or {}).get("enabled") and spot is None else None)
+    cut = None if spot is not None else truncation(await pool.fetchval("SELECT options FROM runs WHERE id = $1", run_id),
+                                                   stats, deepest)
     if cut:                                            # ... but coverage was partial: speak only for the pages reached
         reach = await covered_pages(pool, run_id)
     moved = await close_run(pool, run_id, site["id"], ["coverage"], complete=complete, pages=reach,

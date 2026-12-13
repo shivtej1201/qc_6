@@ -76,18 +76,29 @@ async def page_outcomes(pool, run_id: int) -> Dict[str, str]:
     return {r["url"]: page_outcome(r["http_status"], r["crawlability"], r["indexability_reason"]) or "unknown" for r in rows}
 
 
-def truncation(options: Optional[Dict[str, Any]], stats: Optional[Dict[str, Any]] = None) -> Optional[str]:
+def truncation(options: Optional[Dict[str, Any]], stats: Optional[Dict[str, Any]] = None,
+               deepest: Optional[int] = None) -> Optional[str]:
     """Why a whole-site check did NOT reach every page it knew of, or None. Processing can finish (nothing pending)
-    while coverage is partial: the page limit cut the sitemap / URL list / spider seeds (options['_truncated'], set
-    at discovery), or the spider stopped admitting links at max_pages (inventory full, or links refused for the
-    limit; the inventory count survives a pause and resume)."""
+    while coverage is partial:
+      * the page limit cut the sitemap / URL list / spider seeds, or the URL list itself was cut when it was made
+        (options['_truncated'], set at discovery or by start_crawl; stored with the run, so it survives a resume);
+      * the spider stopped admitting links at max_pages (links refused for the limit, or the inventory full: the
+        inventory count is re-read on resume);
+      * the spider's depth limit bit (links refused for depth, pages at the limit not followed, or, surviving a
+        resume, a page of this run at crawl depth >= max_depth: `deepest`).
+    Reaching a limit exactly counts as cut (conservative: whatever lay beyond it was never looked at)."""
     why = (options or {}).get("_truncated")
     if why:
         return str(why)
     sp = (stats or {}).get("spider") or {}
-    if sp.get("enabled") and ((sp.get("rejected") or {}).get("limit")
-                              or int(sp.get("inventory_rows") or 0) >= int(sp.get("max_pages") or 0) > 0):
+    if not sp.get("enabled"):
+        return None
+    if (sp.get("rejected") or {}).get("limit") or int(sp.get("inventory_rows") or 0) >= int(sp.get("max_pages") or 0) > 0:
         return "spider_max_pages"
+    depth = sp.get("max_depth")
+    if ((sp.get("rejected") or {}).get("depth") or (sp.get("pages_not_followed") or {}).get("page_at_max_depth")
+            or (depth is not None and deepest is not None and deepest >= int(depth))):
+        return "spider_max_depth"
     return None
 
 

@@ -233,4 +233,67 @@ Branch `feature/qc6-phase3-1-fix-verification`. Gap G1 in the Phase 3 proposal.
   `journey_ids`, or a disabled or deleted journey, verified the fixes of journeys that never ran. A journey that
   errors (could not run) is still reported as failed (existing behaviour).
 
-Tests: `tests/test_fix_verification.py` (81 tests).
+### Coverage safety (same branch)
+
+The rule: a fix is verified only when its page (or journey) was actually covered by the check and the answer was
+conclusive. A check finishing (nothing pending) is not proof that every relevant page was inspected.
+
+* **URL lists cut before the check.** In the sitemap -> list -> crawl flow (also used by schedules and the command
+  line), the list is made first and the check runs on it later. A list can lose pages when it is made: the sitemap
+  reader stops at the page limit, or the intake refuses URLs over the limit. Lists now record this
+  (`url_lists.note.truncated`). Lists made earlier still say it as `note.capped` or `intake.capped`, and both are
+  read. `start_crawl` copies the reason into `runs.options._truncated`. That is stored with the run, so it
+  survives pause, resume and repeated closes, and the check closes as partial. Before, a sitemap list became a
+  whole-site check that verified the left-out pages' fixes by absence. Complete lists are unchanged. A list cut
+  from a sheet or pasted text is a spot check and was already limited to its own URLs.
+* **Spider depth.** A page the current check's depth limit kept out was not inspected. A spider check whose depth
+  limit bit closes as partial (`spider_max_depth`). The signals are: links refused for depth, pages at the limit
+  not followed, or, surviving a resume, a page of this run at crawl depth >= `max_depth`. A shallow check
+  therefore leaves fixes found on deeper pages by an earlier check unchanged (no event). A later deep check that
+  inspects the page verifies it. Pages within depth verify as before. Crawl depth and discovery are unchanged.
+* **LCP element after resume.** `LCP_IMAGE_LAZY` is judged per template on at least half of the successful visits.
+  The LCP element had no column, so visits stored before a pause came back without it. The template could then
+  miss the majority, the finding disappeared, and `close_run` verified the fix (a wrong finding, wrong evidence
+  and a false verification). It is now stored inside `visits.render_diff` under `_lcp_element` (no migration) and
+  taken back out when visits are read after a resume. Visits stored before this change still lack it.
+
+### Truncation sources
+
+Partial coverage is decided at close time from data stored with the run, so a repeated close gets the same answer.
+How each source behaves when a cap is reached exactly versus when URLs are actually omitted:
+
+| Source | Stored as | Survives pause/resume | Cap reached exactly | URLs actually omitted |
+|---|---|---|---|---|
+| Sitemap reader `max_urls` (outer loop, with error) | `options._truncated` at discovery | yes (run options) | partial (conservative) | partial |
+| Sitemap reader inner loop (stops silently) | same (`entries >= limit`) | yes | partial (conservative) | partial |
+| URL list slicing (`kept[:limit]`) | same (`len > limit`) | yes | complete (nothing cut) | partial |
+| Spider seed slicing | same (`max_pages_seeds`) | yes | complete | partial |
+| Spider admission at `max_pages` | `summary.spider` (`rejected.limit`, `inventory_rows`) | yes (inventory re-counted on resume) | partial (conservative) | partial |
+| Spider depth limit | `summary.spider` + max `pages.crawl_depth` | yes (crawl depth in `pages`) | partial (conservative) | partial |
+| List creation (sitemap reader / intake) | `url_lists.note.truncated` -> `options._truncated` | yes | partial for a sitemap list at the limit (conservative) | partial |
+
+Conservative means that coverage is treated as partial even if nothing beyond the cap existed. The only effect is
+that fixes on pages absent from that check are not verified by absence. They stay open until a check that covers
+them.
+
+### Tests and performance
+
+`tests/test_fix_verification.py`: 97 tests. They include end-to-end runs through the real worker and crawler:
+a sitemap list cut at creation, then paused and resumed; a spider check cut by `max_pages`; and a deep, then
+shallow, then deep spider sequence. Mutation checks were run for each fix: the old uncaught `fetch_page`, list
+truncation not carried, depth ignored, and the LCP element not stored. Each made its tests fail and passed again
+when restored. Results of the full suite are in the Phase 3.1 report.
+
+On a 10K-page check with 2,000 open fixes (median of 5): `page_outcomes` 2–3 ms, depth query plus classification
+about 1 ms, `covered_pages` about 4 ms for a partial check. `close_run` took 0.49–0.65 s in all cases; that time is
+dominated by the existing per-fix update, so the spread is noise. At 60K pages with 20K fixes, a complete close
+took 4.9 s and a partial one 5.0–5.1 s (+3–4%).
+
+### Limitations
+
+* A complete, uncut sitemap or spider check still verifies fixes on pages that are no longer in the sitemap or no
+  longer linked (verification by absence, the original rule kept for complete checks).
+* Visits stored before this change, then resumed after it, have no LCP element.
+* A journey that errors (could not run) is reported as failed (existing journey behaviour).
+* The spider's depth and page-limit signals are conservative. A spider check of a site deeper than `max_depth`
+  (default 10) is always partial, so absent pages there are never verified by absence.

@@ -148,11 +148,21 @@ async def visual_changes(pool, run_id: int, site_id: int, threshold: float = 0.1
     return sorted(out, key=lambda x: -x["changed"])
 
 
+LCP_KEY = "_lcp_element"           # the LCP element, kept inside render_diff (the visits table has no column for it)
+
+
+def stored_diff(v: VisitResult) -> Dict[str, Any]:
+    """render_diff as stored: plus the LCP element, so a resumed check still judges LCP_IMAGE_LAZY on every visit."""
+    return {**v.render_diff, LCP_KEY: v.lcp_element} if v.lcp_element else v.render_diff
+
+
 def _result_of(r) -> VisitResult:
-    """A stored visit back as a VisitResult, field by field (the table has no lcp_element column: it stays empty)."""
+    """A stored visit back as a VisitResult, field by field (the LCP element comes back out of render_diff)."""
+    diff = dict(r["render_diff"] or {})
+    lcp = diff.pop(LCP_KEY, None) or {}
     return VisitResult(url=r["page_url"], device=r["device"], template_id=r["template_id"], status=r["status"],
-                       http_status=r["http_status"], vitals=dict(r["vitals"] or {}), a11y=list(r["a11y"] or []),
-                       render_diff=dict(r["render_diff"] or {}), console=list(r["console"] or []),
+                       http_status=r["http_status"], vitals=dict(r["vitals"] or {}), lcp_element=dict(lcp),
+                       a11y=list(r["a11y"] or []), render_diff=diff, console=list(r["console"] or []),
                        consent=dict(r["consent"] or {}), screenshot=r["screenshot"], timeline=list(r["timeline"] or []),
                        error=r["error"], duration_ms=r["duration_ms"] or 0)
 
@@ -198,7 +208,7 @@ async def run_visit_stage(pool, browser, run_id: int, site: Dict[str, Any], opts
                 """INSERT INTO visits (run_id, page_url, template_id, device, status, http_status, vitals, a11y, render_diff,
                                        console, consent, screenshot, timeline, error, duration_ms)
                    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)""",
-                run_id, r.url, r.template_id, r.device, r.status, r.http_status, r.vitals, r.a11y, r.render_diff,
+                run_id, r.url, r.template_id, r.device, r.status, r.http_status, r.vitals, r.a11y, stored_diff(r),
                 r.console, r.consent, r.screenshot, r.timeline, r.error, r.duration_ms)
             prog = {"stage": "visits", "visits_done": done["n"], "visits_total": len(targets)}
             await conn.execute("UPDATE runs SET progress = progress || $2::jsonb WHERE id = $1", run_id, prog)
