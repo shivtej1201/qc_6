@@ -39,6 +39,19 @@ Bulk implementation (steps 1-2 and 5-10) starts after that review.**
 | 9 | Benchmarks: mapping + rename time at 5K and 10K pages, separate from crawl and report time | `scripts/bench_mapping.py` | recorded in the validation report |
 | 10 | Full regression on a fresh database, frontend build, Playwright, migration tests; docs | `docs/implementation/*` | `PHASE_2_VALIDATION_REPORT.md` |
 
+## Test results (identity mechanism, actual)
+
+Throwaway PostgreSQL 16, a fresh database for each full run.
+
+| Run | Scope | Result | Duration |
+|---|---|---|---|
+| Full backend suite, before the group-ticket fix (`0e649b6`) | all tests except the 3 browser e2e files | **342 passed, 0 failed** | 8 min 29 s |
+| Full suite, final code (identical to `754ded5`) | all tests **including** the browser e2e files (`test_e2e_ui.py` with axe, `test_e2e_signin.py`, `test_e2e_spider_ui.py`) | **364 passed, 0 failed, 0 skipped** | 11 min 39 s |
+| `tests/test_remap_identity.py` | identity, tickets, consumers, rollback, migration | **17 passed** | 1.8 s |
+| Frontend | `tsc --noEmit` and `vite build` | no type errors; build succeeded (only the content hashes of `web/dist` changed) | 2.7 s build |
+
+Per-test detail: audit section 8.7. Migration results: audit section 7.
+
 ## Performance evidence categories (preserved end to end)
 
 The four categories from audit section 9 are fixed: `FIELD` (CrUX via PSI, page or origin), `LAB` (PSI /
