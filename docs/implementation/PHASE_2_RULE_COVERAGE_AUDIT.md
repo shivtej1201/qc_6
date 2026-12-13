@@ -504,7 +504,49 @@ Full suites: see `PHASE_2_IMPLEMENTATION_PLAN.md`, "Test results".
   remap again at its next run. This is documented in the script.
 * **Superseded fixes stay in "All" indefinitely.** No retention rule is added (Phase 3 history work).
 
-## 9. Performance evidence — audit and proposal
+### 8.10 Duplicate reporting: V5 checks vs V6-native checks (implemented)
+
+Before adding the 58 rules, every V6-native producer (`seo_checks`, `site_checks`, `schema_check`, `page_weight`,
+`linkgraph`, `security_checks`, visits) was compared with the new rules by name and by what it measures.
+
+**Same problem, same page: native kept, V5 dropped** (`coverage.drop_overlaps`, counted per V5 rule in the run
+summary as `v5_duplicates_dropped`; the V5 code is kept on the native finding as `also_reported_by_v5`; the old
+generic key travels on the native finding as a split, so the generic fix is superseded, never shown as fixed):
+
+| V5 rule (Phase 2) | Native rule kept | Matched on |
+|---|---|---|
+| `TITLE_TOO_LONG` (characters) | `TITLE_OVER_PIXELS` (measured pixel width) | same page |
+| `DESCRIPTION_TOO_LONG` (characters) | `DESCRIPTION_OVER_PIXELS` | same page |
+| `CONTENT_DUPLICATE` (exact copy) | `NEAR_DUPLICATE` (simhash) | same page |
+| `HEAVY_ASSET` from V5 `LARGE_IMAGE` | `HEAVY_ASSET` from page weight | same page and same file |
+
+**Not duplicates (checked):** native hreflang checks report only relative / broken / redirecting / noindex /
+non-canonical targets and leave return links, x-default, self reference, codes and conflicts to V5 (stated in
+`site_checks.py`); native schema findings are per `Type.field` and need a `@type` to exist, so V5's missing
+`@context` / `@type` never overlap; `VIEWPORT_NOT_RESPONSIVE` / `BLOCKS_ZOOM` fire only when a viewport exists
+(`VIEWPORT_MISSING` when it doesn't); `ORPHAN_PAGE` (no inlinks) and `NOT_REACHABLE_FROM_HOME` (inlinks, none from
+home) are disjoint by definition.
+
+**Remaining known duplicate-reporting cases (documented, behaviour not changed):**
+* Thresholds differ: a title of 62 characters under 561 px gets V5's `TITLE_TOO_LONG` alone; one over 561 px but
+  under V5's character limit gets `TITLE_OVER_PIXELS` alone. Only pages where both fire are merged.
+* `CANONICAL_CROSS_DOMAIN` (V5, on any page) and `CANONICAL_ELSEWHERE` (V5 `SITEMAP_URL_NOT_CANONICAL`, sitemap
+  URLs only) can both appear for a sitemap URL whose canonical is on another domain. Both come from V5.
+* `HTML_LANG_MISSING` (every crawled page) and the visit's axe finding `A11Y_SERIOUS` / `html-has-lang` (sampled
+  pages, only when axe rates it serious) can both appear. Different sources and fix scopes; kept.
+* `H1_EMPTY` and `H1_MISSING` both come from V5 and V5 decides which applies.
+* `NOT_IN_SITEMAP` findings sit on the missing address itself (the rule text counts those pages). In list mode that
+  address may not be a checked page; page counts in compare now use pages of both checks (see 8.11).
+
+### 8.11 Behaviour changes found while validating
+
+* **Compare: new / fixed issue counts** joined only one side's pages, so a finding on an address that isn't a
+  checked page in both runs was counted but never listed. The count now uses pages of both checks, like the list
+  (`qc6/compare.py`). Found because Phase 2 attributes `NOT_IN_SITEMAP` to the missing address.
+* **Evidence keeps the target** for the pre-Phase-2 direct mappings (`MIXED_CONTENT_IMAGE`, `MISSING_ALT`):
+  `evidence.target` now holds the image address. Evidence only; identity unchanged.
+
+## 9. Performance evidence — audit and proposal (implemented, see 9.1)
 
 | Measurement | Produced by | Stored | Shown | Label today | Proposed `evidence_type` |
 |---|---|---|---|---|---|
@@ -526,6 +568,27 @@ Proposal:
   field data from real users)".
 * Exports: findings / fix CSV and XLSX gain `evidence_type` and `evidence_source` columns, filled from
   `measurements` (empty when a finding has none).
+
+### 9.1 As implemented
+
+`qc6/evidence.py` (`FIELD`, `LAB`, `REAL_BROWSER`, `CRAWLER_ESTIMATE`; `measurement()` stores only known fields).
+
+| Producer | Rule(s) | Kind | Source | Kept when known |
+|---|---|---|---|---|
+| PSI Lighthouse run (`extras.pagespeed`) | `LAB_PERFORMANCE`, `LAB_ACCESSIBILITY` | LAB | PageSpeed Insights (Lighthouse) | scores, lab LCP ms, `analysisUTCTimestamp`, device |
+| Local Lighthouse (`extras.lighthouse`) | same | LAB | Lighthouse (local) | scores, LCP, `fetchTime`, device |
+| CrUX via PSI | `FIELD_EXPERIENCE_POOR` | FIELD | CrUX via PageSpeed Insights | p75, unit, scope page / site, device; no sample size or period (PSI gives none: stated as a limitation) |
+| QC browser visits (`visit_stage`) | `SLOW_MAIN_CONTENT`, `LAYOUT_SHIFT`, `SLOW_RESPONSE_TO_TAP` | REAL_BROWSER | QC browser visit | value, device, time, sample 1; INP marked as an estimate (one scripted key press) |
+| V5 response time (`SLOW_RESPONSE` -> `SLOW_SERVER`) | `SLOW_SERVER` | CRAWLER_ESTIMATE | QC crawler | ms of one request; "not a Core Web Vital" |
+| Page weight, heavy files, V5 `LARGE_IMAGE`, CO2 | `PAGE_WEIGHT_HEAVY`, `PAGE_JS_HEAVY`, `HEAVY_ASSET`, `PAGE_CO2_HIGH` | CRAWLER_ESTIMATE | QC crawler / QC CO2 model | bytes from headers, grams (model) |
+
+Readers: `GET /api/v2/fixes/{id}` returns `measurements` (one example per kind and metric, with `type_label`);
+the fix drawer shows a badge per measurement (text label, never colour alone); Insights' vitals card says "QC's own
+browser visits ... a real browser, but not field data from real users" with a Real browser badge (it said "lab
+data" before); the Page view's Experience panel carries the same badge and note; CSV / one-sheet XLSX / workbook
+gain `Evidence type` and `Evidence source` (page rows) and `Evidence type` (problem rows), empty when a finding has
+no measurement. Crawler numbers are never labelled LCP / TTFB / INP / CLS. The SMT management report has no
+performance figures and is unchanged.
 
 ## 10. Benchmarks planned
 
