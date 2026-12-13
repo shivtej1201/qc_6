@@ -313,9 +313,16 @@ across a remap, especially 1:N splits and collisions, needs three additions:
 * the ledger table `fix_remaps`: one row per fix that QC renamed or superseded, with everything needed to reverse
   it, and a partial unique index `(fix_id, old_key) WHERE rolled_back_at IS NULL` for idempotency.
 
-No existing row is rewritten by the migration. It was tested on a database that already had open, verified and
-wont_fix fixes, and re-running `migrate` afterwards is a no-op. Its down-migration is written in the file header;
-run it only after `scripts/phase2_identity_rollback.py --apply` has restored every remap.
+No existing row is rewritten by the migration. Its down-migration is written in the file header; run it only
+after `scripts/phase2_identity_rollback.py --apply` has restored every remap.
+
+Tested results (PostgreSQL 16, separate throwaway databases):
+
+| Test | Result |
+|---|---|
+| `test_migration_030_fresh_database`: all migrations on an empty database | **passed**. `fix_remaps`, `fixes.superseded_by` and the widened status CHECK exist; the partial unique index is `WHERE (rolled_back_at IS NULL)`; a second `migrate` applies nothing |
+| `test_migration_030_upgrade_downgrade_reupgrade_with_data`: a database at 029 holding fixes (open, verified, wont_fix), findings, `found` events and a raised group ticket | **passed**. Upgrade applies only 030, with row counts of fixes, findings, events and tickets unchanged. A remap is then made and rolled back. The downgrade drops the ledger and column, with counts unchanged and the fix back under `PAGE_CHECK`. The re-upgrade applies only 030, with counts unchanged and an empty ledger. `migrate` is a no-op after each upgrade |
+| `test_downgrade_refused_while_superseded_rows_exist` | **passed**. With a `superseded` fix present, the down-migration fails on the CHECK constraint inside its transaction and leaves nothing half-done (the ledger still exists) |
 
 ## 8. Historical issue identity: revised strategy (implemented and tested, pending review)
 
@@ -380,15 +387,22 @@ reachable.
 * **Per-fix tickets** (GitHub / Jira link and key, raised reference): a rename keeps them on the same row. A split
   or merge leaves them on the superseded record, which stays readable; nothing is copied to "the first" new fix.
   A collision copies them only into empty fields, as described above.
-* **Group tickets** (`issue_tickets`, one per issue type, `group_key` = `rule[:subject]`, plus
-  `@@template@@component` in that mode): `reconcile_tickets()` runs at the end of `close_run`. It moves a group
-  ticket from the old issue type to the new one only when **no open fix remains under the old type** and **the new
-  type has no ticket yet**.
-  * While old-type fixes are still open (for example, an incomplete run remapped only one template), the move
-    waits and is retried next run.
-  * If the new type already has a ticket, nothing is merged; a note is recorded.
-  * Each move is recorded in `fix_remaps.carried.tickets`.
-  * A Python twin of `group_key_sql` is kept equal by a test.
+* **Group tickets** (`issue_tickets`, one per issue type; `group_key` = `rule[:subject]`, and in the default
+  *Template + Component* grouping also `@@<page type>@@<component>`). `reconcile_tickets()` runs at the end of
+  `close_run` and acts only when **no open fix remains under the old type**. While one is still open (for example,
+  an incomplete run remapped only some templates), it waits and retries next run. Then:
+  * if the new type has no ticket, the old ticket **moves** to the new type;
+  * if the new type has only an unraised auto number (the ticket list numbers every issue type it shows) and the
+    old ticket was raised, the two tickets **swap keys**, so the raised reference follows the issue and nothing is
+    deleted;
+  * if the new type has a raised ticket of its own, nothing moves, nothing is merged, and a note is recorded.
+
+  Every move or swap is recorded in `fix_remaps.carried.tickets`; rollback moves or swaps it back.
+* The component and page type are part of the group key and change with the rule (`Page` -> `Headings`). The
+  ledger therefore records the fix's **old component and page type at rename time**
+  (`carried.old_component`, `carried.old_ticket_template`), and the old key is rebuilt from those. Without this,
+  the default grouping would never find the old ticket. A test caught this; it is fixed.
+* A Python twin of `group_key_sql` is kept equal by a test.
 
 ### 8.5 Atomicity, idempotency, concurrency, crash-retry
 
@@ -431,23 +445,33 @@ duplicates. Run `scripts/phase2_identity_rollback.py` (wrapping `qc6.remap.rollb
 * Successor fixes created by a split or merge are not deleted: they hold real findings. Once the old code is back,
   they close normally at the next complete run.
 
-### 8.7 Tests (PostgreSQL, `tests/test_remap_identity.py`, 13 tests)
+### 8.7 Tests: actual results
 
-| Area | Covered |
-|---|---|
-| 1:1 template and 1:1 subject | same id, first_seen, findings (+ new ones), ticket fields, owner; `found -> remapped -> regressed` history |
-| 1:N split | legacy superseded with its findings and in_progress status in the ledger; one new fix per address with `replaces`; split with a single address still supersedes |
-| Collision | surviving fix keeps status, first_seen and own ticket key; empty ticket URL and owner copied and recorded; findings not merged |
-| N:1 merge | both legacy fixes superseded; one destination with two `replaces` events |
-| States | verified -> regressed open; wont_fix stays; in_progress / fixed_pending_check recorded and restored by rollback |
-| Superseded | not touched by close_run, not open, score unaffected, no transitions allowed |
-| Tickets | group ticket moved; waits while the old type is still open; not moved when the new type has a ticket |
-| Repeated runs | ledger and identities unchanged; no new remap events |
-| Concurrency | two concurrent `apply()` calls: one remap per fix, no duplicate keys |
-| Crash-retry | injected failure leaves the database unchanged; retry succeeds |
-| Spot check | remaps without changing site-wide figures |
-| Rollback | dry run changes nothing; apply restores identities and keeps later findings and status; refuses old-key collision, a hand-changed superseded fix and a changed group ticket (nothing changed); `--skip-incompatible` partial; surviving-fix fields changed since are kept; re-apply after rollback |
-| Compatibility | `group_key` twin equals `group_key_sql` in both modes; migration 030 on existing data plus re-run; `Rule.source_codes` optional and last |
+`tests/test_remap_identity.py`: **17 tests, 17 passed** (1.8 s on PostgreSQL 16). Stand-in destinations are existing
+rules (`H2_MISSING`, `BROKEN_IMAGE`, `BROKEN_LINK`); the mechanism doesn't depend on which rule.
+
+| Test | What it verified | Result |
+|---|---|---|
+| `test_remap_cases_statuses_and_tickets` | **1:1 template** (verified -> same id, first_seen, ticket URL/key/owner, findings 2 -> 4, history `found, remapped, regressed`, group ticket moved). **1:1 subject** (wont_fix stays, ticket key kept). **1:N** (legacy superseded with its findings, no heir, ledger `split` / old status `in_progress`, two new fixes each with `found, replaces`). **Collision** (surviving fix keeps first_seen, status, own key `GH-1`; empty URL and owner copied and recorded; findings not merged). **N:1 merge** (both legacy superseded, destination `found, replaces, replaces`). Superseded untouched by a later empty run; score 100 with only superseded left; no transitions allowed | passed |
+| `test_repeated_runs_change_nothing` | two more runs: ledger identical, fix ids/keys/statuses identical, no `remapped`/`superseded`/`replaces` events | passed |
+| `test_split_kind_is_static_even_with_one_address` | a split mapping seen with one address still supersedes, with a new fix id | passed |
+| `test_concurrent_applies_remap_once` | two `apply()` calls via `asyncio.gather` on the same legacy fixes: 2 renames + 4 supersessions in total, 6 ledger rows, 6 remap events, 0 duplicate keys | passed |
+| `test_crash_rolls_back_and_retry_succeeds` | `finish()` made to raise: fixes, ledger, events and tickets identical to before; retrying the same run gives 2 renames + 4 supersessions | passed |
+| `test_spot_check_remaps_without_touching_site_figures` | spot apply renames but keeps page count and last-seen run | passed |
+| `test_group_ticket_waits_while_old_type_is_open` | incomplete run: ticket stays, `tickets_done` not set; next run moves it; new type with a raised ticket: not moved, note recorded | passed |
+| `test_group_ticket_with_several_fixes_moves_once` | default Template + Component grouping, one issue type over 3 templates, raised `JIRA-42`. After 2 of 3 renamed it waits (meanwhile the ticket list numbers the new type). After the 3rd, the raised ticket swaps with that number: 3 fixes / 3 open in one group, one move recorded. Rollback swaps back | passed |
+| `test_rollback_dry_run_then_apply_keeps_later_activity` | dry run: 6 reversible, database identical. Apply: identity back, later status `in_progress` kept, all 7 findings kept (`findings_since` 3), `remap_reversed` event, group ticket back, collision copies undone (own key kept), merge/split statuses restored, second rollback no-op, mapping re-applies (2 + 4) | passed |
+| `test_rollback_refuses_incompatible_changes` | old key re-created, superseded fix changed by hand, moved ticket changed: 3 refused with reasons, **database identical**. With `--skip-incompatible`: 3 reversed, 3 left (refused fix untouched) | passed |
+| `test_rollback_keeps_surviving_fix_fields_changed_since` | ticket URL changed on the surviving fix after the collision: left as is and reported; untouched owner cleared | passed |
+| `test_superseded_consumers` | **score** equals the computation over non-superseded fixes, and would drop if they counted; **page issue list** excludes them; **opportunities** ignore their severity; **fix listing** keeps them out of needs/verify/verified, in "all"; **ticket groups** of superseded fixes have 0 open; **movement** refused for all 5 targets via `services.update_fix` (API and MCP path); **history** API returns `superseded` / `remapped` / `replaces` | passed |
+| `test_group_key_twin_matches_sql` | Python `group_key` equals `group_key_sql` for 6 subject shapes in both modes | passed |
+| `test_migration_030_fresh_database`, `..._upgrade_downgrade_reupgrade_with_data`, `test_downgrade_refused_while_superseded_rows_exist` | section 7 | passed |
+| `test_rule_source_codes_is_backward_compatible` | field order pinned, positional construction works, default `()` | passed |
+
+Rollback CLI smoke test on the test database: a dry run of an unknown site reports 0/0 with exit 0. A dry run
+over all sites, with refusals present, prints the JSON report, changes nothing and exits 2.
+
+Full suites: see `PHASE_2_IMPLEMENTATION_PLAN.md`, "Test results".
 
 ### 8.8 Backward compatibility of `source_codes` and rule metadata
 
@@ -457,9 +481,28 @@ duplicates. Run `scripts/phase2_identity_rollback.py` (wrapping `qc6.remap.rollb
   clients only inside fix responses (`rule`, `severity`, `dimension`, texts), and those keep their shape.
   `source_codes` is not added to any existing response. If a rules endpoint is wanted, it will be a new, read-only
   `GET /api/rules`: purely additive, with no existing client depending on it.
-* Fix responses can now carry `status: "superseded"`. The web client's `FixStatus` type, status label and board
-  were updated; the board has no superseded column, so those records don't appear there. MCP and automation tools
-  refuse to set it.
+* Fix responses can now carry `status: "superseded"`. The web client's `FixStatus` type and status label were
+  updated. The board is unchanged: it filters per status column and has no superseded column, so those records
+  don't appear there. MCP and automation tools refuse to set it (`PROBLEM_STATES`), and moving one is refused by
+  `services.update_fix`.
+
+### 8.9 Known limitations and remaining risks
+
+* **Per-site serialisation.** `apply()` and `close_run()` for one site now queue on the advisory lock. Different
+  sites never wait. Today one site's stages already run one after another, so no slowdown was measured in the
+  suite. The 5K/10K benchmark (plan step 9) will measure it.
+* **Successors are not deleted by rollback.** After a rollback, fixes created by a split or merge stay (they hold
+  real findings). With the old code back they close at the next complete run. They are listed in the rollback
+  report's ledger rows.
+* **Comments, owner and ticket link can still be set on a superseded fix** (`update_fix` refuses only status
+  moves). This is harmless, but people may add notes to a historical record. The UI hides the actions; the API
+  does not refuse them.
+* **Legacy keys depend on the old formula.** `legacy_page_key` / `legacy_link_key` must reproduce the key
+  `map_issue` produces today. When `V5_MAP` is written, each entry gets a fixture-driven test comparing the two;
+  any mismatch would silently create a new fix instead of renaming.
+* **Rollback needs workers stopped.** The lock prevents interleaving, but a worker still on Phase 2 code would
+  remap again at its next run. This is documented in the script.
+* **Superseded fixes stay in "All" indefinitely.** No retention rule is added (Phase 3 history work).
 
 ## 9. Performance evidence — audit and proposal
 

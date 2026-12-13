@@ -20,7 +20,9 @@ same fix twice; a crash rolls the whole apply back and the retry makes the same 
 A second run finds nothing to do: renamed fixes no longer have the legacy key and superseded ones are skipped.
 
 Group tickets (issue_tickets, one per issue type) are moved to the new issue type by `reconcile_tickets()` at the
-end of close_run, only when nothing open is left under the old type and the new type has no ticket yet.
+end of close_run, only when nothing open is left under the old type. If the new type has no ticket, the ticket
+moves; if it has only an unraised auto number (the ticket list numbers every type on sight) and the old ticket was
+raised, the two swap keys; if the new type has a raised ticket of its own, nothing moves and a note is recorded.
 """
 from __future__ import annotations
 
@@ -71,7 +73,8 @@ async def plan_and_rename(conn, site_id: int, run_id: int, groups: Dict[str, Dic
     if not legacy_of:
         return None
     rows = {r["fix_key"]: dict(r) for r in await conn.fetch(
-        """SELECT id, fix_key, rule, scope, subject, severity, dimension, status, title, ticket_url, ticket_key, owner_id
+        """SELECT id, fix_key, rule, scope, subject, severity, dimension, status, title, ticket_url, ticket_key, owner_id,
+                  component, ticket_template
            FROM fixes WHERE site_id = $1 AND fix_key = ANY($2::text[]) AND status <> 'superseded'
            ORDER BY fix_key FOR UPDATE""", site_id, sorted(legacy_of))}
     if not rows:
@@ -108,8 +111,11 @@ async def finish(conn, site_id: int, run_id: int, plan: Optional[Plan], ids: Dic
         return {}
     out = {"renamed": 0, "superseded": 0}
     for row, new_key, new in plan.renames:
+        # the group-ticket key of the old issue type also depends on component / page type, which the upsert
+        # that follows recomputes for the new rule: keep the old ones so reconcile_tickets can find its ticket
         rid = await _ledger(conn, site_id, run_id, row, "renamed", "one_to_one", plan.codes.get(row["fix_key"], ""),
-                            new_key, new["rule"], [], {})
+                            new_key, new["rule"], [], {"old_component": row["component"] or "",
+                                                       "old_ticket_template": row["ticket_template"] or ""})
         if rid:
             await conn.execute("INSERT INTO fix_events (fix_id, kind, run_id, detail) VALUES ($1,'remapped',$2,$3)",
                                row["id"], run_id, {"from_rule": row["rule"], "to_rule": new["rule"],
@@ -174,15 +180,15 @@ async def reconcile_tickets(conn, site_id: int) -> List[Dict[str, Any]]:
                                     AND NOT (r.carried ? 'tickets_done') ORDER BY r.id""", site_id)
     for p in pending:
         notes, waiting = [], False
+        was = p["carried"] or {}
         for mode in ("issue_type", "template_component"):
-            old_g = group_key(p["old_rule"], p["old_subject"], p["ticket_template"], p["component"], mode)
+            old_g = group_key(p["old_rule"], p["old_subject"], was.get("old_ticket_template", p["ticket_template"]),
+                              was.get("old_component", p["component"]), mode)
             new_g = group_key(p["rule"], p["subject"], p["ticket_template"], p["component"], mode)
-            old_t = await conn.fetchrow("SELECT id, group_key FROM issue_tickets WHERE site_id = $1 AND group_key = $2 FOR UPDATE",
+            old_t = await conn.fetchrow("SELECT id, group_key, raised_ref, raised_at FROM issue_tickets WHERE site_id = $1 "
+                                        "AND group_key = $2 FOR UPDATE",
                                         site_id, old_g)
             if old_t is None or old_g == new_g:
-                continue
-            if await conn.fetchval("SELECT 1 FROM issue_tickets WHERE site_id = $1 AND group_key = $2", site_id, new_g):
-                notes.append({"ticket": old_t["id"], "from": old_g, "to": new_g, "moved": False, "why": "new issue type already has a ticket"})
                 continue
             still_open = await conn.fetchval(
                 f"SELECT 1 FROM fixes f WHERE f.site_id = $1 AND {group_key_sql('f', mode)} = $2 "
@@ -190,8 +196,20 @@ async def reconcile_tickets(conn, site_id: int) -> List[Dict[str, Any]]:
             if still_open:
                 waiting = True
                 continue
-            await conn.execute("UPDATE issue_tickets SET group_key = $2 WHERE id = $1", old_t["id"], new_g)
-            notes.append({"ticket": old_t["id"], "from": old_g, "to": new_g, "moved": True})
+            new_t = await conn.fetchrow("SELECT id, raised_ref, raised_at FROM issue_tickets WHERE site_id = $1 AND group_key = $2 "
+                                        "FOR UPDATE", site_id, new_g)
+            if new_t is None:
+                await conn.execute("UPDATE issue_tickets SET group_key = $2 WHERE id = $1", old_t["id"], new_g)
+                notes.append({"ticket": old_t["id"], "from": old_g, "to": new_g, "moved": True})
+            elif new_t["raised_ref"] is None and new_t["raised_at"] is None and (old_t["raised_ref"] or old_t["raised_at"]):
+                # the ticket list numbers every issue type on sight, so the new type usually has an unraised number
+                # already: the raised ticket takes the new type and that number takes the old one (nothing deleted)
+                await _swap(conn, old_t["id"], new_t["id"], old_g, new_g)
+                notes.append({"ticket": old_t["id"], "from": old_g, "to": new_g, "moved": True, "swapped_with": new_t["id"]})
+            else:
+                notes.append({"ticket": old_t["id"], "from": old_g, "to": new_g, "moved": False,
+                              "why": "new issue type already has a ticket" + (" that was raised" if new_t["raised_ref"] or new_t["raised_at"] else "")})
+                continue
             moves.append(notes[-1])
         carried = dict(p["carried"] or {})
         if notes:
@@ -201,6 +219,13 @@ async def reconcile_tickets(conn, site_id: int) -> List[Dict[str, Any]]:
         if carried != dict(p["carried"] or {}):
             await conn.execute("UPDATE fix_remaps SET carried = $2 WHERE id = $1", p["id"], carried)
     return moves
+
+
+async def _swap(conn, a: int, b: int, a_key: str, b_key: str) -> None:
+    """Ticket a (at a_key) and ticket b (at b_key) exchange group keys under UNIQUE (site_id, group_key)."""
+    await conn.execute("UPDATE issue_tickets SET group_key = $2 WHERE id = $1", a, f"__swap__{a}")
+    await conn.execute("UPDATE issue_tickets SET group_key = $2 WHERE id = $1", b, a_key)
+    await conn.execute("UPDATE issue_tickets SET group_key = $2 WHERE id = $1", a, b_key)
 
 
 # ------------------------------------------------------------------ rollback
@@ -263,7 +288,14 @@ async def _reverse(conn, r: Dict[str, Any]) -> Tuple[Optional[str], Dict[str, An
                 cur = await conn.fetchval("SELECT group_key FROM issue_tickets WHERE id = $1 FOR UPDATE", t["ticket"])
                 if cur != t["to"]:
                     raise _Refuse(f"group ticket #{t['ticket']} changed since it was moved")
-                if await conn.fetchval("SELECT 1 FROM issue_tickets WHERE site_id = $1 AND group_key = $2", f["site_id"], t["from"]):
+                holder = await conn.fetchval("SELECT id FROM issue_tickets WHERE site_id = $1 AND group_key = $2 FOR UPDATE",
+                                             f["site_id"], t["from"])
+                if t.get("swapped_with"):
+                    if holder != t["swapped_with"]:
+                        raise _Refuse(f"ticket #{t['swapped_with']} changed since it swapped places with ticket #{t['ticket']}")
+                    await _swap(conn, t["ticket"], holder, t["to"], t["from"])
+                    continue
+                if holder:
                     raise _Refuse(f"the old issue type already has another ticket (ticket #{t['ticket']} can't move back)")
                 await conn.execute("UPDATE issue_tickets SET group_key = $2 WHERE id = $1", t["ticket"], t["from"])
             await conn.execute("""UPDATE fixes SET fix_key = $2, rule = $3, scope = $4, subject = $5, severity = $6,

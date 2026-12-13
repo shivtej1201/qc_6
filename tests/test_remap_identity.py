@@ -440,8 +440,8 @@ def test_migration_030_fresh_database(migrated):
             assert await c.fetchval("SELECT 1 FROM information_schema.columns WHERE table_name='fixes' AND column_name='superseded_by'")
             chk = await c.fetchval("SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = 'fixes_status_check'")
             assert "superseded" in chk and "wont_fix" in chk
-            assert await c.fetchval("SELECT indexdef FROM pg_indexes WHERE indexname = 'fix_remaps_once'").endswith(
-                "WHERE (rolled_back_at IS NULL)")
+            idx = await c.fetchval("SELECT indexdef FROM pg_indexes WHERE indexname = 'fix_remaps_once'")
+            assert idx.endswith("WHERE (rolled_back_at IS NULL)")
         finally:
             await c.close()
         assert await migrate(dsn) == []
@@ -638,22 +638,33 @@ def test_group_ticket_with_several_fixes_moves_once(pg_pool):
         await _cycle(pool, sid, [page_old("H1_EMPTY", tid, P1), page_old("H1_EMPTY", t2, d1), page_old("H1_EMPTY", t3, n1)])
         site = dict(await pool.fetchrow("SELECT * FROM sites WHERE id = $1", sid))
         await IT.list_for_site(pool, site)                              # numbers every issue type (as the screen does)
-        await pool.execute("UPDATE issue_tickets SET raised_ref = 'JIRA-42' WHERE site_id = $1 AND group_key = 'PAGE_CHECK:H1_EMPTY'", sid)
-        raised = await pool.fetchval("SELECT id FROM issue_tickets WHERE site_id = $1 AND group_key = 'PAGE_CHECK:H1_EMPTY'", sid)
+        assert await IT.grouping(pool, site) == "template_component"   # the default; the component is part of the key
+        old_keys = {r["group_key"] for r in await pool.fetch("SELECT group_key FROM issue_tickets WHERE site_id = $1", sid)}
+        assert len(old_keys) == 1                                       # one issue type, "Several templates" page type
+        old_key = old_keys.pop()
+        assert old_key.startswith("PAGE_CHECK:H1_EMPTY@@")
+        await pool.execute("UPDATE issue_tickets SET raised_ref = 'JIRA-42' WHERE site_id = $1", sid)
+        raised = await pool.fetchval("SELECT id FROM issue_tickets WHERE site_id = $1", sid)
         # incomplete run: two of the three templates renamed; the third is still open under the old type
         await _cycle(pool, sid, [page_new("H2_MISSING", "H1_EMPTY", tid, P1), page_new("H2_MISSING", "H1_EMPTY", t2, d1)],
                      complete=False)
         await IT.list_for_site(pool, site)                              # the new type gets an auto number meanwhile
-        placeholder = await pool.fetchval("SELECT id FROM issue_tickets WHERE site_id = $1 AND group_key = 'H2_MISSING'", sid)
-        assert placeholder and await pool.fetchval("SELECT group_key FROM issue_tickets WHERE id = $1", raised) == "PAGE_CHECK:H1_EMPTY"
+        new_keys = [r["group_key"] for r in await pool.fetch("SELECT group_key FROM issue_tickets WHERE site_id = $1 "
+                                                             "AND group_key LIKE 'H2_MISSING@@%'", sid)]
+        assert len(new_keys) == 1
+        new_key = new_keys[0]
+        assert new_key.split("@@")[2] != old_key.split("@@")[2]            # the component changed with the rule
+        placeholder = await pool.fetchval("SELECT id FROM issue_tickets WHERE site_id = $1 AND group_key = $2", sid, new_key)
+        assert await pool.fetchval("SELECT group_key FROM issue_tickets WHERE id = $1", raised) == old_key
         # the last one is renamed: the raised ticket takes the new type, the unraised number takes the old one
         await _cycle(pool, sid, [page_new("H2_MISSING", "H1_EMPTY", t, u) for t, u in ((tid, P1), (t2, d1), (t3, n1))])
-        assert await pool.fetchval("SELECT group_key FROM issue_tickets WHERE id = $1", raised) == "H2_MISSING"
-        assert await pool.fetchval("SELECT group_key FROM issue_tickets WHERE id = $1", placeholder) == "PAGE_CHECK:H1_EMPTY"
+        final_key = await pool.fetchval("SELECT group_key FROM issue_tickets WHERE id = $1", raised)
+        assert final_key.startswith("H2_MISSING@@")
+        assert await pool.fetchval("SELECT group_key FROM issue_tickets WHERE id = $1", placeholder) == old_key
         lst = await IT.list_for_site(pool, site, view="raised")
         assert [t["raised_ref"] for t in lst["tickets"]] == ["JIRA-42"]
-        rows = await pool.fetch(f"{IT.groups_sql('issue_type')} SELECT gkey, fixes, open_fixes FROM g", sid)
-        assert {r["gkey"]: (r["fixes"], r["open_fixes"]) for r in rows} == {"H2_MISSING": (3, 3)}
+        rows = await pool.fetch(f"{IT.groups_sql('template_component')} SELECT gkey, fixes, open_fixes FROM g", sid)
+        assert {r["gkey"]: (r["fixes"], r["open_fixes"]) for r in rows} == {final_key: (3, 3)}
         # all three ledger rows done; one records the move
         led = await pool.fetch("SELECT carried FROM fix_remaps WHERE site_id = $1 ORDER BY id", sid)
         assert all("tickets_done" in r["carried"] for r in led)
@@ -662,8 +673,8 @@ def test_group_ticket_with_several_fixes_moves_once(pg_pool):
         # rollback of the three renames swaps the tickets back
         rep = await remap.rollback(pool, site_id=sid, apply=True)
         assert rep["applied"] and len(rep["reversed"]) == 3
-        assert await pool.fetchval("SELECT group_key FROM issue_tickets WHERE id = $1", raised) == "PAGE_CHECK:H1_EMPTY"
-        assert await pool.fetchval("SELECT group_key FROM issue_tickets WHERE id = $1", placeholder) == "H2_MISSING"
+        assert await pool.fetchval("SELECT group_key FROM issue_tickets WHERE id = $1", raised) == old_key
+        assert await pool.fetchval("SELECT group_key FROM issue_tickets WHERE id = $1", placeholder) == final_key
     _go(pg_pool, body)
 
 
