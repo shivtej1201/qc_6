@@ -5,6 +5,7 @@ than was measured. Blocks with no data come back empty, and the UI says so in pl
 """
 from __future__ import annotations
 
+from collections import defaultdict
 from statistics import median
 from typing import Any, Dict, List, Optional
 
@@ -55,10 +56,19 @@ async def _fix_flow(pool, site_id: int, run_rows) -> Dict[str, Any]:
     if not run_rows:
         return {"runs": [], "basis": "no completed checks yet"}
     ids = [r["id"] for r in run_rows]
-    rows = await pool.fetch("""SELECT e.run_id, e.kind, count(*) AS n FROM fix_events e JOIN fixes f ON f.id = e.fix_id
-                               WHERE f.site_id = $1 AND e.run_id = ANY($2::bigint[]) AND e.kind IN ('found', 'verified', 'regressed')
-                               GROUP BY e.run_id, e.kind""", site_id, ids)
-    by = {(r["run_id"], r["kind"]): r["n"] for r in rows}
+    # 'unverified' (Phase 3.1): fixes a check couldn't judge because their pages failed; they are neither verified nor
+    # regressed. 'verified_removed': verified because the page answered 404 / 410 (a removal, not an inspection).
+    rows = await pool.fetch("""SELECT e.run_id, CASE WHEN e.kind = 'verified' AND e.detail->>'basis' = 'page_removed'
+                                                     THEN 'verified_removed' ELSE e.kind END AS kind, count(*) AS n
+                               FROM fix_events e JOIN fixes f ON f.id = e.fix_id
+                               WHERE f.site_id = $1 AND e.run_id = ANY($2::bigint[])
+                               AND e.kind IN ('found', 'verified', 'regressed', 'unverified')
+                               GROUP BY 1, 2""", site_id, ids)
+    by: Dict[Any, int] = defaultdict(int)
+    for r in rows:
+        by[(r["run_id"], r["kind"])] += r["n"]
+        if r["kind"] == "verified_removed":                   # still a verification: counted in "verified" too
+            by[(r["run_id"], "verified")] += r["n"]
     # distinct fixes after the first check in the range (that one is the starting point, not "new")
     tot = await pool.fetch("""SELECT e.kind, count(DISTINCT e.fix_id) AS n FROM fix_events e JOIN fixes f ON f.id = e.fix_id
                               WHERE f.site_id = $1 AND e.run_id = ANY($2::bigint[]) AND e.kind IN ('found', 'verified', 'regressed')
@@ -67,7 +77,9 @@ async def _fix_flow(pool, site_id: int, run_rows) -> Dict[str, Any]:
     for r in tot:
         totals["new" if r["kind"] == "found" else r["kind"]] = r["n"]
     out = [{"run_id": r["id"], "at": r["finished_at"] or r["started_at"], "new": by.get((r["id"], "found"), 0),
-            "verified": by.get((r["id"], "verified"), 0), "regressed": by.get((r["id"], "regressed"), 0)} for r in run_rows]
+            "verified": by.get((r["id"], "verified"), 0), "regressed": by.get((r["id"], "regressed"), 0),
+            "verified_removed": by.get((r["id"], "verified_removed"), 0), "unverified": by.get((r["id"], "unverified"), 0)}
+           for r in run_rows]
     return {"runs": out, "totals_after_first": totals,
             "basis": f"fixes found, confirmed and back again in each of the last {len(out)} checks"}
 

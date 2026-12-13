@@ -191,3 +191,25 @@ Fresh PostgreSQL 16 database, commit `4abe666` (later commits are docs only):
 **1273 passed, 0 failed, 0 skipped, in 716 s (11 min 56 s)**. This run includes the Playwright and axe suites.
 `tsc --noEmit` and `vite build` are clean. Benchmarks and limitations are in `PHASE_2_VALIDATION_REPORT.md`
 sections 3 and 6.
+
+## Phase 3.1 — 13 Dec 2026 (trustworthy fix verification)
+
+Branch `feature/qc6-phase3-1-fix-verification`. Gap G1 in the Phase 3 proposal.
+
+* **Problem.** A check closed with `complete=True` once no page was still *pending*. Pages that failed (timeout,
+  DNS, 5xx, 429, robots-blocked, 401/403) counted as done, so their open fixes were "not seen" and moved to
+  `verified`. On the next healthy check the same fixes came back as `regressed`.
+* **Rule.** A fix only moves to `verified` when every page it was last seen on gave a usable answer in this check:
+  2xx (parsed), 404 or 410 (page removed; the event carries `detail.basis = "page_removed"`), or a redirect whose
+  final status is one of those. Anything else (3xx still unresolved, 401/403, 429, 5xx, other 4xx, timeout,
+  DNS/network, robots-blocked, not fetched, not parsed, unknown) holds the fix in its current status and writes one
+  `unverified` event per fix per run (`detail = {pages, example, why}`). Pages not in the check keep the earlier
+  rule (full check: verified; spot check: only covered pages).
+* **Where.** `qc6/workers/analysis.py` (`page_outcome`, `page_outcomes`, `visit_outcomes`, `close_run(outcomes=)`),
+  wired into coverage, visit, custom-JS and integration (Nu, LanguageTool, Lighthouse) closes. Journeys unchanged.
+* **Insights.** `fix_flow` runs gain `verified_removed` and `unverified`. Held fixes never count as verified or
+  regressed. Fix history shows "page removed" and "not checked this time" events.
+* **No migration.** `fix_events.kind` is free text. No scoring, crawler or HTTP change. One extra indexed query per
+  close (2–8 ms on a 10K-page run).
+
+Tests: `tests/test_fix_verification.py` (49 tests).

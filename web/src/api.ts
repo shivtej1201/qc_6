@@ -109,7 +109,8 @@ export interface Journey { id: number; name: string; device: string; enabled: bo
 export interface Insights {
   runs_considered: number; last_run_id: number | null; headlines: string[];
   score: { points: { run_id: number; at: string; score: number; dimensions: Record<string, number> }[]; dimension_change?: Record<string, number>; basis: string };
-  fix_flow: { runs: { run_id: number; at: string; new: number; verified: number; regressed: number }[];
+  fix_flow: { runs: { run_id: number; at: string; new: number; verified: number; regressed: number;
+    verified_removed?: number; unverified?: number }[];
     totals_after_first?: { new: number; verified: number; regressed: number }; basis: string };
   backlog: { by_severity: { severity: Severity; open: number; pages: number }[]; by_status: Record<string, number>; unowned: number; basis: string };
   time_to_verify: { median_days: Record<string, number>; median_hours?: Record<string, number>; count: number; basis: string };

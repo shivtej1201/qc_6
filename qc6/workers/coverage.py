@@ -36,7 +36,7 @@ from qc6 import seo_checks
 from qc6.components import component as component_of
 from qc6.product import extract as product_extract
 from qc6.settings import settings
-from qc6.workers.analysis import Item, apply, close_run, notify, snapshot_score, spot_pages
+from qc6.workers.analysis import Item, apply, close_run, notify, page_outcomes, snapshot_score, spot_pages
 
 log = logging.getLogger("qc6.coverage")
 
@@ -801,7 +801,8 @@ async def import_coverage(pool, run_id: int, site: Dict[str, Any], db_path: str,
     applied = await apply(pool, run_id, site["id"], items, template_names=names, spot=spot is not None)
     steps.done("fixes")
     complete = int(stats.get("source_pages_pending") or 0) == 0
-    moved = await close_run(pool, run_id, site["id"], ["coverage"], complete=complete, pages=spot)
+    moved = await close_run(pool, run_id, site["id"], ["coverage"], complete=complete, pages=spot,
+                            outcomes=await page_outcomes(pool, run_id))     # failed pages verify nothing (Phase 3.1)
     # a spot check doesn't speak for the whole site: no health score from it
     sc = await snapshot_score(pool, run_id, site["id"], len(pages)) if spot is None else {"score": None}
     steps.done("lifecycle_and_score")

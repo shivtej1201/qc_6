@@ -192,6 +192,17 @@ function FixDrawer({ id, members, onChanged, tickets }: { id: number; members: M
   );
 }
 
+// why a check couldn't judge a page (qc6.workers.analysis.page_outcome / visit_outcomes, extras)
+const UNSURE: Record<string, string> = {
+  fetch_failed: "no answer, a block page or rate limiting", robots_blocked: "blocked by robots.txt", not_fetched: "not fetched",
+  unknown: "status unknown", not_parsed: "page not parsed", redirect_unresolved: "redirect didn't resolve",
+  rate_limited: "429 too many requests", access_denied: "401 / 403 access denied", http_5xx: "server error 5xx",
+  http_4xx: "client error 4xx", http_1xx: "unexpected status", visit_failed: "browser visit failed",
+  visit_challenged: "browser visit challenged", visit_skipped: "browser visit skipped",
+  page_not_fetched: "page couldn't be fetched", nu_error: "HTML checker failed", languagetool_error: "spelling checker failed",
+  lighthouse_error: "Lighthouse / PageSpeed failed",
+};
+
 function eventText(e: { kind: string; detail: any; actor: string | null }, members: Member[]): string {
   const who = e.actor || "The check";
   switch (e.kind) {
@@ -199,7 +210,10 @@ function eventText(e: { kind: string; detail: any; actor: string | null }, membe
     case "assigned": return e.detail?.owner_id ? `${who} gave it to ${members.find((m) => m.id === e.detail.owner_id)?.name || "someone"}` : `${who} unassigned it`;
     case "status": return `${who} moved it to ${String(e.detail?.to || "").replace(/_/g, " ")}`;
     case "regressed": return "Found again after it was verified";
-    case "verified": return "The check confirmed it's fixed";
+    case "verified": return e.detail?.basis === "page_removed"
+      ? "The check confirmed it's gone: the page was removed (404 / 410)"
+      : "The check confirmed it's fixed";
+    case "unverified": return `Not checked this time: ${count(e.detail?.pages)} page${e.detail?.pages === 1 ? "" : "s"} gave no usable answer (${UNSURE[e.detail?.why] || "unknown"}); status kept`;
     case "comment": return `${who}: ${e.detail?.text}`;
     case "ticket": return `${who} linked a ticket`;
     case "remapped": return `Now reported as a more specific issue (was ${e.detail?.from_rule || "a general check"}${e.detail?.v5_code ? `: ${e.detail.v5_code}` : ""}); history kept`;

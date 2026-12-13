@@ -194,6 +194,7 @@ async def run_extras(pool, run_id: int, site: Dict[str, Any], max_templates: int
     lang = (site.get("settings") or {}).get("language", "en-US")
     items: List[Item] = []
     report: Dict[str, Any] = {"pages": []}
+    unsure: Dict[str, str] = {}
     for r in rows:
         entry: Dict[str, Any] = {"url": r["url"], "template": r["name"]}
         html = await fetch_html(r["url"], site) if (cfg["nu"] or cfg["languagetool"]) else None
@@ -237,10 +238,15 @@ async def run_extras(pool, run_id: int, site: Dict[str, Any], max_templates: int
             except (asyncio.TimeoutError, OSError, ValueError, KeyError, httpx.HTTPError) as e:
                 entry["lighthouse_error"] = str(e)[:200] if isinstance(e, ValueError) else type(e).__name__
         report["pages"].append(entry)
+        # Phase 3.1: a page a checker couldn't read or a tool failed on verifies none of its integration fixes
+        why = ("page_not_fetched" if (cfg["nu"] or cfg["languagetool"]) and not html else
+               next((k for k in ("nu_error", "languagetool_error", "lighthouse_error") if k in entry), None))
+        if why:
+            unsure[r["url"]] = why
     from qc6.workers.analysis import apply, close_run
     tpl = {r["template_id"]: r for r in rows}
     applied = await apply(pool, run_id, site["id"], items, template_pages={k: v["page_count"] for k, v in tpl.items()},
                           template_names={k: v["name"] for k, v in tpl.items()}, project_templates=True)
-    await close_run(pool, run_id, site["id"], ["integration"], complete=True)
+    await close_run(pool, run_id, site["id"], ["integration"], complete=True, outcomes=unsure)
     return {"extras": {k: v for k, v in cfg.items() if v}, "extras_pages": len(rows),
             **{f"extras_{k}": v for k, v in applied.items()}, "extras_report": report}

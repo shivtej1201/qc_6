@@ -10,7 +10,7 @@ from qc6 import evidence as E
 from qc6.crawl.budget import HostBudget
 from qc6.settings import settings
 from qc6.workers.analysis import spot_pages
-from qc6.workers.analysis import Item, apply, close_run, notify
+from qc6.workers.analysis import Item, apply, close_run, notify, visit_outcomes
 from qc6.workers.visit import VisitResult, VisitTarget, run_visits
 
 LCP_POOR_MS, CLS_POOR, INP_POOR_MS = 2500, 0.1, 200
@@ -224,7 +224,8 @@ async def run_visit_stage(pool, browser, run_id: int, site: Dict[str, Any], opts
     applied = await apply(pool, run_id, site["id"], f["items"],
                           template_pages={r["id"]: r["page_count"] for r in tpl_rows},
                           template_names={r["id"]: r["name"] for r in tpl_rows}, project_templates=spot is None, spot=spot is not None)
-    moved = await close_run(pool, run_id, site["id"], ["visit"], complete=f["challenged"] == 0, pages=spot)
+    moved = await close_run(pool, run_id, site["id"], ["visit"], complete=f["challenged"] == 0, pages=spot,
+                            outcomes=visit_outcomes(results))              # failed visits verify nothing (Phase 3.1)
     return {"templates_changed": changed, "visits_planned": len(targets), "visited": f["visited"], "templates_visited": f["templates"],
             "challenged": f["challenged"], "visits_failed": f["failed"], **{f"visit_{k}": v for k, v in applied.items()},
             "visit_lifecycle": moved}
