@@ -411,47 +411,260 @@ def test_group_key_twin_matches_sql(pg_pool):
     _go(pg_pool, body)
 
 
-def test_migration_030_on_existing_data_and_rerun(migrated):
-    """030 applied to a database that has fixes from before it; then running migrate again is a no-op."""
+def _db(migrated, name):
+    u = urllib.parse.urlsplit(migrated)
+    return (urllib.parse.urlunsplit((u.scheme, u.netloc, f"/{name}", u.query, "")),
+            urllib.parse.urlunsplit((u.scheme, u.netloc, "/postgres", u.query, "")))
+
+
+def _down_sql():
+    sql = open(os.path.join(os.path.dirname(fx.__file__), "..", "db", "migrations", "030_fix_remaps.sql")).read()
+    sql = sql.split("-- Rollback of this migration", 1)[1].split("\n\n", 1)[0]
+    return "\n".join(line[5:] for line in sql.splitlines() if line.startswith("--   "))
+
+
+def test_migration_030_fresh_database(migrated):
     import asyncpg
     from qc6.db.migrate import migrate
-    u = urllib.parse.urlsplit(migrated)
-    dsn = urllib.parse.urlunsplit((u.scheme, u.netloc, "/qc6_mig030_test", u.query, ""))
-    admin = urllib.parse.urlunsplit((u.scheme, u.netloc, "/postgres", u.query, ""))
-    down = open(os.path.join(os.path.dirname(fx.__file__), "..", "db", "migrations", "030_fix_remaps.sql")).read()
-    down = down.split("-- Rollback of this migration", 1)[1].split("\n\n", 1)[0]
-    down = "\n".join(line[5:] for line in down.splitlines() if line.startswith("--   "))
+    dsn, admin = _db(migrated, "qc6_mig030_fresh")
 
     async def main():
         c = await asyncpg.connect(admin)
-        await c.execute("DROP DATABASE IF EXISTS qc6_mig030_test")
+        await c.execute("DROP DATABASE IF EXISTS qc6_mig030_fresh")
+        await c.close()
+        applied = await migrate(dsn)
+        assert applied[-1] == "030_fix_remaps.sql"
+        c = await asyncpg.connect(dsn)
+        try:
+            assert await c.fetchval("SELECT to_regclass('fix_remaps')") == "fix_remaps"
+            assert await c.fetchval("SELECT 1 FROM information_schema.columns WHERE table_name='fixes' AND column_name='superseded_by'")
+            chk = await c.fetchval("SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = 'fixes_status_check'")
+            assert "superseded" in chk and "wont_fix" in chk
+            assert await c.fetchval("SELECT indexdef FROM pg_indexes WHERE indexname = 'fix_remaps_once'").endswith(
+                "WHERE (rolled_back_at IS NULL)")
+        finally:
+            await c.close()
+        assert await migrate(dsn) == []
+        c = await asyncpg.connect(admin)
+        await c.execute("DROP DATABASE qc6_mig030_fresh")
+        await c.close()
+    asyncio.run(main())
+
+
+def test_migration_030_upgrade_downgrade_reupgrade_with_data(migrated):
+    """A database at 029 holding fixes, findings, events and group tickets: upgrade to 030, use it (remap), roll the
+    remaps back, downgrade, re-upgrade. Data intact at every step; migrate is a no-op when up to date."""
+    import asyncpg
+    from qc6.db.migrate import migrate
+    from qc6.db.pool import _init
+    dsn, admin = _db(migrated, "qc6_mig030_data")
+
+    async def counts(c):
+        return {t: await c.fetchval(f"SELECT count(*) FROM {t}") for t in ("fixes", "findings", "fix_events", "issue_tickets")}
+
+    async def main():
+        c = await asyncpg.connect(admin)
+        await c.execute("DROP DATABASE IF EXISTS qc6_mig030_data")
+        await c.close()
+        await migrate(dsn)
+        c = await asyncpg.connect(dsn)
+        await c.execute(_down_sql())                                    # now exactly at 029
+        await c.close()
+        pool = await asyncpg.create_pool(dsn, min_size=1, max_size=2, init=_init)
+        try:
+            # 029 has no fix_remaps / 'superseded': write data through plain SQL the way 029-era code did
+            ws = await pool.fetchval("INSERT INTO workspaces (name) VALUES ('M') RETURNING id")
+            sid = await pool.fetchval("INSERT INTO sites (workspace_id, name, base_url, primary_host, access_token) "
+                                      "VALUES ($1,'M',$2,'www.example.com','tok') RETURNING id", ws, BASE)
+            tid = await pool.fetchval("INSERT INTO templates (site_id, fingerprint, name) VALUES ($1,0,'Articles') RETURNING id", sid)
+            rid = await pool.fetchval("INSERT INTO runs (site_id, kind, status) VALUES ($1,'coverage','completed') RETURNING id", sid)
+            for st, code in (("open", "H1_EMPTY"), ("verified", "TITLE_X"), ("wont_fix", "META_X")):
+                fid = await pool.fetchval(
+                    "INSERT INTO fixes (site_id, fix_key, rule, severity, dimension, scope, template_id, subject, title, source, "
+                    "status, first_seen_run, last_seen_run) VALUES ($1,$2,'PAGE_CHECK','medium','content','template',$3,$4,'t',"
+                    "'coverage',$5,$6,$6) RETURNING id", sid, lpk(code, tid, P1), tid, code, st, rid)
+                await pool.execute("INSERT INTO findings (run_id, fix_id, page_url, subject, evidence, source) "
+                                   "VALUES ($1,$2,$3,$4,'{}','coverage')", rid, fid, P1, code)
+                await pool.execute("INSERT INTO fix_events (fix_id, kind, run_id, detail) VALUES ($1,'found',$2,'{}')", fid, rid)
+            await pool.execute("INSERT INTO issue_tickets (site_id, group_key, raised_ref) VALUES ($1,'PAGE_CHECK:H1_EMPTY','QC-1')", sid)
+        finally:
+            await pool.close()
+        c = await asyncpg.connect(dsn)
+        at029 = await counts(c)
+        await c.close()
+
+        assert await migrate(dsn) == ["030_fix_remaps.sql"]             # upgrade
+        assert await migrate(dsn) == []
+        pool = await asyncpg.create_pool(dsn, min_size=1, max_size=2, init=_init)
+        try:
+            assert {k: v for k, v in (await counts(pool)).items()} == at029
+            assert sorted(r["status"] for r in await pool.fetch("SELECT status FROM fixes")) == ["open", "verified", "wont_fix"]
+            # use 030: remap the open one, then roll it back (the documented precondition for the downgrade)
+            rid2 = await pool.fetchval("INSERT INTO runs (site_id, kind, status) VALUES ($1,'coverage','completed') RETURNING id", sid)
+            out = await analysis.apply(pool, rid2, sid, [page_new("H2_MISSING", "H1_EMPTY", tid, P1)])
+            assert out["fixes_renamed"] == 1
+            rep = await remap.rollback(pool, site_id=sid, apply=True)
+            assert rep["applied"] and len(rep["reversed"]) == 1
+            assert not await pool.fetchval("SELECT count(*) FROM fixes WHERE status = 'superseded'")
+            after_use = await counts(pool)
+        finally:
+            await pool.close()
+
+        c = await asyncpg.connect(dsn)                                  # downgrade
+        try:
+            await c.execute(_down_sql())
+            assert not await c.fetchval("SELECT to_regclass('fix_remaps')")
+            assert not await c.fetchval("SELECT 1 FROM information_schema.columns WHERE table_name='fixes' AND column_name='superseded_by'")
+            assert await counts(c) == after_use
+            assert await c.fetchval("SELECT rule FROM fixes WHERE subject = 'H1_EMPTY'") == "PAGE_CHECK"
+        finally:
+            await c.close()
+        assert await migrate(dsn) == ["030_fix_remaps.sql"]             # re-upgrade
+        assert await migrate(dsn) == []
+        c = await asyncpg.connect(dsn)
+        try:
+            assert await counts(c) == after_use
+            assert await c.fetchval("SELECT count(*) FROM fix_remaps") == 0
+        finally:
+            await c.close()
+        c = await asyncpg.connect(admin)
+        await c.execute("DROP DATABASE qc6_mig030_data")
+        await c.close()
+    asyncio.run(main())
+
+
+def test_downgrade_refused_while_superseded_rows_exist(migrated):
+    """The downgrade's CHECK can't be restored while a fix is superseded: it fails loudly instead of losing data."""
+    import asyncpg
+    from qc6.db.migrate import migrate
+    dsn, admin = _db(migrated, "qc6_mig030_guard")
+
+    async def main():
+        c = await asyncpg.connect(admin)
+        await c.execute("DROP DATABASE IF EXISTS qc6_mig030_guard")
         await c.close()
         await migrate(dsn)
         c = await asyncpg.connect(dsn)
         try:
-            await c.execute(down)                                        # the documented down-migration
-            assert not await c.fetchval("SELECT to_regclass('fix_remaps')")
-            ws = await c.fetchval("INSERT INTO workspaces (name) VALUES ('M') RETURNING id")
+            ws = await c.fetchval("INSERT INTO workspaces (name) VALUES ('G') RETURNING id")
             sid = await c.fetchval("INSERT INTO sites (workspace_id, name, base_url, primary_host, access_token) "
-                                   "VALUES ($1,'M','https://m.test','m.test','tok') RETURNING id", ws)
-            for st in ("open", "verified", "wont_fix"):
-                await c.execute("INSERT INTO fixes (site_id, fix_key, rule, severity, dimension, scope, subject, title, source, status) "
-                                "VALUES ($1,$2,'PAGE_CHECK','medium','content','template','X','t','coverage',$2)", sid, st)
-        finally:
-            await c.close()
-        assert await migrate(dsn) == ["030_fix_remaps.sql"]
-        assert await migrate(dsn) == []
-        c = await asyncpg.connect(dsn)
-        try:
-            assert sorted(r["status"] for r in await c.fetch("SELECT status FROM fixes")) == ["open", "verified", "wont_fix"]
-            assert await c.fetchval("SELECT count(*) FROM fixes WHERE superseded_by IS NULL") == 3
-            await c.execute("UPDATE fixes SET status = 'superseded' WHERE fix_key = 'open'")
+                                   "VALUES ($1,'G','https://g.test','g.test','tok') RETURNING id", ws)
+            await c.execute("INSERT INTO fixes (site_id, fix_key, rule, severity, dimension, scope, subject, title, source, status) "
+                            "VALUES ($1,'k','PAGE_CHECK','medium','content','template','X','t','coverage','superseded')", sid)
+            with pytest.raises(asyncpg.CheckViolationError):
+                async with c.transaction():
+                    await c.execute(_down_sql())
+            assert await c.fetchval("SELECT to_regclass('fix_remaps')") == "fix_remaps"   # nothing half-done
         finally:
             await c.close()
         c = await asyncpg.connect(admin)
-        await c.execute("DROP DATABASE IF EXISTS qc6_mig030_test")
+        await c.execute("DROP DATABASE qc6_mig030_guard")
         await c.close()
     asyncio.run(main())
+
+
+def test_superseded_consumers(pg_pool):
+    """Every reader of fix status treats superseded as neither open nor fixed."""
+    from qc6 import internal_tickets as IT
+    from qc6 import opportunity
+    from qc6.repo import fixes as RF
+    from qc6.repo import pages as RP
+
+    async def body(pool):
+        sid, tid, mid, ids = await _seeded(pool, "Consumers")
+        run1 = (await _by_id(pool, ids["split"]))["first_seen_run"]
+        rid, _ = await _cycle(pool, sid, _new_items(tid))
+        sup = {ids[k] for k in ("split", "coll", "m1", "m2")}
+        # scoring: same as computing over the non-superseded open fixes only
+        from qc6.domain import score as S
+        sc = await analysis.snapshot_score(pool, rid, sid, 50)
+        live = [dict(r) for r in await pool.fetch("SELECT severity, dimension, pages_affected FROM fixes WHERE site_id = $1 "
+                                                  "AND status IN ('open','in_progress','fixed_pending_check')", sid)]
+        assert sc["score"] == S.compute(50, live)["score"]
+        await pool.execute("UPDATE fixes SET status = 'open' WHERE id = ANY($1::bigint[])", list(sup))   # what if counted?
+        assert S.compute(50, [dict(r) for r in await pool.fetch(
+            "SELECT severity, dimension, pages_affected FROM fixes WHERE site_id = $1 AND status = 'open'", sid)])["score"] < sc["score"]
+        await pool.execute("UPDATE fixes SET status = 'superseded' WHERE id = ANY($1::bigint[])", list(sup))
+        # page status: run 1's findings on P1 belonged to the legacy split fix; it is not listed as a page issue
+        listed = {r["id"] for r in await RP.list_findings_for_page(pool, sid, P1)}
+        assert not listed & sup and ids["tpl"] in listed
+        # opportunities (run 1, whose findings sit on superseded fixes): superseded severity never counts
+        for u in (P1, P2):
+            await pool.execute("INSERT INTO pages (run_id, url, path) VALUES ($1,$2,$3)", run1, u, urllib.parse.urlsplit(u).path)
+        opp = await opportunity.page_opportunities(pool, sid, run1, min_impressions=0)
+        worst = await pool.fetch("""SELECT DISTINCT fd.fix_id FROM findings fd JOIN fixes f ON f.id = fd.fix_id
+                                    WHERE fd.run_id = $1 AND f.status IN ('open','in_progress')""", run1)
+        assert not {r["fix_id"] for r in worst} & sup and len(opp["pages"]) == 2
+        # fix listing: not in "needs" / "verify" / "verified", reachable under "all"
+        views = await RF.count_fixes_by_view(pool, sid)
+        allf = {r["id"] for r in await RF.list_fixes(pool, sid, "all", "", 500, 0)}
+        for v in ("needs", "verify", "verified"):
+            assert not {r["id"] for r in await RF.list_fixes(pool, sid, v, "", 500, 0)} & sup
+        assert sup <= allf and views["all"] == len(allf)
+        # ticket counts: the superseded groups have 0 open fixes and sit under "closed"
+        site = dict(await pool.fetchrow("SELECT * FROM sites WHERE id = $1", sid))
+        lst = await IT.list_for_site(pool, site, view="all")
+        by = {t["issue_key"] if "issue_key" in t else t.get("group_key", t.get("key")): t for t in lst["tickets"]}
+        rows = await pool.fetch(f"{IT.groups_sql('issue_type')} SELECT gkey, open_fixes FROM g", sid)
+        g = {r["gkey"]: r["open_fixes"] for r in rows}
+        assert g["PAGE_CHECK:ACCESS_DENIED"] == 0 and g[f"LINK_CHECK:IMAGE_GONE|{IMG2}"] == 0
+        assert g[f"LINK_CHECK:IMAGE_A|{IMG3}"] == 0 and g["BROKEN_LINK"] == 2
+        assert lst["counts"]["all"] == len(lst["tickets"]) and by is not None
+        # fix movement: refused for every target status, through the same service the API and MCP tools use
+        for st in ("open", "in_progress", "fixed_pending_check", "wont_fix", "verified"):
+            with pytest.raises(services.NotAllowed):
+                await services.update_fix(pool, ids["split"], mid, status=st)
+        assert (await _by_id(pool, ids["split"]))["status"] == "superseded"
+        # history: what the fix details API returns for the legacy fix, the successors and the renamed fix
+        from qc6.repo import fixes as repo
+        k_split = [e["kind"] for e in await repo.list_fix_events_for_get_fix(pool, ids["split"])]
+        k_tpl = [e["kind"] for e in await repo.list_fix_events_for_get_fix(pool, ids["tpl"])]
+        succ = (await _fix(pool, sid, "BROKEN_LINK", T1))["id"]
+        k_succ = [e["kind"] for e in await repo.list_fix_events_for_get_fix(pool, succ)]
+        assert "superseded" in k_split and "remapped" in k_tpl and "replaces" in k_succ
+    _go(pg_pool, body)
+
+
+def test_group_ticket_with_several_fixes_moves_once(pg_pool):
+    """One issue type spanning three templates: the ticket moves only when the last of its fixes has been renamed;
+    a raised ticket swaps places with the auto-numbered (unraised) ticket the new type got from the ticket list."""
+    from qc6 import internal_tickets as IT
+
+    async def body(pool):
+        sid, tid, _ = await _site(pool, "Group")
+        t2 = await pool.fetchval("INSERT INTO templates (site_id, fingerprint, name) VALUES ($1,2,'Docs') RETURNING id", sid)
+        t3 = await pool.fetchval("INSERT INTO templates (site_id, fingerprint, name) VALUES ($1,3,'News') RETURNING id", sid)
+        d1, n1 = f"{BASE}/d/one", f"{BASE}/n/one"
+        await _cycle(pool, sid, [page_old("H1_EMPTY", tid, P1), page_old("H1_EMPTY", t2, d1), page_old("H1_EMPTY", t3, n1)])
+        site = dict(await pool.fetchrow("SELECT * FROM sites WHERE id = $1", sid))
+        await IT.list_for_site(pool, site)                              # numbers every issue type (as the screen does)
+        await pool.execute("UPDATE issue_tickets SET raised_ref = 'JIRA-42' WHERE site_id = $1 AND group_key = 'PAGE_CHECK:H1_EMPTY'", sid)
+        raised = await pool.fetchval("SELECT id FROM issue_tickets WHERE site_id = $1 AND group_key = 'PAGE_CHECK:H1_EMPTY'", sid)
+        # incomplete run: two of the three templates renamed; the third is still open under the old type
+        await _cycle(pool, sid, [page_new("H2_MISSING", "H1_EMPTY", tid, P1), page_new("H2_MISSING", "H1_EMPTY", t2, d1)],
+                     complete=False)
+        await IT.list_for_site(pool, site)                              # the new type gets an auto number meanwhile
+        placeholder = await pool.fetchval("SELECT id FROM issue_tickets WHERE site_id = $1 AND group_key = 'H2_MISSING'", sid)
+        assert placeholder and await pool.fetchval("SELECT group_key FROM issue_tickets WHERE id = $1", raised) == "PAGE_CHECK:H1_EMPTY"
+        # the last one is renamed: the raised ticket takes the new type, the unraised number takes the old one
+        await _cycle(pool, sid, [page_new("H2_MISSING", "H1_EMPTY", t, u) for t, u in ((tid, P1), (t2, d1), (t3, n1))])
+        assert await pool.fetchval("SELECT group_key FROM issue_tickets WHERE id = $1", raised) == "H2_MISSING"
+        assert await pool.fetchval("SELECT group_key FROM issue_tickets WHERE id = $1", placeholder) == "PAGE_CHECK:H1_EMPTY"
+        lst = await IT.list_for_site(pool, site, view="raised")
+        assert [t["raised_ref"] for t in lst["tickets"]] == ["JIRA-42"]
+        rows = await pool.fetch(f"{IT.groups_sql('issue_type')} SELECT gkey, fixes, open_fixes FROM g", sid)
+        assert {r["gkey"]: (r["fixes"], r["open_fixes"]) for r in rows} == {"H2_MISSING": (3, 3)}
+        # all three ledger rows done; one records the move
+        led = await pool.fetch("SELECT carried FROM fix_remaps WHERE site_id = $1 ORDER BY id", sid)
+        assert all("tickets_done" in r["carried"] for r in led)
+        moves = [t for r in led for t in r["carried"].get("tickets", []) if t.get("moved")]
+        assert len(moves) == 1 and moves[0]["swapped_with"] == placeholder
+        # rollback of the three renames swaps the tickets back
+        rep = await remap.rollback(pool, site_id=sid, apply=True)
+        assert rep["applied"] and len(rep["reversed"]) == 3
+        assert await pool.fetchval("SELECT group_key FROM issue_tickets WHERE id = $1", raised) == "PAGE_CHECK:H1_EMPTY"
+        assert await pool.fetchval("SELECT group_key FROM issue_tickets WHERE id = $1", placeholder) == "H2_MISSING"
+    _go(pg_pool, body)
 
 
 def test_rule_source_codes_is_backward_compatible():
