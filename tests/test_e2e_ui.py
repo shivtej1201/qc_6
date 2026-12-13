@@ -344,7 +344,8 @@ def test_compare_two_checks(app_url, migrated):
         urls = [r["url"] for r in await c.fetch("SELECT url FROM pages WHERE run_id = $1 ORDER BY url LIMIT 3", new)]
         await c.execute("UPDATE pages SET title = 'A new title for this page' WHERE run_id = $1 AND url = $2", new, urls[0])
         await c.execute("UPDATE pages SET http_status = 404 WHERE run_id = $1 AND url = $2", new, urls[1])
-        with_issues = await c.fetchval("SELECT min(page_url) FROM findings WHERE run_id = $1 AND NOT page_url = ANY($2::text[])", new, urls[:2])
+        with_issues = await c.fetchval("SELECT min(f.page_url) FROM findings f JOIN pages p ON p.run_id = f.run_id AND p.url = f.page_url "
+                                       "WHERE f.run_id = $1 AND NOT f.page_url = ANY($2::text[])", new, urls[:2])   # a checked page
         await c.execute("DELETE FROM findings WHERE run_id = $1 AND page_url = $2", new, with_issues)
         await c.close()
         return old["id"], new

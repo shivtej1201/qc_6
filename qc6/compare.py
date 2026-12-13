@@ -151,8 +151,12 @@ async def details(pool, site_id: int, a: int, b: int) -> Dict[str, Any]:
             (SELECT count(*) FROM pages o WHERE o.run_id = $1 AND NOT EXISTS (SELECT 1 FROM pages n WHERE n.run_id = $2 AND n.url = o.url)) AS removed""", a, b),
         q("fetchrow", """WITH an AS (SELECT page_url, fix_id FROM findings WHERE run_id = $2 EXCEPT SELECT page_url, fix_id FROM findings WHERE run_id = $1),
                               bo AS (SELECT page_url, fix_id FROM findings WHERE run_id = $1 EXCEPT SELECT page_url, fix_id FROM findings WHERE run_id = $2)
-                         SELECT (SELECT count(DISTINCT an.page_url) FROM an JOIN pages o ON o.run_id = $1 AND o.url = an.page_url) AS new_issues,
-                                (SELECT count(DISTINCT bo.page_url) FROM bo JOIN pages n ON n.run_id = $2 AND n.url = bo.page_url) AS fixed_issues""", a, b),
+                         -- pages in both checks, the same set the page list shows (a finding can sit on an address that
+                         -- isn't a checked page, e.g. a linked page missing from the sitemap)
+                         SELECT (SELECT count(DISTINCT an.page_url) FROM an JOIN pages o ON o.run_id = $1 AND o.url = an.page_url
+                                   JOIN pages n ON n.run_id = $2 AND n.url = an.page_url) AS new_issues,
+                                (SELECT count(DISTINCT bo.page_url) FROM bo JOIN pages n ON n.run_id = $2 AND n.url = bo.page_url
+                                   JOIN pages o ON o.run_id = $1 AND o.url = bo.page_url) AS fixed_issues""", a, b),
         q("fetch", """SELECT d.rule, min(d.severity) AS severity, count(*) FILTER (WHERE d.r = $2) AS before, count(*) FILTER (WHERE d.r = $3) AS after
                       FROM (SELECT fd.run_id AS r, x.rule, fd.page_url, min(x.severity) AS severity FROM findings fd JOIN fixes x ON x.id = fd.fix_id
                             WHERE x.site_id = $1 AND fd.run_id IN ($2, $3) GROUP BY 1, 2, 3) d GROUP BY d.rule""", site_id, a, b))

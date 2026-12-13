@@ -113,6 +113,8 @@ def test_compare_side_by_side(two_checks):
     assert ch["added"] == 3 and ch["removed"] == 3 and ch["status"] == 0
     assert ch["title"] == 1 and ch["noindex"] == 1 and ch["slower"] == 1 and ch["words"] == 1
     assert ch["description"] == 0                                    # check 1 has no description text there: no claim
+    # article/1 is only linked to in check 1, so NOT_IN_SITEMAP sits on that address there (Phase 2) and is gone in
+    # check 2; it isn't a page of check 1, so neither the count nor the page list calls it fixed
     assert ch["new_issues"] == 1 and ch["fixed_issues"] == 0
     m = {x["key"]: x for x in d["measures"]}
     assert m["pages"]["before"] == m["pages"]["after"] == 7
@@ -124,6 +126,8 @@ def test_compare_side_by_side(two_checks):
     assert abs(d["rules"][0]["change"]) >= abs(d["rules"][-1]["change"])
     t = run(C.pages(pool, r1, r2, "title"))
     assert t["total"] == 1 and t["pages"][0]["before"] == "Old title" and t["pages"][0]["after"] != "Old title"
+    fx_ = run(C.pages(pool, r1, r2, "fixed_issues"))
+    assert fx_["total"] == ch["fixed_issues"] == 0                   # count and list agree
     ni = run(C.pages(pool, r1, r2, "new_issues"))
     assert ni["pages"][0]["url"] == p1 and ni["pages"][0]["before"] == "0" and ni["pages"][0]["detail"]
     assert run(C.pages(pool, r1, r2, "added", q="article/1"))["total"] == 1
