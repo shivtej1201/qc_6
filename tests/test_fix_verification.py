@@ -1935,3 +1935,144 @@ def test_page_without_scan_record_keeps_scan_fixes(pg_pool, tmp_path, monkeypatc
     assert need <= set(seen[0]), sorted(need - set(seen[0]))
     assert seen[0]["NOT_IN_SITEMAP"] == set()                          # spider on: membership not judged
     assert seen[-1]["SEMANTIC_SIMILAR"] == seen[-1]["LOW_RELEVANCE"] == set()   # no topic words: didn't run
+
+
+# ================================================================== Phase 3.1 acceptance gate: F1 / F2
+
+SM = f"{BASE}/sitemap.xml"
+
+
+def test_legacy_sitemap_subjects_are_the_v5_per_sitemap_codes():
+    from qc6.domain import v5_map
+    from qc6.domain.rule_checkers import LEGACY_SITEMAP_FILE_SUBJECTS
+    assert LEGACY_SITEMAP_FILE_SUBJECTS == {c for c, r in v5_map.CODES.items() if r in v5_map.PER_SITEMAP}
+    assert len(LEGACY_SITEMAP_FILE_SUBJECTS) == 6
+
+
+def test_legacy_generic_sitemap_file_fixes_stay_open(pg_pool):
+    """F1: generic PAGE_CHECK fixes for V5 per-sitemap codes (imports made before Phase 2) have no V6 producer. A complete
+    whole-site check, even one that fetched the sitemap address as a 2xx page, leaves them as they are (no event).
+    Unrelated generic fixes keep their own path: a page-level one and a generic cross-page one verify."""
+    from qc6.domain.rule_checkers import LEGACY_SITEMAP_FILE_SUBJECTS
+
+    async def body(pool):
+        sid, tid, _ = await _site(pool, "LegacySitemap")
+        legacy = [Item("PAGE_CHECK", SM, "coverage", None, code, {"value": "x"}) for code in sorted(LEGACY_SITEMAP_FILE_SUBJECTS)]
+        other = [Item("PAGE_CHECK", A, "coverage", tid, "SOME_PAGE_CODE", {"value": "x"})] + \
+                [Item("PAGE_CHECK", u, "coverage", tid, "DUPLICATE_TITLE", {"value": "x"}) for u in (A, B)]
+        await _cov(pool, sid, legacy + other, {A: OK, B: OK, SM: OK})
+        await _cov(pool, sid, [], {A: OK, B: OK})                       # complete check, sitemap address not a page
+        await _cov(pool, sid, [], {A: OK, B: OK, SM: OK})               # complete check, /sitemap.xml fetched 2xx
+        rows = await pool.fetch("SELECT id, subject, status FROM fixes WHERE site_id = $1 AND rule = 'PAGE_CHECK'", sid)
+        return {r["subject"]: (r["status"], [k for k, _ in await _events(pool, r["id"])]) for r in rows}
+    got = _go(pg_pool, body)
+    for code in LEGACY_SITEMAP_FILE_SUBJECTS:
+        assert got[code] == ("open", ["found"]), code
+    assert got["SOME_PAGE_CODE"][0] == "verified" and got["DUPLICATE_TITLE"][0] == "verified"
+
+
+def test_v5_orphan_check_needs_two_2xx_pages(tmp_path):
+    """F2: V5 runs its orphan check only when 2 or more source pages answered 2xx."""
+    import sqlite3
+    from qc6.workers.coverage import _v5_orphan_ran
+    c = sqlite3.connect(str(tmp_path / "v5.db"))
+    c.execute("CREATE TABLE on_page_source_pages (job_id, source_page_url, crawl_state, http_status)")
+    cases = {"404": [("COMPLETED", 200), ("COMPLETED", 404)],
+             "robots": [("COMPLETED", 200), ("BLOCKED", None)],
+             "failed": [("COMPLETED", 200), ("FAILED", None), ("COMPLETED", 500)],
+             "one": [("COMPLETED", 200)], "none": [],
+             "two": [("COMPLETED", 200), ("COMPLETED", 204), ("BLOCKED", None)]}
+    for job, rows in cases.items():
+        c.executemany("INSERT INTO on_page_source_pages VALUES (?, ?, ?, ?)",
+                      [(job, f"{BASE}/{i}", st, code) for i, (st, code) in enumerate(rows)])
+    assert {j: _v5_orphan_ran(c, j) for j in cases} == {"404": False, "robots": False, "failed": False, "one": False,
+                                                       "none": False, "two": True}
+    c.execute("DROP TABLE on_page_source_pages")
+    assert _v5_orphan_ran(c, "two") is False                            # unreadable: not run
+
+
+def test_orphan_fix_kept_when_the_orphan_check_did_not_run(pg_pool):
+    """F2 policy: with the orphan check not run, specific and generic orphan fixes stay as they are (no verified event)
+    whether the other page was removed, robots-blocked or failed; other whole-site rules keep their behaviour."""
+    from qc6.workers.coverage import close_coverage
+
+    async def close(pool, sid, pages, ran):
+        rid = await _run(pool, sid)
+        await _pages(pool, rid, pages)
+        return await close_coverage(pool, rid, sid, reach=await covered_pages(pool, rid),
+                                    outcomes=await page_outcomes(pool, rid), complete=True, whole=True,
+                                    rule_pages={} if ran else {"ORPHAN_PAGE": set()}, items=[],
+                                    generic_unjudged=() if ran else ("ORPHAN_PAGE",))
+
+    async def body(pool):
+        out = {}
+        for name, other in (("removed", GONE404), ("blocked", ROBOTS), ("failed", SERVER)):
+            sid, tid, _ = await _site(pool, "Orphan" + name)
+            await _cov(pool, sid, [Item("ORPHAN_PAGE", A, "coverage", tid, "", {"value": "no links"}),
+                                   Item("PAGE_CHECK", A, "coverage", tid, "ORPHAN_PAGE", {"value": "x"})] +
+                       [Item("TITLE_DUPLICATE", u, "coverage", tid, "Same", {"value": "Same"}) for u in (A, C)],
+                       {A: OK, B: OK, C: OK})
+            await close(pool, sid, {A: OK, B: other, C: OK}, ran=False)
+            rows = await pool.fetch("SELECT id, rule, status FROM fixes WHERE site_id = $1", sid)
+            out[name] = {r["rule"]: (r["status"], [k for k, _ in await _events(pool, r["id"])]) for r in rows}
+        sid, tid, _ = await _site(pool, "OrphanRan")                    # the check ran: a resolved orphan verifies
+        await _cov(pool, sid, [Item("ORPHAN_PAGE", A, "coverage", tid, "", {"value": "no links"}),
+                               Item("PAGE_CHECK", A, "coverage", tid, "ORPHAN_PAGE", {"value": "x"})], {A: OK, B: OK})
+        await close(pool, sid, {A: OK, B: OK}, ran=True)
+        out["ran"] = {r["rule"]: r["status"] for r in await pool.fetch("SELECT rule, status FROM fixes WHERE site_id = $1", sid)}
+        return out
+    got = _go(pg_pool, body)
+    for name in ("removed", "blocked", "failed"):
+        for rule in ("ORPHAN_PAGE", "PAGE_CHECK"):
+            assert got[name][rule][0] == "open" and "verified" not in got[name][rule][1], (name, rule)
+    assert got["removed"]["ORPHAN_PAGE"][1] == ["found"]                # unchanged: no event at all
+    assert got["removed"]["TITLE_DUPLICATE"][0] == "verified"           # other whole-site rules: as before
+    assert got["blocked"]["TITLE_DUPLICATE"][1][-1] == "unverified"     # robots-blocked page: duplicates held
+    assert got["failed"]["TITLE_DUPLICATE"][1][-1] == "unverified"      # failed page: site_incomplete
+    assert got["ran"] == {"ORPHAN_PAGE": "verified", "PAGE_CHECK": "verified"}
+
+
+def test_orphan_fix_end_to_end_needs_the_orphan_check(pg_pool, tmp_path, monkeypatch):
+    """F2 end to end through the worker and the V5 engine: with only the home page answering 2xx (the rest 404 or
+    robots-blocked), V5 skips its orphan check, so the home page's orphan fixes stay open. Once the other pages answer
+    again (/a links home), the check runs and they verify."""
+    from spider_site import SpiderSite, build, page
+    from qc6.settings import settings
+    from qc6.workers.runner import CLAIM_SQL, execute_run
+    monkeypatch.setattr(settings, "data_dir", str(tmp_path))
+    html = {"Content-Type": "text/html; charset=utf-8"}
+    with SpiderSite(sitemap=False) as site:
+        home = site.base + "/"
+
+        async def check(pool, sid):
+            await pool.execute("UPDATE runs SET status = 'cancelled' WHERE status IN ('queued', 'running', 'pausing')")
+            rid = await services.start_run(pool, sid, "coverage", {"images": False})
+            assert await pool.fetchval(CLAIM_SQL, "w-orphan") == rid
+            await execute_run(pool, rid)
+            run = await pool.fetchrow("SELECT status, error FROM runs WHERE id = $1", rid)
+            assert run["status"] == "completed", run["error"]
+
+        async def state(pool, sid):
+            rows = await pool.fetch("SELECT id, rule, status FROM fixes WHERE site_id = $1 AND (rule = 'ORPHAN_PAGE' OR "
+                                    "(rule = 'PAGE_CHECK' AND subject = 'ORPHAN_PAGE'))", sid)
+            return {r["rule"]: (r["status"], [k for k, _ in await _events(pool, r["id"])]) for r in rows}
+
+        async def body(pool):
+            ws = await services.create_workspace(pool, "Orphan Co", "o@orphan.test", "Ola")
+            sid = await services.create_site(pool, ws["workspace_id"], "Orphan", site.base,
+                                             {"rate_rps": 50, "scope": {"exclude": ["/skip/*"]}, "spider": True})
+            rid = await _run(pool, sid)                                 # history: home was an orphan (both forms)
+            await analysis.apply(pool, rid, sid, [Item("ORPHAN_PAGE", home, "coverage", None, "", {"value": "no links"}),
+                                                  Item("PAGE_CHECK", home, "coverage", None, "ORPHAN_PAGE", {"value": "x"})])
+            for path in list(site.pages):
+                if path not in ("/", "/robots.txt", "/sitemap.xml", "/private/x"):
+                    site.pages[path] = (404, html, page("Not found", []))
+            await check(pool, sid)
+            one = await state(pool, sid)
+            site.pages.update(build(site.base))
+            site.pages["/oops"] = (200, html, page("Oops fixed", []))   # every page answers
+            await check(pool, sid)
+            return one, await state(pool, sid)
+        one, two = _go(pg_pool, body)
+    assert one == {"ORPHAN_PAGE": ("open", ["found"]), "PAGE_CHECK": ("open", ["found"])}
+    assert two["ORPHAN_PAGE"][0] == "verified" and two["PAGE_CHECK"][0] == "verified"

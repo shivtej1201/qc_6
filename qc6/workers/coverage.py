@@ -16,7 +16,7 @@ import sqlite3
 import threading
 import traceback
 import urllib.parse
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from qcv5.audit.on_page_issue_rules import ACTIONS
 from qcv5.crawler.on_page_audit_engine import OnPageAuditEngine
@@ -636,10 +636,13 @@ def _store_page_checks(db_path: str, job: str, scans: Dict[str, Any]) -> None:
 
 async def close_coverage(pool, run_id: int, site_id: int, reach: Optional[set], outcomes: Dict[str, str], complete: bool,
                          whole: bool, rule_pages: Dict[str, set], items: List[Item], fetched: Optional[set] = None,
-                         products: Optional[Dict[str, Any]] = None) -> Dict[str, int]:
+                         products: Optional[Dict[str, Any]] = None, generic_unjudged: Iterable[str] = ()) -> Dict[str, int]:
     """The coverage lifecycle (Phase 3.1). whole: a whole-site check the limits didn't cut. rule_pages: rule -> pages its
-    checker decided (qc6.domain.rule_checkers); outcomes: page_outcomes plus pages whose own checks were incomplete."""
+    checker decided (qc6.domain.rule_checkers); outcomes: page_outcomes plus pages whose own checks were incomplete.
+    generic_unjudged: V5 codes whose generic PAGE_CHECK fixes this check didn't judge (e.g. ORPHAN_PAGE when the orphan
+    check didn't run); the V5 per-sitemap codes are always among them (no V6 producer)."""
     keep = await not_inspected(pool, site_id, ["coverage"], rule_pages, handled=outcomes)
+    keep |= await _generic_unjudged(pool, site_id, RC.LEGACY_SITEMAP_FILE_SUBJECTS | set(generic_unjudged))
     keep |= await _link_targets_unsure(pool, site_id, items)
     if fetched is not None:                            # links to noindex / non-canonical pages: the target's own HTML
         keep |= await _subjects_not_fetched(pool, site_id, ("LINK_TO_NOINDEX", "LINK_TO_NON_CANONICAL"), fetched)
@@ -700,6 +703,29 @@ def _v5_html_facts(c: sqlite3.Connection, job: str) -> Tuple[set, set]:
         if all(t in me or t in with_hl for t in targets):
             judged.add(page)
     return {r[0] for r in rows}, judged
+
+
+def _v5_orphan_ran(c: sqlite3.Connection, job: str) -> bool:
+    """Whether V5's packager ran its orphan check for this job: it does only when 2 or more source pages answered 2xx
+    (on_page_csv_packager: `if len(ok_pages) > 1`). Otherwise no ORPHAN_PAGE is raised and its silence proves nothing
+    (Phase 3.1 acceptance gate). Unknown (table unreadable) counts as not run."""
+    try:
+        n = c.execute("SELECT COUNT(*) FROM on_page_source_pages WHERE job_id = ? AND http_status BETWEEN 200 AND 299",
+                      (job,)).fetchone()[0]
+    except sqlite3.Error:
+        return False
+    return int(n or 0) > 1
+
+
+async def _generic_unjudged(pool, site_id: int, subjects: Iterable[str]) -> set:
+    """Open generic PAGE_CHECK fixes (V5 code as subject) whose V5 check this check didn't run: kept as they are."""
+    subjects = sorted(set(subjects))
+    if not subjects:
+        return set()
+    rows = await pool.fetch("SELECT id FROM fixes WHERE site_id = $1 AND source = 'coverage' AND rule = 'PAGE_CHECK' "
+                            "AND subject = ANY($2::text[]) AND status = ANY($3::text[])",
+                            site_id, subjects, list(VERIFIABLE_STATES))
+    return {r["id"] for r in rows}
 
 
 async def _subjects_not_fetched(pool, site_id: int, rules: Tuple[str, ...], fetched: set) -> set:
@@ -842,6 +868,7 @@ async def import_coverage(pool, run_id: int, site: Dict[str, Any], db_path: str,
     # issues -> findings -> fixes
     issues = c.execute("SELECT * FROM on_page_issues WHERE job_id = ?", (job,)).fetchall()
     v5_html, return_judged = _v5_html_facts(c, job)      # pages V5 parsed as HTML; hreflang return-link decidable
+    orphan_ran = _v5_orphan_ran(c, job)                  # V5 checks orphans only with 2+ pages answering 2xx
     c.close()
     items, unmapped = map_issues(issues, lambda u: db_tpl.get(page_tpl.get(u, -1)), site["primary_host"])
     if products:                                       # product pages: is the product's data complete?
@@ -912,6 +939,8 @@ async def import_coverage(pool, run_id: int, site: Dict[str, Any], db_path: str,
     run_opts = await pool.fetchval("SELECT options FROM runs WHERE id = $1", run_id) or {}
     rule_pages.update(sitemap_membership_unjudged(run_opts, bool((stats.get("spider") or {}).get("enabled"))))
     rule_pages["HREFLANG_NO_RETURN_LINK"] = return_judged
+    if not orphan_ran:                                 # the orphan check didn't run: no page's orphan state is known
+        rule_pages["ORPHAN_PAGE"] = set()
     if weight:                                         # page weight (qc6.page_weight)
         from qc6 import page_weight
         ok = {u for u, st in ok_status.items() if st and 200 <= st < 300}
@@ -1005,7 +1034,7 @@ async def import_coverage(pool, run_id: int, site: Dict[str, Any], db_path: str,
         outcomes.setdefault(u, why)
     moved = await close_coverage(pool, run_id, site["id"], reach=reach, outcomes=outcomes, complete=complete,
                                  whole=spot is None and not cut, rule_pages=rule_pages, items=items, fetched=fetched,
-                                 products=products or {})
+                                 products=products or {}, generic_unjudged=() if orphan_ran else ("ORPHAN_PAGE",))
     if cut:
         moved["coverage_partial"] = cut
     # a spot check doesn't speak for the whole site: no health score from it

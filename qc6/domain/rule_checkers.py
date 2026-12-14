@@ -57,15 +57,18 @@ CHECKERS: Dict[str, Checker] = {
         "every fetched page of a whole-site check",
         "a whole-site check, not cut by limits, in which every page answered; NOT_IN_SITEMAP only when the pages came "
         "from the sitemap and the spider was off; SITEMAP_SLASH_DUPLICATE only when the pages came from the sitemap; "
-        "HREFLANG_NO_RETURN_LINK only on pages whose every hreflang target is an audited page with hreflang",
-        "spot / cut check or other source of pages -> unchanged; a page failed -> held (site_incomplete); "
+        "HREFLANG_NO_RETURN_LINK only on pages whose every hreflang target is an audited page with hreflang; "
+        "ORPHAN_PAGE only when V5 ran its orphan check (2 or more pages answered 2xx)",
+        "spot / cut check or other source of pages -> unchanged; orphan check not run (fewer than 2 pages answered "
+        "2xx) -> ORPHAN_PAGE unchanged, also as a generic PAGE_CHECK; a page failed -> held (site_incomplete); "
         "duplicates while any page is robots-blocked -> held (robots_blocked_pages)"),
     "v5_sitemap_files": Checker(
         ("SITEMAP_LASTMOD_INVALID", "SITEMAP_LASTMOD_FUTURE", "SITEMAP_LASTMOD_MISSING", "SITEMAP_UNAVAILABLE",
          "SITEMAP_TOO_LARGE", "SITEMAP_DUPLICATE_URLS"),
-        "V5's per-sitemap tables, which a V6 check never fills (fixes exist only from imported V5 history)",
+        "V5's per-sitemap tables, which a V6 check never fills (fixes exist only from imported V5 history, also as a "
+        "generic PAGE_CHECK whose subject is the V5 code: LEGACY_SITEMAP_FILE_SUBJECTS)",
         "never in V6: the checker doesn't run",
-        "always unchanged"),
+        "always unchanged, in both forms (fetching the sitemap address as a page decides nothing)"),
     "seo_scan": Checker(
         ("ANCHOR_NOT_DESCRIPTIVE", "BROKEN_BOOKMARK", "CANONICAL_HAS_FRAGMENT", "CANONICAL_INVALID", "CANONICAL_RELATIVE",
          "CUSTOM_SEARCH", "DESCRIPTION_OUTSIDE_HEAD", "DESCRIPTION_OVER_PIXELS", "FORM_INSECURE", "H1_TOO_LONG",
@@ -238,6 +241,12 @@ ALL_PAGE_CONTENT_SUBJECTS = frozenset({"DUPLICATE_TITLE", "DUPLICATE_META_DESCRI
                                        "DUPLICATE_CONTENT"})          # the same, as a generic V5 PAGE_CHECK
 
 
+# the same rules as generic PAGE_CHECK fixes from V5 imports made before Phase 2 (subject = the V5 code). The specific
+# finding never arrives in V6, so they are never renamed: they are kept, never judged (Phase 3.1 acceptance gate)
+LEGACY_SITEMAP_FILE_SUBJECTS = frozenset({"SITEMAP_LASTMOD_INVALID", "SITEMAP_LASTMOD_FUTURE", "SITEMAP_LASTMOD_MISSING",
+                                          "SITEMAP_FETCH_FAILED", "SITEMAP_TOO_LARGE", "SITEMAP_DUPLICATE_URLS"})
+
+
 def needs_every_page_content(rule: str, subject: str) -> bool:
     return rule in ALL_PAGE_CONTENT_RULES or (subject or "") in ALL_PAGE_CONTENT_SUBJECTS
 
@@ -272,7 +281,9 @@ def render_markdown() -> str:
     unmapped = sorted(set(RULES) - set(RULE_CHECKER))
     out += ["", "Unmapped rules: " + (", ".join(f"`{r}`" for r in unmapped) if unmapped else "none") + ".",
             "Rules with no live V6 producer: " + ", ".join(f"`{r}`" for r in CHECKERS["v5_sitemap_files"].rules)
-            + " (fixes can exist only from imported V5 history; always unchanged).", ""]
+            + " (fixes can exist only from imported V5 history; always unchanged). Their generic form from V5 imports "
+            "made before Phase 2, `PAGE_CHECK` with subject " + ", ".join(f"`{c}`" for c in sorted(LEGACY_SITEMAP_FILE_SUBJECTS))
+            + ", is always unchanged too.", ""]
     return "\n".join(out)
 
 

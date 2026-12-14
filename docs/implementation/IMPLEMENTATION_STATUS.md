@@ -427,6 +427,15 @@ before. For other pages' fixes, it depends on the evidence each rule needs:
 * **Topic analysis not run.** When no page gave topic words, the topic analysis was skipped, but `SEMANTIC_SIMILAR`
   and `LOW_RELEVANCE` fell back to the generic whole-site decision and an old fix verified. Found in the release
   review; now unchanged.
+* **Historical generic sitemap-file fixes (acceptance gate, F1).** V5 imports made before Phase 2 stored the six
+  per-sitemap codes (`SITEMAP_LASTMOD_INVALID`, `SITEMAP_LASTMOD_FUTURE`, `SITEMAP_LASTMOD_MISSING`,
+  `SITEMAP_FETCH_FAILED`, `SITEMAP_TOO_LARGE`, `SITEMAP_DUPLICATE_URLS`) as generic `PAGE_CHECK` fixes. V6 never
+  produces these codes, so the fixes are never renamed. Their `SITEMAP_` subject made them cross-page, and a complete
+  check that fetched the sitemap address as a 2xx page verified them. They are now always unchanged, like the specific
+  rules (`rule_checkers.LEGACY_SITEMAP_FILE_SUBJECTS`).
+* **Orphan check not run (acceptance gate, F2).** V5 checks orphan pages only when 2 or more source pages answered
+  2xx. With fewer, no `ORPHAN_PAGE` is raised, and the fix verified although nothing was evaluated. Coverage now reads
+  whether the check ran (`_v5_orphan_ran`). If it didn't, `ORPHAN_PAGE` fixes, specific or generic, are unchanged.
 * **Removal regression from the previous round.** A checker that skips a page (for example, weight for a 404) no
   longer hides that page's outcome. A 404 verifies as removed again, and a failed page is held with an event.
 
@@ -466,7 +475,7 @@ them.
 
 ### Tests and performance
 
-`tests/test_fix_verification.py`: 152 tests. They include end-to-end runs through the real worker and crawler:
+`tests/test_fix_verification.py`: 157 tests. They include end-to-end runs through the real worker and crawler:
 a sitemap list cut at creation, then paused and resumed; a spider check cut by `max_pages`; a deep, then shallow,
 then deep spider sequence; and a complete, uncut spider check after the only link to a page was removed. Policy
 tests cover a page omitted from a complete sitemap check, a template fix with absent pages, cross-page fixes in
@@ -514,6 +523,19 @@ The release review added 1 test and extended 2:
 * in a real coverage check, every rule with a checker-specific judged set reaches the close with it, and the topic
   rules are unchanged when the analysis didn't run.
 
+The acceptance gate added 5 tests:
+* the legacy subjects equal V5's per-sitemap codes;
+* each legacy generic sitemap fix stays open in complete checks, with and without `/sitemap.xml` fetched as a 2xx
+  page, while unrelated generic fixes still verify;
+* V5's orphan threshold (one 2xx page with a 404, a robots-blocked, a failed page; none; two);
+* orphan fixes with the check not run (removed, blocked, failed other page), other whole-site rules unchanged, and
+  verification once it runs;
+* end to end through the worker and the V5 engine: only the home page answering 2xx keeps its orphan fixes open; with
+  the other pages back, they verify.
+
+Its 4 mutations (legacy subjects not kept, a one-page orphan threshold, the specific and the generic orphan wiring)
+each made a test fail, as did the 19 below, rerun on the same tree.
+
 The release review's 19 mutations are the 16 above, plus a visit without an HTTP answer counted as clean, a drifted
 map file, and the topic analysis falling back when not run. All 19 made a test fail. The return-link mutation had
 survived until the wiring assertion was added.
@@ -524,6 +546,10 @@ time is dominated by the existing per-fix update.
 
 ### Limitations
 
+* Historical sitemap-file fixes (both forms) and orphan fixes on sites with fewer than two 2xx pages stay open until
+  closed by hand: V6 has no producer for the first, and V5 doesn't evaluate the second.
+* Duplicate fixes are held while any robots-blocked page exists, even if the fix's own pages no longer share the
+  value (conservative: the blocked page's title is unknown).
 * Fixes on pages a check no longer discovers (dropped from the sitemap, unlinked, beyond the limits) stay open
   until a check inspects the page again; the direct recheck pass above is a follow-up.
 * Cross-page findings recorded on URLs the check doesn't fetch (for example `NOT_IN_SITEMAP` on a linked URL
