@@ -636,13 +636,17 @@ def _store_page_checks(db_path: str, job: str, scans: Dict[str, Any]) -> None:
 
 async def close_coverage(pool, run_id: int, site_id: int, reach: Optional[set], outcomes: Dict[str, str], complete: bool,
                          whole: bool, rule_pages: Dict[str, set], items: List[Item], fetched: Optional[set] = None,
-                         products: Optional[Dict[str, Any]] = None, generic_unjudged: Iterable[str] = ()) -> Dict[str, int]:
+                         products: Optional[Dict[str, Any]] = None, images: bool = True) -> Dict[str, int]:
     """The coverage lifecycle (Phase 3.1). whole: a whole-site check the limits didn't cut. rule_pages: rule -> pages its
     checker decided (qc6.domain.rule_checkers); outcomes: page_outcomes plus pages whose own checks were incomplete.
-    generic_unjudged: V5 codes whose generic PAGE_CHECK fixes this check didn't judge (e.g. ORPHAN_PAGE when the orphan
-    check didn't run); the V5 per-sitemap codes are always among them (no V6 producer)."""
+    Generic PAGE_CHECK fixes (V5 code as subject, from before Phase 2) get the judged set of their code's rule; the V5
+    per-sitemap codes are always kept (no V6 producer). images=False: the V5 image audit was off, so fixes it found
+    are kept."""
     keep = await not_inspected(pool, site_id, ["coverage"], rule_pages, handled=outcomes)
-    keep |= await _generic_unjudged(pool, site_id, RC.LEGACY_SITEMAP_FILE_SUBJECTS | set(generic_unjudged))
+    keep |= await _generic_not_inspected(pool, site_id, rule_pages, handled=outcomes)
+    keep |= await _generic_unjudged(pool, site_id, RC.LEGACY_SITEMAP_FILE_SUBJECTS)
+    if not images:
+        keep |= await _image_audit_fixes(pool, site_id, handled=outcomes)
     keep |= await _link_targets_unsure(pool, site_id, items)
     if fetched is not None:                            # links to noindex / non-canonical pages: the target's own HTML
         keep |= await _subjects_not_fetched(pool, site_id, ("LINK_TO_NOINDEX", "LINK_TO_NON_CANONICAL"), fetched)
@@ -726,6 +730,45 @@ async def _generic_unjudged(pool, site_id: int, subjects: Iterable[str]) -> set:
                             "AND subject = ANY($2::text[]) AND status = ANY($3::text[])",
                             site_id, subjects, list(VERIFIABLE_STATES))
     return {r["id"] for r in rows}
+
+
+# V5 code -> rule, for the generic PAGE_CHECK form a code had before Phase 2 (qc6.domain.v5_map and the direct table)
+GENERIC_CODE_RULE: Dict[str, str] = {**v5_map.CODES, **DIRECT}
+
+
+async def _generic_not_inspected(pool, site_id: int, rule_pages: Dict[str, set], handled: Iterable[str] = ()) -> set:
+    """not_inspected() for generic PAGE_CHECK fixes: a fix whose V5 code maps to a rule with a judged set this check
+    restricted (e.g. NOT_IN_SITEMAP in a spider check, HREFLANG_NO_RETURN_LINK, ORPHAN_PAGE when the orphan check
+    didn't run) is kept unless every page it was last found on was judged or decided by its own outcome."""
+    codes = {c: r for c, r in GENERIC_CODE_RULE.items() if r in rule_pages}
+    if not codes:
+        return set()
+    rows = await pool.fetch("""SELECT f.id, f.subject, array_agg(fd.page_url) AS pages FROM fixes f
+                               JOIN findings fd ON fd.fix_id = f.id AND fd.run_id = f.last_seen_run
+                               WHERE f.site_id = $1 AND f.source = 'coverage' AND f.rule = 'PAGE_CHECK'
+                                 AND f.subject = ANY($2::text[]) AND f.status = ANY($3::text[])
+                               GROUP BY f.id, f.subject""", site_id, sorted(codes), list(VERIFIABLE_STATES))
+    handled = set(handled)
+    return {r["id"] for r in rows if not set(r["pages"]) <= (rule_pages[codes[r["subject"]]] | handled)}
+
+
+async def _image_audit_fixes(pool, site_id: int, handled: Iterable[str] = ()) -> set:
+    """With the V5 image audit off, open fixes it found (image rules, or a last finding carrying an image-audit code:
+    image targets of link rules, alt text, mixed-content images, large images; generic forms too) can't be judged:
+    kept, unless every page they were found on was removed or is otherwise decided by its own outcome."""
+    rows = await pool.fetch("""SELECT f.id, f.rule, f.subject, array_agg(DISTINCT fd.evidence->>'v5_rule') AS codes,
+                                      array_agg(fd.page_url) AS pages FROM fixes f
+                               JOIN findings fd ON fd.fix_id = f.id AND fd.run_id = f.last_seen_run
+                               WHERE f.site_id = $1 AND f.source = 'coverage' AND f.status = ANY($2::text[])
+                               GROUP BY f.id, f.rule, f.subject""", site_id, list(VERIFIABLE_STATES))
+    handled = set(handled)
+    out = set()
+    for r in rows:
+        generic = (r["subject"] or "").split("|", 1)[0] if r["rule"] in ("PAGE_CHECK", "LINK_CHECK") else ""
+        if (r["rule"] in RC.IMAGE_AUDIT_RULES or RC.is_image_audit_code(generic)
+                or any(RC.is_image_audit_code(c or "") for c in r["codes"])) and not set(r["pages"]) <= handled:
+            out.add(r["id"])
+    return out
 
 
 async def _subjects_not_fetched(pool, site_id: int, rules: Tuple[str, ...], fetched: set) -> set:
@@ -941,6 +984,7 @@ async def import_coverage(pool, run_id: int, site: Dict[str, Any], db_path: str,
     rule_pages["HREFLANG_NO_RETURN_LINK"] = return_judged
     if not orphan_ran:                                 # the orphan check didn't run: no page's orphan state is known
         rule_pages["ORPHAN_PAGE"] = set()
+    images_on = run_opts.get("images", True) is not False     # V5 image audit (imported V5 jobs: V5's default, on)
     if weight:                                         # page weight (qc6.page_weight)
         from qc6 import page_weight
         ok = {u for u, st in ok_status.items() if st and 200 <= st < 300}
@@ -1034,7 +1078,7 @@ async def import_coverage(pool, run_id: int, site: Dict[str, Any], db_path: str,
         outcomes.setdefault(u, why)
     moved = await close_coverage(pool, run_id, site["id"], reach=reach, outcomes=outcomes, complete=complete,
                                  whole=spot is None and not cut, rule_pages=rule_pages, items=items, fetched=fetched,
-                                 products=products or {}, generic_unjudged=() if orphan_ran else ("ORPHAN_PAGE",))
+                                 products=products or {}, images=images_on)
     if cut:
         moved["coverage_partial"] = cut
     # a spot check doesn't speak for the whole site: no health score from it

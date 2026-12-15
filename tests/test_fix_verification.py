@@ -1609,7 +1609,7 @@ def test_failed_checkers_in_a_real_check_keep_their_fixes(pg_pool, tmp_path, mon
 X = f"{BASE}/private/x"                                    # a robots-blocked page
 
 
-async def _cov(pool, sid, items, pages, rule_pages=None, products=None, whole=True, fetched=None):
+async def _cov(pool, sid, items, pages, rule_pages=None, products=None, whole=True, fetched=None, images=True):
     """One coverage check closed by the production close (coverage.close_coverage)."""
     from qc6.workers.coverage import close_coverage
     rid = await _run(pool, sid)
@@ -1617,7 +1617,7 @@ async def _cov(pool, sid, items, pages, rule_pages=None, products=None, whole=Tr
     await analysis.apply(pool, rid, sid, items)
     return await close_coverage(pool, rid, sid, reach=await covered_pages(pool, rid), outcomes=await page_outcomes(pool, rid),
                                 complete=True, whole=whole, rule_pages=rule_pages or {}, items=items, fetched=fetched,
-                                products=products)
+                                products=products, images=images)
 
 
 def test_every_rule_has_one_checker():
@@ -2001,8 +2001,7 @@ def test_orphan_fix_kept_when_the_orphan_check_did_not_run(pg_pool):
         await _pages(pool, rid, pages)
         return await close_coverage(pool, rid, sid, reach=await covered_pages(pool, rid),
                                     outcomes=await page_outcomes(pool, rid), complete=True, whole=True,
-                                    rule_pages={} if ran else {"ORPHAN_PAGE": set()}, items=[],
-                                    generic_unjudged=() if ran else ("ORPHAN_PAGE",))
+                                    rule_pages={} if ran else {"ORPHAN_PAGE": set()}, items=[])
 
     async def body(pool):
         out = {}
@@ -2076,3 +2075,121 @@ def test_orphan_fix_end_to_end_needs_the_orphan_check(pg_pool, tmp_path, monkeyp
         one, two = _go(pg_pool, body)
     assert one == {"ORPHAN_PAGE": ("open", ["found"]), "PAGE_CHECK": ("open", ["found"])}
     assert two["ORPHAN_PAGE"][0] == "verified" and two["PAGE_CHECK"][0] == "verified"
+
+
+def test_generic_forms_follow_their_rules_judged_set(pg_pool):
+    """Gate G2: a generic PAGE_CHECK fix (V5 code as subject, from before Phase 2) is judged with the judged set of the
+    rule its code maps to: kept with the specific fix while that rule is restricted, verified with it once judged."""
+    codes = {"NOT_IN_SITEMAP": "NOT_IN_SITEMAP", "TRAILING_SLASH_DUPLICATE": "SITEMAP_SLASH_DUPLICATE",
+             "HREFLANG_NOT_RECIPROCAL": "HREFLANG_NO_RETURN_LINK", "LARGE_IMAGE": "HEAVY_ASSET",
+             "STRUCTURED_DATA_NO_TYPE": "SCHEMA_FIELD_MISSING"}
+
+    async def body(pool):
+        out = {}
+        for judged in (False, True):
+            sid, tid, _ = await _site(pool, f"Generic{judged}")
+            items = [Item("PAGE_CHECK", A, "coverage", tid, code, {"value": "x"}) for code in codes]
+            items += [Item(rule, A, "coverage", tid, "", {"value": "x"}) for rule in codes.values()]
+            await _cov(pool, sid, items, {A: OK, B: OK})
+            rp = {rule: ({A, B} if judged else {B}) for rule in codes.values()}
+            await _cov(pool, sid, [], {A: OK, B: OK}, rule_pages=rp)
+            out[judged] = {(r["rule"], r["subject"]): (r["status"], [k for k, _ in await _events(pool, r["id"])])
+                           for r in await pool.fetch("SELECT id, rule, subject, status FROM fixes WHERE site_id = $1", sid)}
+        return out
+    out = _go(pg_pool, body)
+    assert len(out[False]) == len(out[True]) == 2 * len(codes)
+    assert all(st == "open" and "verified" not in ev for st, ev in out[False].values()), out[False]
+    assert all(st == "verified" for st, _ in out[True].values()), out[True]
+
+
+def test_generic_form_of_an_unrestricted_rule_is_unchanged(pg_pool):
+    """Generic forms of rules this check judged everywhere (not in rule_pages) keep their pre-gate behaviour."""
+    async def body(pool):
+        sid, tid, _ = await _site(pool, "GenericFree")
+        await _cov(pool, sid, [Item("PAGE_CHECK", A, "coverage", tid, "MISSING_TITLE", {"value": "x"})], {A: OK, B: OK})
+        await _cov(pool, sid, [], {A: OK, B: OK}, rule_pages={"NOT_IN_SITEMAP": set()})
+        return await pool.fetchval("SELECT status FROM fixes WHERE site_id = $1", sid)
+    assert _go(pg_pool, body) == "verified"
+
+
+def test_image_audit_codes():
+    from qc6.domain.rule_checkers import is_image_audit_code
+    assert all(map(is_image_audit_code, ("IMAGE_NOT_FOUND", "IMAGE_REDIRECTED", "IMAGE_404", "MISSING_ALT", "EMPTY_ALT",
+                                         "LARGE_IMAGE", "INVALID_IMAGE_URL", "MIXED_CONTENT_IMAGE")))
+    assert not any(map(is_image_audit_code, ("", "BROKEN_LINK", "LINK_404", "MISSING_TITLE", "MIXED_CONTENT")))
+
+
+def test_images_off_keeps_image_audit_fixes(pg_pool):
+    """Gate G1: with the image audit off (run option images=false) no image finding can be raised, so fixes it found
+    stay unchanged: image rules, image targets of shared link rules, and generic image forms. Non-image link fixes
+    and everything with images on are judged as before; a removed page still removes its image fixes."""
+    img = "https://img.example.test/a.png"
+    img_fixes = [("BROKEN_IMAGE", A, img, {"v5_rule": "IMAGE_NOT_FOUND", "target": img}),
+                 ("IMAGE_ALT_MISSING", A, "", {"v5_rule": "MISSING_ALT", "target": img}),
+                 ("REDIRECTED_LINK", A, img, {"v5_rule": "IMAGE_REDIRECTED", "target": img}),
+                 ("MIXED_CONTENT", A, img, {"v5_rule": "MIXED_CONTENT_IMAGE", "target": img}),
+                 ("HEAVY_ASSET", A, img, {"v5_rule": "LARGE_IMAGE", "target": img}),
+                 ("LINK_CHECK", A, "IMAGE_EMPTY|" + img, {"value": "x"}),
+                 ("PAGE_CHECK", A, "EMPTY_ALT", {"value": "x"})]
+    other = [("REDIRECTED_LINK", A, f"{BASE}/moved", {"v5_rule": "REDIRECTED_LINK", "target": f"{BASE}/moved"}),
+             ("TITLE_MISSING", A, "", {"value": "x"})]
+    gone = [("BROKEN_IMAGE", C, img + "?v=2", {"v5_rule": "IMAGE_NOT_FOUND", "target": img + "?v=2"})]
+
+    async def body(pool):
+        out = {}
+        for images in (False, True):
+            sid, tid, _ = await _site(pool, f"Images{images}")
+            await _cov(pool, sid, [Item(r, p, "coverage", tid, s, {"value": "x"}, e) for r, p, s, e in img_fixes + other + gone],
+                       {A: OK, B: OK, C: OK})
+            await _cov(pool, sid, [], {A: OK, B: OK, C: GONE404}, images=images)
+            out[images] = {(r["rule"], r["page"], r["subject"]): r["status"] for r in await pool.fetch(
+                """SELECT f.rule, f.subject, f.status, min(fd.page_url) AS page FROM fixes f JOIN findings fd
+                   ON fd.fix_id = f.id WHERE f.site_id = $1 GROUP BY f.id""", sid)}
+        return out
+    out = _go(pg_pool, body)
+    off, on = out[False], out[True]
+    assert {k: off[(k[0], k[1], k[2])] for k in [(r, p, s) for r, p, s, _ in img_fixes]} == \
+        {(r, p, s): "open" for r, p, s, _ in img_fixes}
+    assert {off[(r, p, s)] for r, p, s, _ in other} == {"verified"}
+    assert {off[(r, p, s)] for r, p, s, _ in gone} == {"verified"}               # page removed (basis page_removed)
+    assert {on[(r, p, s)] for r, p, s, _ in img_fixes + other} == {"verified"}
+
+
+def test_images_off_end_to_end(pg_pool, tmp_path, monkeypatch):
+    """Gate G1 end to end: a real coverage check with images off leaves a still-broken image, its missing alt and a
+    redirected image unchanged (they used to be verified); the findings came from a check with images on."""
+    from spider_site import SpiderSite, page
+    from qc6 import services
+    from qc6.settings import settings
+    from qc6.workers.runner import CLAIM_SQL, execute_run
+    monkeypatch.setattr(settings, "data_dir", str(tmp_path))
+    html = {"Content-Type": "text/html; charset=utf-8"}
+    img_page = page("C", []).replace("<nav>", '<img src="/missing.png"><img src="/old.png" alt="moved"><nav>')
+    png = b"\x89PNG\r\n\x1a\n" + b"\0" * 64
+    with SpiderSite(sitemap=False, extra=lambda b: {"/c": (200, html, img_page),
+                                                    "/old.png": (301, {"Location": b + "/new.png"}, ""),
+                                                    "/new.png": (200, {"Content-Type": "image/png"}, png)}) as site:
+        async def check(pool, sid, opts):
+            rid = await services.start_run(pool, sid, "coverage", opts)
+            assert await pool.fetchval(CLAIM_SQL, "w-img") == rid
+            await execute_run(pool, rid)
+            assert (await pool.fetchval("SELECT status FROM runs WHERE id = $1", rid)) == "completed"
+
+        async def state(pool, sid):                  # fixes the image audit found: image rules or an image code
+            return {(r["rule"], r["subject"]): r["status"] for r in await pool.fetch(
+                """SELECT DISTINCT f.rule, f.subject, f.status FROM fixes f JOIN findings fd ON fd.fix_id = f.id
+                   WHERE f.site_id = $1 AND (f.rule IN ('BROKEN_IMAGE', 'IMAGE_ALT_MISSING')
+                                             OR fd.evidence->>'v5_rule' LIKE 'IMAGE\\_%')""", sid)}
+
+        async def body(pool):
+            ws = await services.create_workspace(pool, "Img Co", "i@img.test", "Ivy")
+            sid = await services.create_site(pool, ws["workspace_id"], "Img", site.base,
+                                             {"rate_rps": 50, "scope": {"exclude": ["/skip/*"]}, "spider": True})
+            await check(pool, sid, {})
+            before = await state(pool, sid)
+            await check(pool, sid, {"images": False})
+            return before, await state(pool, sid)
+        before, after = _go(pg_pool, body)
+    assert {r for r, _ in before} == {"BROKEN_IMAGE", "IMAGE_ALT_MISSING"}, before
+    assert {u.rsplit("/", 1)[-1] for r, u in before if r == "BROKEN_IMAGE"} == {"missing.png", "old.png"}
+    assert set(before.values()) == {"open"} and after == before

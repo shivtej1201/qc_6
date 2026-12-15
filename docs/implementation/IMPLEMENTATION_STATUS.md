@@ -436,6 +436,18 @@ before. For other pages' fixes, it depends on the evidence each rule needs:
 * **Orphan check not run (acceptance gate, F2).** V5 checks orphan pages only when 2 or more source pages answered
   2xx. With fewer, no `ORPHAN_PAGE` is raised, and the fix verified although nothing was evaluated. Coverage now reads
   whether the check ran (`_v5_orphan_ran`). If it didn't, `ORPHAN_PAGE` fixes, specific or generic, are unchanged.
+* **Generic forms of restricted rules (final audit, G2).** Pre-Phase-2 imports also stored V5 codes whose rule has a
+  checker-specific judged set as generic `PAGE_CHECK` fixes (for example `NOT_IN_SITEMAP`, `TRAILING_SLASH_DUPLICATE`
+  for `SITEMAP_SLASH_DUPLICATE`, `HREFLANG_NOT_RECIPROCAL` for `HREFLANG_NO_RETURN_LINK`, `LARGE_IMAGE` for
+  `HEAVY_ASSET`, `STRUCTURED_DATA_NO_TYPE` for `SCHEMA_FIELD_MISSING`). The judged set restricted only the specific
+  rule, so the generic fix verified while the specific one stayed open. A generic fix now takes the judged set of the
+  rule its code maps to (`coverage.GENERIC_CODE_RULE`, `_generic_not_inspected`); this also covers generic
+  `ORPHAN_PAGE`, which F2 wired by hand.
+* **Image audit off (final audit, G1).** With the run option `images: false` (reachable through the API only; no
+  screen or preset sets it), V5 skips the image audit and raises no image finding, but open image fixes were verified.
+  Now every open coverage fix the image audit found (`BROKEN_IMAGE`, `IMAGE_ALT_MISSING`, a last finding with an `IMAGE_*`, `MISSING_ALT`, `EMPTY_ALT`, `LARGE_IMAGE`, `INVALID_IMAGE_URL` or
+  `MIXED_CONTENT_IMAGE` code, image targets of the shared link rules included, and their generic forms) is unchanged,
+  unless all its pages were removed or otherwise decided by their own outcome. This gap predates Phase 3.1.
 * **Removal regression from the previous round.** A checker that skips a page (for example, weight for a 404) no
   longer hides that page's outcome. A 404 verifies as removed again, and a failed page is held with an event.
 
@@ -475,7 +487,7 @@ them.
 
 ### Tests and performance
 
-`tests/test_fix_verification.py`: 157 tests. They include end-to-end runs through the real worker and crawler:
+`tests/test_fix_verification.py`: 162 tests. They include end-to-end runs through the real worker and crawler:
 a sitemap list cut at creation, then paused and resumed; a spider check cut by `max_pages`; a deep, then shallow,
 then deep spider sequence; and a complete, uncut spider check after the only link to a page was removed. Policy
 tests cover a page omitted from a complete sitemap check, a template fix with absent pages, cross-page fixes in
@@ -533,6 +545,20 @@ The acceptance gate added 5 tests:
 * end to end through the worker and the V5 engine: only the home page answering 2xx keeps its orphan fixes open; with
   the other pages back, they verify.
 
+The final audit added 5 tests:
+* generic forms of five restricted rules stay open with their specific fixes while the rule is restricted, and
+  verify once judged; a generic form of an unrestricted rule still verifies;
+* the image-audit code set;
+* images off keeps image rules, image targets of shared link rules and generic image forms, while non-image fixes
+  verify, a removed page still verifies its image fix, and images on is unchanged;
+* end to end through the worker and the V5 engine: a still-broken image, its missing alt and a redirected image,
+  found with images on, are unchanged by a check with images off (they used to verify).
+
+Its 8 mutations (generic keep dropped, the judged set ignored, the images flag not wired, image keep dropped, image
+codes in evidence ignored, generic image forms ignored, removed pages kept, the `IMAGE_` prefix dropped) each made a
+test fail, as did the 22 earlier mutations rerun on the same tree. The earlier F2 generic orphan mutation was
+replaced: generic orphan fixes now go through the general generic-form rule.
+
 Its 4 mutations (legacy subjects not kept, a one-page orphan threshold, the specific and the generic orphan wiring)
 each made a test fail, as did the 19 below, rerun on the same tree.
 
@@ -548,6 +574,8 @@ time is dominated by the existing per-fix update.
 
 * Historical sitemap-file fixes (both forms) and orphan fixes on sites with fewer than two 2xx pages stay open until
   closed by hand: V6 has no producer for the first, and V5 doesn't evaluate the second.
+* Imported V5 jobs are assumed to have run the image audit (V5 records no flag for it); only V6 checks with
+  `images: false` keep image fixes unchanged. Fixes kept that way stay open until a check with images on.
 * Duplicate fixes are held while any robots-blocked page exists, even if the fix's own pages no longer share the
   value (conservative: the blocked page's title is unknown).
 * Fixes on pages a check no longer discovers (dropped from the sitemap, unlinked, beyond the limits) stay open

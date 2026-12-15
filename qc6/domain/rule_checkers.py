@@ -42,7 +42,8 @@ CHECKERS: Dict[str, Checker] = {
          "SITEMAP_URL_BLOCKED_BY_ROBOTS", "NOINDEX_IN_SITEMAP", "PAGE_CHECK"),
         "every page the check fetched (V5 engine: fetch, parse and its page audit are stored together)",
         "the page was fetched and stored (a parse error leaves it pending: the whole check is incomplete)",
-        PAGE_OUTCOME),
+        PAGE_OUTCOME + "; image audit off (run option images=false) -> IMAGE_ALT_MISSING and every fix found by the "
+        "image audit unchanged"),
     "v5_links": Checker(
         ("BROKEN_LINK", "REDIRECTED_LINK", "BROKEN_IMAGE", "REDIRECT_CHAIN", "REDIRECT_LOOP", "LINK_CHECK",
          "LINK_NOT_VERIFIED", "LINK_REDIRECT_UNRESOLVED", "LINK_ACCESS_DENIED", "LINK_BLOCKED_BY_ROBOTS",
@@ -50,7 +51,8 @@ CHECKERS: Dict[str, Checker] = {
         "links and images on the fetched pages, each target validated once",
         "the linking pages were fetched and the target got a final answer",
         PAGE_OUTCOME + "; target not validated in this check (not verified, unresolved redirect, access denied, "
-        "robots-blocked, network error) -> unchanged"),
+        "robots-blocked, network error) -> unchanged; image audit off (images=false) -> BROKEN_IMAGE and image "
+        "targets of the other link rules unchanged"),
     "v5_cross_page": Checker(
         ("TITLE_DUPLICATE", "DESCRIPTION_DUPLICATE", "H1_DUPLICATE", "CONTENT_DUPLICATE", "ORPHAN_PAGE",
          "NOT_IN_SITEMAP", "SITEMAP_SLASH_DUPLICATE", "HREFLANG_NO_RETURN_LINK"),
@@ -247,6 +249,16 @@ LEGACY_SITEMAP_FILE_SUBJECTS = frozenset({"SITEMAP_LASTMOD_INVALID", "SITEMAP_LA
                                           "SITEMAP_FETCH_FAILED", "SITEMAP_TOO_LARGE", "SITEMAP_DUPLICATE_URLS"})
 
 
+# the V5 image audit (switched off by the run option images=false): its rules, and the V5 codes it writes. With it off,
+# no image finding can be raised, so fixes found by it are left unchanged (Phase 3.1 acceptance gate)
+IMAGE_AUDIT_RULES = ("BROKEN_IMAGE", "IMAGE_ALT_MISSING")
+IMAGE_AUDIT_CODES = frozenset({"MISSING_ALT", "EMPTY_ALT", "LARGE_IMAGE", "INVALID_IMAGE_URL", "MIXED_CONTENT_IMAGE"})
+
+
+def is_image_audit_code(code: str) -> bool:
+    return bool(code) and (code.startswith("IMAGE_") or code in IMAGE_AUDIT_CODES)
+
+
 def needs_every_page_content(rule: str, subject: str) -> bool:
     return rule in ALL_PAGE_CONTENT_RULES or (subject or "") in ALL_PAGE_CONTENT_SUBJECTS
 
@@ -283,7 +295,9 @@ def render_markdown() -> str:
             "Rules with no live V6 producer: " + ", ".join(f"`{r}`" for r in CHECKERS["v5_sitemap_files"].rules)
             + " (fixes can exist only from imported V5 history; always unchanged). Their generic form from V5 imports "
             "made before Phase 2, `PAGE_CHECK` with subject " + ", ".join(f"`{c}`" for c in sorted(LEGACY_SITEMAP_FILE_SUBJECTS))
-            + ", is always unchanged too.", ""]
+            + ", is always unchanged too.",
+            "Generic `PAGE_CHECK` fixes from before Phase 2 (subject = a V5 code) are judged with the judged set of the rule "
+            "their code maps to, so a restricted rule restricts its generic form too.", ""]
     return "\n".join(out)
 
 
