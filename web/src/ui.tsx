@@ -170,7 +170,7 @@ export function DownloadMenu({ siteId, run }: { siteId: number; run?: number | n
   const items: [string, string, string][] = [
     [`/api/v2/sites/${siteId}/export.report.xlsx${q}`, "Management report (Excel)", "Dashboard with charts, pivot summary, non-200 links, tickets: small, ready to present"],
     [`/api/v2/sites/${siteId}/export.workbook.xlsx${q}`, "Full audit workbook (Excel)", "Executive summary, sitemap progress, business / language / page type, status, issues, broken, redirect, external URLs, QC problems"],
-    [`/api/v2/sites/${siteId}/report.pdf`, "PDF summary", "one page for people"],
+    [`/api/v2/sites/${siteId}/report.pdf${q}`, "PDF summary", run ? "this check, for people" : "one page for people"],
     [`/api/v2/sites/${siteId}/export.xlsx${q}`, "Excel, one sheet", "summary, problems, every page row: small"],
     [`/api/v2/sites/${siteId}/export.csv${q}`, "CSV", "the same, as plain text"],
     [`/api/v2/sites/${siteId}/export.zip${q}`, "ZIP", "the CSV compressed: smallest"],
@@ -183,7 +183,7 @@ export function DownloadMenu({ siteId, run }: { siteId: number; run?: number | n
     <details className="menu" onToggle={(e) => (e.currentTarget as HTMLDetailsElement).open && list.current && fitToScreen(list.current)}>
       <summary className="btn"><Icon name="page" />Download report</summary>
       <ul role="list" ref={list}>
-        {items.filter(([u]) => !(run && u.endsWith("report.pdf"))).map(([u, l, d]) => (
+        {items.map(([u, l, d]) => (
           <li key={u}><a href={u} download><b>{l}</b><span>{d}</span></a></li>
         ))}
       </ul>

@@ -68,6 +68,7 @@ function Body({ x }: { x: Insights }) {
           <FlowBars runs={x.fix_flow.runs} />
         </Card>
       </div>
+      {x.score.points.length > 0 && <ScoreWhy x={x} />}
       <div className="grid g-3" style={{ marginTop: 16 }}>
         <div className="panel" data-reveal>
           <p className="section-label">Open now, by severity</p>
@@ -141,6 +142,38 @@ function span(hours: number, short = false): ReactNode {
   if (hours < 48) { const h = Math.round(hours); return short ? `${h} h` : <>{h}<span> hour{h === 1 ? "" : "s"}</span></>; }
   const d = Math.round(hours / 24);
   return short ? `${d} d` : <>{d}<span> days</span></>;
+}
+
+/* Why the latest score is what it is: stored with the snapshot, from the same inputs as the score itself. */
+function ScoreWhy({ x }: { x: Insights }) {
+  const ex = x.score.explain, last = x.score.points[x.score.points.length - 1];
+  return (
+    <div className="panel" data-reveal style={{ marginTop: 16 }}>
+      <div className="panel-head"><h2>What the score is made of</h2></div>
+      {!ex || !Object.keys(ex.dimensions).length ? (
+        <p className="empty">The breakdown wasn't stored for check #{last.run_id} (made before QC kept it). The next check will have it.</p>
+      ) : (
+        <div className="table-wrap flat" tabIndex={0} role="region" aria-label="Health score by area and the fixes that cost the most points">
+          <table>
+            <thead><tr><th>Area</th><th className="num">Score</th><th className="num">Points lost</th><th>Costliest open fixes</th></tr></thead>
+            <tbody>{Object.entries(ex.dimensions).map(([k, d]) => (
+              <tr key={k}>
+                <td className="title nowrap">{DIM_NAMES[k] || k} <span className="faint">{Math.round(d.weight * 100)}%</span></td>
+                <td className="num">{d.score}</td>
+                <td className="num">{d.fixes ? `${d.points_lost.toFixed(1)}${d.capped ? " (floored at 0)" : ""}` : "—"}</td>
+                <td>{d.fixes === 0 ? <span className="faint">nothing open counts here</span> : (
+                  <ul className="plain">
+                    {d.top.map((t, i) => <li key={t.fix_id ?? i}><Sev s={t.severity} /> {t.title || t.rule} <span className="faint">
+                      {count(t.pages_affected)} of {count(ex.pages_total)} pages, −{t.points.toFixed(1)}</span></li>)}
+                    {d.other.fixes > 0 && <li className="faint">{d.other.fixes} more, −{d.other.points.toFixed(1)}</li>}
+                  </ul>)}</td>
+              </tr>))}</tbody>
+          </table>
+        </div>
+      )}
+      <p className="basis">Based on check #{last.run_id}, formula {last.formula}. Each area starts at 100 and loses 100 × severity weight × share of pages for every open fix in it; the health score is the weighted mean of the areas.</p>
+    </div>
+  );
 }
 
 function Card({ title, basis, table, children, style }: { title: string; basis: string; table?: ReactNode; children: ReactNode; style?: React.CSSProperties }) {

@@ -108,7 +108,8 @@ export interface Journey { id: number; name: string; device: string; enabled: bo
 
 export interface Insights {
   runs_considered: number; last_run_id: number | null; headlines: string[];
-  score: { points: { run_id: number; at: string; score: number; dimensions: Record<string, number> }[]; dimension_change?: Record<string, number>; basis: string };
+  score: { points: { run_id: number; at: string; score: number; dimensions: Record<string, number>; formula?: string }[]; dimension_change?: Record<string, number>;
+    explain?: ScoreExplain | null; basis: string };
   fix_flow: { runs: { run_id: number; at: string; new: number; verified: number; regressed: number;
     verified_removed?: number; unverified?: number }[];
     totals_after_first?: { new: number; verified: number; regressed: number }; basis: string };
@@ -454,3 +455,11 @@ export interface RunQueue { run_status: string; started_at: string | null; finis
   counts: { QUEUED: number; COMPLETED: number; FAILED: number; EXCLUDED: number; TOTAL: number }; total: number; offset: number; limit: number;
   rows: { id: number; url: string; state: string; attempts: number; status: number | null; ms: number | null; done_at: string | null;
     error: string; sitemap: string; links: number | null; sources: string[] }[] }
+
+/* Why the health score is what it is (Phase 3.2): per area, the points the costliest open fixes cost. */
+export type ScoreExplain = {
+  formula: string; pages_total: number;
+  dimensions: Record<string, { score: number; points_lost: number; capped: boolean; fixes: number; weight: number;
+    top: { fix_id: number | null; rule: string | null; title: string | null; severity: Severity; pages_affected: number; points: number }[];
+    other: { fixes: number; points: number } }>;
+};
