@@ -7,7 +7,8 @@
 | 2 — Technical checks | Merged (PR #59, `0c6cc4c`) |
 | 3.1 — Trustworthy fix verification | Merged (PR #60, `2d176bd`) |
 | 3.2 — Report accuracy and score explanation | Merged (PR #61, `47aad90`) |
-| 3.3 — Superseded fix hygiene | In progress on `feature/qc6-phase3-3-superseded-fix-hygiene` (scope: `PHASE_3_3_SUPERSEDED_FIX_HYGIENE_SCOPE.md`) |
+| 3.3 — Superseded fix hygiene | Merged (PR #62, `9e7c1a9`) |
+| 3.4 — Per-check fix counts: measured vs projected, report reconciliation | In progress on `feature/qc6-phase3-4-fix-counts` (scope: `PHASE_3_4_FIX_COUNTS_SCOPE.md`, revision 3, approved) |
 | Later stages (roadmap Phase 3 items 2–3; report plan Phases 4–8) | Not started; each needs separate owner approval |
 
 ## Phase 0 — 12 Dec 2026
