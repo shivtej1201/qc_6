@@ -3,14 +3,12 @@
 | Phase | Status |
 |---|---|
 | 0 — Repository audit and baseline | Done (this file, `FEATURE_GAP_MATRIX.md`, `SEO_SPIDER_ROADMAP.md`, `REPORT_OPTIMISATION_PLAN.md`) |
-| 1 — Native spider gaps | Implemented and validated on `feature/qc6-native-spider-phase1`; **awaiting review** (not merged) |
-| 2 — Technical checks | Not started |
-| 3 — Issue engine and scoring | Not started |
-| 4 — Report data and accuracy | Not started |
-| 5 — Formats | Not started |
-| 6 — History | Not started |
-| 7 — UX | Not started |
-| 8 — Scale and production | Not started |
+| 1 — Native spider gaps | Merged (PR #58, `65c6355`) |
+| 2 — Technical checks | Merged (PR #59, `0c6cc4c`) |
+| 3.1 — Trustworthy fix verification | Merged (PR #60, `2d176bd`) |
+| 3.2 — Report accuracy and score explanation | Merged (PR #61, `47aad90`) |
+| 3.3 — Superseded fix hygiene | In progress on `feature/qc6-phase3-3-superseded-fix-hygiene` (scope: `PHASE_3_3_SUPERSEDED_FIX_HYGIENE_SCOPE.md`) |
+| Later stages (roadmap Phase 3 items 2–3; report plan Phases 4–8) | Not started; each needs separate owner approval |
 
 ## Phase 0 — 12 Dec 2026
 
