@@ -176,6 +176,7 @@ async def open_file(pool, me: Dict[str, Any], path: str, filename: str = "") -> 
 
                 fixes: Dict[str, int] = {}
                 pages_per_fix: Dict[int, int] = {}
+                seen_pages: Dict[str, set] = {}     # Phase 3.4: fix key -> distinct pages in the file
                 rows: List[tuple] = []
 
                 async def flush_findings():
@@ -205,6 +206,7 @@ async def open_file(pool, me: Dict[str, Any], path: str, filename: str = "") -> 
                     fid = fixes[key]
                     if fid in pages_per_fix:
                         pages_per_fix[fid] += 1
+                    seen_pages.setdefault(key, set()).add(str(f.get("page_url") or ""))
                     rows.append((rid, fid, str(f.get("page_url") or ""), str(f.get("subject") or "")[:2000],
                                  f.get("evidence") if isinstance(f.get("evidence"), dict) else {}, f["source"]))
                     stats["findings"] += 1
@@ -213,5 +215,11 @@ async def open_file(pool, me: Dict[str, Any], path: str, filename: str = "") -> 
                 await flush_findings()
                 if pages_per_fix:
                     await conn.executemany("UPDATE fixes SET pages_affected = $2 WHERE id = $1", list(pages_per_fix.items()))
+                # Phase 3.4: this check's count evidence, measured from the file's rows (the file has no projection
+                # data). Pages checked = pages in the file. A fix new to this site is counted as its pages_affected.
+                from qc6.workers.analysis import record_counts
+                await record_counts(conn, rid, {k: fixes[k] for k in seen_pages},
+                                    {k: [stats["pages"], len(u), max(len(u), pages_per_fix.get(fixes[k], 0)), "measured",
+                                         None, None, None] for k, u in seen_pages.items()})
     await services.log(pool, me["workspace_id"], me["id"], "run.open_file", f"run:{rid}", {"file": filename[:200], **stats})
     return {"run_id": rid, "site_id": sid, "site": site["primary_host"], **stats}

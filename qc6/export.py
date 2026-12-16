@@ -16,7 +16,7 @@ import io
 import os
 import tempfile
 from datetime import datetime, timezone
-from typing import Any, AsyncIterator, Dict, Iterable, List, Optional
+from typing import Any, AsyncIterator, Dict, Iterable, List, Optional, Tuple
 
 from qc6.history import remark
 
@@ -24,8 +24,38 @@ SEV_ORDER = "CASE f.severity WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'med
 DETAIL_HEADER = ["Page", "Answer", "Page type", "Problem no.", "Severity", "Problem", "Found", "Remarks", "Evidence type",
                  "Evidence source"]
 EXCEL_MAX_ROWS = 1_048_576
-PROBLEM_HEADER = ["Problem no.", "Severity", "What's wrong", "Pages", "Status", "Owner", "First found", "Why it matters", "How to fix",
-                  "How we'll know", "Evidence type"]
+# Phase 3.4 (D4): "Pages" is the number counted for the score; Pages Checked / Pages Found / Count Method say how.
+PROBLEM_HEADER = ["Problem no.", "Severity", "What's wrong", "Pages", "Pages Checked", "Pages Found", "Count Method", "Status",
+                  "Owner", "First found", "Why it matters", "How to fix", "How we'll know", "Evidence type"]
+WRAP_COLS = (2, 6, 10, 11, 12)                     # long texts in the problems table
+
+
+async def run_counts(pool, run_id: int) -> Dict[int, Any]:
+    """Phase 3.4: fix id -> this check's count record (qc6.fix_counts), or None for every fix of a check made before
+    3.4 ("Count method not recorded"). Raises FixCountsMissing for a 3.4+ check missing a record: no fallback."""
+    from qc6 import fix_counts
+    ids = [r["fix_id"] for r in await pool.fetch("SELECT DISTINCT fix_id FROM findings WHERE run_id = $1", run_id)]
+    got = await fix_counts.lookup(pool, [(run_id, i) for i in ids])
+    return {i: got[(run_id, i)] for i in ids}
+
+
+async def severity_totals(pool, run_id: int, recs: Dict[int, Any]) -> Dict[str, Tuple[int, int, str]]:
+    """severity -> (problems, pages, what the pages number is). 3.4+: the sum of pages counted for the score (from
+    this check's records). Before 3.4: the distinct example pages, as before, labelled 'Count method not recorded'."""
+    from qc6 import fix_counts
+    if recs and all(v is None for v in recs.values()):
+        return {r["severity"]: (r["n"], r["pages"], f"on {r['pages']:,} pages · {fix_counts.NOT_RECORDED}") for r in await pool.fetch(
+            """SELECT f.severity, count(DISTINCT f.id) AS n, count(DISTINCT fd.page_url) AS pages FROM findings fd
+               JOIN fixes f ON f.id = fd.fix_id WHERE fd.run_id = $1 GROUP BY f.severity""", run_id)}
+    sev = {r["id"]: r["severity"] for r in await pool.fetch("SELECT id, severity FROM fixes WHERE id = ANY($1::bigint[])", list(recs))}
+    out: Dict[str, List[Any]] = {}
+    for fid, rec in recs.items():
+        o = out.setdefault(sev[fid], [0, 0, False])
+        o[0] += 1
+        o[1] += rec["pages_counted"]
+        o[2] = o[2] or rec["count_method"] == "projected"
+    return {k: (n, p, f"{p:,} pages counted for the score" + (" (includes projected counts)" if pr else ""))
+            for k, (n, p, pr) in out.items()}
 
 
 def cell(v: Any) -> Any:
@@ -41,9 +71,7 @@ async def summary_rows(pool, site: Dict[str, Any], run_id: int) -> List[List[Any
     run = await pool.fetchrow("SELECT * FROM runs WHERE id = $1", run_id)
     summ = run["summary"] or {}
     sc = await pool.fetchrow("SELECT score, dimensions FROM score_snapshots WHERE run_id = $1", run_id)
-    sev = {r["severity"]: (r["n"], r["pages"]) for r in await pool.fetch(
-        """SELECT f.severity, count(DISTINCT f.id) AS n, count(DISTINCT fd.page_url) AS pages FROM findings fd JOIN fixes f ON f.id = fd.fix_id
-           WHERE fd.run_id = $1 GROUP BY f.severity""", run_id)}
+    sev = await severity_totals(pool, run_id, await run_counts(pool, run_id))
     prev = await previous_check(pool, site["id"], run_id)
     ch = await changes_since(pool, run_id, prev)
     ev = {r["kind"]: r["n"] for r in await pool.fetch(
@@ -64,8 +92,8 @@ async def summary_rows(pool, site: Dict[str, Any], run_id: int) -> List[List[Any
     for k, v in ((sc["dimensions"] or {}).items() if sc else []):
         rows.append([f"  {k.title()}", v])
     for s in ("critical", "high", "medium", "low"):
-        n, p = sev.get(s, (0, 0))
-        rows.append([f"{s.title()} problems", n, f"on {p} pages"])
+        n, p, what = sev.get(s, (0, 0, "on 0 pages"))
+        rows.append([f"{s.title()} problems", n, what])
     if prev:
         rows += [["Compared with", f"check #{prev}"], ["New pages", ch.get("new")], ["Pages gone", ch.get("gone")],
                  ["Pages that changed answer", ch.get("status_changed")]]
@@ -85,6 +113,10 @@ async def summary_rows(pool, site: Dict[str, Any], run_id: int) -> List[List[Any
 
 
 async def problem_rows(pool, run_id: int) -> List[List[Any]]:
+    """One row per problem of this check. Phase 3.4: Pages = pages counted for the score, from this check's record;
+    before 3.4 the example-row count as before, with 'Count method not recorded'."""
+    from qc6 import fix_counts
+    recs = await run_counts(pool, run_id)
     rows = await pool.fetch(f"""
         SELECT f.id, f.severity, f.title, f.status, m.name AS owner, f.texts, count(DISTINCT fd.page_url) AS pages,
                (SELECT min(coalesce(r.finished_at, r.started_at)) FROM fix_events e JOIN runs r ON r.id = e.run_id
@@ -98,8 +130,18 @@ async def problem_rows(pool, run_id: int) -> List[List[Any]]:
     out = []
     for r in rows:
         t = r["texts"] or {}
-        out.append([r["id"], r["severity"].title(), r["title"], r["pages"], r["status"].replace("_", " "), r["owner"] or "",
+        rec = recs.get(r["id"])
+        if rec is None:
+            pages, chk, found = r["pages"], fix_counts.NOT_RECORDED, fix_counts.NOT_RECORDED
+        else:
+            pages, found = rec["pages_counted"], rec["pages_found"]
+            chk = rec["pages_checked"] if rec["pages_checked"] is not None else "not applicable"
+        out.append([r["id"], r["severity"].title(), r["title"], pages, chk, found, fix_counts.method(rec),
+                    r["status"].replace("_", " "), r["owner"] or "",
                     r["first_found"], t.get("why", ""), t.get("fix", ""), t.get("verify", ""), ev.get(r["id"], "")])
+    if any(v is not None for v in recs.values()):           # order by the number counted, as the list always was
+        sev_rank = {"Critical": 0, "High": 1, "Medium": 2, "Low": 3}
+        out.sort(key=lambda x: (sev_rank.get(x[1], 4), -x[3], x[0]))
     return out
 
 
@@ -282,7 +324,7 @@ async def xlsx_file(pool, site: Dict[str, Any], run_id: int) -> str:
                 ws.merge_range(r, 0, r, ncol - 1, vals[0], f_more)
             else:
                 for i, v in enumerate(vals):
-                    ws.write(r, i, v, f_num if i and isinstance(v, (int, float)) else (f_wrap if i in (2, 7, 8, 9) else f_row))
+                    ws.write(r, i, v, f_num if i and isinstance(v, (int, float)) else (f_wrap if i in WRAP_COLS else f_row))
                 tables["problems"][1] = r
         else:
             for i, v in enumerate(vals):
@@ -343,9 +385,7 @@ async def workbook_file(pool, site: Dict[str, Any], run_id: int) -> str:
     run = dict(await pool.fetchrow("SELECT * FROM runs WHERE id = $1", run_id))
     templates = {r["url"]: r["name"] for r in await pool.fetch(
         "SELECT p.url, t.name FROM pages p JOIN templates t ON t.id = p.template_id WHERE p.run_id = $1", run_id)}
-    sev = {r["severity"]: (r["n"], r["pages"]) for r in await pool.fetch(
-        "SELECT f.severity, count(DISTINCT f.id) AS n, count(DISTINCT fd.page_url) AS pages FROM findings fd "
-        "JOIN fixes f ON f.id = fd.fix_id WHERE fd.run_id = $1 GROUP BY 1", run_id)}
+    sev = await severity_totals(pool, run_id, await run_counts(pool, run_id))
     fd, tmp = tempfile.mkstemp(suffix=".csv")
     os.close(fd)
     try:

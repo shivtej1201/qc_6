@@ -1,13 +1,44 @@
 import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { keyPart } from "./query";
-import type { Fix, FixStatus, Severity } from "./api";
+import type { Fix, FixCounts, FixStatus, Severity } from "./api";
 
 // ------------------------------------------------------------------ formatting (design spec §2)
 export function count(n: number | null | undefined, system: "in" | "intl" = "in"): string {
   if (n === null || n === undefined || Number.isNaN(n)) return "—";
   return Math.round(n).toLocaleString(system === "in" ? "en-IN" : "en-US");
 }
+// ------------------------------------------------------------------ Phase 3.4: how a fix's pages were counted
+export const NOT_RECORDED = "Count method not recorded";
+const pl = (n: number, w = "page") => `${w}${n === 1 ? "" : "s"}`;
+/** Full wording (D3): "Found on 3 of 4 pages checked · counted as 5,000 pages (all pages of the Product template)".
+ * c null/undefined = counted before 3.4: the legacy number, labelled. */
+export function countText(c: FixCounts | null | undefined, legacy: number): string {
+  if (!c) return `${count(legacy)} ${pl(legacy)} · ${NOT_RECORDED}`;
+  const of = c.pages_checked !== null && c.pages_found <= c.pages_checked
+    ? ` of ${count(c.pages_checked)} ${pl(c.pages_checked)} checked` : ` ${pl(c.pages_found)}`;
+  let out = `Found on ${count(c.pages_found)}${of}`;
+  if (c.count_method === "projected") {
+    out += ` · counted as ${count(c.pages_counted)} pages (all pages of the ${c.projection?.template_name || "matching"} template)`;
+  } else if (c.pages_counted !== c.pages_found) {
+    out += ` · counted as ${count(c.pages_counted)} ${pl(c.pages_counted)}`;
+  }
+  if (c.examples_stored < c.pages_found) out += ` · ${count(c.examples_stored)} example ${pl(c.examples_stored)} listed`;
+  return out;
+}
+/** Table form: "5,000 · projected from 3 of 4" / "1,240 · measured" / "1,240 · Count method not recorded". */
+export function countShort(c: FixCounts | null | undefined, legacy: number): string {
+  if (!c) return `${count(legacy)} · ${NOT_RECORDED}`;
+  if (c.count_method === "projected") {
+    return `${count(c.pages_counted)} · projected from ${count(c.pages_found)}${c.pages_checked !== null ? ` of ${count(c.pages_checked)}` : ""}`;
+  }
+  return `${count(c.pages_counted)} · measured`;
+}
+/** The method word shown under a number (never colour alone). */
+export function countMethod(c: FixCounts | null | undefined): string {
+  return !c ? NOT_RECORDED : c.count_method;
+}
+
 export function ago(iso?: string | null): string {
   if (!iso) return "";
   const t = new Date(iso).getTime();

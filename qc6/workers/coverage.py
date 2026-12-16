@@ -1060,7 +1060,8 @@ async def import_coverage(pool, run_id: int, site: Dict[str, Any], db_path: str,
     if unscanned:                                      # compared with every page's text: some pages' text unknown
         rule_pages.update({r: set() for r in ("NEAR_DUPLICATE", "SEMANTIC_SIMILAR", "LOW_RELEVANCE")})
     items, overlaps = drop_overlaps(items)
-    applied = await apply(pool, run_id, site["id"], items, template_names=names, spot=spot is not None)
+    applied = await apply(pool, run_id, site["id"], items, template_names=names, spot=spot is not None,
+                          checked=len(pages))   # Phase 3.4: crawl rules are evaluated on every page of the check
     steps.done("fixes")
     complete = int(stats.get("source_pages_pending") or 0) == 0     # processing finished (nothing pending) ...
     reach = spot

@@ -25,6 +25,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response, StreamingRes
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from qc6 import fix_counts as fix_counts_mod
 from qc6 import repo
 from qc6 import services
 from qc6.crawl import challenge
@@ -157,6 +158,17 @@ async def _http_exc(request: Request, exc: HTTPException):
     return JSONResponse(body, status_code=exc.status_code, media_type="application/problem+json")
 
 
+@app.exception_handler(fix_counts_mod.FixCountsMissing)
+async def _fix_counts_missing(request: Request, exc: Exception):
+    """Phase 3.4: a check from 3.4 onwards without the count record of a fix. All or nothing: no partial list or
+    report, and never a substituted number."""
+    rid = getattr(request.state, "request_id", None)
+    logging.getLogger("qc6.api").error("request %s: %s", rid, exc)
+    return JSONResponse({"title": "A count record is missing", "status": 500, "code": "FIX_COUNTS_MISSING",
+                         "detail": str(exc), "run_id": exc.run_id, "fix_ids": exc.fix_ids, "request_id": rid},
+                        status_code=500, media_type="application/problem+json")
+
+
 @app.exception_handler(Exception)
 async def _unexpected(request: Request, exc: Exception):
     rid = getattr(request.state, "request_id", None)
@@ -256,6 +268,16 @@ def fix_out(f) -> Dict[str, Any]:
     d = dict(f)
     d.pop("fix_key", None)
     return d
+
+
+async def fixes_with_counts(pool, rows) -> List[Dict[str, Any]]:
+    """Phase 3.4: each fix with `counts`, the count evidence of the check that last counted it (fixes.last_seen_run):
+    pages checked / found / counted, how it was counted and the projection basis; null for a check before 3.4
+    ("Count method not recorded"). pages_affected is unchanged. A check from 3.4 onwards without its record raises
+    FixCountsMissing (HTTP 500 FIX_COUNTS_MISSING): nothing is shown in its place."""
+    from qc6 import fix_counts
+    got = await fix_counts.lookup(pool, [(r["last_seen_run"], r["id"]) for r in rows])
+    return [{**fix_out(r), "counts": got[(r["last_seen_run"], r["id"])]} for r in rows]
 
 
 # ------------------------------------------------------------------ me / members
@@ -626,7 +648,7 @@ async def list_fixes(site_id: int, view: str = "needs", q: str = "", limit: int 
     pool = await get_pool()
     rows = await repo.list_fixes(pool, site_id, view, q, limit, offset)
     counts = await repo.count_fixes_by_view(pool, site_id)
-    return {"fixes": [fix_out(r) for r in rows], "counts": dict(counts)}
+    return {"fixes": await fixes_with_counts(pool, rows), "counts": dict(counts)}
 
 
 @app.get("/api/v2/fixes/{fix_id}")
@@ -644,7 +666,7 @@ async def get_fix(fix_id: int, me=Depends(current_member)):
     events = await repo.list_fix_events_for_get_fix(pool, fix_id)
     meas = await repo.list_fix_measurements(pool, fix_id, f["last_seen_run"]) if f["last_seen_run"] else []
     from qc6 import evidence as E
-    return {"fix": fix_out(f), "pages": [r["page_url"] for r in pages],
+    return {"fix": (await fixes_with_counts(pool, [f]))[0], "pages": [r["page_url"] for r in pages],
             "measurements": [{"page_url": r["page_url"], **r["measurement"],
                               "type_label": E.LABELS.get(r["measurement"].get("type"), "")} for r in meas],
             "page_history": {r["page_url"]: history.remark(hist.get((fix_id, r["page_url"]))) for r in pages},
@@ -2915,6 +2937,7 @@ async def export_report(site_id: int, fmt: str, run: Optional[int] = None, me=De
     name = f"qc-report-{re.sub(r'[^a-z0-9.-]+', '-', s['primary_host'].lower())}-check-{rid}.{fmt}"
     await services.log(pool, me["workspace_id"], me["id"], f"report.{fmt}", f"run:{rid}", {})
     if fmt == "csv":
+        await ex.run_counts(pool, rid)   # Phase 3.4: a missing count record fails here, before any byte is streamed
         return StreamingResponse(ex.csv_stream(pool, s, rid), media_type="text/csv; charset=utf-8",
                                  headers={"Content-Disposition": f'attachment; filename="{name}"'})
     from starlette.background import BackgroundTask

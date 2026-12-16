@@ -99,7 +99,7 @@ async def run_js_stage(pool, browser, run_id: int, site: Dict[str, Any], opts: D
                 items.append(Item("CUSTOM_JS_FLAG", r["url"], "visit", r["template_id"], name, {"value": str(v.get("value"))[:110]},
                                   {"device": "crawler", "value": v.get("value")}))
     spot = await spot_pages(pool, run_id)
-    applied = await apply(pool, run_id, site["id"], items, spot=spot is not None)
+    applied = await apply(pool, run_id, site["id"], items, spot=spot is not None, checked=len(found))   # pages the JS ran on
     moved = await close_js(pool, run_id, site, found, spot)
     return {"js_pages": len(found), "js_failed": done["failed"], "js_flagged": len({i.page_url for i in items}),
             "js_capped": len(rows) >= limit, **{f"js_{k}": v for k, v in applied.items()}, "js_lifecycle": moved}

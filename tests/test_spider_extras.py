@@ -268,10 +268,18 @@ def test_crawl_structure_topics_js_and_crawl_file(env, tmp_path):
         p.write_bytes(f.content)
         got = await crawl_file.open_file(pool, me, str(p), "x.qccrawl")
         n_open = await pool.fetchval("SELECT count(*) FROM fixes WHERE site_id = $1 AND status = 'open'", got["site_id"])
+        # Phase 3.4: the opened file's check records its counts (measured, one row per fix, counted = pages_affected)
+        bad = await pool.fetchval(
+            """SELECT count(*) FROM (SELECT DISTINCT fd.fix_id FROM findings fd WHERE fd.run_id = $1) x
+               LEFT JOIN fix_counts c ON c.run_id = $1 AND c.fix_id = x.fix_id LEFT JOIN fixes f ON f.id = x.fix_id
+               WHERE c.fix_id IS NULL OR c.count_method <> 'measured' OR c.pages_counted <> f.pages_affected
+                  OR c.pages_found > c.pages_checked""", got["run_id"])
+        n_rec = await pool.fetchval("SELECT count(*) FROM fix_counts WHERE run_id = $1", got["run_id"])
         await pool.close()
-        return got, n_open
-    got, n_open = asyncio.run(elsewhere())
+        return got, n_open, bad, n_rec
+    got, n_open, bad, n_rec = asyncio.run(elsewhere())
     assert got["site_id"] != sid and got["new_problems"] > 0 and n_open == got["new_problems"]
+    assert bad == 0 and n_rec >= got["new_problems"]
 
     for content, word in ((b"not a zip", "isn't a QC crawl file"), (_zip({"x.txt": "1"}), "no manifest"),
                           (_zip({"manifest.json": json.dumps({"format": "qc6-crawl", "version": 99})}), "newer QC"),
