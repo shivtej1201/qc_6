@@ -433,7 +433,7 @@ def test_migration_030_fresh_database(migrated):
         await c.execute("DROP DATABASE IF EXISTS qc6_mig030_fresh")
         await c.close()
         applied = await migrate(dsn)
-        assert applied[-1] == "030_fix_remaps.sql"
+        assert "030_fix_remaps.sql" in applied and applied == sorted(applied)        # in order (031+ may follow)
         c = await asyncpg.connect(dsn)
         try:
             assert await c.fetchval("SELECT to_regclass('fix_remaps')") == "fix_remaps"

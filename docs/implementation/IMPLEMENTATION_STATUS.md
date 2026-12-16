@@ -592,3 +592,51 @@ time is dominated by the existing per-fix update.
 * A journey that errors (could not run) is reported as failed (existing journey behaviour).
 * The spider's depth and page-limit signals are conservative: a spider check of a site deeper than `max_depth`
   (default 10) is always partial, so cross-page fixes there are not judged.
+
+## Phase 3.2 — 16 Dec 2026 (report accuracy and score explanation)
+
+Branch `feature/qc6-phase3-2-report-score`, stacked on Phase 3.1 (PR #60). Gaps G2 and G3 in the Phase 3 proposal.
+The score formula (`qcv6-health-2.0`) and weights are unchanged: `score.compute` is untouched and guarded by a golden
+test.
+
+**G2: the executive report.**
+* **Wrong formula.** The footer said `qcv6-health-1.0`. It now names the formula stored with the snapshot it shows,
+  or says the check has no health score.
+* **Not tied to a check.** `report.gather(pool, site, run_id=None)` anchors every block to one completed whole-site
+  check. `GET /api/v2/sites/{id}/report.{html,pdf}?run=N` reports on check N as it was: its score and areas, its
+  explanation, its trend up to N, the problems seen in it (pages = pages the problem was seen on in that check), the
+  comparison with the check before it, its opportunities, indexability and visits. Blocks that exist only as current
+  state (owners, statuses, time to confirm, page types, journeys) are left out of such a report, which says it shows
+  the site as it was. Another site's check, an unfinished check or a spot check gives 404.
+* **Default report.** Without `run`, the report is the latest completed whole-site check with today's fixes, as
+  before. One correction: the comparison, opportunities and indexability used the newest check with pages, which
+  could be a spot check; they now use the same check as the score.
+* The download menu's PDF link carries the check on screens that show one (it was hidden there before).
+
+**G3: why the score is what it is.** Migration `031_score_explain.sql` adds a nullable `score_snapshots.explain`
+JSONB. `analysis.snapshot_score` stores `score.explain()` next to the score: per area, its score, the points lost
+(100 × severity weight × share of pages for each open fix), whether the floor at 0 was hit, and the five costliest
+fixes by name with the rest summed. It uses the same inputs and arithmetic as `compute`: each area's score equals
+`compute`'s, and its contributions re-add to the points lost. Insights returns it (`score.explain`) and shows a
+"What the score is made of" card; the report has the same section. Snapshots made before 031 keep NULL and say the
+breakdown wasn't stored; history is never recomputed.
+
+**Rollback.** `ALTER TABLE score_snapshots DROP COLUMN explain; DELETE FROM schema_migrations WHERE version =
+'031_score_explain.sql';` (in the migration header), then revert the code.
+
+**Tests** (`tests/test_report_score.py`, 33 tests, plus `test_api.py`):
+* `compute` golden output unchanged;
+* `explain` re-adds to `compute` on 25 random fixture sets (area scores equal, contributions re-add within rounding,
+  floor flag, ordering), names fixes and folds experience into performance;
+* the footer states the stored formula, or says there is no score;
+* snapshots store the explanation, equal to the stored areas;
+* a report for check 1 built after check 2 shows check 1's score, explanation, trend and problems, and the default
+  report shows check 2; another site's check, an unknown check and a spot check are refused;
+* a snapshot without a stored breakdown says so;
+* migration 031 on a fresh database, and upgrade / rollback / re-upgrade with snapshot data intact;
+* the API serves `?run=` and refuses another site's or an unknown check.
+
+**Limitations.**
+* A report for an older check lists the problems seen in it; fixes that were open but not seen in that check (kept
+  because their pages weren't judged) count in its score and explanation but aren't listed among its problems.
+* Explanations exist only for checks scored after migration 031.

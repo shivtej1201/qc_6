@@ -3359,8 +3359,9 @@ REPORT_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; fram
 
 
 @app.get("/api/v2/sites/{site_id}/report.{fmt}")
-async def report(site_id: int, fmt: str, me=Depends(current_member)):
-    """Executive summary (CrawlPulse FEAT-18-02) as a self-contained page, or the same page printed to PDF."""
+async def report(site_id: int, fmt: str, run: Optional[int] = Query(None, ge=1), me=Depends(current_member)):
+    """Executive summary (CrawlPulse FEAT-18-02) as a self-contained page, or the same page printed to PDF.
+    run: report on that completed whole-site check as it was (Phase 3.2); without it, the latest check and today's fixes."""
     from fastapi.responses import HTMLResponse, Response
     from qc6 import report as rep
     if fmt not in ("html", "pdf"):
@@ -3369,8 +3370,11 @@ async def report(site_id: int, fmt: str, me=Depends(current_member)):
     pool = await get_pool()
     if not await repo.value_runs_for_report(pool, site_id):
         raise problem(404, "No finished check yet", "The report needs at least one finished check.")
-    doc = rep.render_html(await rep.gather(pool, s))
-    name = re.sub(r"[^a-z0-9.-]+", "-", s["primary_host"].lower())
+    try:
+        doc = rep.render_html(await rep.gather(pool, s, run_id=run))
+    except ValueError:
+        raise problem(404, "No such check", "Reports are made for completed whole-site checks of this site.")
+    name = re.sub(r"[^a-z0-9.-]+", "-", s["primary_host"].lower()) + (f"-check-{run}" if run else "")
     if fmt == "html":
         return HTMLResponse(doc, headers={"Content-Security-Policy": REPORT_CSP})
     try:
