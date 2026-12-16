@@ -549,15 +549,20 @@ The final audit added 5 tests:
 * generic forms of five restricted rules stay open with their specific fixes while the rule is restricted, and
   verify once judged; a generic form of an unrestricted rule still verifies;
 * the image-audit code set;
-* images off keeps image rules, image targets of shared link rules and generic image forms, while non-image fixes
-  verify, a removed page still verifies its image fix, and images on is unchanged;
+* images off keeps image rules, image targets of shared link rules (redirect, redirect chain, malformed URL, mixed
+  content, large image) and generic image forms with no verified event, while the same non-image link rules and a
+  generic non-image link fix verify, a removed page still verifies its image fix (`page_removed`), and images on is
+  unchanged;
 * end to end through the worker and the V5 engine: a still-broken image, its missing alt and a redirected image,
-  found with images on, are unchanged by a check with images off (they used to verify).
+  found with images on, are unchanged by a check with images off, with no verified event (they used to verify).
 
 Its 8 mutations (generic keep dropped, the judged set ignored, the images flag not wired, image keep dropped, image
 codes in evidence ignored, generic image forms ignored, removed pages kept, the `IMAGE_` prefix dropped) each made a
 test fail, as did the 22 earlier mutations rerun on the same tree. The earlier F2 generic orphan mutation was
 replaced: generic orphan fixes now go through the general generic-form rule.
+The owner's follow-up brief added 4 mutations, each caught: dropping the generic `NOT_IN_SITEMAP`,
+`TRAILING_SLASH_DUPLICATE` or `HREFLANG_NOT_RECIPROCAL` mapping, and an image guard that holds every fix (non-image
+link fixes included). With the 30 above, 34 mutations, all caught.
 
 Its 4 mutations (legacy subjects not kept, a one-page orphan threshold, the specific and the generic orphan wiring)
 each made a test fail, as did the 19 below, rerun on the same tree.

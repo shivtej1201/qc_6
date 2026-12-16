@@ -2129,9 +2129,15 @@ def test_images_off_keeps_image_audit_fixes(pg_pool):
                  ("REDIRECTED_LINK", A, img, {"v5_rule": "IMAGE_REDIRECTED", "target": img}),
                  ("MIXED_CONTENT", A, img, {"v5_rule": "MIXED_CONTENT_IMAGE", "target": img}),
                  ("HEAVY_ASSET", A, img, {"v5_rule": "LARGE_IMAGE", "target": img}),
+                 ("REDIRECT_CHAIN", A, img, {"v5_rule": "IMAGE_REDIRECT_CHAIN", "target": img}),
+                 ("LINK_MALFORMED", A, "http://[bad.png", {"v5_rule": "INVALID_IMAGE_URL", "target": "http://[bad.png"}),
                  ("LINK_CHECK", A, "IMAGE_EMPTY|" + img, {"value": "x"}),
-                 ("PAGE_CHECK", A, "EMPTY_ALT", {"value": "x"})]
+                 ("PAGE_CHECK", A, "EMPTY_ALT", {"value": "x"}),
+                 ("PAGE_CHECK", A, "MISSING_ALT", {"value": "x"})]
     other = [("REDIRECTED_LINK", A, f"{BASE}/moved", {"v5_rule": "REDIRECTED_LINK", "target": f"{BASE}/moved"}),
+             ("REDIRECT_CHAIN", A, f"{BASE}/hop", {"v5_rule": "REDIRECT_CHAIN", "target": f"{BASE}/hop"}),
+             ("LINK_MALFORMED", A, "http://[bad", {"v5_rule": "INVALID_URL", "target": "http://[bad"}),
+             ("LINK_CHECK", A, f"BROKEN_LINK|{BASE}/x", {"value": "x"}),
              ("TITLE_MISSING", A, "", {"value": "x"})]
     gone = [("BROKEN_IMAGE", C, img + "?v=2", {"v5_rule": "IMAGE_NOT_FOUND", "target": img + "?v=2"})]
 
@@ -2142,12 +2148,18 @@ def test_images_off_keeps_image_audit_fixes(pg_pool):
             await _cov(pool, sid, [Item(r, p, "coverage", tid, s, {"value": "x"}, e) for r, p, s, e in img_fixes + other + gone],
                        {A: OK, B: OK, C: OK})
             await _cov(pool, sid, [], {A: OK, B: OK, C: GONE404}, images=images)
-            out[images] = {(r["rule"], r["page"], r["subject"]): r["status"] for r in await pool.fetch(
-                """SELECT f.rule, f.subject, f.status, min(fd.page_url) AS page FROM fixes f JOIN findings fd
-                   ON fd.fix_id = f.id WHERE f.site_id = $1 GROUP BY f.id""", sid)}
+            out[images] = {(r["rule"], r["page"], r["subject"]): (r["status"], [k for k, _ in await _events(pool, r["id"])],
+                                                                    (await _events(pool, r["id"]))[-1][1])
+                           for r in await pool.fetch("""SELECT f.id, f.rule, f.subject, f.status, min(fd.page_url) AS page
+                                                       FROM fixes f JOIN findings fd ON fd.fix_id = f.id
+                                                       WHERE f.site_id = $1 GROUP BY f.id""", sid)}
         return out
     out = _go(pg_pool, body)
-    off, on = out[False], out[True]
+    assert len(out[False]) == len(img_fixes + other + gone)                      # one fix each, nothing merged
+    events = {k: v[1] for k, v in out[False].items()}
+    assert all("verified" not in events[(r, p, s)] for r, p, s, _ in img_fixes)  # no false verified event
+    assert out[False][tuple(gone[0][:3])][2].get("basis") == "page_removed"
+    off, on = ({k: v[0] for k, v in out[b].items()} for b in (False, True))
     assert {k: off[(k[0], k[1], k[2])] for k in [(r, p, s) for r, p, s, _ in img_fixes]} == \
         {(r, p, s): "open" for r, p, s, _ in img_fixes}
     assert {off[(r, p, s)] for r, p, s, _ in other} == {"verified"}
@@ -2188,6 +2200,10 @@ def test_images_off_end_to_end(pg_pool, tmp_path, monkeypatch):
             await check(pool, sid, {})
             before = await state(pool, sid)
             await check(pool, sid, {"images": False})
+            verified = await pool.fetchval(
+                """SELECT count(*) FROM fix_events e JOIN fixes f ON f.id = e.fix_id WHERE f.site_id = $1
+                   AND e.kind = 'verified' AND f.rule IN ('BROKEN_IMAGE', 'IMAGE_ALT_MISSING')""", sid)
+            assert verified == 0                                                 # no false verified event
             return before, await state(pool, sid)
         before, after = _go(pg_pool, body)
     assert {r for r, _ in before} == {"BROKEN_IMAGE", "IMAGE_ALT_MISSING"}, before
