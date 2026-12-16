@@ -127,6 +127,21 @@ def _start_problem(e: Exception) -> HTTPException:
     return problem(409, "This check can't start", str(e))
 
 
+def _superseded_problem(e: Exception) -> HTTPException:
+    """409 for a change to a superseded fix (Phase 3.3): names the fix and the fixes that replaced it."""
+    return HTTPException(409, {"title": "This fix was replaced", "detail": str(e), "code": "FIX_SUPERSEDED",
+                               "fix_id": e.fix_id, "successor_ids": e.successor_ids})
+
+
+async def _refuse_superseded(pool, f) -> None:
+    """Before any write, page fetch, model call or request to the site: refuse a superseded fix with the 409."""
+    from qc6 import services as sv
+    try:
+        await sv.refuse_superseded(pool, f)
+    except sv.Superseded as e:
+        raise _superseded_problem(e)
+
+
 def _code(title: str, status: int) -> str:
     """A stable machine code for a problem, from its title: "Run not found" -> RUN_NOT_FOUND."""
     c = re.sub(r"[^A-Z0-9]+", "_", (title or "").upper()).strip("_")[:60]
@@ -655,6 +670,8 @@ async def patch_fix(fix_id: int, body: FixPatch, me=Depends(current_member)):
         raise problem(400, "Ticket links must start with https://")
     try:
         f = await services.update_fix(pool, fix_id, me["id"], body.status, body.owner_id, body.unassign, body.comment, body.ticket_url)
+    except services.Superseded as e:
+        raise _superseded_problem(e)
     except services.NotAllowed as e:
         raise problem(409, "That change isn't possible", str(e))
     return fix_out(f)
@@ -669,11 +686,16 @@ async def create_ticket(fix_id: int, request: Request, me=Depends(current_member
     f = await repo.get_fixes_for_create_ticket(pool, fix_id, me["workspace_id"])
     if f is None:
         raise problem(404, "Fix not found")
+    await _refuse_superseded(pool, f)
     if f["ticket_url"]:
         raise problem(409, "This fix already has a ticket", f["ticket_url"])
-    # claim the fix first (one atomic UPDATE): a double click or two people at once can't create two tickets
+    # claim the fix first (one atomic UPDATE): a double click or two people at once can't create two tickets. The
+    # claim also refuses a superseded fix, so one superseded since the check above is still refused.
     claimed = await repo.update_fixes_for_create_ticket(pool, fix_id)
     if not claimed:
+        now = await repo.get_fixes_for_create_ticket(pool, fix_id, me["workspace_id"])
+        if now is not None:
+            await _refuse_superseded(pool, now)
         raise problem(409, "A ticket for this fix is already being created", "Refresh in a moment to see it.")
     s = dict(await repo.get_sites_for_create_ticket(pool, f["site_id"]))
     pages = [r["page_url"] for r in await repo.list_findings_for_create_ticket(pool, fix_id, f["last_seen_run"])]
@@ -1707,6 +1729,7 @@ async def ai_draft(fix_id: int, body: AIDraftIn, me=Depends(current_member)):
     can_edit(me)
     pool = await get_pool()
     f = await _fix_row(pool, fix_id, me)
+    await _refuse_superseded(pool, f)                   # before the page fetch and the model call
     url = body.page_url or await repo.value_findings_for_ai_draft(pool, fix_id)
     page = await repo.get_pages_for_ai_draft(pool, f["sid"], url) if url else None
     site = {"id": f["sid"], "base_url": f["base_url"], "primary_host": f["primary_host"], "access_token": f["access_token"],
@@ -1870,10 +1893,20 @@ async def ai_decide(sid: int, body: AIDecision, me=Depends(current_member)):
     if body.status == "approved":
         merged = {**(a["draft"] or {}), **(body.final or {})}
         final = ai.clean(a["kind"], merged)                     # edited text is plain text too, with the same length checks
-    row = await repo.update_ai_suggestions_for_ai_decide(pool, sid, body.status, final, me["id"])
-    if body.status == "approved" and a["fix_id"]:
-        await services.update_fix(pool, a["fix_id"], me["id"], comment="Approved an AI draft: " +
-                                  (f"title \"{final.get('title')}\"" if final.get("title") else "; ".join(final.get("steps", [])[:2]))[:500])
+    approve_fix = body.status == "approved" and a["fix_id"]
+    try:
+        # one transaction: the draft's decision and the fix's note are written together or not at all. Approving a
+        # draft of a superseded fix is refused before either write; rejecting one only touches the draft.
+        async with pool.acquire() as conn:
+            async with conn.transaction():
+                if approve_fix:
+                    await services.lock_fix_unless_superseded(conn, a["fix_id"])
+                row = await repo.update_ai_suggestions_for_ai_decide(conn, sid, body.status, final, me["id"])
+                if approve_fix:
+                    await services.update_fix_in(conn, a["fix_id"], me["id"], comment="Approved an AI draft: " +
+                                                 (f"title \"{final.get('title')}\"" if final.get("title") else "; ".join(final.get("steps", [])[:2]))[:500])
+    except services.Superseded as e:
+        raise _superseded_problem(e)
     await services.log(pool, me["workspace_id"], me["id"], f"ai.{body.status}", f"ai:{sid}", {})
     return dict(row)
 
@@ -3017,6 +3050,7 @@ async def recheck_fix(fix_id: int, me=Depends(current_member)):
     f = await repo.get_fixes_for_create_ticket(pool, fix_id, me["workspace_id"])
     if f is None:
         raise problem(404, "Fix not found")
+    await _refuse_superseded(pool, f)                   # before a check is created or the site is asked anything
     try:
         return await fix_tools.recheck(pool, dict(f), me["id"])
     except services.Busy as e:

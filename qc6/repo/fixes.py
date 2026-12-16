@@ -79,7 +79,7 @@ async def get_fixes_for_create_ticket(db, fix_id, workspace_id):
 async def update_fixes_for_create_ticket(db, fix_id):
     """Used by create_ticket."""
     return await db.fetchval("UPDATE fixes SET ticket_key = 'creating' WHERE id = $1 AND ticket_key IS NULL "
-                                  "AND ticket_url IS NULL RETURNING id", fix_id)
+                                  "AND ticket_url IS NULL AND status <> 'superseded' RETURNING id", fix_id)
 
 
 async def get_sites_for_create_ticket(db, site_id):
