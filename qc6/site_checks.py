@@ -132,7 +132,45 @@ def analyse(pages: List[Dict[str, Any]], signals: Dict[str, Dict[str, Any]],
             if xs:
                 problems.append((url, rule, xs[0].split(": ", 1)[1], {"value": len(xs), "examples": xs[:10]}))
 
-    return {"problems": problems, "hreflang_pages": hreflang_pages}
+    return {"problems": problems, "hreflang_pages": hreflang_pages, "judged": hreflang_judged(pages, signals, link_status)}
+
+
+HREFLANG_TARGET_RULES = ("HREFLANG_TO_BROKEN", "HREFLANG_TO_REDIRECT", "HREFLANG_TO_NOINDEX", "HREFLANG_TO_NON_CANONICAL")
+
+
+def hreflang_judged(pages: List[Dict[str, Any]], signals: Dict[str, Dict[str, Any]],
+                    link_status: Optional[Dict[str, Tuple[Optional[int], str]]] = None) -> Dict[str, set]:
+    """rule -> pages (with signals) whose hreflang target rules analyse() could decide (Phase 3.1 acceptance audit):
+    every target fetched by this check (NOINDEX / NON_CANONICAL need its HTML; a target known only by a 2xx link status
+    decides BROKEN / REDIRECT alone). A target not fetched (robots-blocked, failed, never validated) says nothing.
+    Pages without signals are not listed here: the caller adds the scanned pages that have no hreflang."""
+    link_status = link_status or {}
+    by_url: Dict[str, Dict[str, Any]] = {}
+    for p in pages:
+        by_url[norm(p["url"])] = p
+        if p.get("final_url"):
+            by_url.setdefault(norm(p["final_url"]), p)
+    out: Dict[str, set] = {r: set() for r in HREFLANG_TARGET_RULES}
+    for url, s in signals.items():
+        ok = set(HREFLANG_TARGET_RULES)
+        me = norm(url)
+        for _, href in s.get("hreflang") or []:
+            t = norm(href)
+            if t == me:
+                continue
+            tp = by_url.get(t)
+            if tp is not None:
+                if tp.get("http_status") is None:
+                    ok = set()
+            else:
+                st, final = link_status.get(href) or (None, "")
+                if st is None:
+                    ok = set()
+                elif 200 <= st < 300 and not (final and final != href):
+                    ok &= {"HREFLANG_TO_BROKEN", "HREFLANG_TO_REDIRECT"}
+        for r in ok:
+            out[r].add(url)
+    return out
 
 
 # ------------------------------------------------------------------ segments

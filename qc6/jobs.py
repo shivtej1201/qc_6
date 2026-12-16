@@ -86,9 +86,23 @@ async def _progress(pool, lid: int, summary: Dict[str, Any], **extra: Any) -> No
                        {**{k: v for k, v in summary.items() if k != "by_source"}, **extra, "stage": "reading"})
 
 
+def list_truncation(row: Any) -> Optional[str]:
+    """Why a URL list holds fewer pages than its sources offered, or None. Set at creation (note.truncated); lists made
+    before Phase 3.1 still say it as note.capped (sitemap at the page limit) or intake.capped (over the limit).
+    A list that reached the limit exactly counts as cut too (conservative: the sitemap may have had more)."""
+    note = row["note"] if isinstance(row["note"], dict) else {}
+    summ = row["intake"] if isinstance(row["intake"], dict) else {}
+    if note.get("truncated"):
+        return str(note["truncated"])
+    return "list_cap" if note.get("capped") or summ.get("capped") else None
+
+
 async def _finish(pool, lid: int, it: "intake.Intake", note: Dict[str, Any], append: bool) -> None:
     if not it.urls:
         raise ListError("None of the rows had an address on this site that QC can check.")
+    note = {k: v for k, v in note.items() if k != "truncated" or v}
+    if it.capped and not note.get("truncated"):
+        note["truncated"] = "list_cap"                  # over the page limit: the rest were left out (Phase 3.1)
     await intake.save(pool, lid, it)
     src_count = len(it.by_source)
     await pool.execute("UPDATE url_lists SET status = 'ready', progress = $2, note = note || $3::jsonb, "
@@ -150,6 +164,7 @@ async def _extract(pool, lid: int, site: Dict[str, Any], sitemap_url: str, appen
         c["duplicates"] += rep
         c["outside_scope"] += out
         await _finish(pool, lid, it, {"outside_scope": out, "capped": len(urls) >= MAX_URLS,
+                                      "truncated": opts.get("_truncated"),      # the sitemap reader hit the limit
                                       "sitemaps": len(opts.get("_sitemaps") or []),
                                       "hreflang_pairs": int(opts.get("_alternates_count") or 0)}, append)
         if opts.get("_alternates_file") and not append:
@@ -384,6 +399,9 @@ async def start_crawl(pool, me: Dict[str, Any], lid: int, browser: bool = False,
         n = row["url_count"]
         opts["spot"] = {"label": row["label"] if n == 1 else f"{n:,} pages from {row['label']}", "source": row["source"],
                         "file": row["label"] if row["source"] == "sheet" else None, "count": n}
+    cut = list_truncation(row)
+    if cut:                                     # the list itself was cut: the check can't speak for the pages left out
+        opts["_truncated"] = cut
     opts.update(extra or {})                    # e.g. which schedule started it
     rid = await services.start_run(pool, row["site_id"], "full" if browser else "coverage", opts, me["id"])
     await pool.execute("UPDATE url_lists SET run_id = $2, updated_at = now() WHERE id = $1", lid, rid)

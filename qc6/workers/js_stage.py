@@ -16,7 +16,7 @@ from typing import Any, Dict, List, Optional
 from qc6 import custom_js
 from qc6.crawl.budget import HostBudget
 from qc6.settings import settings
-from qc6.workers.analysis import Item, apply, close_run, spot_pages
+from qc6.workers.analysis import Item, apply, close_run, page_outcomes, spot_pages
 from qc6.workers.visit import default_user_agent, make_route_guard
 
 TABS = int(os.environ.get("QC6_JS_TABS", "4"))
@@ -100,7 +100,16 @@ async def run_js_stage(pool, browser, run_id: int, site: Dict[str, Any], opts: D
                                   {"device": "crawler", "value": v.get("value")}))
     spot = await spot_pages(pool, run_id)
     applied = await apply(pool, run_id, site["id"], items, spot=spot is not None)
-    moved = await close_run(pool, run_id, site["id"], ["visit"], complete=len(rows) < limit and not done["failed"],
-                            pages=spot, rules=["CUSTOM_JS_FLAG"])
+    moved = await close_js(pool, run_id, site, found, spot)
     return {"js_pages": len(found), "js_failed": done["failed"], "js_flagged": len({i.page_url for i in items}),
             "js_capped": len(rows) >= limit, **{f"js_{k}": v for k, v in applied.items()}, "js_lifecycle": moved}
+
+
+async def close_js(pool, run_id: int, site: Dict[str, Any], found, spot) -> Dict[str, int]:
+    """Phase 3.1: only the pages your JavaScript actually ran on can verify its fixes. A page left out by the cap says
+    nothing; a page that didn't load holds its fixes ('js_page_error')."""
+    broken = {r["url"] for r in found if isinstance((r["js"] or {}).get("(page)"), dict)}
+    ran = {r["url"] for r in found} - broken
+    outcomes = {**await page_outcomes(pool, run_id), **{u: "js_page_error" for u in broken}}
+    return await close_run(pool, run_id, site["id"], ["visit"], complete=True,
+                           pages=ran if spot is None else ran & spot, rules=["CUSTOM_JS_FLAG"], outcomes=outcomes)

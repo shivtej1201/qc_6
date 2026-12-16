@@ -145,6 +145,8 @@ async def check_seeds(site: Dict[str, Any], opts: Dict[str, Any], progress_callb
         if opts.get("_sm_idx") and len(opts["_sm_idx"]) == len(urls):     # keep each sitemap page's own sitemap number
             keep = {dedup_key(u) for u in rest}
             opts["_sm_idx"] = [i for u, i in zip(urls, opts["_sm_idx"]) if dedup_key(u) in keep]
+        if len(rest) > max(0, sp["max_pages"] - 1):   # the page limit cut the seeds: coverage is partial
+            opts["_truncated"] = "max_pages_seeds"
         urls = [home] + rest[:max(0, sp["max_pages"] - 1)]
         opts["_home"] = home
     return urls
@@ -157,6 +159,8 @@ async def discover_urls(site: Dict[str, Any], opts: Dict[str, Any], progress_cal
     scope = (site.get("settings") or {}).get("scope")
     if opts.get("urls"):
         kept, opts["_scope_excluded"] = apply_scope(dict.fromkeys(opts["urls"]), scope)
+        if len(kept) > limit:                          # the page limit cut the list: the check can't speak for the rest
+            opts["_truncated"] = "max_pages"
         return kept[:limit]
     from qcv5.crawler.sitemap_extractor import SitemapExtractor
     sitemaps = [x for x in (opts.get("sitemap"), (site.get("settings") or {}).get("sitemap")) if x]
@@ -196,6 +200,8 @@ async def discover_urls(site: Dict[str, Any], opts: Dict[str, Any], progress_cal
     entries = res.get("unique_urls", [])
     unique, opts["_repeats"] = dedupe(u["normalized_url"] for u in entries)
     kept, opts["_scope_excluded"] = apply_scope(unique, scope)
+    if len(kept) > limit or len(entries) >= limit or any("truncated" in str(e).lower() for e in res.get("errors") or []):
+        opts["_truncated"] = "max_pages"               # the sitemap reached the page limit: maybe more pages (Phase 3.1)
     kept = kept[:limit]
     # which sitemap each page came from (the report's Sitemap Progress) and the sitemap's hreflang alternates
     by_url = {u["normalized_url"]: u for u in entries}
@@ -243,7 +249,7 @@ async def journey_stage(pool, browser, run_id: int, site: Dict[str, Any], fast: 
     await HostBudget.ensure(pool, site["primary_host"], rate_rps=rate, burst=max(1.0, min(2.0, rate)))
     budget = HostBudget(pool, site["primary_host"], share=0.1)       # journeys take a small share of the site's rate
     runner = JourneyRunner(browser, site, settings.objects_dir, fast=fast, budget=budget)
-    items, passed = [], 0
+    items, passed, ran_ok = [], 0, set()
     for j in rows:
         out = await runner.run(j["spec"])
         async with pool.acquire() as conn:
@@ -258,13 +264,16 @@ async def journey_stage(pool, browser, run_id: int, site: Dict[str, Any], fast: 
             await notify(conn, run_id, "journey", name=out.name, status=out.status, failed_step=out.failed_step)
         if out.status == "passed":
             passed += 1
+            ran_ok.add(out.name)
         else:
             first = out.failed_step or 0
             url = site["base_url"]
             items.append(Item("JOURNEY_FAILED", url, "journey", None, out.name, {"value": first},
                               {"failure": out.failure_text, "device": out.device}))
     applied = await apply(pool, run_id, site["id"], items) if items else {}
-    moved = await close_run(pool, run_id, site["id"], ["journey"], complete=True)
+    # a journey fix is verified only by its own journey passing in this check: a journey left out of this run
+    # (journey_ids), disabled or deleted says nothing (Phase 3.1). Journeys never touch page, visit or integration fixes.
+    moved = await close_run(pool, run_id, site["id"], ["journey"], complete=True, subjects=ran_ok)
     return {"journeys": len(rows), "journeys_passed": passed, "journey_lifecycle": moved, **{f"journey_{k}": v for k, v in applied.items()}}
 
 

@@ -1,0 +1,239 @@
+# Rule -> checker map (verification scope)
+
+Generated from `qc6/domain/rule_checkers.py` by `python -m qc6.domain.rule_checkers > docs/implementation/RULE_CHECKER_MAP.md`. `tests/test_fix_verification.py` checks that every rule in `qc6/domain/rules.py` appears here exactly once and that this file equals the generated text.
+
+A fix that a check did not see is verified only when the checker that produces its rule ran and gave a conclusive answer for every page the fix was last found on (or, for site-wide rules, for the whole site). Otherwise it is **unchanged** (no event: the checker didn't run there, or the page wasn't covered) or **held** (one `unverified` event per fix and check: the checker ran but its answer was incomplete). A checker that failed, was skipped, timed out or returned incomplete data never verifies a fix; no rule falls back to the generic page-inspected decision when its checker did not run.
+
+## Checkers
+
+| Checker | Scope | Evidence source | Inspected | Conclusive when | Failed / skipped / incomplete | Rules |
+|---|---|---|---|---|---|---|
+| `v5_page` | page | V5 engine: HTTP response and stored page audit (on_page_seo_pages / issues) | every page the check fetched (V5 engine: fetch, parse and its page audit are stored together) | the page was fetched and stored (a parse error leaves it pending: the whole check is incomplete) | the page's own outcome: failed / timed out / 5xx / challenged / robots-blocked / checks_incomplete -> held; 404 / 410 -> verified as removed; page not in this check -> unchanged; image audit off (run option images=false) -> IMAGE_ALT_MISSING and every fix found by the image audit unchanged | `PAGE_NOT_FOUND`, `PAGE_SERVER_ERROR`, `PAGE_CLIENT_ERROR`, `PAGE_UNREACHABLE`, `SLOW_SERVER`, `SOFT_404`, `TITLE_MISSING`, `TITLE_TOO_SHORT`, `TITLE_TOO_LONG`, `TITLE_MULTIPLE`, `DESCRIPTION_MISSING`, `DESCRIPTION_TOO_SHORT`, `DESCRIPTION_TOO_LONG`, `DESCRIPTION_MULTIPLE`, `H1_MISSING`, `H1_MULTIPLE`, `H1_EMPTY`, `HEADING_LEVEL_SKIPPED`, `CANONICAL_MISSING`, `CANONICAL_MULTIPLE`, `CANONICAL_OUTSIDE_HEAD`, `CANONICAL_CROSS_DOMAIN`, `CANONICAL_ELSEWHERE`, `CHARSET_MISSING`, `HTML_LANG_MISSING`, `HTML_STRUCTURE_INCOMPLETE`, `VIEWPORT_MISSING`, `IMAGE_ALT_MISSING`, `INDEX_SIGNALS_CONFLICT`, `INTERNAL_NOFOLLOW`, `PAGE_NOFOLLOW`, `PAGE_NO_LINKS`, `PAGE_EMPTY`, `THIN_CONTENT`, `JS_SHELL_SUSPECTED`, `META_REFRESH`, `MIXED_CONTENT`, `OPEN_GRAPH_INCOMPLETE`, `SCHEMA_JSON_INVALID`, `SCHEMA_MISSING`, `HREFLANG_CONFLICT`, `HREFLANG_INVALID_CODE`, `HREFLANG_NO_SELF`, `HREFLANG_NO_X_DEFAULT`, `PAGE_TOO_LARGE_TO_AUDIT`, `URL_DOUBLE_SLASH`, `URL_TOO_LONG`, `URL_UNDERSCORES`, `URL_UPPERCASE`, `SITEMAP_URL_REDIRECTS`, `SITEMAP_URL_PARAMETERS`, `SITEMAP_URL_NOT_HTML`, `SITEMAP_URL_PRIVATE`, `SITEMAP_URL_BLOCKED_BY_ROBOTS`, `NOINDEX_IN_SITEMAP`, `PAGE_CHECK` |
+| `v5_links` | page | V5 link validation of each linking page's links / images (one answer per target) | links and images on the fetched pages, each target validated once | the linking pages were fetched and the target got a final answer | the page's own outcome: failed / timed out / 5xx / challenged / robots-blocked / checks_incomplete -> held; 404 / 410 -> verified as removed; page not in this check -> unchanged; target not validated in this check (not verified, unresolved redirect, access denied, robots-blocked, network error) -> unchanged; image audit off (images=false) -> BROKEN_IMAGE and image targets of the other link rules unchanged | `BROKEN_LINK`, `REDIRECTED_LINK`, `BROKEN_IMAGE`, `REDIRECT_CHAIN`, `REDIRECT_LOOP`, `LINK_CHECK`, `LINK_NOT_VERIFIED`, `LINK_REDIRECT_UNRESOLVED`, `LINK_ACCESS_DENIED`, `LINK_BLOCKED_BY_ROBOTS`, `LINK_INSECURE_HTTP`, `LINK_MALFORMED`, `LINK_TO_PRIVATE_ADDRESS`, `SIGNAL_URL_INSECURE_HTTP` |
+| `v5_cross_page` | whole site | V5 cross-page audit over every stored page (titles, text, links, sitemap list, hreflang) | every fetched page of a whole-site check | a whole-site check, not cut by limits, in which every page answered; NOT_IN_SITEMAP only when the pages came from the sitemap and the spider was off; SITEMAP_SLASH_DUPLICATE only when the pages came from the sitemap; HREFLANG_NO_RETURN_LINK only on pages whose every hreflang target is an audited page with hreflang; ORPHAN_PAGE only when V5 ran its orphan check (2 or more pages answered 2xx) | spot / cut check or other source of pages -> unchanged; orphan check not run (fewer than 2 pages answered 2xx) -> ORPHAN_PAGE unchanged, also as a generic PAGE_CHECK; a page failed -> held (site_incomplete); duplicates while any page is robots-blocked -> held (robots_blocked_pages) | `TITLE_DUPLICATE`, `DESCRIPTION_DUPLICATE`, `H1_DUPLICATE`, `CONTENT_DUPLICATE`, `ORPHAN_PAGE`, `NOT_IN_SITEMAP`, `SITEMAP_SLASH_DUPLICATE`, `HREFLANG_NO_RETURN_LINK` |
+| `v5_sitemap_files` | whole site | none in V6 (V5 per-sitemap tables) | V5's per-sitemap tables, which a V6 check never fills (fixes exist only from imported V5 history, also as a generic PAGE_CHECK whose subject is the V5 code: LEGACY_SITEMAP_FILE_SUBJECTS) | never in V6: the checker doesn't run | always unchanged, in both forms (fetching the sitemap address as a page decides nothing) | `SITEMAP_LASTMOD_INVALID`, `SITEMAP_LASTMOD_FUTURE`, `SITEMAP_LASTMOD_MISSING`, `SITEMAP_UNAVAILABLE`, `SITEMAP_TOO_LARGE`, `SITEMAP_DUPLICATE_URLS` |
+| `seo_scan` | page | parse-hook scan record of the page's HTML | each HTML page's scan record (qc6.seo_checks in the parse hook; checkpointed for pause / resume) | the page has a scan record without a 'seo' scan error | scan raised -> held (checks_incomplete); no scan record (e.g. lost before a crash checkpoint) -> unchanged | `ANCHOR_NOT_DESCRIPTIVE`, `BROKEN_BOOKMARK`, `CANONICAL_HAS_FRAGMENT`, `CANONICAL_INVALID`, `CANONICAL_RELATIVE`, `CUSTOM_SEARCH`, `DESCRIPTION_OUTSIDE_HEAD`, `DESCRIPTION_OVER_PIXELS`, `FORM_INSECURE`, `H1_TOO_LONG`, `H2_MISSING`, `H2_TOO_LONG`, `HIGH_EXTERNAL_OUTLINKS`, `HIGH_INTERNAL_OUTLINKS`, `IMAGE_ALT_TOO_LONG`, `LINK_NO_ANCHOR_TEXT`, `LINK_TO_LOCALHOST`, `PLACEHOLDER_TEXT`, `PROTOCOL_RELATIVE_URL`, `READABILITY_DIFFICULT`, `ROBOTS_OUTSIDE_HEAD`, `SNIPPET_BLOCKED`, `TITLE_OUTSIDE_HEAD`, `TITLE_OVER_PIXELS`, `TITLE_SAME_AS_H1`, `UNSAFE_CROSS_ORIGIN_LINK`, `URL_HAS_SPACE`, `URL_NON_ASCII`, `URL_REPETITIVE_PATH` |
+| `page_signals` | page | parse-hook scan record of the page's HTML | each HTML page's scan record (qc6.site_checks.page_signals) | the page has a scan record without a 'signals' scan error | scan raised -> held (checks_incomplete); no scan record -> unchanged | `HREFLANG_RELATIVE`, `VIEWPORT_BLOCKS_ZOOM`, `VIEWPORT_NOT_RESPONSIVE` |
+| `page_checks` | page | parse-hook scan record (pagination: also the rel=next/prev pages' records) | each HTML page's scan record (qc6.page_checks) | the page has a scan record; PAGINATION_REL_NOT_RECIPROCAL also needs every rel=next/prev target scanned (2xx) | image / pagination step raised -> every page held (checks_incomplete); no scan record or a target not scanned (robots-blocked, failed, not crawled) -> unchanged | `IMAGE_DIMENSIONS_MISSING`, `IMAGE_NOT_RESPONSIVE`, `PAGINATION_CANONICAL_TO_FIRST`, `PAGINATION_NOINDEX`, `PAGINATION_REL_INVALID`, `PAGINATION_REL_NOT_RECIPROCAL` |
+| `schema` | page | parse-hook schema record (JSON-LD / microdata) | each 2xx HTML page's schema record (qc6.schema_check, same scan record) | the page has a scan record | no scan record -> unchanged | `EMI_INVALID`, `EMI_MISSING`, `SCHEMA_FIELD_MISSING`, `SCHEMA_RECOMMENDED_MISSING`, `SCHEMA_VALUE_INVALID` |
+| `product` | template | parse-hook product extraction of the page and, for PRODUCT_DATA_MISSING, its template | each page's product extraction (scan record); PRODUCT_DATA_MISSING also compares the template's other pages | field rules: the page has product data now; PRODUCT_DATA_MISSING: the page has product data now, or a whole-site check in which every page answered and none was robots-blocked | no scan record, or no product data for a field rule -> unchanged; peers unknown -> held | `PRODUCT_DATA_MISSING`, `PRODUCT_NAME_MISSING`, `PRODUCT_PRICE_MISSING`, `PRODUCT_CURRENCY_MISSING`, `PRODUCT_AVAILABILITY_MISSING`, `PRODUCT_IDENTIFIER_MISSING`, `PRODUCT_IMAGE_MISSING` |
+| `security_headers` | page | response headers of the page's fetch | the response headers recorded for each fetched page | the page's headers were recorded | headers not recorded -> unchanged | `PAGE_NOT_HTTPS`, `SECURITY_NO_HSTS`, `SECURITY_NO_CSP`, `SECURITY_NO_NOSNIFF`, `SECURITY_NO_FRAME_PROTECTION`, `SECURITY_NO_REFERRER_POLICY` |
+| `http_redirect` | host | one plain-HTTP request to the home page | one request to http:// of the home page (whole-site checks only) | the request completed, or the connection was refused (nothing listens on http) | spot check, timeout or other error -> unchanged | `HTTP_NOT_REDIRECTED` |
+| `robots_lint` | host | robots.txt as fetched by this check (BLOCKS_ASSETS: plus the pages' CSS / JS URLs) | the site's robots.txt as fetched by this check; BLOCKS_ASSETS also the CSS / JS the fetched pages load | robots.txt answered (2xx, or 404 / 410: none) and the lint ran; BLOCKS_ASSETS also: the asset list wasn't capped, and a whole-site check in which every page answered and none was robots-blocked | lint failed or robots.txt not conclusive -> unchanged; asset list capped -> unchanged; a page failed -> held (site_incomplete); pages robots-blocked -> held (robots_blocked_pages) | `ROBOTS_TXT_UNAVAILABLE`, `ROBOTS_TXT_TOO_BIG`, `ROBOTS_TXT_SYNTAX`, `ROBOTS_TXT_SITEMAP`, `ROBOTS_TXT_BLOCKS_SITE`, `ROBOTS_TXT_BLOCKS_ASSETS` |
+| `env_audit` | page | the fetched pages' link URLs | the links of the fetched pages (qc6.host_audit) | the audit ran | audit failed -> unchanged | `ENV_URL_DEV`, `ENV_URL_QA`, `ENV_URL_UAT`, `ENV_URL_OTHER_SUBDOMAIN` |
+| `page_weight` | page | measured transfer sizes of the page and its assets | pages whose weight was measured (qc6.page_weight) | the page's weight was measured | weight not measured (off, failed, page not measured) -> unchanged | `PAGE_WEIGHT_HEAVY`, `PAGE_JS_HEAVY`, `HEAVY_ASSET`, `ASSET_NOT_COMPRESSED`, `PAGE_CO2_HIGH` |
+| `link_graph` | whole site | link graph, canonicals and statuses of every fetched page, plus validated link statuses | the whole-site link graph of the fetched pages (qc6.linkgraph) | DEEP_PAGE / NOT_REACHABLE_FROM_HOME: home page found, the page 2xx indexable and reached from home (a path seen through fetched pages proves it; unknown links can only shorten it); CANONICAL_*: the page's canonical target was fetched (NOINDEX / CHAIN need its HTML; BROKEN / REDIRECT also accept a validated link status); LINK_TO_*: the target page was fetched; NEAR_DUPLICATE: every fetched HTML page has a scan record and none was robots-blocked; all: whole-site, uncut, every page answered | analysis failed, spot / cut check, home not found, page not reached, target not fetched -> unchanged; a page failed -> held (site_incomplete); NEAR_DUPLICATE with robots-blocked pages -> held (robots_blocked_pages) | `DEEP_PAGE`, `NOT_REACHABLE_FROM_HOME`, `CANONICAL_TO_BROKEN`, `CANONICAL_TO_REDIRECT`, `CANONICAL_TO_NOINDEX`, `CANONICAL_CHAIN`, `LINK_TO_NOINDEX`, `LINK_TO_NON_CANONICAL`, `NEAR_DUPLICATE`, `PARAMETER_URL_INDEXABLE` |
+| `search_console` | whole site | Google Search Console sync | Search Console data synced for this check | whole-site check with fresh data | spot check, no fresh data or sync failed -> unchanged | `SEARCH_PAGE_NOT_OK`, `SITEMAP_PAGE_NO_IMPRESSIONS` |
+| `url_inspection` | page | Google URL Inspection API result for the page | URL Inspection results stored for the site | the page has an inspection result | no result for the page, spot check or failure -> unchanged | `GOOGLE_NOT_INDEXED`, `GOOGLE_OTHER_CANONICAL` |
+| `hreflang_targets` | page | the page's hreflang annotations and the fetch / link status of each target | the hreflang annotations of each scanned page and their targets | the page has a scan record and every hreflang target was fetched (NOINDEX / NON_CANONICAL need its HTML; BROKEN / REDIRECT also accept a validated link status); whole-site, uncut, every page answered | analysis failed, no scan record or a target not fetched -> unchanged; a page failed -> held | `HREFLANG_TO_BROKEN`, `HREFLANG_TO_REDIRECT`, `HREFLANG_TO_NOINDEX`, `HREFLANG_TO_NON_CANONICAL` |
+| `semantic` | whole site | topic terms / embeddings of every scanned page | the topic terms / embeddings of every scanned 2xx page | the same method as before, every fetched HTML page scanned, none robots-blocked; whole-site, uncut, every page answered | failed, not run (no page gave topic words), another method (embeddings fallback) or pages not scanned -> unchanged; a page failed -> held; pages robots-blocked -> held (robots_blocked_pages) | `SEMANTIC_SIMILAR`, `LOW_RELEVANCE` |
+| `visits` | page + device | real-browser visit of the page on the device (template threshold for still_seen) | a random sample of up to 25 pages per template, random device | every page (and device) the fix was last found on had an ok 2xx visit and the problem is gone from it | page not sampled -> unchanged; visit failed / challenged / skipped -> held; still showing below the template threshold -> held (still_seen); LCP element unknown -> held (lcp_evidence_missing) | `A11Y_SERIOUS`, `CONSENT_SHIFTS_PAGE`, `CONSOLE_ERRORS`, `CONTENT_ONLY_AFTER_JS`, `LAYOUT_SHIFT`, `LCP_IMAGE_LAZY`, `LINKS_ONLY_AFTER_JS`, `SLOW_MAIN_CONTENT`, `SLOW_RESPONSE_TO_TAP` |
+| `visit_challenge` | host | coverage fetch outcomes (V5 SOURCE_WAF_BLOCKED) and every real-browser visit | every request of a check: coverage pages (V5 SOURCE_WAF_BLOCKED) and real-browser visits | coverage: a whole-site, uncut check in which every page answered and the challenged page loaded; visits: no visit challenged, every visit loaded (ok, 2xx / 404 / 410) and the challenged page had an ok visit | coverage: spot / cut check -> unchanged, a page failed -> held (site_incomplete); visits: the challenged page not visited -> unchanged, any visit failed / skipped / blocked status -> held (visits_incomplete) | `ACCESS_CHALLENGED` |
+| `custom_js` | page + device | the site's custom JavaScript result for the page (and device) | the pages the custom JavaScript ran on (JavaScript stage or visits) | the script ran on every page (and device) the fix was last found on | script didn't run on the page -> unchanged; page failed -> held | `CUSTOM_JS_FLAG` |
+| `nu` | template | Nu HTML Checker messages for the template's sampled page | one page per template, top 10 templates by size | Nu is configured and returned a complete message list for the page the fix was found on | not configured or another page -> unchanged; error / non-document-error / no list -> held | `HTML_INVALID` |
+| `languagetool` | template | LanguageTool matches for the template's sampled page | one page per template, top 10 templates by size | LanguageTool is configured and returned a match list for the page the fix was found on | not configured or another page -> unchanged; error / no match list -> held | `SPELLING` |
+| `lighthouse` | template | Lighthouse category scores for the template's sampled page | one page per template, top 10 templates by size | the category is present with a numeric score for the page the fix was found on | not configured or another page -> unchanged; run failed, category missing or score null -> held (tool_incomplete, no finding) | `LAB_PERFORMANCE`, `LAB_ACCESSIBILITY` |
+| `pagespeed` | template | PageSpeed Insights page-level field data (CrUX) for the template's sampled page | one page per template, top 10 templates by size | page-level (not origin) real-user data with LCP, INP and CLS each having p75 and a rating | local Lighthouse (no field data) or another page -> unchanged; origin-only / missing metric -> held (tool_incomplete) | `FIELD_EXPERIENCE_POOR` |
+| `journeys` | whole site | the configured journey's scripted run | the journeys run in this check | the journey ran and passed | journey not run or errored -> unchanged | `JOURNEY_FAILED` |
+
+## Rules (193)
+
+| Rule | Checker | Inspection scope | Fix scope | Dimension |
+|---|---|---|---|---|
+| `A11Y_SERIOUS` | `visits` | page + device | template | experience |
+| `ACCESS_CHALLENGED` | `visit_challenge` | host | subject | technical |
+| `ANCHOR_NOT_DESCRIPTIVE` | `seo_scan` | page | template | links |
+| `ASSET_NOT_COMPRESSED` | `page_weight` | page | subject | performance |
+| `BROKEN_BOOKMARK` | `seo_scan` | page | page | links |
+| `BROKEN_IMAGE` | `v5_links` | page | subject | content |
+| `BROKEN_LINK` | `v5_links` | page | subject | links |
+| `CANONICAL_CHAIN` | `link_graph` | whole site | template | technical |
+| `CANONICAL_CROSS_DOMAIN` | `v5_page` | page | template | technical |
+| `CANONICAL_ELSEWHERE` | `v5_page` | page | page | technical |
+| `CANONICAL_HAS_FRAGMENT` | `seo_scan` | page | template | technical |
+| `CANONICAL_INVALID` | `seo_scan` | page | template | technical |
+| `CANONICAL_MISSING` | `v5_page` | page | template | technical |
+| `CANONICAL_MULTIPLE` | `v5_page` | page | template | technical |
+| `CANONICAL_OUTSIDE_HEAD` | `v5_page` | page | template | technical |
+| `CANONICAL_RELATIVE` | `seo_scan` | page | template | technical |
+| `CANONICAL_TO_BROKEN` | `link_graph` | whole site | template | technical |
+| `CANONICAL_TO_NOINDEX` | `link_graph` | whole site | template | technical |
+| `CANONICAL_TO_REDIRECT` | `link_graph` | whole site | template | technical |
+| `CHARSET_MISSING` | `v5_page` | page | template | technical |
+| `CONSENT_SHIFTS_PAGE` | `visits` | page + device | template | experience |
+| `CONSOLE_ERRORS` | `visits` | page + device | template | experience |
+| `CONTENT_DUPLICATE` | `v5_cross_page` | whole site | template | content |
+| `CONTENT_ONLY_AFTER_JS` | `visits` | page + device | template | experience |
+| `CUSTOM_JS_FLAG` | `custom_js` | page + device | subject | content |
+| `CUSTOM_SEARCH` | `seo_scan` | page | subject | content |
+| `DEEP_PAGE` | `link_graph` | whole site | template | links |
+| `DESCRIPTION_DUPLICATE` | `v5_cross_page` | whole site | subject | content |
+| `DESCRIPTION_MISSING` | `v5_page` | page | template | content |
+| `DESCRIPTION_MULTIPLE` | `v5_page` | page | template | technical |
+| `DESCRIPTION_OUTSIDE_HEAD` | `seo_scan` | page | template | technical |
+| `DESCRIPTION_OVER_PIXELS` | `seo_scan` | page | page | content |
+| `DESCRIPTION_TOO_LONG` | `v5_page` | page | template | content |
+| `DESCRIPTION_TOO_SHORT` | `v5_page` | page | template | content |
+| `EMI_INVALID` | `schema` | page | template | content |
+| `EMI_MISSING` | `schema` | page | template | content |
+| `ENV_URL_DEV` | `env_audit` | page | subject | technical |
+| `ENV_URL_OTHER_SUBDOMAIN` | `env_audit` | page | subject | technical |
+| `ENV_URL_QA` | `env_audit` | page | subject | technical |
+| `ENV_URL_UAT` | `env_audit` | page | subject | technical |
+| `FIELD_EXPERIENCE_POOR` | `pagespeed` | template | template | performance |
+| `FORM_INSECURE` | `seo_scan` | page | template | security |
+| `GOOGLE_NOT_INDEXED` | `url_inspection` | page | page | technical |
+| `GOOGLE_OTHER_CANONICAL` | `url_inspection` | page | page | technical |
+| `H1_DUPLICATE` | `v5_cross_page` | whole site | subject | content |
+| `H1_EMPTY` | `v5_page` | page | template | content |
+| `H1_MISSING` | `v5_page` | page | template | content |
+| `H1_MULTIPLE` | `v5_page` | page | template | content |
+| `H1_TOO_LONG` | `seo_scan` | page | page | content |
+| `H2_MISSING` | `seo_scan` | page | template | content |
+| `H2_TOO_LONG` | `seo_scan` | page | page | content |
+| `HEADING_LEVEL_SKIPPED` | `v5_page` | page | template | content |
+| `HEAVY_ASSET` | `page_weight` | page | subject | performance |
+| `HIGH_EXTERNAL_OUTLINKS` | `seo_scan` | page | template | links |
+| `HIGH_INTERNAL_OUTLINKS` | `seo_scan` | page | template | links |
+| `HREFLANG_CONFLICT` | `v5_page` | page | template | technical |
+| `HREFLANG_INVALID_CODE` | `v5_page` | page | template | technical |
+| `HREFLANG_NO_RETURN_LINK` | `v5_cross_page` | whole site | template | technical |
+| `HREFLANG_NO_SELF` | `v5_page` | page | template | technical |
+| `HREFLANG_NO_X_DEFAULT` | `v5_page` | page | template | technical |
+| `HREFLANG_RELATIVE` | `page_signals` | page | template | technical |
+| `HREFLANG_TO_BROKEN` | `hreflang_targets` | page | template | technical |
+| `HREFLANG_TO_NOINDEX` | `hreflang_targets` | page | template | technical |
+| `HREFLANG_TO_NON_CANONICAL` | `hreflang_targets` | page | template | technical |
+| `HREFLANG_TO_REDIRECT` | `hreflang_targets` | page | template | technical |
+| `HTML_INVALID` | `nu` | template | template | technical |
+| `HTML_LANG_MISSING` | `v5_page` | page | template | experience |
+| `HTML_STRUCTURE_INCOMPLETE` | `v5_page` | page | template | technical |
+| `HTTP_NOT_REDIRECTED` | `http_redirect` | host | subject | security |
+| `IMAGE_ALT_MISSING` | `v5_page` | page | template | experience |
+| `IMAGE_ALT_TOO_LONG` | `seo_scan` | page | page | experience |
+| `IMAGE_DIMENSIONS_MISSING` | `page_checks` | page | template | performance |
+| `IMAGE_NOT_RESPONSIVE` | `page_checks` | page | template | performance |
+| `INDEX_SIGNALS_CONFLICT` | `v5_page` | page | page | technical |
+| `INTERNAL_NOFOLLOW` | `v5_page` | page | template | links |
+| `JOURNEY_FAILED` | `journeys` | whole site | subject | experience |
+| `JS_SHELL_SUSPECTED` | `v5_page` | page | template | experience |
+| `LAB_ACCESSIBILITY` | `lighthouse` | template | template | experience |
+| `LAB_PERFORMANCE` | `lighthouse` | template | template | performance |
+| `LAYOUT_SHIFT` | `visits` | page + device | template | experience |
+| `LCP_IMAGE_LAZY` | `visits` | page + device | template | performance |
+| `LINKS_ONLY_AFTER_JS` | `visits` | page + device | template | experience |
+| `LINK_ACCESS_DENIED` | `v5_links` | page | subject | links |
+| `LINK_BLOCKED_BY_ROBOTS` | `v5_links` | page | subject | links |
+| `LINK_CHECK` | `v5_links` | page | subject | links |
+| `LINK_INSECURE_HTTP` | `v5_links` | page | subject | security |
+| `LINK_MALFORMED` | `v5_links` | page | subject | links |
+| `LINK_NOT_VERIFIED` | `v5_links` | page | subject | links |
+| `LINK_NO_ANCHOR_TEXT` | `seo_scan` | page | template | links |
+| `LINK_REDIRECT_UNRESOLVED` | `v5_links` | page | subject | links |
+| `LINK_TO_LOCALHOST` | `seo_scan` | page | template | links |
+| `LINK_TO_NOINDEX` | `link_graph` | whole site | subject | links |
+| `LINK_TO_NON_CANONICAL` | `link_graph` | whole site | subject | links |
+| `LINK_TO_PRIVATE_ADDRESS` | `v5_links` | page | subject | security |
+| `LOW_RELEVANCE` | `semantic` | whole site | template | content |
+| `META_REFRESH` | `v5_page` | page | template | technical |
+| `MIXED_CONTENT` | `v5_page` | page | template | security |
+| `NEAR_DUPLICATE` | `link_graph` | whole site | subject | content |
+| `NOINDEX_IN_SITEMAP` | `v5_page` | page | page | technical |
+| `NOT_IN_SITEMAP` | `v5_cross_page` | whole site | template | technical |
+| `NOT_REACHABLE_FROM_HOME` | `link_graph` | whole site | template | links |
+| `OPEN_GRAPH_INCOMPLETE` | `v5_page` | page | template | content |
+| `ORPHAN_PAGE` | `v5_cross_page` | whole site | template | links |
+| `PAGE_CHECK` | `v5_page` | page | template | content |
+| `PAGE_CLIENT_ERROR` | `v5_page` | page | page | technical |
+| `PAGE_CO2_HIGH` | `page_weight` | page | template | performance |
+| `PAGE_EMPTY` | `v5_page` | page | template | content |
+| `PAGE_JS_HEAVY` | `page_weight` | page | template | performance |
+| `PAGE_NOFOLLOW` | `v5_page` | page | template | links |
+| `PAGE_NOT_FOUND` | `v5_page` | page | page | technical |
+| `PAGE_NOT_HTTPS` | `security_headers` | page | template | security |
+| `PAGE_NO_LINKS` | `v5_page` | page | template | links |
+| `PAGE_SERVER_ERROR` | `v5_page` | page | page | technical |
+| `PAGE_TOO_LARGE_TO_AUDIT` | `v5_page` | page | page | technical |
+| `PAGE_UNREACHABLE` | `v5_page` | page | page | technical |
+| `PAGE_WEIGHT_HEAVY` | `page_weight` | page | template | performance |
+| `PAGINATION_CANONICAL_TO_FIRST` | `page_checks` | page | template | technical |
+| `PAGINATION_NOINDEX` | `page_checks` | page | template | technical |
+| `PAGINATION_REL_INVALID` | `page_checks` | page | template | technical |
+| `PAGINATION_REL_NOT_RECIPROCAL` | `page_checks` | page | template | technical |
+| `PARAMETER_URL_INDEXABLE` | `link_graph` | whole site | template | technical |
+| `PLACEHOLDER_TEXT` | `seo_scan` | page | page | content |
+| `PRODUCT_AVAILABILITY_MISSING` | `product` | template | template | content |
+| `PRODUCT_CURRENCY_MISSING` | `product` | template | template | content |
+| `PRODUCT_DATA_MISSING` | `product` | template | template | content |
+| `PRODUCT_IDENTIFIER_MISSING` | `product` | template | template | content |
+| `PRODUCT_IMAGE_MISSING` | `product` | template | template | content |
+| `PRODUCT_NAME_MISSING` | `product` | template | template | content |
+| `PRODUCT_PRICE_MISSING` | `product` | template | template | content |
+| `PROTOCOL_RELATIVE_URL` | `seo_scan` | page | template | security |
+| `READABILITY_DIFFICULT` | `seo_scan` | page | page | content |
+| `REDIRECTED_LINK` | `v5_links` | page | subject | links |
+| `REDIRECT_CHAIN` | `v5_links` | page | subject | links |
+| `REDIRECT_LOOP` | `v5_links` | page | subject | links |
+| `ROBOTS_OUTSIDE_HEAD` | `seo_scan` | page | template | technical |
+| `ROBOTS_TXT_BLOCKS_ASSETS` | `robots_lint` | host | subject | technical |
+| `ROBOTS_TXT_BLOCKS_SITE` | `robots_lint` | host | subject | technical |
+| `ROBOTS_TXT_SITEMAP` | `robots_lint` | host | subject | technical |
+| `ROBOTS_TXT_SYNTAX` | `robots_lint` | host | subject | technical |
+| `ROBOTS_TXT_TOO_BIG` | `robots_lint` | host | subject | technical |
+| `ROBOTS_TXT_UNAVAILABLE` | `robots_lint` | host | subject | technical |
+| `SCHEMA_FIELD_MISSING` | `schema` | page | template | content |
+| `SCHEMA_JSON_INVALID` | `v5_page` | page | template | content |
+| `SCHEMA_MISSING` | `v5_page` | page | template | content |
+| `SCHEMA_RECOMMENDED_MISSING` | `schema` | page | template | content |
+| `SCHEMA_VALUE_INVALID` | `schema` | page | template | content |
+| `SEARCH_PAGE_NOT_OK` | `search_console` | whole site | page | technical |
+| `SECURITY_NO_CSP` | `security_headers` | page | template | security |
+| `SECURITY_NO_FRAME_PROTECTION` | `security_headers` | page | template | security |
+| `SECURITY_NO_HSTS` | `security_headers` | page | template | security |
+| `SECURITY_NO_NOSNIFF` | `security_headers` | page | template | security |
+| `SECURITY_NO_REFERRER_POLICY` | `security_headers` | page | template | security |
+| `SEMANTIC_SIMILAR` | `semantic` | whole site | template | content |
+| `SIGNAL_URL_INSECURE_HTTP` | `v5_links` | page | subject | technical |
+| `SITEMAP_DUPLICATE_URLS` | `v5_sitemap_files` | whole site | subject | technical |
+| `SITEMAP_LASTMOD_FUTURE` | `v5_sitemap_files` | whole site | subject | technical |
+| `SITEMAP_LASTMOD_INVALID` | `v5_sitemap_files` | whole site | subject | technical |
+| `SITEMAP_LASTMOD_MISSING` | `v5_sitemap_files` | whole site | subject | technical |
+| `SITEMAP_PAGE_NO_IMPRESSIONS` | `search_console` | whole site | template | content |
+| `SITEMAP_SLASH_DUPLICATE` | `v5_cross_page` | whole site | template | technical |
+| `SITEMAP_TOO_LARGE` | `v5_sitemap_files` | whole site | subject | technical |
+| `SITEMAP_UNAVAILABLE` | `v5_sitemap_files` | whole site | subject | technical |
+| `SITEMAP_URL_BLOCKED_BY_ROBOTS` | `v5_page` | page | page | technical |
+| `SITEMAP_URL_NOT_HTML` | `v5_page` | page | page | technical |
+| `SITEMAP_URL_PARAMETERS` | `v5_page` | page | page | technical |
+| `SITEMAP_URL_PRIVATE` | `v5_page` | page | page | security |
+| `SITEMAP_URL_REDIRECTS` | `v5_page` | page | page | technical |
+| `SLOW_MAIN_CONTENT` | `visits` | page + device | template | performance |
+| `SLOW_RESPONSE_TO_TAP` | `visits` | page + device | template | experience |
+| `SLOW_SERVER` | `v5_page` | page | template | performance |
+| `SNIPPET_BLOCKED` | `seo_scan` | page | template | content |
+| `SOFT_404` | `v5_page` | page | page | technical |
+| `SPELLING` | `languagetool` | template | template | content |
+| `THIN_CONTENT` | `v5_page` | page | template | content |
+| `TITLE_DUPLICATE` | `v5_cross_page` | whole site | page | content |
+| `TITLE_MISSING` | `v5_page` | page | template | content |
+| `TITLE_MULTIPLE` | `v5_page` | page | template | technical |
+| `TITLE_OUTSIDE_HEAD` | `seo_scan` | page | template | technical |
+| `TITLE_OVER_PIXELS` | `seo_scan` | page | page | content |
+| `TITLE_SAME_AS_H1` | `seo_scan` | page | page | content |
+| `TITLE_TOO_LONG` | `v5_page` | page | template | content |
+| `TITLE_TOO_SHORT` | `v5_page` | page | template | content |
+| `UNSAFE_CROSS_ORIGIN_LINK` | `seo_scan` | page | template | security |
+| `URL_DOUBLE_SLASH` | `v5_page` | page | template | technical |
+| `URL_HAS_SPACE` | `seo_scan` | page | page | technical |
+| `URL_NON_ASCII` | `seo_scan` | page | page | technical |
+| `URL_REPETITIVE_PATH` | `seo_scan` | page | page | technical |
+| `URL_TOO_LONG` | `v5_page` | page | template | technical |
+| `URL_UNDERSCORES` | `v5_page` | page | template | technical |
+| `URL_UPPERCASE` | `v5_page` | page | template | technical |
+| `VIEWPORT_BLOCKS_ZOOM` | `page_signals` | page | template | experience |
+| `VIEWPORT_MISSING` | `v5_page` | page | template | experience |
+| `VIEWPORT_NOT_RESPONSIVE` | `page_signals` | page | template | experience |
+
+Unmapped rules: none.
+Rules with no live V6 producer: `SITEMAP_LASTMOD_INVALID`, `SITEMAP_LASTMOD_FUTURE`, `SITEMAP_LASTMOD_MISSING`, `SITEMAP_UNAVAILABLE`, `SITEMAP_TOO_LARGE`, `SITEMAP_DUPLICATE_URLS` (fixes can exist only from imported V5 history; always unchanged). Their generic form from V5 imports made before Phase 2, `PAGE_CHECK` with subject `SITEMAP_DUPLICATE_URLS`, `SITEMAP_FETCH_FAILED`, `SITEMAP_LASTMOD_FUTURE`, `SITEMAP_LASTMOD_INVALID`, `SITEMAP_LASTMOD_MISSING`, `SITEMAP_TOO_LARGE`, is always unchanged too.
+Generic `PAGE_CHECK` fixes from before Phase 2 (subject = a V5 code) are judged with the judged set of the rule their code maps to, so a restricted rule restricts its generic form too.

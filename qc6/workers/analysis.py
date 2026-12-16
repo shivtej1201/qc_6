@@ -34,6 +34,101 @@ async def notify(conn, run_id: int, event: str, **data) -> None:
 MAX_PAGES_PER_FIX = int(os.environ.get("QC6_MAX_PAGES_PER_FIX", "20000"))   # example pages stored per fix per check
 
 
+# Which pages of a check may verify their fixes (Phase 3.1). A fix that a check didn't find is only "verified" when
+# that check got a conclusive answer from the pages the fix was last found on. Ending the crawl isn't enough: a page
+# that timed out, answered 5xx / 429 / 401 / 403, was blocked by robots.txt or a block page, or wasn't parsed says
+# nothing about whether the problem is gone. 404 and 410 are conclusive: the page was removed, and its problems with it.
+# A redirect counts by where it ended (pages.http_status is the final status): resolved to 2xx = inspected; to 404/410
+# = removed; a loop or too many hops (still 3xx) = inconclusive.
+REMOVED = "removed"
+VERIFIABLE_STATES = ("open", "in_progress", "fixed_pending_check")   # what fx.after_run verifies when unseen
+REMOVED_STATUSES = (404, 410)
+
+
+def page_outcome(http_status: Optional[int], crawlability: Optional[str] = "crawled",
+                 indexability_reason: Optional[str] = "") -> Optional[str]:
+    """None: inspected (may verify its fixes). REMOVED: 404 / 410 (verifies them as a page removal). Anything else:
+    the reason the check has no conclusive answer from this page (verifies nothing)."""
+    if crawlability != "crawled":
+        return {"robots_blocked": "robots_blocked", "fetch_failed": "fetch_failed",
+                "pending": "not_fetched"}.get(crawlability or "", "unknown")
+    if http_status is None:
+        return "unknown"
+    if http_status in REMOVED_STATUSES:
+        return REMOVED
+    if 200 <= http_status <= 299:
+        return "not_parsed" if (indexability_reason or "") == "UNKNOWN" else None
+    if 300 <= http_status <= 399:
+        return "redirect_unresolved"
+    if http_status == 429:
+        return "rate_limited"
+    if http_status in (401, 403):
+        return "access_denied"
+    return f"http_{http_status // 100}xx"
+
+
+async def page_outcomes(pool, run_id: int) -> Dict[str, str]:
+    """URL -> outcome for this check's pages that are NOT a plain inspection (removed or inconclusive). Only those rows
+    are read, so a healthy 300K-page check costs one indexed scan returning nothing."""
+    rows = await pool.fetch("""SELECT url, http_status, crawlability, indexability_reason FROM pages WHERE run_id = $1
+                               AND NOT coalesce(crawlability = 'crawled' AND http_status BETWEEN 200 AND 299
+                                                AND coalesce(indexability_reason, '') <> 'UNKNOWN', false)""", run_id)
+    return {r["url"]: page_outcome(r["http_status"], r["crawlability"], r["indexability_reason"]) or "unknown" for r in rows}
+
+
+def truncation(options: Optional[Dict[str, Any]], stats: Optional[Dict[str, Any]] = None,
+               deepest: Optional[int] = None) -> Optional[str]:
+    """Why a whole-site check did NOT reach every page it knew of, or None. Processing can finish (nothing pending)
+    while coverage is partial:
+      * the page limit cut the sitemap / URL list / spider seeds, or the URL list itself was cut when it was made
+        (options['_truncated'], set at discovery or by start_crawl; stored with the run, so it survives a resume);
+      * the spider stopped admitting links at max_pages (links refused for the limit, or the inventory full: the
+        inventory count is re-read on resume);
+      * the spider's depth limit bit (links refused for depth, pages at the limit not followed, or, surviving a
+        resume, a page of this run at crawl depth >= max_depth: `deepest`).
+    Reaching a limit exactly counts as cut (conservative: whatever lay beyond it was never looked at)."""
+    why = (options or {}).get("_truncated")
+    if why:
+        return str(why)
+    sp = (stats or {}).get("spider") or {}
+    if not sp.get("enabled"):
+        return None
+    if (sp.get("rejected") or {}).get("limit") or int(sp.get("inventory_rows") or 0) >= int(sp.get("max_pages") or 0) > 0:
+        return "spider_max_pages"
+    depth = sp.get("max_depth")
+    if ((sp.get("rejected") or {}).get("depth") or (sp.get("pages_not_followed") or {}).get("page_at_max_depth")
+            or (depth is not None and deepest is not None and deepest >= int(depth))):
+        return "spider_max_depth"
+    return None
+
+
+async def covered_pages(pool, run_id: int) -> set:
+    """The URLs a check actually has a record of (any outcome): what a partial check may speak for."""
+    return {r["url"] for r in await pool.fetch("SELECT url FROM pages WHERE run_id = $1", run_id)}
+
+
+def visit_outcomes(results: Iterable[Any]) -> Dict[str, str]:
+    """The same for real-browser visits: a page is inspected only if every visit of it in this check loaded (status
+    'ok' with a 2xx answer); removed only if every visit got 404 / 410. A browser that ran without an HTTP answer
+    for the page (no response object) inspected nothing."""
+    per: Dict[str, List[Optional[str]]] = defaultdict(list)
+    for v in results:
+        if v.status != "ok":
+            per[v.url].append(f"visit_{v.status or 'unknown'}")         # failed | challenged | skipped
+        elif v.http_status is None:
+            per[v.url].append("visit_no_response")
+        else:
+            per[v.url].append(page_outcome(v.http_status))
+    out: Dict[str, str] = {}
+    for url, oc in per.items():
+        bad = [o for o in oc if o not in (None, REMOVED)]
+        if bad:
+            out[url] = bad[0]
+        elif all(o == REMOVED for o in oc):
+            out[url] = REMOVED
+    return out
+
+
 BOILERPLATE = {"Header", "Footer", "Navigation", "Modal / popup", "Header/Footer"}
 
 
@@ -145,6 +240,40 @@ def cross_page(rule: str, subject: str) -> bool:
     return rule in CROSS_PAGE_RULES or (subject or "") in CROSS_PAGE_SUBJECTS or (subject or "").startswith("SITEMAP_")
 
 
+# Problems recorded on one page whose verdict depends on another address or the rest of the site (a canonical /
+# hreflang / link target's status, how alike the other pages are, which files the crawled pages load). Their findings
+# are still recorded by spot checks (apply() is unchanged), but like cross-page rules they are verified only by a
+# whole-site check that wasn't cut and had a conclusive answer from every page (Phase 3.1 scope audit).
+SITE_DEPENDENT_RULES = {"CANONICAL_TO_BROKEN", "CANONICAL_TO_NOINDEX", "CANONICAL_TO_REDIRECT",
+                        "HREFLANG_TO_BROKEN", "HREFLANG_TO_REDIRECT", "HREFLANG_TO_NOINDEX", "HREFLANG_TO_NON_CANONICAL",
+                        "LINK_TO_NOINDEX", "LINK_TO_NON_CANONICAL", "SEMANTIC_SIMILAR", "LOW_RELEVANCE",
+                        "ROBOTS_TXT_BLOCKS_ASSETS",
+                        # about the host, not the page: only a whole-site check in which every page answered says
+                        # the challenge is gone (acceptance audit)
+                        "ACCESS_CHALLENGED"}
+
+
+def judged_site_wide(rule: str, subject: str) -> bool:
+    return cross_page(rule, subject) or rule in SITE_DEPENDENT_RULES
+
+
+async def not_inspected(pool, site_id: int, sources: List[str], rule_pages: Dict[str, set],
+                        handled: Iterable[str] = ()) -> set:
+    """Open fixes of these rules that this check could not judge: some page the fix was last found on is not among the
+    pages where the rule's checker actually ran (rule -> those pages; an empty set: the checker didn't run at all).
+    handled: pages whose own outcome decides instead (removed -> verified as removed; failed, blocked or with
+    incomplete checks -> held), so a checker that naturally skips them doesn't hide that outcome."""
+    if not rule_pages:
+        return set()
+    rows = await pool.fetch("""SELECT f.id, f.rule, array_agg(fd.page_url) AS pages FROM fixes f
+                               JOIN findings fd ON fd.fix_id = f.id AND fd.run_id = f.last_seen_run
+                               WHERE f.site_id = $1 AND f.source = ANY($2::text[]) AND f.rule = ANY($3::text[])
+                                 AND f.status = ANY($4::text[]) GROUP BY f.id, f.rule""",
+                            site_id, sources, list(rule_pages), list(VERIFIABLE_STATES))
+    handled = set(handled)
+    return {r["id"] for r in rows if not set(r["pages"]) <= (rule_pages[r["rule"]] | handled)}
+
+
 async def spot_pages(pool, run_id: int) -> Optional[set]:
     """The URLs of a spot check (single URL or uploaded list), or None for a check of the whole site."""
     o = await pool.fetchval("SELECT options FROM runs WHERE id = $1", run_id) or {}
@@ -152,15 +281,35 @@ async def spot_pages(pool, run_id: int) -> Optional[set]:
 
 
 async def close_run(pool, run_id: int, site_id: int, sources: List[str], complete: bool = True,
-                    pages: Optional[set] = None, rules: Optional[List[str]] = None) -> Dict[str, int]:
-    """Lifecycle for fixes of the given sources after a run. Only a complete run can verify a fix.
-    pages: for a spot check, the URLs it covered; a fix it didn't see is verified only if every page the fix was last
-    found on is among them (a check of 3 URLs says nothing about the other 3,00,000 pages)."""
+                    pages: Optional[set] = None, rules: Optional[List[str]] = None,
+                    outcomes: Optional[Dict[str, str]] = None, subjects: Optional[set] = None,
+                    judge_cross_page: bool = False, templates: Optional[set] = None,
+                    hold: Optional[Dict[int, Dict[str, Any]]] = None, keep: Optional[set] = None,
+                    cross_page_hold: Optional[Dict[str, Any]] = None) -> Dict[str, int]:
+    """Lifecycle for fixes of the given sources after a run. Only a complete run can verify a fix, and only from pages
+    it inspected: absence from the sitemap, the link inventory, a URL list or the spider's results is never proof.
+    pages: the URLs this check inspected (spot check: its URLs; whole-site check: the pages it has a record of, plus
+    the site files it read). A fix it didn't see is verified only if every page the fix was last found on is among
+    them. Cross-page rules (duplicates, orphans, sitemap membership ...) need the whole site: they are judged only
+    when judge_cross_page (a whole-site check the limits didn't cut), otherwise they stay as they are.
+    templates: (visits) the templates this check inspected conclusively; a template fix it didn't see is verified only
+    if its template is among them (None in the set: a fix with no template may be judged).
+    hold: fix id -> detail for fixes whose evidence in this check was incomplete (one 'unverified' event, kept).
+    keep: fix ids this check did not inspect (their checker didn't run or failed, see not_inspected): unchanged, no event.
+    cross_page_hold: detail for cross-page / site-dependent fixes of an uncut whole-site check in which some page gave
+    no conclusive answer: they are held ('unverified') instead of judged.
+    outcomes: page_outcomes / visit_outcomes of this check (URL -> REMOVED or why it was inconclusive). A fix it didn't
+    see stays as it is when any page it was last found on was inconclusive (one 'unverified' event per fix and check);
+    a fix whose last pages were all removed (404 / 410) is verified with basis 'page_removed'. Full and spot checks
+    alike.
+    subjects: when given, a fix it didn't see is verified only if its subject is in the set (journeys: only the
+    journeys that ran and passed in this check; one that wasn't run says nothing about its own fix)."""
+    outcomes = outcomes or {}
     moved = defaultdict(int)
     async with pool.acquire() as conn:
         async with conn.transaction():
             await remap.lock_site(conn, site_id)
-            rows = await conn.fetch("SELECT id, status, last_seen_run, rule, subject FROM fixes WHERE site_id = $1 AND source = ANY($2::text[]) "
+            rows = await conn.fetch("SELECT id, status, last_seen_run, rule, subject, template_id FROM fixes WHERE site_id = $1 AND source = ANY($2::text[]) "
                                     "AND ($3::text[] IS NULL OR rule = ANY($3::text[])) AND status <> 'superseded'", site_id, sources, rules)
             seen_ids = {r["fix_id"] for r in await conn.fetch("SELECT DISTINCT fix_id FROM findings WHERE run_id = $1", run_id)}
             covered: Dict[int, bool] = {}
@@ -170,20 +319,73 @@ async def close_run(pool, run_id: int, site_id: int, sources: List[str], complet
                                              JOIN fixes f ON f.id = fd.fix_id AND fd.run_id = f.last_seen_run
                                              WHERE fd.fix_id = ANY($1::bigint[]) GROUP BY fd.fix_id""", unseen, list(pages)):
                     covered[r["fix_id"]] = r["all_in"]
+            # Phase 3.1: the pages each unseen, still-open fix was last found on, against this check's outcomes
+            held: Dict[int, Dict[str, Any]] = {}
+            removed: set = set()
+            open_unseen = [r["id"] for r in rows if r["id"] not in seen_ids and r["status"] in VERIFIABLE_STATES]
+            open_unseen_set = set(open_unseen)
+            if open_unseen and outcomes and complete:
+                bad = [u for u, o in outcomes.items() if o != REMOVED]
+                gone = [u for u, o in outcomes.items() if o == REMOVED]
+                for r in await conn.fetch(
+                        """WITH h AS (SELECT DISTINCT u FROM unnest($2::text[]) u), g AS (SELECT DISTINCT u FROM unnest($3::text[]) u)
+                           SELECT fd.fix_id, count(h.u) AS held_pages, min(h.u) AS example, bool_and(g.u IS NOT NULL) AS all_removed
+                           FROM findings fd JOIN fixes f ON f.id = fd.fix_id AND fd.run_id = f.last_seen_run
+                           LEFT JOIN h ON h.u = fd.page_url LEFT JOIN g ON g.u = fd.page_url
+                           WHERE fd.fix_id = ANY($1::bigint[]) GROUP BY fd.fix_id""", open_unseen, bad, gone):
+                    if r["held_pages"]:
+                        held[r["fix_id"]] = {"pages": int(r["held_pages"]), "example": r["example"],
+                                             "why": outcomes.get(r["example"], "unknown")}
+                    elif r["all_removed"]:
+                        removed.add(r["fix_id"])
+            for fid, d in (hold or {}).items():                    # evidence incomplete in this check (e.g. LCP element)
+                if fid in open_unseen_set and complete:
+                    held.setdefault(fid, d)
+            if cross_page_hold and complete and pages is not None:  # the site's answer was incomplete: can't judge
+                for r in rows:
+                    if (r["id"] in open_unseen_set and judged_site_wide(r["rule"], r["subject"])
+                            and covered.get(r["id"], False) and r["id"] not in (keep or ())):
+                        held.setdefault(r["id"], cross_page_hold)
             for r in rows:
                 seen = r["id"] in seen_ids
                 if not seen and not complete:
                     continue
-                if not seen and pages is not None and (not covered.get(r["id"], False) or cross_page(r["rule"], r["subject"])):
+                if not seen and r["id"] in (keep or ()):           # its checker didn't run on its pages
+                    continue
+                if not seen and r["id"] in held:                   # no conclusive answer from its page(s): keep as is
+                    continue
+                if not seen and pages is not None and (not covered.get(r["id"], False)
+                                                       or (judged_site_wide(r["rule"], r["subject"]) and not judge_cross_page)):
+                    continue                                       # not inspected in this check: nothing is known
+                if not seen and templates is not None and r["template_id"] not in templates:
+                    continue
+                if not seen and r["id"] in held:                   # no conclusive answer from its page(s): keep as is
+                    continue
+                if not seen and subjects is not None and (r["subject"] or "") not in subjects:
                     continue
                 new_status, regressed = fx.after_run(r["status"], seen)
                 if new_status != r["status"] or regressed:
                     await conn.execute("UPDATE fixes SET status = $2, regressed = $3, updated_at = now() WHERE id = $1",
                                        r["id"], new_status, regressed)
                     kind = "regressed" if regressed else ("verified" if new_status == "verified" else "status")
+                    detail = {"from": r["status"], "to": new_status}
+                    if kind == "verified" and r["id"] in removed:
+                        detail["basis"] = "page_removed"
+                        moved["verified_page_removed"] += 1
                     await conn.execute("INSERT INTO fix_events (fix_id, kind, run_id, detail) VALUES ($1,$2,$3,$4)",
-                                       r["id"], kind, run_id, {"from": r["status"], "to": new_status})
+                                       r["id"], kind, run_id, detail)
                     moved[kind] += 1
+            if held:                                               # once per fix and check, however often this runs
+                ids = list(held)
+                n = await conn.fetchval(
+                    """WITH x AS (SELECT * FROM unnest($1::bigint[], $2::jsonb[]) AS t(id, detail)), ins AS (
+                         INSERT INTO fix_events (fix_id, kind, run_id, detail)
+                         SELECT x.id, 'unverified', $3, x.detail FROM x
+                         WHERE NOT EXISTS (SELECT 1 FROM fix_events e WHERE e.fix_id = x.id AND e.run_id = $3 AND e.kind = 'unverified')
+                         RETURNING 1) SELECT count(*) FROM ins""",
+                    ids, [held[i] for i in ids], run_id)
+                moved["unverified"] = len(held)
+                moved["unverified_events"] = int(n or 0)
             if await remap.reconcile_tickets(conn, site_id):       # group tickets follow renamed issue types
                 moved["tickets_moved"] += 1
     return dict(moved)

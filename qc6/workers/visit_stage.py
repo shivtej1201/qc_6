@@ -10,7 +10,7 @@ from qc6 import evidence as E
 from qc6.crawl.budget import HostBudget
 from qc6.settings import settings
 from qc6.workers.analysis import spot_pages
-from qc6.workers.analysis import Item, apply, close_run, notify
+from qc6.workers.analysis import REMOVED, VERIFIABLE_STATES, Item, apply, close_run, notify, visit_outcomes
 from qc6.workers.visit import VisitResult, VisitTarget, run_visits
 
 LCP_POOR_MS, CLS_POOR, INP_POOR_MS = 2500, 0.1, 200
@@ -66,6 +66,9 @@ def findings_from(results: List[VisitResult], host: str) -> Dict[str, Any]:
         if r.status == "ok":
             by_tpl[r.template_id].append(r)
     items: List[Item] = []
+    lcp_unknown: Dict[Optional[int], str] = {}      # template -> a visit whose LCP element wasn't stored (legacy rows)
+    below: set = set()                               # (rule, subject, url, device) still showing a problem that fell
+                                                     # under the template threshold: inspected, and not fixed
     measured_at = E.now_iso()
     for tpl, vs in by_tpl.items():
         n = len(vs)
@@ -76,6 +79,8 @@ def findings_from(results: List[VisitResult], host: str) -> Dict[str, Any]:
 
         def add(rule, pred, value_fn, subject=""):
             h = hits(pred)
+            if len(h) < need:
+                below.update((rule, subject, v.url, v.device) for v in h)
             if len(h) >= need:
                 for v in h:
                     ev = {"device": v.device, "vitals": v.vitals, "screenshot": v.screenshot}
@@ -87,8 +92,13 @@ def findings_from(results: List[VisitResult], host: str) -> Dict[str, Any]:
         add("LAYOUT_SHIFT", lambda v: (v.vitals.get("CLS") or 0) > CLS_POOR, lambda h: f"{p75('CLS')(h):.2f}")
         add("SLOW_MAIN_CONTENT", lambda v: (v.vitals.get("LCP") or 0) > LCP_POOR_MS, lambda h: f"{p75('LCP')(h) / 1000:.1f} s")
         add("SLOW_RESPONSE_TO_TAP", lambda v: (v.vitals.get("INP") or 0) > INP_POOR_MS, lambda h: f"{int(p75('INP')(h))} ms")
-        add("LCP_IMAGE_LAZY", lambda v: v.lcp_element.get("tag") == "IMG" and v.lcp_element.get("loading") == "lazy",
-            lambda h: _short(h[0].lcp_element.get("src") or "the main image"))
+        lazy = lambda v: v.lcp_element.get("tag") == "IMG" and v.lcp_element.get("loading") == "lazy"
+        if len(hits(lambda v: v.lcp_known and lazy(v))) < need <= len(hits(lambda v: not v.lcp_known or lazy(v))):
+            lcp_unknown[tpl] = next(v.url for v in vs if not v.lcp_known)   # visits without the element could tip it
+            below.update(("LCP_IMAGE_LAZY", "", v.url, v.device) for v in vs if v.lcp_known and lazy(v))
+        else:
+            add("LCP_IMAGE_LAZY", lambda v: v.lcp_known and lazy(v),
+                lambda h: _short(h[0].lcp_element.get("src") or "the main image"))
         add("CONTENT_ONLY_AFTER_JS", lambda v: v.render_diff.get("h1_only_after_js"), lambda h: "")
         add("LINKS_ONLY_AFTER_JS", lambda v: (v.render_diff.get("links_only_after_js") or 0) >= 5,
             lambda h: str(sorted(v.render_diff["links_only_after_js"] for v in h)[len(h) // 2]))
@@ -100,6 +110,8 @@ def findings_from(results: List[VisitResult], host: str) -> Dict[str, Any]:
                 if a.get("impact") in SERIOUS:
                     viol[a["id"]].append((v, a))
         for vid, pairs in viol.items():
+            if len(pairs) < need:
+                below.update(("A11Y_SERIOUS", vid, v.url, v.device) for v, _ in pairs)
             if len(pairs) >= need:
                 for v, a in pairs:
                     items.append(Item("A11Y_SERIOUS", v.url, "visit", tpl, vid, {"value": a["help"][:110]},
@@ -113,7 +125,8 @@ def findings_from(results: List[VisitResult], host: str) -> Dict[str, Any]:
     if challenged:
         items.append(Item("ACCESS_CHALLENGED", challenged[0].url, "visit", None, host, {}, {"vendor": challenged[0].error}))
     return {"items": items, "visited": sum(len(v) for v in by_tpl.values()), "templates": len(by_tpl),
-            "challenged": len(challenged), "failed": sum(1 for r in results if r.status == "failed")}
+            "challenged": len(challenged), "failed": sum(1 for r in results if r.status == "failed"),
+            "lcp_unknown": lcp_unknown, "below": below}
 
 
 async def visual_changes(pool, run_id: int, site_id: int, threshold: float = 0.15) -> List[Dict[str, Any]]:
@@ -148,11 +161,46 @@ async def visual_changes(pool, run_id: int, site_id: int, threshold: float = 0.1
     return sorted(out, key=lambda x: -x["changed"])
 
 
+VISIT_RULES = ("LAYOUT_SHIFT", "SLOW_MAIN_CONTENT", "SLOW_RESPONSE_TO_TAP", "LCP_IMAGE_LAZY", "CONTENT_ONLY_AFTER_JS",
+               "LINKS_ONLY_AFTER_JS", "CONSOLE_ERRORS", "CONSENT_SHIFTS_PAGE", "A11Y_SERIOUS", "CUSTOM_JS_FLAG",
+               "ACCESS_CHALLENGED")      # every rule findings_from can raise (all source 'visit')
+LCP_KEY = "_lcp_element"           # the LCP element, kept inside render_diff (the visits table has no column for it)
+
+
+def stored_diff(v: VisitResult) -> Dict[str, Any]:
+    """render_diff as stored: plus the LCP element (empty when the page reported none), so a resumed check still judges
+    LCP_IMAGE_LAZY on every visit. A successful visit stored without the key predates this: its element is unknown."""
+    return {**v.render_diff, LCP_KEY: v.lcp_element or {}} if v.status == "ok" else v.render_diff
+
+
+def _result_of(r) -> VisitResult:
+    """A stored visit back as a VisitResult, field by field (the LCP element comes back out of render_diff)."""
+    diff = dict(r["render_diff"] or {})
+    known = LCP_KEY in diff or r["status"] != "ok"
+    lcp = diff.pop(LCP_KEY, None) or {}
+    return VisitResult(url=r["page_url"], device=r["device"], template_id=r["template_id"], status=r["status"],
+                       http_status=r["http_status"], vitals=dict(r["vitals"] or {}), lcp_element=dict(lcp),
+                       a11y=list(r["a11y"] or []), render_diff=diff, console=list(r["console"] or []),
+                       consent=dict(r["consent"] or {}), screenshot=r["screenshot"], timeline=list(r["timeline"] or []),
+                       error=r["error"], duration_ms=r["duration_ms"] or 0, lcp_known=known)
+
+
+async def _lcp_holds(pool, site_id: int, unknown: Dict[Optional[int], str]) -> Dict[int, Dict[str, Any]]:
+    """Open LCP_IMAGE_LAZY fixes of templates whose verdict depends on visits stored without their LCP element
+    (paused before this was kept): they stay as they are rather than verify on missing evidence."""
+    if not unknown:
+        return {}
+    rows = await pool.fetch("SELECT id, template_id FROM fixes WHERE site_id = $1 AND rule = 'LCP_IMAGE_LAZY' "
+                            "AND template_id = ANY($2::bigint[])", site_id, [t for t in unknown if t is not None])
+    return {r["id"]: {"pages": 1, "example": unknown[r["template_id"]], "why": "lcp_evidence_missing"} for r in rows}
+
+
 async def _all_results(pool, run_id: int) -> List[VisitResult]:
-    rows = await pool.fetch("SELECT * FROM visits WHERE run_id = $1", run_id)
-    return [VisitResult(r["page_url"], r["device"], r["template_id"], r["status"], r["http_status"], dict(r["vitals"]),
-                        list(r["a11y"]), dict(r["render_diff"]), list(r["console"]), dict(r["consent"]), r["screenshot"],
-                        list(r["timeline"]), r["error"], r["duration_ms"] or 0) for r in rows]
+    """Every visit of this run after a resume. A challenged or skipped visit is tried again on resume, so the latest
+    row of each page and device is the one that counts."""
+    rows = await pool.fetch("SELECT DISTINCT ON (page_url, device) * FROM visits WHERE run_id = $1 "
+                            "ORDER BY page_url, device, id DESC", run_id)
+    return [_result_of(r) for r in rows]
 
 
 def _p75(vals: List[float]) -> float:
@@ -188,7 +236,7 @@ async def run_visit_stage(pool, browser, run_id: int, site: Dict[str, Any], opts
                 """INSERT INTO visits (run_id, page_url, template_id, device, status, http_status, vitals, a11y, render_diff,
                                        console, consent, screenshot, timeline, error, duration_ms)
                    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)""",
-                run_id, r.url, r.template_id, r.device, r.status, r.http_status, r.vitals, r.a11y, r.render_diff,
+                run_id, r.url, r.template_id, r.device, r.status, r.http_status, r.vitals, r.a11y, stored_diff(r),
                 r.console, r.consent, r.screenshot, r.timeline, r.error, r.duration_ms)
             prog = {"stage": "visits", "visits_done": done["n"], "visits_total": len(targets)}
             await conn.execute("UPDATE runs SET progress = progress || $2::jsonb WHERE id = $1", run_id, prog)
@@ -224,7 +272,72 @@ async def run_visit_stage(pool, browser, run_id: int, site: Dict[str, Any], opts
     applied = await apply(pool, run_id, site["id"], f["items"],
                           template_pages={r["id"]: r["page_count"] for r in tpl_rows},
                           template_names={r["id"]: r["name"] for r in tpl_rows}, project_templates=spot is None, spot=spot is not None)
-    moved = await close_run(pool, run_id, site["id"], ["visit"], complete=f["challenged"] == 0, pages=spot)
+    moved = await close_visits(pool, run_id, site, results, f["challenged"] == 0, f["lcp_unknown"], spot, f["below"])
     return {"templates_changed": changed, "visits_planned": len(targets), "visited": f["visited"], "templates_visited": f["templates"],
             "challenged": f["challenged"], "visits_failed": f["failed"], **{f"visit_{k}": v for k, v in applied.items()},
             "visit_lifecycle": moved}
+
+
+async def _affected(pool, site_id: int, rules: List[str]):
+    """Open visit fixes of these rules: id -> [(page, device, subject)] of the check that last found them."""
+    rows = await pool.fetch("""SELECT f.id, fd.page_url, coalesce(fd.evidence->>'device', '') AS device, f.subject
+                               FROM fixes f JOIN findings fd ON fd.fix_id = f.id AND fd.run_id = f.last_seen_run
+                               WHERE f.site_id = $1 AND f.source = 'visit' AND f.rule = ANY($2::text[])
+                                 AND f.status = ANY($3::text[])""", site_id, rules, list(VERIFIABLE_STATES))
+    out: Dict[int, list] = defaultdict(list)
+    for r in rows:
+        out[r["id"]].append((r["page_url"], r["device"], r["subject"] or ""))
+    return out
+
+
+def _uninspected(affected: Dict[int, list], ok: set) -> set:
+    """Fixes with a page (and device, when the finding names one) that had no successful visit in this check."""
+    urls = {u for u, _ in ok}
+    return {fid for fid, xs in affected.items()
+            if any(((u, d) not in ok) if d else (u not in urls) for u, d, _ in xs)}
+
+
+async def close_visits(pool, run_id: int, site: Dict[str, Any], results: List[VisitResult], complete: bool,
+                       lcp_unknown: Dict[Optional[int], str], spot: Optional[set],
+                       below: Optional[set] = None) -> Dict[str, int]:
+    """Phase 3.1: verify only what this check inspected. A visit fix is judged only when every page (and device) it
+    was last found on had a successful visit in this check; one good visit of another page of the template says
+    nothing (the sample is random). A page that still shows the problem, below the template threshold, holds the fix
+    ('still_seen'). Failed visits hold the fixes of their pages; templates judged on visits stored without their LCP
+    element hold LCP_IMAGE_LAZY. ACCESS_CHALLENGED (the host): see below."""
+    ok = [r for r in results if r.status == "ok" and r.http_status is not None and 200 <= r.http_status < 300]
+    seen_tpl = {r.template_id for r in ok} | ({None} if ok else set())
+    outcomes = visit_outcomes(results)
+    tpl_rules = [r for r in VISIT_RULES if r not in ("CUSTOM_JS_FLAG", "ACCESS_CHALLENGED")]
+    affected = await _affected(pool, site["id"], tpl_rules)
+    keep = _uninspected(affected, {(r.url, r.device) for r in ok})
+    hold = await _lcp_holds(pool, site["id"], lcp_unknown)
+    rule_of = {r["id"]: r["rule"] for r in await pool.fetch("SELECT id, rule FROM fixes WHERE id = ANY($1::bigint[])", list(affected))}
+    for fid, xs in affected.items():
+        hit = next(((u, d) for u, d, sub in xs for (ru, su, vu, vd) in (below or ())
+                    if ru == rule_of.get(fid) and su == sub and vu == u and (not d or vd == d)), None)
+        if hit and fid not in keep:
+            hold.setdefault(fid, {"pages": 1, "example": hit[0], "why": "still_seen"})
+    moved = await close_run(pool, run_id, site["id"], ["visit"], complete=complete, pages=spot, rules=tpl_rules,
+                            outcomes=outcomes, templates=seen_tpl, hold=hold, keep=keep)
+    # ACCESS_CHALLENGED (host): resolved only when no visit was challenged, every visit of the stage loaded (a failed,
+    # skipped or blocked-status visit may be the challenge in another form: held), and the page that was challenged
+    # had an ok visit (a WAF can challenge one section only; another page says nothing: unchanged). Acceptance audit.
+    ac = await _affected(pool, site["id"], ["ACCESS_CHALLENGED"])
+    ac_keep = _uninspected(ac, {(r.url, r.device) for r in ok})
+    unsure = sorted(u for u, o in outcomes.items() if o != REMOVED)
+    ac_hold = {fid: {"pages": len(unsure), "example": unsure[0], "why": "visits_incomplete"}
+               for fid in ac if fid not in ac_keep} if unsure else None
+    for k, v in (await close_run(pool, run_id, site["id"], ["visit"], complete=complete, pages=spot,
+                                 rules=["ACCESS_CHALLENGED"], outcomes=outcomes, templates=seen_tpl,
+                                 keep=ac_keep, hold=ac_hold)).items():
+        moved[k] = moved.get(k, 0) + v
+    if (site.get("settings") or {}).get("custom_js_scope") != "all":       # else the JavaScript stage judges them
+        ran = [r for r in ok if "custom_js" in r.render_diff]
+        js_keep = _uninspected(await _affected(pool, site["id"], ["CUSTOM_JS_FLAG"]), {(r.url, r.device) for r in ran})
+        js_moved = await close_run(pool, run_id, site["id"], ["visit"], complete=complete,
+                                   pages={r.url for r in ran} if spot is None else {r.url for r in ran} & spot,
+                                   rules=["CUSTOM_JS_FLAG"], outcomes=outcomes, keep=js_keep)
+        for k, v in js_moved.items():
+            moved[k] = moved.get(k, 0) + v
+    return moved
