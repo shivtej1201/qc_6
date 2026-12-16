@@ -58,6 +58,16 @@ def _short(u: str) -> str:
     return (p.rsplit("/", 1)[-1] or p)[:80]
 
 
+def visited_pages(results: List[VisitResult]) -> Dict[Optional[int], int]:
+    """Phase 3.4: pages checked per template = distinct pages with a successful visit (a page visited on desktop and
+    mobile is one page; the 'at least half of the visits' threshold in findings_from is unchanged)."""
+    out: Dict[Optional[int], set] = defaultdict(set)
+    for r in results:
+        if r.status == "ok":
+            out[r.template_id].add(r.url)
+    return {t: len(u) for t, u in out.items()}
+
+
 def findings_from(results: List[VisitResult], host: str) -> Dict[str, Any]:
     """Per template: a problem counts when it shows up on at least half of that template's successful visits, so one
     flaky visit doesn't create a fix, and a confirmed one is projected to every page of the template."""
@@ -271,7 +281,8 @@ async def run_visit_stage(pool, browser, run_id: int, site: Dict[str, Any], opts
     spot = await spot_pages(pool, run_id)
     applied = await apply(pool, run_id, site["id"], f["items"],
                           template_pages={r["id"]: r["page_count"] for r in tpl_rows},
-                          template_names={r["id"]: r["name"] for r in tpl_rows}, project_templates=spot is None, spot=spot is not None)
+                          template_names={r["id"]: r["name"] for r in tpl_rows}, project_templates=spot is None, spot=spot is not None,
+                          checked_by_template=visited_pages(results))
     moved = await close_visits(pool, run_id, site, results, f["challenged"] == 0, f["lcp_unknown"], spot, f["below"])
     return {"templates_changed": changed, "visits_planned": len(targets), "visited": f["visited"], "templates_visited": f["templates"],
             "challenged": f["challenged"], "visits_failed": f["failed"], **{f"visit_{k}": v for k, v in applied.items()},

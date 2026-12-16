@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { api, type AIDraft, type AIText, type Fix, type FixImpact, type FixStatus, type Member, type Site } from "../api";
 import { go } from "../main";
 import { flash, slideIn, useViewMotion } from "../motion";
-import { Avatar, ErrorBox, Sev, count, day, statusPill, useLoad, useToast, EvidenceBadge } from "../ui";
+import { Avatar, ErrorBox, Sev, count, countMethod, countShort, countText, day, statusPill, useLoad, useToast, EvidenceBadge } from "../ui";
 
 const VIEWS: [string, string][] = [["needs", "Needs you"], ["verify", "Waiting for check"], ["verified", "Verified"], ["all", "All"]];
 
@@ -57,7 +57,8 @@ export function FixesView({ site, params }: { site: Site; params: URLSearchParam
                   <td><Sev s={f.severity} /></td>
                   <td className="title">{f.title}<span className="sub">{f.texts.why}</span></td>
                   <td>{f.template_name ? <span className="chip">{f.template_name}</span> : <span className="faint">Site-wide</span>}</td>
-                  <td className="num">{count(f.pages_affected)}</td>
+                  <td className="num" data-count={countMethod(f.counts)}>{count(f.pages_affected)}
+                    <span className="sub">{f.counts?.count_method === "projected" ? countShort(f.counts, f.pages_affected).split(" · ")[1] : countMethod(f.counts)}</span></td>
                   <td><Avatar name={f.owner_name} /></td>
                   <td>{statusPill(f)}</td>
                 </tr>
@@ -124,7 +125,7 @@ function FixDrawer({ id, members, onChanged, tickets }: { id: number; members: M
               {statusPill(f)}
             </div>
             <div className="qa">
-              <div><h3>What's wrong</h3><p>{f.texts.title}. {count(f.pages_affected)} page{f.pages_affected === 1 ? "" : "s"} affected.</p></div>
+              <div><h3>What's wrong</h3><p>{f.texts.title}.</p><p className="count-text" data-count={countMethod(f.counts)}>{countText(f.counts, f.pages_affected)}</p></div>
               <div><h3>Why it matters</h3><p>{f.texts.why}</p></div>
               <div><h3>How to fix</h3><p>{f.texts.fix}</p></div>
               <div><h3>How we'll know</h3><p>{f.texts.verify}</p></div>
@@ -171,7 +172,7 @@ function FixDrawer({ id, members, onChanged, tickets }: { id: number; members: M
                 </ul>
               </>
             )}
-            <p className="section-label" style={{ marginTop: 20 }}>Pages ({count(f.pages_affected)})</p>
+            <p className="section-label" style={{ marginTop: 20 }}>Example pages ({count(d.data.pages.length)} listed)</p>
             <ul style={{ margin: 0, paddingLeft: 18, fontSize: 13 }}>
               {d.data.pages.slice(0, 8).map((u) => <li key={u}><a href={`#/page?url=${encodeURIComponent(u)}`} className="mono">{u}</a>
                 {d.data!.page_history?.[u] && <span className="seen-before">{d.data!.page_history[u]}</span>}</li>)}
@@ -333,7 +334,7 @@ function Board({ fixes, onMoved }: { fixes: Fix[] | null; onMoved: () => void })
                 <li key={f.id} className="board-card" draggable onDragStart={(e) => e.dataTransfer.setData("text/plain", String(f.id))}>
                   <Sev s={f.severity} />
                   <a href={`#/fixes?fix=${f.id}&layout=board`} className="board-title">{f.title}</a>
-                  <span className="faint">{count(f.pages_affected)} page{f.pages_affected === 1 ? "" : "s"}{f.owner_name ? ` · ${f.owner_name}` : ""}</span>
+                  <span className="faint">{countShort(f.counts, f.pages_affected)}{f.owner_name ? ` · ${f.owner_name}` : ""}</span>
                   <label className="sr-only" htmlFor={`mv-${f.id}`}>Move fix {f.id} to</label>
                   <select id={`mv-${f.id}`} className="board-move" value={f.status} onChange={(e) => move(f, e.target.value as FixStatus)}>
                     {COLUMNS.map(([k, l]) => <option key={k} value={k} disabled={k === "verified" && f.status !== "verified"}>{l}</option>)}

@@ -50,6 +50,8 @@ async def _score(pool, site_id: int, run_ids: List[int]) -> Dict[str, Any]:
             "formula": r["formula"]} for r in rows]
     # why the latest score is what it is (Phase 3.2); None for snapshots made before the breakdown was stored
     explain = rows[-1]["explain"] if rows and rows[-1]["run_id"] == run_ids[-1] else None
+    if explain:
+        explain = await explain_counts(pool, run_ids[-1], explain)
     change: Dict[str, float] = {}
     if len(pts) >= 2 and pts[0]["formula"] == pts[-1]["formula"]:      # never compare scores made with different weights
         a, b = pts[0]["dimensions"] or {}, pts[-1]["dimensions"] or {}
@@ -90,21 +92,57 @@ async def _fix_flow(pool, site_id: int, run_rows) -> Dict[str, Any]:
             "basis": f"fixes found, confirmed and back again in each of the last {len(out)} checks"}
 
 
+async def explain_counts(pool, run_id: int, explain: Dict[str, Any]) -> Dict[str, Any]:
+    """Phase 3.4: a copy of a stored score explanation (031, unchanged) with each named fix's count evidence: the record
+    of the check that last counted it up to this one (the latest non-spot check up to run_id with findings for it).
+    Its pages_affected (the score input) is kept as stored. counts None = counted before 3.4 (not recorded)."""
+    from qc6 import fix_counts
+    ids = [t["fix_id"] for d in (explain.get("dimensions") or {}).values() for t in d.get("top", []) if t.get("fix_id")]
+    if not ids:
+        return explain
+    last = {r["fix_id"]: r["run_id"] for r in await pool.fetch(
+        """SELECT fd.fix_id, max(fd.run_id) AS run_id FROM findings fd JOIN runs r ON r.id = fd.run_id
+           WHERE fd.fix_id = ANY($1::bigint[]) AND fd.run_id <= $2 AND NOT (r.options ? 'spot') GROUP BY fd.fix_id""",
+        ids, run_id)}
+    got = await fix_counts.lookup(pool, [(last.get(i), i) for i in ids])
+    dims = {k: {**d, "top": [{**t, "counts": got.get((last.get(t.get("fix_id")), t.get("fix_id"))) if t.get("fix_id") else None}
+                             for t in d.get("top", [])]}
+            for k, d in (explain.get("dimensions") or {}).items()}
+    return {**explain, "dimensions": dims}
+
+
 async def _backlog(pool, site_id: int) -> Dict[str, Any]:
-    rows = await pool.fetch("""SELECT severity, status, count(*) AS n, sum(pages_affected) AS pages FROM fixes
-                               WHERE site_id = $1 GROUP BY severity, status""", site_id)
+    """Open problems per severity and the pages counted for the score. Phase 3.4: each open fix's pages come from the
+    count record of the check that last counted it; fixes last counted before 3.4 keep pages_affected and are
+    reported as not recorded (pages_not_recorded)."""
+    from qc6 import fix_counts
+    rows = await pool.fetch("""SELECT severity, status, count(*) AS n FROM fixes WHERE site_id = $1 GROUP BY severity, status""",
+                            site_id)
     open_like = ("open", "in_progress", "fixed_pending_check")
-    sev = {s: {"open": 0, "pages": 0} for s in SEV_ORDER}
+    opened = await pool.fetch("""SELECT id, severity, last_seen_run, pages_affected FROM fixes
+                                 WHERE site_id = $1 AND status = ANY($2::text[])""", site_id, list(open_like))
+    got = await fix_counts.lookup(pool, [(r["last_seen_run"], r["id"]) for r in opened])
+    sev = {s: {"open": 0, "pages": 0, "pages_projected": 0, "pages_not_recorded": 0} for s in SEV_ORDER}
     status: Dict[str, int] = {}
     for r in rows:
         status[r["status"]] = status.get(r["status"], 0) + r["n"]
-        if r["status"] in open_like and r["severity"] in sev:
-            sev[r["severity"]]["open"] += r["n"]
-            sev[r["severity"]]["pages"] += int(r["pages"] or 0)
+    for r in opened:
+        if r["severity"] not in sev:
+            continue
+        rec = got[(r["last_seen_run"], r["id"])]
+        x = sev[r["severity"]]
+        x["open"] += 1
+        if rec is None:
+            x["pages"] += int(r["pages_affected"] or 0)
+            x["pages_not_recorded"] += int(r["pages_affected"] or 0)
+        else:
+            x["pages"] += rec["pages_counted"]
+            if rec["count_method"] == "projected":
+                x["pages_projected"] += rec["pages_counted"]
     unowned = await pool.fetchval("SELECT count(*) FROM fixes WHERE site_id = $1 AND owner_id IS NULL AND status IN ('open', 'in_progress')",
                                   site_id)
     return {"by_severity": [{"severity": s, **sev[s]} for s in SEV_ORDER], "by_status": status, "unowned": unowned,
-            "basis": "every fix on this site right now"}
+            "basis": "every fix on this site right now", "pages_basis": "pages counted for the score"}
 
 
 async def _time_to_verify(pool, site_id: int) -> Dict[str, Any]:

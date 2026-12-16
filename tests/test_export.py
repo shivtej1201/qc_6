@@ -78,7 +78,8 @@ def test_csv_one_sheet_all_sections(two):
     rem = {r[0].rsplit("/", 2)[-2]: r[ex.DETAIL_HEADER.index("Remarks")] for r in detail}
     assert rem["article"] == "New" and rem["product"].startswith("Seen before: ")
     pr = rows.index(ex.PROBLEM_HEADER)
-    assert rows[pr + 1][7] and rows[pr + 1][8]                          # why it matters / how to fix: once per problem
+    H = ex.PROBLEM_HEADER
+    assert rows[pr + 1][H.index("Why it matters")] and rows[pr + 1][H.index("How to fix")]  # why it matters / how to fix: once per problem
     assert ex.cell("=cmd|' /C calc'!A0") == "'=cmd|' /C calc'!A0" and ex.cell("+1") == "'+1"
 
 

@@ -163,7 +163,7 @@ def _down_031():
 
 
 def test_migration_031_upgrade_downgrade_reupgrade_with_data(migrated):
-    """Fresh database: 031 applies last. At 030 with score snapshots: upgrade keeps them (explain NULL), the header's
+    """Fresh database: 031 applies (in order; later migrations may follow). At 030 with score snapshots: upgrade keeps them (explain NULL), the header's
     rollback SQL drops only the column, re-upgrade is clean; migrate is a no-op when up to date."""
     import asyncio
     import asyncpg
@@ -179,7 +179,7 @@ def test_migration_031_upgrade_downgrade_reupgrade_with_data(migrated):
         await c.execute("DROP DATABASE IF EXISTS qc6_mig031")
         await c.close()
         applied = await migrate(dsn)
-        assert applied[-1] == "031_score_explain.sql" and await migrate(dsn) == []
+        assert "031_score_explain.sql" in applied and applied == sorted(applied) and await migrate(dsn) == []  # 032+ may follow
         c = await asyncpg.connect(dsn)
         try:
             assert await c.fetchval("SELECT data_type FROM information_schema.columns WHERE table_name = 'score_snapshots' "

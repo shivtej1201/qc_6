@@ -256,6 +256,16 @@ EXPORTS = ("report", "csv", "xlsx", "workbook", "crawl")
 
 
 async def export(pool, me: Dict[str, Any], run_id: int, kind: str, out: str) -> str:
+    """Phase 3.4: the CSV / Excel / workbook files are the same as the web export, so they read the same count
+    records; a missing record for a check from 3.4 onwards is reported (code FIX_COUNTS_MISSING), never filled in."""
+    from qc6 import fix_counts
+    try:
+        return await _export(pool, me, run_id, kind, out)
+    except fix_counts.FixCountsMissing as e:
+        raise AutomationError(str(e), code="FIX_COUNTS_MISSING", run_id=e.run_id, fix_ids=e.fix_ids)
+
+
+async def _export(pool, me: Dict[str, Any], run_id: int, kind: str, out: str) -> str:
     """Save a check's report package (ZIP), page CSV, XLSX or full workbook to `out` (a file or a folder)."""
     from qc6 import export as ex
     if kind not in EXPORTS:
