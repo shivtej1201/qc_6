@@ -3,14 +3,12 @@
 | Phase | Status |
 |---|---|
 | 0 — Repository audit and baseline | Done (this file, `FEATURE_GAP_MATRIX.md`, `SEO_SPIDER_ROADMAP.md`, `REPORT_OPTIMISATION_PLAN.md`) |
-| 1 — Native spider gaps | Implemented and validated on `feature/qc6-native-spider-phase1`; **awaiting review** (not merged) |
-| 2 — Technical checks | Not started |
-| 3 — Issue engine and scoring | Not started |
-| 4 — Report data and accuracy | Not started |
-| 5 — Formats | Not started |
-| 6 — History | Not started |
-| 7 — UX | Not started |
-| 8 — Scale and production | Not started |
+| 1 — Native spider gaps | Merged (PR #58, `65c6355`) |
+| 2 — Technical checks | Merged (PR #59, `0c6cc4c`) |
+| 3.1 — Trustworthy fix verification | Merged (PR #60, `2d176bd`) |
+| 3.2 — Report accuracy and score explanation | Merged (PR #61, `47aad90`) |
+| 3.3 — Superseded fix hygiene | In progress on `feature/qc6-phase3-3-superseded-fix-hygiene` (scope: `PHASE_3_3_SUPERSEDED_FIX_HYGIENE_SCOPE.md`) |
+| Later stages (roadmap Phase 3 items 2–3; report plan Phases 4–8) | Not started; each needs separate owner approval |
 
 ## Phase 0 — 12 Dec 2026
 
@@ -645,3 +643,51 @@ breakdown wasn't stored; history is never recomputed.
 * A report for an older check lists the problems seen in it; fixes that were open but not seen in that check (kept
   because their pages weren't judged) count in its score and explanation but aren't listed among its problems.
 * Explanations exist only for checks scored after migration 031.
+
+## Phase 3.3 — 16 Dec 2026 (superseded fix hygiene)
+
+Branch `feature/qc6-phase3-3-superseded-fix-hygiene`, from `main` at `47aad90`. Gap G4 in the Phase 3 proposal; closes
+the Phase 2 limitation "Comments, owner and ticket link can still be set on a superseded fix through the API"
+(`PHASE_2_VALIDATION_REPORT.md`, which is left as written). Scope and owner decisions:
+`PHASE_3_3_SUPERSEDED_FIX_HYGIENE_SCOPE.md`.
+
+**What changed.** A superseded fix is history only. Every user-facing change to one is refused with HTTP 409 before
+anything is written, and before any page fetch, model call, ticket-service call or request to the site:
+
+| Path | Guard |
+|---|---|
+| `PATCH /api/v2/fixes/{id}` (status, owner, unassign, comment, ticket link) | `services.update_fix_in`, right after the existing `SELECT … FOR UPDATE`; a request changing several fields is refused as a whole |
+| `POST /api/v2/fixes/{id}/ticket` | refused before the claim; the claim (`repo.update_fixes_for_create_ticket`) also requires `status <> 'superseded'`, so a fix superseded after the first read is still refused and the ticket service is never called |
+| `PATCH /api/v2/ai/{sid}` approve | `services.lock_fix_unless_superseded` locks and checks the fix before the draft row is updated; the draft decision and the fix's note are now written in one transaction |
+| `PATCH /api/v2/ai/{sid}` reject | **allowed** (only the draft row changes) |
+| `POST /api/v2/fixes/{id}/ai` | refused before the page fetch and the model call |
+| `POST /api/v2/fixes/{id}/recheck` | refused before a check is created |
+| `automation.update_problem` (command line `problem`, MCP `update_problem`) | the same service guard; `AutomationError.detail` carries `code`, `fix_id`, `successor_ids` |
+
+The 409 uses the existing problem format: `title` "This fix was replaced", `detail`, `status`, `code` =
+`FIX_SUPERSEDED`, `request_id`, `fix_id`, `successor_ids`. Successors: `fixes.superseded_by` when set, else the
+latest not-rolled-back superseding row in `fix_remaps`; an empty list (with a sentence saying no successor was
+recorded) when neither exists.
+
+**Unchanged.** Existing owners, ticket links and keys, comments, `superseded_by`, `fix_remaps` and `fix_events`.
+Ticket sync (selects only open / in-progress fixes), remap apply and rollback, `close_run` and the workers, the
+`pages_affected` refresh, activity deletion, every non-superseded fix, the UI (it already hides the actions). No
+migration; no change to the crawler, sampling, scoring, fix identity or network protections.
+
+**Tests.** `tests/test_superseded_hygiene.py` (9: service, successors, lock helper, other fixes, ticket claim, ticket
+sync selection, automation, MCP, command line) and `tests/test_superseded_api.py` (13: every endpoint above, the
+ticket-claim race, the control cases, AI-draft rejection, ticket sync, history still readable), sharing
+`tests/superseded_seed.py`. Each refusal compares the fix rows, events, audit log count, AI drafts, remap rows and
+run count before and after. Stubs assert that the ticket service, the claim, the page fetcher, the model and the spot
+check are never called.
+
+**Mutation testing.** 25 mutations (the 17 planned, plus guards moved after a write or an external call, the AI-draft
+generation and recheck guards, over-blocking, and the error mapping): all 25 caught.
+
+**Limitations.**
+* The read-only counts in the scope (section 6) come from throwaway development databases. They show the cases the
+  contract must handle; they say nothing about how many real users or fixes are affected. Before rollout, the
+  appendix queries can be run read-only on a production copy chosen by the owner.
+* Owners and tickets set on superseded fixes before this change stay as they are (by decision); they can no longer be
+  changed.
+* Fixes in other non-actionable statuses (`verified`, `wont_fix`) keep today's behaviour.

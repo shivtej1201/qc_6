@@ -19,7 +19,10 @@ SEV = ("critical", "high", "medium", "low")
 
 
 class AutomationError(Exception):
-    """Something the person can fix: shown as is."""
+    """Something the person can fix: shown as is. detail carries machine-readable fields (e.g. code, fix_id)."""
+    def __init__(self, message: str = "", **detail: Any):
+        super().__init__(message)
+        self.detail = detail
 
 
 async def member(pool, email: Optional[str] = None) -> Dict[str, Any]:
@@ -154,6 +157,8 @@ async def update_problem(pool, me: Dict[str, Any], problem: int, *, status: Opti
     try:
         f = await services.update_fix(pool, int(problem), me["id"], status=status, owner_id=owner_id, unassign=unassign,
                                       comment=(comment or None), ticket_url=(ticket_url or None))
+    except services.Superseded as e:
+        raise AutomationError(str(e), code="FIX_SUPERSEDED", fix_id=e.fix_id, successor_ids=e.successor_ids)
     except services.NotAllowed as e:
         raise AutomationError(str(e))
     who = await pool.fetchval("SELECT email FROM members WHERE id = $1", f["owner_id"]) if f.get("owner_id") else None
