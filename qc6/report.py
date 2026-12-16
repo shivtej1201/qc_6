@@ -63,59 +63,122 @@ def _trend_svg(points: List[Dict[str, Any]], w: int = 520, h: int = 120) -> str:
             f'<text x="{w - 20}" y="{h - 4}" font-size="10" fill="#5E6D74" text-anchor="end">{e(str(points[-1]["at"])[:10])}</text></svg>')
 
 
-async def gather(pool, site: Dict[str, Any]) -> Dict[str, Any]:
-    from qc6.insights import site_insights
-    from qc6.inventory import checks_with_pages, compare
+async def gather(pool, site: Dict[str, Any], run_id: Optional[int] = None) -> Dict[str, Any]:
+    """Everything the report shows, anchored to one whole-site check (Phase 3.2). run_id None: the latest completed
+    check, with the site's fixes as they are now (owners, statuses). run_id given: that check as it was (its score,
+    its explanation, the problems seen in it, its pages), so a report for check N still shows check N after check N+1;
+    blocks that only exist as current state (owners, time to confirm, page types, journeys) are left out."""
+    from qc6.insights import headlines, site_insights
+    from qc6.inventory import compare, previous_check
     from qc6.opportunity import explain, page_opportunities
-    ins = await site_insights(pool, site["id"], 12)
-    checks = await checks_with_pages(pool, site["id"])
+    from qc6 import indexability
+    ins = await site_insights(pool, site["id"], 12, upto=run_id)
+    anchor = ins["last_run_id"]
+    historical = run_id is not None
+    if historical and anchor != run_id:
+        raise ValueError("not a completed whole-site check of this site")
     cmp = None
-    if len(checks) >= 2:
-        cmp = await compare(pool, site["id"], checks[1]["id"], checks[0]["id"], sample=5)
-    opps = (await page_opportunities(pool, site["id"], checks[0]["id"], with_reasons=0)) if checks else None
+    prev = await previous_check(pool, site["id"], anchor) if anchor else None
+    if prev:
+        cmp = await compare(pool, site["id"], prev, anchor, sample=5)
+    has_pages = bool(anchor) and bool(await pool.fetchval("SELECT EXISTS (SELECT 1 FROM pages WHERE run_id = $1)", anchor))
+    opps = (await page_opportunities(pool, site["id"], anchor, with_reasons=0)) if has_pages else None
     if opps:
         opps["pages"] = explain(opps, [p for p in opps["pages"] if p["bucket"] != "monitor"][:8])
-    fixes = await pool.fetch("""SELECT f.title, f.severity, f.pages_affected, f.status, m.name AS owner, f.texts->>'fix' AS how
-                                FROM fixes f LEFT JOIN members m ON m.id = f.owner_id
-                                WHERE f.site_id = $1 AND f.status IN ('open', 'in_progress', 'fixed_pending_check')
-                                ORDER BY CASE f.severity WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 ELSE 3 END,
-                                         f.pages_affected DESC LIMIT 10""", site["id"])
-    run = await pool.fetchrow("SELECT id, finished_at, summary FROM runs WHERE id = $1", ins["last_run_id"]) if ins["last_run_id"] else None
-    from qc6 import indexability
-    ix = await indexability.summary(pool, checks[0]["id"]) if checks else None
+    if historical:                      # the problems seen in that check, with the pages they were seen on in it
+        fixes = await pool.fetch("""SELECT f.title, f.severity, count(DISTINCT fd.page_url) AS pages_affected, NULL AS status,
+                                           NULL AS owner, f.texts->>'fix' AS how
+                                    FROM findings fd JOIN fixes f ON f.id = fd.fix_id WHERE fd.run_id = $1
+                                    GROUP BY f.id ORDER BY CASE f.severity WHEN 'critical' THEN 0 WHEN 'high' THEN 1
+                                             WHEN 'medium' THEN 2 ELSE 3 END, 3 DESC, f.id""", anchor)
+        sev = {x: {"open": 0, "pages": 0} for x in ("critical", "high", "medium", "low")}
+        for r in fixes:
+            if r["severity"] in sev:
+                sev[r["severity"]]["open"] += 1
+                sev[r["severity"]]["pages"] += int(r["pages_affected"] or 0)
+        ins["backlog"] = {"by_severity": [{"severity": k, **v} for k, v in sev.items()], "by_status": {}, "unowned": None,
+                          "basis": f"problems seen in check #{anchor}"}
+        ins["headlines"] = headlines(ins)
+        fixes = fixes[:10]
+    else:
+        fixes = await pool.fetch("""SELECT f.title, f.severity, f.pages_affected, f.status, m.name AS owner, f.texts->>'fix' AS how
+                                    FROM fixes f LEFT JOIN members m ON m.id = f.owner_id
+                                    WHERE f.site_id = $1 AND f.status IN ('open', 'in_progress', 'fixed_pending_check')
+                                    ORDER BY CASE f.severity WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 ELSE 3 END,
+                                             f.pages_affected DESC LIMIT 10""", site["id"])
+    run = await pool.fetchrow("SELECT id, finished_at, summary FROM runs WHERE id = $1", anchor) if anchor else None
+    ix = await indexability.summary(pool, anchor) if has_pages else None
+    pts = ins["score"]["points"]
+    snap = pts[-1] if pts and pts[-1]["run_id"] == anchor else None      # the score shown is this check's, or none
     return {"site": site, "insights": ins, "compare": cmp, "opps": opps, "fixes": [dict(r) for r in fixes],
-            "run": dict(run) if run else None, "indexability": ix}
+            "run": dict(run) if run else None, "indexability": ix, "historical": historical, "snapshot": snap,
+            "explain": ins["score"].get("explain") if snap else None}
+
+
+def _explain_html(d: Dict[str, Any]) -> str:
+    """Why the score is what it is: per area, the points the costliest fixes cost (stored with the snapshot)."""
+    if not d.get("snapshot"):
+        return ""
+    ex = d.get("explain")
+    if not ex or not ex.get("dimensions"):
+        return ("<section><h2>What the score is made of</h2><p class='muted'>The breakdown wasn't stored for this check "
+                "(made before QC kept it); the next check will have it.</p></section>")
+    total = ex.get("pages_total")
+    rows = []
+    for dim, x in ex["dimensions"].items():
+        lost = x["points_lost"]
+        rows.append(f"<tr><td style='white-space:nowrap'><b>{e(dim.title())}</b> <span class='muted'>{round(x['weight'] * 100)}%</span></td>"
+                    f"<td class='num'><b>{n(x['score'])}</b></td><td class='muted'>"
+                    + ("nothing open counts here" if not x["fixes"] else
+                       f"{n(round(lost, 1))} points lost to {n(x['fixes'])} open fix{'' if x['fixes'] == 1 else 'es'}"
+                       + (" (floored at 0)" if x.get("capped") else "") + ": "
+                       + "; ".join(f"{e(t['title'] or t['rule'])} ({e(t['severity'])}, {n(t['pages_affected'])} of {n(total)} pages) "
+                                   f"&minus;{n(round(t['points'], 1))}" for t in x["top"])
+                       + (f"; {n(x['other']['fixes'])} more &minus;{n(round(x['other']['points'], 1))}" if x["other"]["fixes"] else ""))
+                    + "</td></tr>")
+    return ("<section><h2>What the score is made of</h2><table class='grid'><tr><th>Area</th><th class='num'>Score</th>"
+            "<th>Why</th></tr>" + "".join(rows) + "</table><p class='muted'>Each area starts at 100 and loses 100 &times; "
+            "severity weight &times; share of pages for every open fix in it. The health score is the weighted mean of "
+            "the areas.</p></section>")
 
 
 def render_html(d: Dict[str, Any]) -> str:
     s, ins, run = d["site"], d["insights"], d["run"]
     pts = ins["score"]["points"]
-    score = pts[-1]["score"] if pts else None
+    snap = d.get("snapshot")
+    score = snap["score"] if snap else None
+    hist = d.get("historical")
     sev = {x["severity"]: x for x in ins["backlog"]["by_severity"]}
     now = datetime.now(timezone.utc).strftime("%d %b %Y, %H:%M UTC")
     parts: List[str] = []
     parts.append(f"""<header><div><p class="kicker">Site quality report</p><h1>{e(s['name'])}</h1>
-      <p class="sub">{e(s['base_url'])} · check #{e(run['id']) if run else '—'}, finished {e(str(run['finished_at'])[:16]) if run else '—'} · made {e(now)}</p></div>
+      <p class="sub">{e(s['base_url'])} · check #{e(run['id']) if run else '—'}, finished {e(str(run['finished_at'])[:16]) if run else '—'} · made {e(now)}</p>
+      {"<p class='sub'>This report shows the site as it was at that check, not as it is now.</p>" if hist else ""}</div>
       <div class="score"><b>{round(score) if score is not None else '—'}</b><span>health out of 100</span></div></header>""")
     if ins["headlines"]:
         parts.append("<section><h2>In short</h2><ul class='lead'>" + "".join(f"<li>{e(h)}</li>" for h in ins["headlines"]) + "</ul></section>")
-    dims = (pts[-1]["dimensions"] if pts else {}) or {}
+    dims = (snap["dimensions"] if snap else {}) or {}
     parts.append("<section class='two'><div><h2>Health over time</h2>" + (_trend_svg(pts) or "<p class='muted'>The trend appears after the second check.</p>")
                  + "<table class='dims'>" + "".join(f"<tr><td>{e(k.title())}</td><td class='num'>{n(v)}</td></tr>" for k, v in dims.items())
-                 + "</table></div><div><h2>Open fixes</h2><table class='sev'>"
+                 + "</table></div><div><h2>" + (f"Problems seen in check #{e(run['id'])}" if hist and run else "Open fixes")
+                 + "</h2><table class='sev'>"
                  + "".join(f"<tr><td><i style='background:{SEV_COLOR[k]}'></i>{k.title()}</td><td class='num'>{n(sev.get(k, {}).get('open', 0))}</td>"
                            f"<td class='num muted'>{n(sev.get(k, {}).get('pages', 0))} pages</td></tr>" for k in SEV_ORDER)
-                 + f"</table><p class='muted'>{n(ins['backlog']['unowned'])} open fixes have no owner. "
-                 + (f"Median time to confirm a fix: {_span(ins['time_to_verify'])}." if ins["time_to_verify"]["count"] else "")
+                 + "</table><p class='muted'>"
+                 + ("Pages = pages the problem was seen on in this check." if hist else
+                    f"{n(ins['backlog']['unowned'])} open fixes have no owner. "
+                    + (f"Median time to confirm a fix: {_span(ins['time_to_verify'])}." if ins["time_to_verify"]["count"] else ""))
                  + "</p></div></section>")
+    parts.append(_explain_html(d))
     if d["fixes"]:
         parts.append("<section><h2>The fixes that matter most</h2><table class='grid'><tr><th>Severity</th><th>What's wrong</th><th class='num'>Pages</th>"
-                     "<th>Owner</th><th>Status</th></tr>"
+                     + ("" if hist else "<th>Owner</th><th>Status</th>") + "</tr>"
                      + "".join(f"<tr><td><span class='sev-tag' style='color:{SEV_COLOR[f['severity']]}'>{e(f['severity'].title())}</span></td>"
                                f"<td><b>{e(f['title'])}</b><br><span class='muted'>{e((f['how'] or '')[:220])}</span></td>"
-                               f"<td class='num'>{n(f['pages_affected'])}</td><td>{e(f['owner'] or 'Nobody')}</td>"
-                               f"<td>{e(f['status'].replace('_', ' ').replace('fixed pending check', 'waiting for the next check'))}</td></tr>"
-                               for f in d["fixes"]) + "</table></section>")
+                               f"<td class='num'>{n(f['pages_affected'])}</td>"
+                               + ("" if hist else f"<td>{e(f['owner'] or 'Nobody')}</td>"
+                                  f"<td>{e(f['status'].replace('_', ' ').replace('fixed pending check', 'waiting for the next check'))}</td>")
+                               + "</tr>" for f in d["fixes"]) + "</table></section>")
     c = d["compare"]
     if c:
         fx = c["fixes"]
@@ -144,23 +207,25 @@ def render_html(d: Dict[str, Any]) -> str:
                      + "".join(f"<tr><td>{e(r['label'])}</td><td class='num'>{n(r['pages'])}</td></tr>"
                                for r in ix["reasons"] if r["reason"] != "INDEXABLE")
                      + "</table>" + _crawlability_line(ix, n) + "</section>")
-    pt = ins["page_types"]["items"][:10]
+    pt = [] if hist else ins["page_types"]["items"][:10]          # open fixes per page type exist only as of now
     if pt:
         parts.append("<section><h2>Page types</h2><table class='grid'><tr><th>Page type</th><th class='num'>Pages</th><th class='num'>Open fixes</th>"
                      "<th>Worst</th><th class='num'>Visited</th></tr>"
                      + "".join(f"<tr><td>{e(t['name'])}</td><td class='num'>{n(t['pages'])}</td><td class='num'>{n(t['open_fixes'])}</td>"
                                f"<td>{e((t['worst'] or 'none').title())}</td><td class='num'>{n(t['visited'])}</td></tr>" for t in pt) + "</table></section>")
-    v, j = ins["visits"], ins["journeys"]["items"]
+    v, j = ins["visits"], ([] if hist else ins["journeys"]["items"])
     if v.get("total") or j:
         parts.append("<section class='two'><div><h2>Real-browser visits</h2>"
                      + (f"<p>{n(v['by_status'].get('ok', 0))} of {n(v['total'])} loaded fine. "
                         + ", ".join(f"{n(r['visits'])} {e(r['reason'])}" for r in v["reasons"]) + "</p>" if v.get("total") else "<p class='muted'>No visits in the latest check.</p>")
                      + "</div><div><h2>Journeys</h2>"
                      + ("<table class='grid'>" + "".join(f"<tr><td>{e(x['name'])}</td><td class='num'>{n(x['passed'])} of {n(x['runs'])} passed</td></tr>" for x in j)
-                        + "</table>" if j else "<p class='muted'>No journeys yet.</p>") + "</div></section>")
+                        + "</table>" if j else "<p class='muted'>" + ("Journeys aren't part of a check." if hist else "No journeys yet.")
+                        + "</p>") + "</div></section>")
     parts.append("<footer>QC V6 · every number comes from QC's own checks of this site"
                  + (" and the site's own Search Console / GA4 data" if o and (o["data"]["search_console"] or o["data"]["ga4"]) else "")
-                 + ". The health score is qcv6-health-1.0; the opportunity score is QC's prioritisation, not a Google ranking score.</footer>")
+                 + (f". The health score uses formula {e(snap['formula'])}" if snap else ". This check has no health score")
+                 + "; the opportunity score is QC's prioritisation, not a Google ranking score.</footer>")
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><title>{e(s['name'])}: site quality report</title><style>
 @page {{ size: A4; margin: 16mm 14mm; }}
 * {{ box-sizing: border-box; }}

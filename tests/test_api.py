@@ -313,4 +313,9 @@ def test_executive_report(world):
     assert "attachment" in pdf.headers["content-disposition"]
     assert c.get(f"/api/v2/sites/{world['other_site']}/report.pdf", headers=H).status_code == 404
     assert c.get(f"/api/v2/sites/{sid}/report.docx", headers=H).status_code == 404
+    assert "qcv6-health-1.0" not in r.text                         # Phase 3.2: the footer states the stored formula
+    one = c.get(f"/api/v2/sites/{sid}/report.html?run={world['run']}", headers=H)   # one check, as it was
+    assert one.status_code == 200 and f"check #{world['run']}" in one.text and "as it was at that check" in one.text
+    assert c.get(f"/api/v2/sites/{sid}/report.html?run=999999", headers=H).status_code == 404
+    assert c.get(f"/api/v2/sites/{world['other_site']}/report.html?run={world['run']}", headers=H).status_code == 404
     c.patch(f"/api/v2/sites/{sid}", json={"name": "Fixture API"}, headers=H)

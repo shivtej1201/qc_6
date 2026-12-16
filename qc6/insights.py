@@ -12,10 +12,12 @@ from typing import Any, Dict, List, Optional
 SEV_ORDER = ["critical", "high", "medium", "low"]
 
 
-async def site_insights(pool, site_id: int, runs: int = 12) -> Dict[str, Any]:
+async def site_insights(pool, site_id: int, runs: int = 12, upto: Optional[int] = None) -> Dict[str, Any]:
+    """upto: the latest check to consider (a report for an older check); None = every check up to now."""
     run_rows = await pool.fetch(
         """SELECT id, kind, status, started_at, finished_at, summary FROM runs
-           WHERE site_id = $1 AND status = 'completed' AND NOT (options ? 'spot') ORDER BY id DESC LIMIT $2""", site_id, runs)
+           WHERE site_id = $1 AND status = 'completed' AND NOT (options ? 'spot') AND ($3::bigint IS NULL OR id <= $3)
+           ORDER BY id DESC LIMIT $2""", site_id, runs, upto)
     run_rows = list(reversed(run_rows))
     run_ids = [r["id"] for r in run_rows]
     last = run_rows[-1]["id"] if run_rows else None
@@ -41,15 +43,19 @@ async def site_insights(pool, site_id: int, runs: int = 12) -> Dict[str, Any]:
 async def _score(pool, site_id: int, run_ids: List[int]) -> Dict[str, Any]:
     if not run_ids:
         return {"points": [], "basis": "no completed checks yet"}
-    rows = await pool.fetch("""SELECT DISTINCT ON (run_id) run_id, score, dimensions, created_at, formula FROM score_snapshots
-                               WHERE site_id = $1 AND run_id = ANY($2::bigint[]) ORDER BY run_id, id DESC""", site_id, run_ids)
+    rows = await pool.fetch("""SELECT DISTINCT ON (run_id) run_id, score, dimensions, created_at, formula, explain
+                               FROM score_snapshots WHERE site_id = $1 AND run_id = ANY($2::bigint[])
+                               ORDER BY run_id, id DESC""", site_id, run_ids)
     pts = [{"run_id": r["run_id"], "at": r["created_at"], "score": r["score"], "dimensions": r["dimensions"],
             "formula": r["formula"]} for r in rows]
+    # why the latest score is what it is (Phase 3.2); None for snapshots made before the breakdown was stored
+    explain = rows[-1]["explain"] if rows and rows[-1]["run_id"] == run_ids[-1] else None
     change: Dict[str, float] = {}
     if len(pts) >= 2 and pts[0]["formula"] == pts[-1]["formula"]:      # never compare scores made with different weights
         a, b = pts[0]["dimensions"] or {}, pts[-1]["dimensions"] or {}
         change = {k: round(float(b.get(k, 0)) - float(a.get(k, 0)), 1) for k in b}
-    return {"points": pts, "dimension_change": change, "basis": f"health score of the last {len(pts)} checks"}
+    return {"points": pts, "dimension_change": change, "explain": explain,
+            "basis": f"health score of the last {len(pts)} checks"}
 
 
 async def _fix_flow(pool, site_id: int, run_rows) -> Dict[str, Any]:

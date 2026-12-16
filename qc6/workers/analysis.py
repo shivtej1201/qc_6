@@ -393,12 +393,14 @@ async def close_run(pool, run_id: int, site_id: int, sources: List[str], complet
 
 async def snapshot_score(pool, run_id: int, site_id: int, pages_total: int) -> Dict[str, Any]:
     async with pool.acquire() as conn:
-        open_fixes = await conn.fetch("SELECT severity, dimension, pages_affected FROM fixes WHERE site_id = $1 "
+        open_fixes = await conn.fetch("SELECT id, rule, title, severity, dimension, pages_affected FROM fixes WHERE site_id = $1 "
                                       "AND status IN ('open', 'in_progress', 'fixed_pending_check') "
                                       "AND rule NOT LIKE 'ENV\\_URL\\_%'", site_id)   # the environment-URL audit is additive
-        sc = S.compute(pages_total, [dict(r) for r in open_fixes])
-        if sc["score"] is not None:
-            await conn.execute("INSERT INTO score_snapshots (site_id, run_id, formula, score, dimensions) VALUES ($1,$2,$3,$4,$5) "
-                               "ON CONFLICT (run_id, formula) DO UPDATE SET score = EXCLUDED.score, dimensions = EXCLUDED.dimensions",
-                               site_id, run_id, sc["formula"], sc["score"], sc["dimensions"])
+        fixes = [dict(r) for r in open_fixes]
+        sc = S.compute(pages_total, fixes)
+        if sc["score"] is not None:                    # explain: the same inputs, broken down per fix (Phase 3.2)
+            await conn.execute("INSERT INTO score_snapshots (site_id, run_id, formula, score, dimensions, explain) "
+                               "VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (run_id, formula) DO UPDATE SET score = EXCLUDED.score, "
+                               "dimensions = EXCLUDED.dimensions, explain = EXCLUDED.explain",
+                               site_id, run_id, sc["formula"], sc["score"], sc["dimensions"], S.explain(pages_total, fixes))
     return sc
