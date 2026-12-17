@@ -830,3 +830,71 @@ def test_report_queue_recovery_and_retention(env):
         assert c.get(f"/api/v2/runs/{rid}/report.zip").status_code == 200
     for rid in newest.values():
         assert _os.path.exists(_os.path.join(settings.data_dir, "runs", str(rid), "coverage.db")) or rid not in with_zip
+
+
+def _xlsx_content(blob):
+    """Every part of an .xlsx except the document properties, with timestamps blanked (each build stamps its time)."""
+    import re
+    import zipfile
+    z = zipfile.ZipFile(io.BytesIO(blob))
+    return {n: re.sub(rb"\d{4}-\d\d-\d\d[T ]\d\d:\d\d(:\d\d)?(\.\d+)?Z?", b"TS", z.read(n))
+            for n in sorted(z.namelist()) if not n.startswith("docProps/")}
+
+
+def test_report_cache_reuses_crawl_figures_but_reads_live_data_fresh(env):
+    """R1: a repeat management / non-domain report reuses the check's crawl-file figures (same content as the first
+    build), while tickets raised since and a changed host policy show up at once."""
+    import openpyxl
+    from qc6 import report_cache as rc
+    c, site, dsn = env
+    j = _wait_list(c, c.post("/api/v2/lists", json={"source": "sitemap", "url": site.base + "/sitemap.xml"}, headers=H).json()["id"])
+    rid = c.post(f"/api/v2/lists/{j['id']}/start", json={}, headers=H).json()["run_id"]
+    sid = j["site_id"]
+
+    async def run():
+        pool = await _pool(dsn)
+        await pool.execute("UPDATE sites SET settings = settings || '{\"rate_rps\": 40}'::jsonb")
+        await execute_run(pool, rid)
+        await pool.close()
+    asyncio.run(run())
+    rc.clear()
+    url = f"/api/v2/sites/{sid}/export.report.xlsx?run={rid}"
+    m1 = c.get(url)
+    assert m1.status_code == 200, m1.text
+    misses = rc.stats["misses"]
+    m2 = c.get(url)
+    assert m2.status_code == 200 and rc.stats["misses"] == misses and rc.stats["hits"] >= 1
+    assert _xlsx_content(m2.content) == _xlsx_content(m1.content)          # the cached path makes the same report
+
+    in_report = [r[0] for r in openpyxl.load_workbook(io.BytesIO(m2.content), read_only=True)["Tickets"].iter_rows(
+        min_row=2, values_only=True) if r and r[0]]
+    tickets = c.get(f"/api/v2/sites/{sid}/internal-tickets?view=all").json()["tickets"]
+    pick = next(t for t in tickets if t["ticket_id"] in in_report)          # a ticket this check's report lists
+    assert c.post(f"/api/v2/sites/{sid}/internal-tickets/{pick['id']}/raised", json={"ref": "OPS-4242"},
+                  headers=H).status_code == 200
+    hits = rc.stats["hits"]
+    m3 = c.get(url)
+    assert m3.status_code == 200 and rc.stats["hits"] > hits and rc.stats["misses"] == misses
+    wb = openpyxl.load_workbook(io.BytesIO(m3.content), read_only=True)
+    raised = [str(v) for row in wb["Tickets"].iter_rows(values_only=True) for v in row if v is not None]
+    assert "OPS-4242" in raised                                              # live ticket state, not a snapshot
+
+    nd = f"/api/v2/runs/{rid}/non-domain.xlsx"
+    n1 = c.get(nd)
+    assert n1.status_code == 200 and "qc-non-domain-urls-" in n1.headers["content-disposition"]
+    misses = rc.stats["misses"]
+    n2 = c.get(nd)
+    assert n2.content == n1.content and rc.stats["misses"] == misses
+
+    async def policy(cfg):
+        pool = await _pool(dsn)
+        await pool.execute("UPDATE sites SET settings = jsonb_set(settings, '{host_policy}', $2::jsonb) WHERE id = $1",
+                           sid, cfg)
+        await pool.close()
+    asyncio.run(policy({"primary_domain": "example.org"}))
+    try:
+        n3 = c.get(nd)
+        assert n3.status_code == 200 and rc.stats["misses"] == misses + 1      # a new policy is a new key
+        assert _xlsx_content(n3.content) != _xlsx_content(n1.content)
+    finally:
+        asyncio.run(policy({}))

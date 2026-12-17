@@ -594,14 +594,19 @@ def _pages(ws, F, pages) -> None:
 
 
 # ------------------------------------------------------------------ entry point
-async def report_file(pool, site: Dict[str, Any], run_id: int) -> Optional[str]:
-    """Build the management report for a check; None when the check has no crawl data."""
+async def report_file(pool, site: Dict[str, Any], run_id: int, cache: bool = False) -> Optional[str]:
+    """Build the management report for a check; None when the check has no crawl data.
+    cache: reuse the crawl-file figures (collect, the previous check's KPIs) of an earlier request for the same check
+    files and templates (qc6.report_cache). Tickets, fix texts and the rest are always read fresh."""
     import asyncio
-    from qc6 import internal_tickets
+    from qc6 import internal_tickets, report_cache
     run = dict(await pool.fetchrow("SELECT * FROM runs WHERE id = $1", run_id))
     templates = {r["url"]: r["name"] for r in await pool.fetch(
         "SELECT p.url, t.name FROM pages p JOIN templates t ON t.id = p.template_id WHERE p.run_id = $1", run_id)}
-    d = await asyncio.to_thread(collect, run_id, templates)
+    if cache:
+        d = await report_cache.cached("smt_collect", [db_path(run_id)], [run_id, templates], lambda: collect(run_id, templates))
+    else:
+        d = await asyncio.to_thread(collect, run_id, templates)
     if d is None:
         return None
     tickets = (await internal_tickets.list_for_site(pool, site, "all", "", "", run_id=run_id))["tickets"]
@@ -611,7 +616,10 @@ async def report_file(pool, site: Dict[str, Any], run_id: int) -> Optional[str]:
     prev_run = await pool.fetchval("""SELECT id FROM runs WHERE site_id = $1 AND id < $2 AND status = 'completed'
                                       AND kind IN ('coverage', 'full') AND NOT (options ? 'spot') ORDER BY id DESC LIMIT 1""",
                                    site["id"], run_id)
-    prev = await asyncio.to_thread(_kpis_of_run, prev_run)
+    if cache and prev_run:
+        prev = await report_cache.cached("smt_prev_kpis", [db_path(prev_run)], [prev_run], lambda: _kpis_of_run(prev_run))
+    else:
+        prev = await asyncio.to_thread(_kpis_of_run, prev_run)
     source = await pool.fetchval("SELECT label FROM url_lists WHERE run_id = $1 ORDER BY id DESC LIMIT 1", run_id) or ""
     score = (run.get("summary") or {}).get("score")
     return await asyncio.to_thread(build, run, site, d, tickets, prev, prev_run if prev else None, score, source)
