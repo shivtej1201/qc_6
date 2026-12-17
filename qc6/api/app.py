@@ -273,11 +273,17 @@ def fix_out(f) -> Dict[str, Any]:
 async def fixes_with_counts(pool, rows) -> List[Dict[str, Any]]:
     """Phase 3.4: each fix with `counts`, the count evidence of the check that last counted it (fixes.last_seen_run):
     pages checked / found / counted, how it was counted and the projection basis; null for a check before 3.4
-    ("Count method not recorded"). pages_affected is unchanged. A check from 3.4 onwards without its record raises
-    FixCountsMissing (HTTP 500 FIX_COUNTS_MISSING): nothing is shown in its place."""
+    ("Count method not recorded") and for a fix whose check was deleted ("Count method unavailable (check deleted)").
+    `counts_status` says which: "recorded", "not_recorded" or "check_deleted" (Phase 3.4.1). pages_affected is
+    unchanged. A check from 3.4 onwards without its record raises FixCountsMissing (HTTP 500 FIX_COUNTS_MISSING):
+    nothing is shown in its place."""
     from qc6 import fix_counts
     got = await fix_counts.lookup(pool, [(r["last_seen_run"], r["id"]) for r in rows])
-    return [{**fix_out(r), "counts": got[(r["last_seen_run"], r["id"])]} for r in rows]
+    out = []
+    for r in rows:
+        rec = got[(r["last_seen_run"], r["id"])]
+        out.append({**fix_out(r), "counts": fix_counts.public(rec), "counts_status": fix_counts.status(rec)})
+    return out
 
 
 # ------------------------------------------------------------------ me / members

@@ -335,6 +335,7 @@ def test_six_outputs_agree_with_the_source(client, db):
         assert got[fid]["pages_affected"] == e["pages_counted"]
         one = client.get(f"/api/v2/fixes/{fid}", headers=H).json()["fix"]
         assert one["counts"] == got[fid]["counts"]
+        assert got[fid]["counts_status"] == one["counts_status"] == "recorded"                          # 3.4.1
 
     # O5 Excel: the problems table of the check, through the export endpoint, read back with openpyxl
     import openpyxl
@@ -379,12 +380,13 @@ def test_six_outputs_agree_with_the_source(client, db):
     ins = client.get(f"/api/v2/sites/{sid}/insights", headers=H).json()
     bs = {x["severity"]: x for x in ins["backlog"]["by_severity"]}
     for s, p in want_sev.items():
-        assert bs[s]["pages"] == p and bs[s]["pages_not_recorded"] == 0
+        assert bs[s]["pages"] == p and bs[s]["pages_not_recorded"] == bs[s]["pages_check_deleted"] == 0
     assert bs[sev[w["f"]["SLOW_MAIN_CONTENT"]]]["pages_projected"] >= 5000
     named = [t for d in ins["score"]["explain"]["dimensions"].values() for t in d["top"] if t["fix_id"] in exp]
     assert named
     for t in named:
         assert {k: t["counts"][k] for k in exp[t["fix_id"]]} == exp[t["fix_id"]]
+        assert t["counts_status"] == "recorded"
         assert t["pages_affected"] == min(exp[t["fix_id"]]["pages_counted"], n_pages)   # the score's own cap (unchanged)
 
 
@@ -428,7 +430,8 @@ def test_pre_34_check_keeps_todays_numbers_labelled(client, db):
     got = {f["id"]: f for f in client.get(f"/api/v2/sites/{sid}/fixes", params={"view": "all"}, headers=H).json()["fixes"]}
     for fid in ex_rows:
         assert got[fid]["counts"] is None and got[fid]["pages_affected"] == fixes[fid]["pages_affected"]
-        assert client.get(f"/api/v2/fixes/{fid}", headers=H).json()["fix"]["counts"] is None
+        one = client.get(f"/api/v2/fixes/{fid}", headers=H).json()["fix"]
+        assert one["counts"] is None and got[fid]["counts_status"] == one["counts_status"] == "not_recorded"   # 3.4.1
     # O5 Excel: Pages = the example-row count as before; Checked / Found / Method say not recorded
     rows = list(csv.reader(io.StringIO(client.get(f"/api/v2/sites/{sid}/export.csv", params={"run": rid}, headers=H)
                                        .content.decode("utf-8-sig"))))
@@ -444,17 +447,19 @@ def test_pre_34_check_keeps_todays_numbers_labelled(client, db):
         assert x["counts"] is None and x["pages_affected"] == ex_rows[x["id"]]
     for x in cur["fixes"]:
         assert x["counts"] is None and x["pages_affected"] == fixes[x["id"]]["pages_affected"]
+    assert {x["counts_status"] for x in past["fixes"] + cur["fixes"]} == {"not_recorded"}
     for q in ("", f"?run={rid}"):
         h = client.get(f"/api/v2/sites/{sid}/report.html{q}", headers=H).text
+        assert FC.CHECK_DELETED not in h
         assert FC.NOT_RECORDED in h and "projected from" not in h and "; measured" not in h and "Found on" not in h
     # O2 Insights: pages_affected, reported as not recorded; explanation entries carry counts null
     ins = client.get(f"/api/v2/sites/{sid}/insights", headers=H).json()
     for s in ("critical", "high", "medium", "low"):
         b = next(x for x in ins["backlog"]["by_severity"] if x["severity"] == s)
         want = sum(f["pages_affected"] for f in fixes.values() if f["severity"] == s and f["status"] == "open")
-        assert b["pages"] == b["pages_not_recorded"] == want and b["pages_projected"] == 0
+        assert b["pages"] == b["pages_not_recorded"] == want and b["pages_projected"] == b["pages_check_deleted"] == 0
     tops = [t for d in ins["score"]["explain"]["dimensions"].values() for t in d["top"] if t.get("fix_id")]
-    assert tops and all(t["counts"] is None for t in tops)
+    assert tops and all(t["counts"] is None and t["counts_status"] == "not_recorded" for t in tops)
 
 
 # ------------------------------------------------------------------ T9b: strict from 3.4 onwards
@@ -620,16 +625,96 @@ def test_never_started_check_and_check_without_fixes_are_not_errors(client, db):
     assert client.get(f"/api/v2/sites/{sid}/export.csv", params={"run": queued}, headers=H).status_code == 404   # as before: not finished
 
 
-def test_deleted_check_reads_as_not_recorded(db):
-    """fixes.last_seen_run is set to NULL when its check is deleted (the record cascades with it): the fix is shown
-    with its pages_affected, labelled not recorded, rather than failing."""
+async def _deleted_world(pool, name, legacy):
+    """Two whole-site checks of one site; every fix is seen by both, so it survives deleting check 2 (its findings in
+    check 1 remain) with fixes.last_seen_run set to NULL by the foreign key. legacy=True: check 2 started before 032
+    was applied (pre-3.4) when it is deleted."""
+    w = await _world(pool, name)
+    rid2 = await _check(pool, w["sid"], w["tpl"])
+    if legacy:
+        await _set_start(pool, rid2, -1)
+    before = {r["id"]: dict(r) for r in await pool.fetch(
+        "SELECT id, severity, status, pages_affected, last_seen_run FROM fixes WHERE site_id = $1", w["sid"])}
+    from qc6 import deletion
+    await deletion.delete_check(pool, rid2)
+    after = {r["id"]: dict(r) for r in await pool.fetch(
+        "SELECT id, severity, status, pages_affected, last_seen_run FROM fixes WHERE site_id = $1", w["sid"])}
+    site = dict(await pool.fetchrow("SELECT * FROM sites WHERE id = $1", w["sid"]))
+    return w, rid2, before, after, await report.gather(pool, site)
+
+
+@pytest.mark.parametrize("legacy", [False, True], ids=["deleted-34-check", "deleted-pre-34-check"])
+def test_deleted_check_is_labelled_check_deleted_everywhere(client, db, legacy):
+    """Phase 3.4.1 (owner decision on departure 2, option (d)): a fix whose last check was deleted keeps its
+    pages_affected (the score input, unchanged) and is labelled 'Count method unavailable (check deleted)' on the
+    Problems API (list and detail), Insights (backlog, its own page total) and the current-check report; counts is null
+    and counts_status is 'check_deleted'. The same label whether the deleted check was 3.4+ or pre-3.4: once deleted,
+    that can't be known."""
+    w, rid2, before, after, cur = db(lambda pool: _deleted_world(pool, f"Deleted{int(legacy)}", legacy))
+    sid, H = w["sid"], w["H"]
+    assert set(after) == set(before) and all(b["last_seen_run"] == rid2 for b in before.values())
+    assert all(a["last_seen_run"] is None for a in after.values())
+    assert {i: a["pages_affected"] for i, a in after.items()} == {i: b["pages_affected"] for i, b in before.items()}
+
+    got = {f["id"]: f for f in client.get(f"/api/v2/sites/{sid}/fixes", params={"view": "all"}, headers=H).json()["fixes"]}
+    assert set(got) == set(after)
+    for fid, a in after.items():
+        one = client.get(f"/api/v2/fixes/{fid}", headers=H).json()["fix"]
+        for x in (got[fid], one):
+            assert x["counts"] is None and x["counts_status"] == "check_deleted" and x["pages_affected"] == a["pages_affected"]
+
+    ins = client.get(f"/api/v2/sites/{sid}/insights", headers=H)
+    assert ins.status_code == 200
+    for s in ("critical", "high", "medium", "low"):
+        b = next(x for x in ins.json()["backlog"]["by_severity"] if x["severity"] == s)
+        want = sum(a["pages_affected"] for a in after.values()
+                   if a["severity"] == s and a["status"] in ("open", "in_progress", "fixed_pending_check"))
+        assert b["pages"] == b["pages_check_deleted"] == want and b["pages_not_recorded"] == b["pages_projected"] == 0
+
+    assert cur["fixes"] and all(x["counts"] is None and x["counts_status"] == "check_deleted" and
+                                x["pages_affected"] == after[x["id"]]["pages_affected"] for x in cur["fixes"])
+    h = client.get(f"/api/v2/sites/{sid}/report.html", headers=H)
+    assert h.status_code == 200
+    assert FC.CHECK_DELETED in h.text and FC.NOT_RECORDED not in h.text and "Found on" not in h.text
+    assert f"Pages = pages affected. {FC.CHECK_DELETED}." in h.text
+    x = cur["fixes"][0]
+    assert FC.text(FC.of(x), x["pages_affected"]) == f"{x['pages_affected']:,} page{'' if x['pages_affected'] == 1 else 's'} · {FC.CHECK_DELETED}"
+    # check 1 still exists and still reads its own records (its past-check report is unaffected)
+    past = client.get(f"/api/v2/sites/{sid}/report.html", params={"run": w["rid"]}, headers=H)
+    assert past.status_code == 200 and FC.CHECK_DELETED not in past.text and "Found on" in past.text
+
+
+def test_deleted_check_rule_functions(db):
+    """The read rule: a NULL check id is DELETED (not LEGACY, not a missing record); status / public / labels follow;
+    an existing 3.4+ check that lost a record in the same call still raises (the new branch never swallows it); a
+    score explanation naming a fix that no remaining check counted says check_deleted."""
     async def body(pool):
-        w = await _world(pool, "Deleted")
-        fid = w["f"]["LAYOUT_SHIFT"]
-        await pool.execute("UPDATE fixes SET last_seen_run = NULL WHERE id = $1", fid)
-        return fid, await FC.lookup(pool, [(None, fid)])
-    fid, got = db(body)
-    assert got == {(None, fid): None}
+        w = await _world(pool, "DeletedRule")
+        fid, other = w["f"]["LAYOUT_SHIFT"], w["f"]["SLOW_MAIN_CONTENT"]
+        got = await FC.lookup(pool, [(None, fid), (w["rid"], other)])
+        await pool.execute("DELETE FROM fix_counts WHERE run_id = $1 AND fix_id = $2", w["rid"], other)
+        try:
+            await FC.lookup(pool, [(None, fid), (w["rid"], other)])
+            raised = None
+        except FC.FixCountsMissing as e:
+            raised = (e.run_id, e.fix_ids)
+        from qc6.insights import explain_counts
+        gone = await pool.fetchval("SELECT max(id) + 1000 FROM fixes")          # a fix no remaining check has findings for
+        ex_ = await explain_counts(pool, w["rid"], {"dimensions": {"performance": {"top": [
+            {"fix_id": gone, "pages_affected": 7}, {"fix_id": fid, "pages_affected": 3}, {"fix_id": None}]}}})
+        return w, fid, other, got, raised, ex_
+    w, fid, other, got, raised, ex_ = db(body)
+    assert got[(None, fid)] is FC.DELETED and isinstance(got[(w["rid"], other)], dict)
+    assert raised == (w["rid"], [other])
+    assert (FC.status(FC.DELETED), FC.status(None), FC.status(got[(w["rid"], other)])) == ("check_deleted", "not_recorded", "recorded")
+    assert FC.public(FC.DELETED) is None and FC.public(None) is None
+    assert FC.short(FC.DELETED, 1240) == f"1,240 · {FC.CHECK_DELETED}" and FC.short(None, 1240) == f"1,240 · {FC.NOT_RECORDED}"
+    assert FC.text(FC.DELETED, 1) == f"1 page · {FC.CHECK_DELETED}" and FC.method(FC.DELETED) == FC.CHECK_DELETED
+    assert FC.text("check_deleted", 2) == f"2 pages · {FC.CHECK_DELETED}" and FC.text("not_recorded", 2) == f"2 pages · {FC.NOT_RECORDED}"
+    top = ex_["dimensions"]["performance"]["top"]
+    assert (top[0]["counts"], top[0]["counts_status"]) == (None, "check_deleted")
+    assert top[1]["counts_status"] == "recorded" and top[1]["counts"]["pages_counted"] == 3
+    assert top[2]["counts"] is None and "counts_status" not in top[2]
 
 
 # ------------------------------------------------------------------ T11, M10: resumed stage, one transaction

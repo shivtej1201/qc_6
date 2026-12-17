@@ -834,3 +834,70 @@ second `migrate` applies nothing; the table has the columns, primary key `(run_i
 cascading foreign keys; the header's rollback SQL (in one transaction) removes the table and the `schema_migrations`
 row and keeps every other row; re-apply gives `['032_fix_counts.sql']`, then nothing; a check that existed before the
 upgrade is pre-3.4 (`started_at < applied_at`).
+
+## Phase 3.4.1 — 17 Dec 2026 (count label for fixes whose check was deleted)
+
+Branch `feature/qc6-phase3-4-1-deleted-check-label`, from `main` at `659e94a`. The owner decided on Phase 3.4
+departure 2, option (d). Governing specification: `PHASE_3_4_1_DELETED_CHECK_LABEL_SCOPE.md`, approved with the
+label in its section 2. The phase-table row is left to the docs PR (#64), which edits the neighbouring row, so the
+two PRs don't conflict.
+
+**What changed.**
+* **Read rule (`qc6/fix_counts.py`):**
+  * `lookup` returns a new `DELETED` value for a pair whose check id is NULL, instead of the pre-3.4 `LEGACY`;
+  * new helpers: `status` ("recorded" / "not_recorded" / "check_deleted"), `public` (the record or null), `of` and
+    `unrecorded_label`;
+  * `text`, `short` and `method` print **"Count method unavailable (check deleted)"** for it.
+  * A NULL `fixes.last_seen_run` happens only when the check is deleted: both fix inserts always set it.
+* **API** (fixes list and fix detail): `counts` stays `null`. A new `counts_status` field says which case applies.
+* **Insights:**
+  * new per-severity `pages_check_deleted`; these pages are no longer counted in `pages_not_recorded`;
+  * `pages` is the same total as before;
+  * explanation entries carry `counts_status`. "check_deleted" there means no remaining whole-site check up to the
+    snapshot has findings for that fix.
+* **Current-check report:** rows carry `counts` and `counts_status`. The method word and the "Pages =" note use the
+  new label where it applies.
+* **Web app:**
+  * `CountsStatus` type;
+  * `countText`, `countShort` and `countMethod` take the status;
+  * the Problems list, detail and board, and the Insights explanation and backlog tooltip, show the label in words.
+* **Not changed:**
+  * the past-check report and the Excel / CSV / ZIP exports: they always name an existing check;
+  * the ten section 4.3 surfaces;
+  * `score.compute`, `pages_affected`, the strict 3.4+ rule (500 `FIX_COUNTS_MISSING`) and the pre-3.4 rule and its
+    label;
+  * deletion, the foreign keys, fix identity, remaps and lifecycle;
+  * the schema: no migration.
+
+**Tests.** `tests/test_fix_counts.py`:
+* `test_deleted_check_reads_as_not_recorded` is replaced by `test_deleted_check_is_labelled_check_deleted_everywhere`.
+  It runs for a deleted 3.4+ check and for a deleted pre-3.4 check. Two whole-site checks are made, check 2 is deleted
+  through `deletion.delete_check`, and every fix survives with `last_seen_run` NULL. The test checks:
+  * `pages_affected` is unchanged;
+  * the API list and detail return `counts: null` and `counts_status: "check_deleted"`;
+  * the Insights backlog has `pages` = `pages_check_deleted` = the open fixes' `pages_affected`;
+  * the current-check report rows and HTML use the new label and never the pre-3.4 one;
+  * check 1's own past-check report is unaffected.
+* `test_deleted_check_rule_functions` covers:
+  * DELETED versus LEGACY versus record;
+  * an existing 3.4+ check missing a record still raises in the same call;
+  * the status, public and label helpers;
+  * an explanation naming a fix that no remaining check counted.
+* The pre-3.4 and six-outputs tests also assert `counts_status` ("not_recorded" / "recorded") and
+  `pages_check_deleted` = 0.
+
+`tests/test_e2e_fix_counts.py` (Chromium, light and dark) adds `test_deleted_check_is_labelled_in_words`: after a
+second check is deleted, the list cell, the detail, the board cards and the Insights backlog tooltip say "Count method
+unavailable (check deleted)", and axe finds nothing serious or critical.
+
+**Mutation testing.** The scope's 3.4.1 mutations, with the Insights one in two variants:
+* N1: a NULL check id mapped back to LEGACY;
+* N2: `counts_status` hard-coded to "not_recorded";
+* N3a: deleted-check pages reported as not recorded;
+* N3b: deleted-check pages lost from the total;
+* N4: a missing record on an existing 3.4+ check read as deleted;
+* N5: the web app ignoring `counts_status`;
+* N6: the report ignoring `counts_status`.
+
+All 7 are caught. The 21 Phase 3.4 variants were rerun on this tree, with their label patterns updated to the new
+helper, and all 21 are still caught. Total: 28 of 28.
