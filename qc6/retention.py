@@ -17,7 +17,8 @@ from typing import Any, Dict
 from qc6.settings import settings
 
 log = logging.getLogger("qc6.retention")
-WORKING = ("coverage.db", "coverage.db-wal", "coverage.db-shm", "fingerprints.json")
+WORKING = ("coverage.db", "coverage.db-wal", "coverage.db-shm", "fingerprints.json",
+           "page_analysis.db", "page_analysis.db-wal", "page_analysis.db-shm")
 WORKING_DIRS = ("facts", "reports", "html")
 
 
