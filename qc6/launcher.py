@@ -8,7 +8,7 @@ install packages; everything after that is here, so the two can't drift apart:
   2. the data folder (QC6_DATA_DIR, default ./var) and the encryption key (QC6_SECRET_KEY, else one made once and kept
      in <data>/secret.key) that seals the SMTP password and staging logins
   3. the database tables (migrations)
-  4. the worker (checks queue here) and the web app on http://127.0.0.1:<PORT> (default 8003), opened in the browser
+  4. the worker (checks queue here; started again if it dies) and the web app on http://127.0.0.1:<PORT> (default 8003), opened in the browser
   5. Ctrl+C (or closing the window) stops both; the worker hands a running check back to the queue first
 """
 from __future__ import annotations
@@ -117,6 +117,95 @@ def migrate() -> None:
         fail(_explain(e, os.environ.get("QC6_DATABASE_URL", "")))
 
 
+class WorkerSupervisor:
+    """Keeps the worker process running beside the web app (Phase 4.2).
+
+    A worker that dies on its own (crash, killed, out of memory) is started again after a short wait (1, 2, 5, 10, then
+    30 s), with a line in this window each time. A new worker hands the lost check back to the queue by itself
+    (runner.recover_stale) and carries on. A worker that ends cleanly (exit 0) was asked to stop - Ctrl+C reaches it
+    directly on macOS and Linux - and is not restarted. After MAX_CRASHES crashes within WINDOW_S seconds it is left
+    stopped with a plain message; the web app keeps running and its Start screen says no worker is running."""
+
+    BACKOFF_S = (1.0, 2.0, 5.0, 10.0, 30.0)
+    MAX_CRASHES = 5
+    WINDOW_S = 60.0
+
+    def __init__(self, cmd=None, cwd: str = HERE, env=None, popen_kw=None, poll_s: float = 0.5, backoff=None,
+                 out=say) -> None:
+        self.cmd = list(cmd or [sys.executable, "-m", "qc6.workers.runner"])
+        self.cwd, self.env = cwd, env
+        self.popen_kw = dict(popen_kw or {})
+        self.poll_s = poll_s
+        self.backoff = tuple(backoff or self.BACKOFF_S)
+        self.out = out
+        self.proc = None
+        self.restarts = 0
+        self.gave_up = False
+        self._crashes = []                     # monotonic times of recent crashes
+        self._stopping = threading.Event()
+        self._lock = threading.Lock()
+        self._thread = None
+
+    def _spawn(self):
+        env = self.env if self.env is not None else os.environ.copy()
+        return subprocess.Popen(self.cmd, cwd=self.cwd, env=env, **self.popen_kw)
+
+    def start(self) -> None:
+        with self._lock:
+            self.proc = self._spawn()
+        self._thread = threading.Thread(target=self._watch, name="qc6-worker-supervisor", daemon=True)
+        self._thread.start()
+
+    def _watch(self) -> None:
+        while not self._stopping.is_set():
+            with self._lock:
+                proc = self.proc
+            rc = proc.poll() if proc is not None else None
+            if rc is None:
+                self._stopping.wait(self.poll_s)
+                continue
+            if self._stopping.is_set():
+                return
+            if rc == 0:                        # asked to stop (a signal reached it): not a crash
+                self.out("The worker stopped. New checks wait in the queue until QC is started again.")
+                return
+            now = time.monotonic()
+            self._crashes = [t for t in self._crashes if now - t < self.WINDOW_S] + [now]
+            if len(self._crashes) >= self.MAX_CRASHES:
+                self.gave_up = True
+                self.out(f"The worker stopped unexpectedly {len(self._crashes)} times within {self.WINDOW_S:g} s "
+                         f"(last exit code {rc}), so QC stopped restarting it. Checks wait in the queue. Look at the lines "
+                         "above for the error, then stop QC (Ctrl+C) and start it again.")
+                return
+            wait = self.backoff[min(len(self._crashes) - 1, len(self.backoff) - 1)]
+            self.out(f"The worker stopped unexpectedly (exit code {rc}). Starting it again in {wait:g} s; "
+                     "a check it was running goes back to the queue and carries on.")
+            if self._stopping.wait(wait):      # Ctrl+C during the wait: don't start a new one
+                return
+            with self._lock:
+                if self._stopping.is_set():
+                    return
+                self.proc = self._spawn()
+                self.restarts += 1
+            self.out("The worker is running again.")
+
+    def stop(self, timeout: float = 30.0) -> None:
+        """Hand a running check back and stop: CTRL_BREAK on Windows, SIGTERM elsewhere; killed after timeout."""
+        self._stopping.set()
+        with self._lock:
+            proc = self.proc
+        if self._thread is not None:
+            self._thread.join(timeout=5)
+        if proc is None or proc.poll() is not None:
+            return
+        try:
+            proc.send_signal(signal.CTRL_BREAK_EVENT if _win() else signal.SIGTERM)
+            proc.wait(timeout=timeout)
+        except Exception:                                     # noqa: BLE001
+            proc.kill()
+            proc.wait(timeout=5)
+
+
 def main() -> None:
     if sys.version_info < (3, 11):
         fail(f"QC needs Python 3.11 or newer; this is {sys.version.split()[0]}.")
@@ -133,27 +222,19 @@ def main() -> None:
     migrate()
 
     # the worker in its own process (same Python, same settings); new process group on Windows so Ctrl+C reaches it
-    # through us, in order
+    # through us, in order. Supervised: a worker that dies is started again (WorkerSupervisor).
     kw = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if _win() else {}
-    worker = subprocess.Popen([sys.executable, "-m", "qc6.workers.runner"], cwd=HERE, env=os.environ.copy(), **kw)
+    worker = WorkerSupervisor(popen_kw=kw)
+    worker.start()
     url = f"http://127.0.0.1:{port}"
     say("")
     say(f"QC V6 is running: {url}   (Ctrl+C or close this window to stop)")
     threading.Timer(2.0, lambda: webbrowser.open(url)).start() if os.environ.get("QC6_NO_BROWSER") != "1" else None
-
-    def stop_worker() -> None:
-        if worker.poll() is not None:
-            return
-        try:
-            worker.send_signal(signal.CTRL_BREAK_EVENT if _win() else signal.SIGTERM)   # hand the check back, then exit
-            worker.wait(timeout=30)
-        except Exception:                                     # noqa: BLE001
-            worker.kill()
     try:
         import uvicorn
         uvicorn.run("qc6.api.app:app", host="127.0.0.1", port=port, log_level="info")
     finally:
-        stop_worker()
+        worker.stop()                                         # hand the check back, then exit
 
 
 if __name__ == "__main__":
