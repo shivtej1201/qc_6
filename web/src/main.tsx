@@ -6,6 +6,7 @@ import "./styles/tailwind.css";
 import "./styles/app.css";
 import "./styles/glass.css";
 import "./styles/corbel-theme.css";
+import "./styles/responsive.css";            // last: the responsive foundation (UI-F) wins over the themes
 import { api, type Site } from "./api";
 import { queryClient } from "./query";
 import { useApp } from "./store";
@@ -162,14 +163,14 @@ function App({ local }: { local: boolean }) {
         </nav>
         <div className="foot">
           {local && <a className="nav" href="#/account" style={{ padding: "4px 0" }} aria-current={current === "account" ? "page" : undefined}>Your account</a>}
-          <button className="btn quiet danger-text" onClick={() => setClearing(true)} style={{ justifyContent: "flex-start", padding: 0, minHeight: 0 }}>
+          <button className="btn quiet danger-text" onClick={() => setClearing(true)} style={{ justifyContent: "flex-start", padding: 0 }}>
             Clear all data…</button>
           <button className="awake-switch" role="switch" aria-checked={awake.wanted} onClick={awake.toggle}
             disabled={awake.state === "unsupported"} title={WAKE_TEXT[awake.state]}>
             <span className="awake-track" aria-hidden="true"><i /></span>
             <span><b>Keep screen awake</b><small>{WAKE_TEXT[awake.state]}</small></span>
           </button>
-          <button className="btn quiet" onClick={toggleTheme} style={{ justifyContent: "flex-start", padding: 0, minHeight: 0 }}>Switch light / dark</button>
+          <button className="btn quiet" onClick={toggleTheme} style={{ justifyContent: "flex-start", padding: 0 }}>Switch light / dark</button>
         </div>
       </aside>
       <main id="main" key={`${route.view}-${site?.id}`} tabIndex={-1}>{body}</main>
