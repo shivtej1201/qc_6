@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { keyPart } from "./query";
-import type { Fix, FixCounts, FixStatus, Severity } from "./api";
+import type { CountsStatus, Fix, FixCounts, FixStatus, Severity } from "./api";
 
 // ------------------------------------------------------------------ formatting (design spec §2)
 export function count(n: number | null | undefined, system: "in" | "intl" = "in"): string {
@@ -10,11 +10,16 @@ export function count(n: number | null | undefined, system: "in" | "intl" = "in"
 }
 // ------------------------------------------------------------------ Phase 3.4: how a fix's pages were counted
 export const NOT_RECORDED = "Count method not recorded";
+export const CHECK_DELETED = "Count method unavailable (check deleted)";
+/** The label for a number without a record: counted before 3.4, or its check was deleted (Phase 3.4.1). */
+export function unrecordedLabel(status?: CountsStatus | null): string {
+  return status === "check_deleted" ? CHECK_DELETED : NOT_RECORDED;
+}
 const pl = (n: number, w = "page") => `${w}${n === 1 ? "" : "s"}`;
 /** Full wording (D3): "Found on 3 of 4 pages checked · counted as 5,000 pages (all pages of the Product template)".
  * c null/undefined = counted before 3.4: the legacy number, labelled. */
-export function countText(c: FixCounts | null | undefined, legacy: number): string {
-  if (!c) return `${count(legacy)} ${pl(legacy)} · ${NOT_RECORDED}`;
+export function countText(c: FixCounts | null | undefined, legacy: number, status?: CountsStatus | null): string {
+  if (!c) return `${count(legacy)} ${pl(legacy)} · ${unrecordedLabel(status)}`;
   const of = c.pages_checked !== null && c.pages_found <= c.pages_checked
     ? ` of ${count(c.pages_checked)} ${pl(c.pages_checked)} checked` : ` ${pl(c.pages_found)}`;
   let out = `Found on ${count(c.pages_found)}${of}`;
@@ -27,16 +32,16 @@ export function countText(c: FixCounts | null | undefined, legacy: number): stri
   return out;
 }
 /** Table form: "5,000 · projected from 3 of 4" / "1,240 · measured" / "1,240 · Count method not recorded". */
-export function countShort(c: FixCounts | null | undefined, legacy: number): string {
-  if (!c) return `${count(legacy)} · ${NOT_RECORDED}`;
+export function countShort(c: FixCounts | null | undefined, legacy: number, status?: CountsStatus | null): string {
+  if (!c) return `${count(legacy)} · ${unrecordedLabel(status)}`;
   if (c.count_method === "projected") {
     return `${count(c.pages_counted)} · projected from ${count(c.pages_found)}${c.pages_checked !== null ? ` of ${count(c.pages_checked)}` : ""}`;
   }
   return `${count(c.pages_counted)} · measured`;
 }
 /** The method word shown under a number (never colour alone). */
-export function countMethod(c: FixCounts | null | undefined): string {
-  return !c ? NOT_RECORDED : c.count_method;
+export function countMethod(c: FixCounts | null | undefined, status?: CountsStatus | null): string {
+  return !c ? unrecordedLabel(status) : c.count_method;
 }
 
 export function ago(iso?: string | null): string {

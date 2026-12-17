@@ -9,15 +9,57 @@ uses to read it (docs/implementation/PHASE_3_4_FIX_COUNTS_SCOPE.md, sections 2, 
   is no fallback to fixes.pages_affected or to the example-row count. A check with no fixes has no records, and that is
   fine. A check that never started has no fixes.
 
+* A fix whose last check was **deleted** (fixes.last_seen_run set to NULL by the foreign key; its records cascaded) has
+  no check left. Whether that check was pre-3.4 or 3.4 onwards can no longer be known, so it is neither: outputs keep
+  fixes.pages_affected and label it "Count method unavailable (check deleted)"; the API's `counts` is null and its
+  `counts_status` is "check_deleted" (Phase 3.4.1, docs/implementation/PHASE_3_4_1_DELETED_CHECK_LABEL_SCOPE.md).
+
 Outputs that use this module: the Problems screen and fix API, Insights, the current-check and past-check executive
 report, and the Excel export of a check (and the CSV / ZIP / workbook that share its problem rows).
 """
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 NOT_RECORDED = "Count method not recorded"
+CHECK_DELETED = "Count method unavailable (check deleted)"
 MIGRATION = "032_fix_counts.sql"
 
 LEGACY = None          # lookup() value for a pre-3.4 check: no record, and none expected
+
+
+class _Deleted:
+    """lookup() value for a fix whose last check was deleted (Phase 3.4.1). Not a record: never indexed."""
+    __slots__ = ()
+
+    def __repr__(self) -> str:
+        return "DELETED"
+
+
+DELETED = _Deleted()
+
+STATUS_RECORDED, STATUS_NOT_RECORDED, STATUS_CHECK_DELETED = "recorded", "not_recorded", "check_deleted"
+
+
+def status(rec: Any) -> str:
+    """The API's counts_status for a lookup() value."""
+    if rec is DELETED:
+        return STATUS_CHECK_DELETED
+    return STATUS_NOT_RECORDED if rec is None else STATUS_RECORDED
+
+
+def public(rec: Any) -> Optional[Dict[str, Any]]:
+    """The API's counts for a lookup() value: the record, or null (pre-3.4, or check deleted)."""
+    return rec if isinstance(rec, dict) else None
+
+
+def of(d: Dict[str, Any]) -> Any:
+    """What the renderers take from an output row that carries `counts` and `counts_status`: the record, or the status."""
+    c = d.get("counts")
+    return c if isinstance(c, dict) else d.get("counts_status")
+
+
+def unrecorded_label(rec: Any) -> str:
+    """The label for a number that has no record: pre-3.4, or its check was deleted."""
+    return CHECK_DELETED if rec is DELETED or rec == STATUS_CHECK_DELETED else NOT_RECORDED
 
 _SQL = """
     SELECT p.run_id, p.fix_id,
@@ -49,12 +91,13 @@ async def is_legacy_check(db, run_id: Optional[int]) -> bool:
            FROM runs r WHERE r.id = $1""", run_id, MIGRATION))
 
 
-async def lookup(db, pairs: Iterable[Tuple[Optional[int], int]]) -> Dict[Tuple[Optional[int], int], Optional[Dict[str, Any]]]:
-    """(check id, fix id) -> the record (a dict) or LEGACY (None) for a pre-3.4 check. Raises FixCountsMissing when a
-    check from 3.4 onwards has no record for one of these fixes. A pair whose check id is None (the fix's check was
-    deleted: fixes.last_seen_run is set to NULL and the record cascaded with it) is shown like a pre-3.4 one: there is no check left to hold evidence, and the number is labelled as not recorded."""
+async def lookup(db, pairs: Iterable[Tuple[Optional[int], int]]) -> Dict[Tuple[Optional[int], int], Any]:
+    """(check id, fix id) -> the record (a dict), LEGACY (None) for a pre-3.4 check, or DELETED for a pair whose check id
+    is None (the fix's check was deleted: fixes.last_seen_run is set to NULL and the record cascaded with it; there is
+    no check left, so it is neither pre-3.4 nor a missing record). Raises FixCountsMissing when an existing check from
+    3.4 onwards has no record for one of these fixes."""
     pairs = list(dict.fromkeys(pairs))
-    out: Dict[Tuple[Optional[int], int], Optional[Dict[str, Any]]] = {p: LEGACY for p in pairs if p[0] is None}
+    out: Dict[Tuple[Optional[int], int], Any] = {p: DELETED for p in pairs if p[0] is None}
     pairs = [p for p in pairs if p[0] is not None]
     if not pairs:
         return out
@@ -90,10 +133,11 @@ def _n(v: Any) -> str:
     return f"{int(v):,}"
 
 
-def text(rec: Optional[Dict[str, Any]], legacy_value: Any = None) -> str:
-    """The full wording (D3). rec None = pre-3.4: the legacy number with 'Count method not recorded'."""
-    if rec is None:
-        return f"{_n(legacy_value or 0)} page{'' if legacy_value == 1 else 's'} · {NOT_RECORDED}"
+def text(rec: Any, legacy_value: Any = None) -> str:
+    """The full wording (D3). rec None = pre-3.4: the legacy number with 'Count method not recorded'; rec DELETED (or
+    the status "check_deleted"): the number with 'Count method unavailable (check deleted)'."""
+    if not isinstance(rec, dict):
+        return f"{_n(legacy_value or 0)} page{'' if legacy_value == 1 else 's'} · {unrecorded_label(rec)}"
     found, checked, counted = rec["pages_found"], rec["pages_checked"], rec["pages_counted"]
     of = f" of {_n(checked)} page{'' if checked == 1 else 's'} checked" if checked is not None and found <= checked else \
         f" page{'' if found == 1 else 's'}"
@@ -108,20 +152,21 @@ def text(rec: Optional[Dict[str, Any]], legacy_value: Any = None) -> str:
     return out
 
 
-def short(rec: Optional[Dict[str, Any]], legacy_value: Any = None) -> str:
-    """The table form: '5,000 · projected from 3 of 4' / '1,240 · measured' / '1,240 · Count method not recorded'."""
-    if rec is None:
-        return f"{_n(legacy_value or 0)} · {NOT_RECORDED}"
+def short(rec: Any, legacy_value: Any = None) -> str:
+    """The table form: '5,000 · projected from 3 of 4' / '1,240 · measured' / '1,240 · Count method not recorded' /
+    '1,240 · Count method unavailable (check deleted)'."""
+    if not isinstance(rec, dict):
+        return f"{_n(legacy_value or 0)} · {unrecorded_label(rec)}"
     if rec["count_method"] == "projected":
         chk = rec["pages_checked"]
         return f"{_n(rec['pages_counted'])} · projected from {_n(rec['pages_found'])}" + (f" of {_n(chk)}" if chk is not None else "")
     return f"{_n(rec['pages_counted'])} · measured"
 
 
-def method(rec: Optional[Dict[str, Any]]) -> str:
-    """The Excel 'Count Method' cell."""
-    if rec is None:
-        return NOT_RECORDED
+def method(rec: Any) -> str:
+    """The Excel 'Count Method' cell (and the method word under a number)."""
+    if not isinstance(rec, dict):
+        return unrecorded_label(rec)
     if rec["count_method"] == "projected":
         p = rec["projection"] or {}
         return f"Projected (all pages of the {p.get('template_name') or 'matching'} template)"

@@ -2,7 +2,7 @@ import { useState, type ReactNode } from "react";
 import { api, type Insights, type Site } from "../api";
 import { go } from "../main";
 import { useViewMotion } from "../motion";
-import { DownloadMenu, ErrorBox, NOT_RECORDED, Sev, count, day, useLoad, EvidenceBadge } from "../ui";
+import { CHECK_DELETED, DownloadMenu, ErrorBox, NOT_RECORDED, Sev, count, day, unrecordedLabel, useLoad, EvidenceBadge } from "../ui";
 
 /* Insights (dashboard). Charts follow the data-viz method: one axis, thin marks, legend + direct labels, hover
    tooltip, a table view for every chart, ratings shown as words (never colour alone). Series colours come from
@@ -166,7 +166,7 @@ function ScoreWhy({ x }: { x: Insights }) {
                     {d.top.map((t, i) => <li key={t.fix_id ?? i}><Sev s={t.severity} /> {t.title || t.rule} <span className="faint">
                       {count(t.pages_affected)} of {count(ex.pages_total)} pages{t.fix_id ? ` (${t.counts ? (t.counts.count_method === "projected"
                         ? `projected from ${count(t.counts.pages_found)}${t.counts.pages_checked !== null ? ` of ${count(t.counts.pages_checked)} checked` : ""}`
-                        : "measured") : NOT_RECORDED})` : ""}, −{t.points.toFixed(1)}</span></li>)}
+                        : "measured") : unrecordedLabel(t.counts_status)})` : ""}, −{t.points.toFixed(1)}</span></li>)}
                     {d.other.fixes > 0 && <li className="faint">{d.other.fixes} more, −{d.other.points.toFixed(1)}</li>}
                   </ul>)}</td>
               </tr>))}</tbody>
@@ -302,7 +302,7 @@ function SeverityBars({ items }: { items: Insights["backlog"]["by_severity"] }) 
   return (
     <div className="hbars">
       {items.map((s) => (
-        <div className="hbar" key={s.severity} title={`${s.open} open, ${count(s.pages)} pages counted for the score${s.pages_projected ? ` (${count(s.pages_projected)} projected)` : ""}${s.pages_not_recorded ? ` (${count(s.pages_not_recorded)}: ${NOT_RECORDED})` : ""}`}>
+        <div className="hbar" key={s.severity} title={`${s.open} open, ${count(s.pages)} pages counted for the score${s.pages_projected ? ` (${count(s.pages_projected)} projected)` : ""}${s.pages_not_recorded ? ` (${count(s.pages_not_recorded)}: ${NOT_RECORDED})` : ""}${s.pages_check_deleted ? ` (${count(s.pages_check_deleted)}: ${CHECK_DELETED})` : ""}`}>
           <Sev s={s.severity} />
           <div className="track"><i className={`sev-${s.severity}`} style={{ width: `${(s.open / max) * 100}%` }} /></div>
           <b className="num">{s.open}</b>

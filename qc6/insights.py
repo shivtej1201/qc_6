@@ -95,7 +95,8 @@ async def _fix_flow(pool, site_id: int, run_rows) -> Dict[str, Any]:
 async def explain_counts(pool, run_id: int, explain: Dict[str, Any]) -> Dict[str, Any]:
     """Phase 3.4: a copy of a stored score explanation (031, unchanged) with each named fix's count evidence: the record
     of the check that last counted it up to this one (the latest non-spot check up to run_id with findings for it).
-    Its pages_affected (the score input) is kept as stored. counts None = counted before 3.4 (not recorded)."""
+    Its pages_affected (the score input) is kept as stored. counts None = counted before 3.4 (counts_status
+    "not_recorded") or no check that counted it is left (counts_status "check_deleted", Phase 3.4.1)."""
     from qc6 import fix_counts
     ids = [t["fix_id"] for d in (explain.get("dimensions") or {}).values() for t in d.get("top", []) if t.get("fix_id")]
     if not ids:
@@ -105,8 +106,12 @@ async def explain_counts(pool, run_id: int, explain: Dict[str, Any]) -> Dict[str
            WHERE fd.fix_id = ANY($1::bigint[]) AND fd.run_id <= $2 AND NOT (r.options ? 'spot') GROUP BY fd.fix_id""",
         ids, run_id)}
     got = await fix_counts.lookup(pool, [(last.get(i), i) for i in ids])
-    dims = {k: {**d, "top": [{**t, "counts": got.get((last.get(t.get("fix_id")), t.get("fix_id"))) if t.get("fix_id") else None}
-                             for t in d.get("top", [])]}
+    def ev(t: Dict[str, Any]) -> Dict[str, Any]:
+        if not t.get("fix_id"):
+            return {**t, "counts": None}
+        rec = got[(last.get(t["fix_id"]), t["fix_id"])]
+        return {**t, "counts": fix_counts.public(rec), "counts_status": fix_counts.status(rec)}
+    dims = {k: {**d, "top": [ev(t) for t in d.get("top", [])]}
             for k, d in (explain.get("dimensions") or {}).items()}
     return {**explain, "dimensions": dims}
 
@@ -114,7 +119,8 @@ async def explain_counts(pool, run_id: int, explain: Dict[str, Any]) -> Dict[str
 async def _backlog(pool, site_id: int) -> Dict[str, Any]:
     """Open problems per severity and the pages counted for the score. Phase 3.4: each open fix's pages come from the
     count record of the check that last counted it; fixes last counted before 3.4 keep pages_affected and are
-    reported as not recorded (pages_not_recorded)."""
+    reported as not recorded (pages_not_recorded); fixes whose check was deleted keep pages_affected and are reported
+    as pages_check_deleted (Phase 3.4.1). pages is the total of all three kinds, as before."""
     from qc6 import fix_counts
     rows = await pool.fetch("""SELECT severity, status, count(*) AS n FROM fixes WHERE site_id = $1 GROUP BY severity, status""",
                             site_id)
@@ -122,7 +128,7 @@ async def _backlog(pool, site_id: int) -> Dict[str, Any]:
     opened = await pool.fetch("""SELECT id, severity, last_seen_run, pages_affected FROM fixes
                                  WHERE site_id = $1 AND status = ANY($2::text[])""", site_id, list(open_like))
     got = await fix_counts.lookup(pool, [(r["last_seen_run"], r["id"]) for r in opened])
-    sev = {s: {"open": 0, "pages": 0, "pages_projected": 0, "pages_not_recorded": 0} for s in SEV_ORDER}
+    sev = {s: {"open": 0, "pages": 0, "pages_projected": 0, "pages_not_recorded": 0, "pages_check_deleted": 0} for s in SEV_ORDER}
     status: Dict[str, int] = {}
     for r in rows:
         status[r["status"]] = status.get(r["status"], 0) + r["n"]
@@ -132,7 +138,10 @@ async def _backlog(pool, site_id: int) -> Dict[str, Any]:
         rec = got[(r["last_seen_run"], r["id"])]
         x = sev[r["severity"]]
         x["open"] += 1
-        if rec is None:
+        if rec is fix_counts.DELETED:
+            x["pages"] += int(r["pages_affected"] or 0)
+            x["pages_check_deleted"] += int(r["pages_affected"] or 0)
+        elif rec is None:
             x["pages"] += int(r["pages_affected"] or 0)
             x["pages_not_recorded"] += int(r["pages_affected"] or 0)
         else:

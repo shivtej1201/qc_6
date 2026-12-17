@@ -57,8 +57,8 @@ export function FixesView({ site, params }: { site: Site; params: URLSearchParam
                   <td><Sev s={f.severity} /></td>
                   <td className="title">{f.title}<span className="sub">{f.texts.why}</span></td>
                   <td>{f.template_name ? <span className="chip">{f.template_name}</span> : <span className="faint">Site-wide</span>}</td>
-                  <td className="num" data-count={countMethod(f.counts)}>{count(f.pages_affected)}
-                    <span className="sub">{f.counts?.count_method === "projected" ? countShort(f.counts, f.pages_affected).split(" · ")[1] : countMethod(f.counts)}</span></td>
+                  <td className="num" data-count={countMethod(f.counts, f.counts_status)}>{count(f.pages_affected)}
+                    <span className="sub">{f.counts?.count_method === "projected" ? countShort(f.counts, f.pages_affected).split(" · ")[1] : countMethod(f.counts, f.counts_status)}</span></td>
                   <td><Avatar name={f.owner_name} /></td>
                   <td>{statusPill(f)}</td>
                 </tr>
@@ -125,7 +125,7 @@ function FixDrawer({ id, members, onChanged, tickets }: { id: number; members: M
               {statusPill(f)}
             </div>
             <div className="qa">
-              <div><h3>What's wrong</h3><p>{f.texts.title}.</p><p className="count-text" data-count={countMethod(f.counts)}>{countText(f.counts, f.pages_affected)}</p></div>
+              <div><h3>What's wrong</h3><p>{f.texts.title}.</p><p className="count-text" data-count={countMethod(f.counts, f.counts_status)}>{countText(f.counts, f.pages_affected, f.counts_status)}</p></div>
               <div><h3>Why it matters</h3><p>{f.texts.why}</p></div>
               <div><h3>How to fix</h3><p>{f.texts.fix}</p></div>
               <div><h3>How we'll know</h3><p>{f.texts.verify}</p></div>
@@ -334,7 +334,7 @@ function Board({ fixes, onMoved }: { fixes: Fix[] | null; onMoved: () => void })
                 <li key={f.id} className="board-card" draggable onDragStart={(e) => e.dataTransfer.setData("text/plain", String(f.id))}>
                   <Sev s={f.severity} />
                   <a href={`#/fixes?fix=${f.id}&layout=board`} className="board-title">{f.title}</a>
-                  <span className="faint">{countShort(f.counts, f.pages_affected)}{f.owner_name ? ` · ${f.owner_name}` : ""}</span>
+                  <span className="faint">{countShort(f.counts, f.pages_affected, f.counts_status)}{f.owner_name ? ` · ${f.owner_name}` : ""}</span>
                   <label className="sr-only" htmlFor={`mv-${f.id}`}>Move fix {f.id} to</label>
                   <select id={`mv-${f.id}`} className="board-move" value={f.status} onChange={(e) => move(f, e.target.value as FixStatus)}>
                     {COLUMNS.map(([k, l]) => <option key={k} value={k} disabled={k === "verified" && f.status !== "verified"}>{l}</option>)}

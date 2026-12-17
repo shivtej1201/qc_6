@@ -88,12 +88,14 @@ export type Severity = "critical" | "high" | "medium" | "low";
 export type FixStatus = "open" | "in_progress" | "fixed_pending_check" | "verified" | "wont_fix" | "superseded";
 export interface Site { id: number; name: string; base_url: string; primary_host: string; settings: Record<string, any>;
   score?: number | null; open_fixes?: number; last_run?: Run | null }
-/* Phase 3.4: count evidence of the check that last counted a fix; null = counted before 3.4 ("Count method not recorded"). */
+/* Phase 3.4: count evidence of the check that last counted a fix; null = counted before 3.4 ("Count method not recorded")
+ * or its check was deleted ("Count method unavailable (check deleted)"): counts_status says which (Phase 3.4.1). */
+export type CountsStatus = "recorded" | "not_recorded" | "check_deleted";
 export interface FixCounts { run_id: number; pages_checked: number | null; pages_found: number; pages_counted: number;
   count_method: "measured" | "projected"; examples_stored: number;
   projection: { template_id: number | null; template_name: string | null; template_pages: number } | null }
 export interface Fix { id: number; rule: string; severity: Severity; dimension: string; scope: string; title: string; status: FixStatus;
-  pages_affected: number; counts?: FixCounts | null; template_name?: string | null; owner_id?: number | null; owner_name?: string | null; regressed: boolean;
+  pages_affected: number; counts?: FixCounts | null; counts_status?: CountsStatus; template_name?: string | null; owner_id?: number | null; owner_name?: string | null; regressed: boolean;
   texts: { title: string; why: string; fix: string; verify: string }; example_url?: string | null; source: string;
   ticket_url?: string | null; updated_at: string }
 export interface Run { id: number; kind: string; status: string; progress: Record<string, any>; summary: Record<string, any>;
@@ -117,7 +119,7 @@ export interface Insights {
   fix_flow: { runs: { run_id: number; at: string; new: number; verified: number; regressed: number;
     verified_removed?: number; unverified?: number }[];
     totals_after_first?: { new: number; verified: number; regressed: number }; basis: string };
-  backlog: { by_severity: { severity: Severity; open: number; pages: number; pages_projected?: number; pages_not_recorded?: number }[];
+  backlog: { by_severity: { severity: Severity; open: number; pages: number; pages_projected?: number; pages_not_recorded?: number; pages_check_deleted?: number }[];
     by_status: Record<string, number>; unowned: number; basis: string };
   time_to_verify: { median_days: Record<string, number>; median_hours?: Record<string, number>; count: number; basis: string };
   page_types: { items: { template_id: number; name: string; pages: number; open_fixes: number; worst: Severity | null; visited: number; trouble: number }[]; basis: string };
@@ -466,6 +468,6 @@ export type ScoreExplain = {
   formula: string; pages_total: number;
   dimensions: Record<string, { score: number; points_lost: number; capped: boolean; fixes: number; weight: number;
     top: { fix_id: number | null; rule: string | null; title: string | null; severity: Severity; pages_affected: number; points: number;
-      counts?: FixCounts | null }[];
+      counts?: FixCounts | null; counts_status?: CountsStatus }[];
     other: { fixes: number; points: number } }>;
 };
