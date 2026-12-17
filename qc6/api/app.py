@@ -2964,11 +2964,14 @@ async def export_report(site_id: int, fmt: str, run: Optional[int] = None, me=De
         if path is None:
             raise problem(404, "No link data for this check", "The management report needs a page check.")
         name = name.replace("qc-report-", "qc-management-report-").replace(".report.xlsx", ".xlsx")
-    elif fmt == "workbook.xlsx":                # the full workbook, V5 layout: many sheets
-        path = await ex.workbook_file(pool, s, rid)
-        name = name.replace("qc-report-", "qc-audit-workbook-").replace(".workbook.xlsx", ".xlsx")
-    else:
-        path = await ex.xlsx_file(pool, s, rid)
+    else:                                       # the full workbook (V5 layout) or the one-sheet report: reused while
+        if fmt == "workbook.xlsx":              # every input is the same (R2), written off the event loop (R3)
+            body = await ex.workbook_bytes(pool, s, rid)
+            name = name.replace("qc-report-", "qc-audit-workbook-").replace(".workbook.xlsx", ".xlsx")
+        else:
+            body = await ex.xlsx_bytes(pool, s, rid)
+        return Response(body, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        headers={"Content-Disposition": f'attachment; filename="{name}"'})
     return FileResponse(path, filename=name, background=BackgroundTask(os.unlink, path),
                         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 

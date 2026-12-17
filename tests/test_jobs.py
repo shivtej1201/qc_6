@@ -898,3 +898,64 @@ def test_report_cache_reuses_crawl_figures_but_reads_live_data_fresh(env):
         assert _xlsx_content(n3.content) != _xlsx_content(n1.content)
     finally:
         asyncio.run(policy({}))
+
+
+def test_workbook_and_one_sheet_excel_reused_only_while_every_input_is_the_same(env):
+    """R2: a repeat workbook / one-sheet Excel download returns the earlier build when nothing it shows has changed, and
+    a ticket raised or a fix status changed since is a new build that shows the change. Every input is read fresh."""
+    import openpyxl
+    from qc6 import report_cache as rc
+    c, site, dsn = env
+    j = _wait_list(c, c.post("/api/v2/lists", json={"source": "sitemap", "url": site.base + "/sitemap.xml"}, headers=H).json()["id"])
+    rid = c.post(f"/api/v2/lists/{j['id']}/start", json={}, headers=H).json()["run_id"]
+    sid = j["site_id"]
+
+    async def run():
+        pool = await _pool(dsn)
+        await pool.execute("UPDATE sites SET settings = settings || '{\"rate_rps\": 40}'::jsonb")
+        await execute_run(pool, rid)
+        await pool.close()
+    asyncio.run(run())
+    rc.clear()
+
+    def cells(blob, sheet=None):
+        wb = openpyxl.load_workbook(io.BytesIO(blob), read_only=True)
+        ws = wb[sheet] if sheet else wb.worksheets[0]
+        return [str(v) for row in ws.iter_rows(values_only=True) for v in row if v is not None]
+
+    wurl, xurl = f"/api/v2/sites/{sid}/export.workbook.xlsx?run={rid}", f"/api/v2/sites/{sid}/export.xlsx?run={rid}"
+    w1 = c.get(wurl)
+    assert w1.status_code == 200 and w1.headers["content-disposition"].startswith('attachment; filename="qc-audit-workbook-')
+    misses, hits = rc.stats["misses"], rc.stats["hits"]
+    w2 = c.get(wurl)
+    assert w2.status_code == 200 and rc.stats["misses"] == misses and rc.stats["hits"] == hits + 1
+    assert w2.content == w1.content
+
+    in_report = [r[0] for r in openpyxl.load_workbook(io.BytesIO(w2.content), read_only=True)["Tickets"].iter_rows(
+        min_row=2, values_only=True) if r and r[0]]
+    tickets = c.get(f"/api/v2/sites/{sid}/internal-tickets?view=all").json()["tickets"]
+    pick = next(t for t in tickets if t["ticket_id"] in in_report)
+    assert c.post(f"/api/v2/sites/{sid}/internal-tickets/{pick['id']}/raised", json={"ref": "OPS-5151"},
+                  headers=H).status_code == 200
+    w3 = c.get(wurl)
+    assert w3.status_code == 200 and rc.stats["misses"] == misses + 1          # a live input changed: built again
+    assert any("OPS-5151" in v for v in cells(w3.content, "Tickets"))
+
+    x1 = c.get(xurl)
+    assert x1.status_code == 200 and x1.headers["content-disposition"].endswith(f'-check-{rid}.xlsx"')
+    misses, hits = rc.stats["misses"], rc.stats["hits"]
+    x2 = c.get(xurl)                                                           # "Report made" differs; still the same rows
+    assert x2.status_code == 200 and rc.stats["misses"] == misses and rc.stats["hits"] == hits + 1
+    assert x2.content == x1.content
+    assert "in progress" not in cells(x2.content)
+
+    ws = openpyxl.load_workbook(io.BytesIO(x2.content), read_only=True).worksheets[0]
+    rows_ = [r for r in ws.iter_rows(values_only=True)]
+    head = next(i for i, r in enumerate(rows_) if r and r[0] == "Problem no.")
+    fid = next(int(r[0]) for r in rows_[head + 1:] if r and isinstance(r[0], int) and r[7] == "open")  # listed in this report
+    assert c.patch(f"/api/v2/fixes/{fid}", json={"status": "in_progress"}, headers=H).status_code == 200
+    x3 = c.get(xurl)
+    assert x3.status_code == 200 and rc.stats["misses"] == misses + 1
+    assert "in progress" in cells(x3.content)
+    x4 = c.get(xurl)                                                           # and that new build is reused in turn
+    assert rc.stats["misses"] == misses + 1 and x4.content == x3.content
