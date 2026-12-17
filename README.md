@@ -179,6 +179,8 @@ python -m pytest -q
 
 ## Configuration (environment)
 
+`.env.example` lists the ones you need on your own machine, with their defaults (database: `postgresql://postgres@127.0.0.1:5432/qc6`). Copy it to `.env` (git-ignored) and fill in what you need: `start.sh` / `start.bat`, the web app, the worker and scripts read it by themselves. Only `QC6_*` names (and `PORT`) are taken, a variable already set in your shell wins, and empty values are skipped. `QC6_ENV_FILE` points at another file, or `none` to read none (the tests do this).
+
 | Variable | Purpose |
 |---|---|
 | `QC6_DATABASE_URL` | Postgres connection |
