@@ -8,7 +8,7 @@
 | 3.1 — Trustworthy fix verification | Merged (PR #60, `2d176bd`) |
 | 3.2 — Report accuracy and score explanation | Merged (PR #61, `47aad90`) |
 | 3.3 — Superseded fix hygiene | Merged (PR #62, `9e7c1a9`) |
-| 3.4 — Per-check fix counts: measured vs projected, report reconciliation | Implemented on `feature/qc6-phase3-4-fix-counts`, pull request open for owner review; not merged, not deployed (scope: `PHASE_3_4_FIX_COUNTS_SCOPE.md`, revision 3, approved) |
+| 3.4 — Per-check fix counts: measured vs projected, report reconciliation | Merged to `main` (PR #63, merge `659e94a`, 16 Dec 2026); post-merge review in `PHASE_3_4_POST_MERGE_REVIEW.md`, two scope departures awaiting owner decision (scope: `PHASE_3_4_FIX_COUNTS_SCOPE.md`, revision 3, approved) |
 | Later stages (roadmap Phase 3 items 2–3; report plan Phases 4–8) | Not started; each needs separate owner approval |
 
 ## Phase 0 — 12 Dec 2026
@@ -695,6 +695,10 @@ generation and recheck guards, over-blocking, and the error mapping): all 25 cau
 
 ## Phase 3.4 — 16 Dec 2026 (per-check fix counts: measured vs projected, report reconciliation)
 
+**Status:** merged to `main` by PR #63 (merge commit `659e94a`, tree `89ff6e8`, identical to the tested tree).
+Scope departures 2 (deleted-check label) and 5 (past-check ordering) await the owner's explicit decision; see
+`PHASE_3_4_POST_MERGE_REVIEW.md`.
+
 Branch `feature/qc6-phase3-4-fix-counts`, from `main` at `9e7c1a9`. Gaps C5 (projected counts shown as measured) and
 C4 (one check, different counts in different outputs). Governing specification: `PHASE_3_4_FIX_COUNTS_SCOPE.md`
 (revision 3, approved, including the final review in section 13).
@@ -707,7 +711,7 @@ C4 (one check, different counts in different outputs). Governing specification: 
   basis (`projection_template_id`, `_name`, `_pages`, copied at that check), `examples_stored`, `recorded_at`.
   Rollback (header of the file): `DROP TABLE IF EXISTS fix_counts;` then
   `DELETE FROM schema_migrations WHERE version = '032_fix_counts.sql';`.
-* **Write paths.** `analysis.apply` writes the records with one `executemany` upsert, in the same transaction as the
+* **Write paths.** `analysis.apply` writes the records with one `INSERT … SELECT FROM unnest … ON CONFLICT` statement per call, in the same transaction as the
   fix upsert, just before `remap.finish`. `pages_found` is taken before projection; `pages_counted` is exactly the
   `pages_affected` value the same call writes (the score input is unchanged); `projected` if and only if projection
   raised the count. Pages checked per producer: crawl rules = pages of the check (`coverage`, saved crawl file);
@@ -828,6 +832,16 @@ The run-to-run spread on this machine (main alone: 5.64–7.09 s at 5K) is as la
 Measured directly inside the same benchmark, the new work (`record_counts`) takes 0.255 s of a 7.03 s steady apply at
 5K (3.6%) and 0.659 s of 15.36 s at 10K (4.3%). **The ≤ 10% criterion is met at 10K in both sets; at 5K it is met in
 set 1 and not in set 2 by the agreed method.** This is reported as measured for the owner's decision.
+
+**Paired performance review (after the owner rejected the 5K result above).** Pre-registered protocol: 6 interleaved
+ABBA blocks per size, unmodified `bench_remap.py`, fresh database per run, verdict rule fixed in advance.
+* **5K: PASS.** Median block degradation −2.4% (90% bootstrap CI −9.5% to +5.1%).
+* **10K: INCONCLUSIVE.** +7.9% (CI +2.7% to +11.5%).
+* Diagnostics: `record_counts` costs 5.2% of `main`'s apply at 5K and 3.9% at 10K, about 85% of it the single
+  upsert, with nothing wasteful left in it. The rest of the transaction is unchanged within noise. The same apply
+  repeated on a settled database varies by about 10%.
+* **The owner accepted the 10K result as a measured overhead of about 4% (17 Dec 2026).** No optimisation was made.
+  Details: `PHASE_3_4_POST_MERGE_REVIEW.md`.
 
 **Migration evidence** (throwaway database): a fresh `migrate` applies 32 files ending `030`, `031`, `032`, and a
 second `migrate` applies nothing; the table has the columns, primary key `(run_id, fix_id)`, the five checks and both
