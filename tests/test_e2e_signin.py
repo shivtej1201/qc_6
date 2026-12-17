@@ -60,7 +60,8 @@ def app_url(migrated):
 
 
 SETTLE_JS = """async () => {
-    const finite = document.getAnimations().filter(a => a.effect && a.effect.getComputedTiming().endTime !== Infinity);
+    // time-based only: a scroll-driven animation (the table edge cue) finishes only when scrolled to its end
+    const finite = document.getAnimations().filter(a => a.effect && a.timeline === document.timeline && a.effect.getComputedTiming().endTime !== Infinity);
     await Promise.all(finite.map(a => a.finished.catch(() => null)));
 }"""
 

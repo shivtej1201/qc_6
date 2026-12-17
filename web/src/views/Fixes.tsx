@@ -43,24 +43,25 @@ export function FixesView({ site, params }: { site: Site; params: URLSearchParam
       </div>
       {layout === "board" ? (list.error ? <ErrorBox text={list.error} onRetry={list.reload} />
         : <Board fixes={list.data?.fixes || null} onMoved={list.reload} />) : list.error ? <ErrorBox text={list.error} onRetry={list.reload} /> : (
-        <div className="table-wrap" data-reveal>
-          <table>
-            <thead><tr><th>Severity</th><th>What's wrong</th><th>Page type</th><th className="num">Pages</th><th>Owner</th><th>Status</th></tr></thead>
-            <tbody>
-              {!list.data && <tr><td colSpan={6} className="faint">Loading…</td></tr>}
+        <div className="table-wrap rt rt-fixes" data-reveal>
+          <table role="table">
+            <thead role="rowgroup"><tr role="row"><th role="columnheader">Severity</th><th role="columnheader">What's wrong</th><th role="columnheader">Page type</th>
+              <th role="columnheader" className="num">Pages</th><th role="columnheader">Owner</th><th role="columnheader">Status</th></tr></thead>
+            <tbody role="rowgroup">
+              {!list.data && <tr role="row"><td role="cell" colSpan={6} className="faint">Loading…</td></tr>}
               {list.data && list.data.fixes.length === 0 && (
-                <tr><td colSpan={6} className="empty">{view === "needs" ? "Nothing needs you here. We'll keep checking." : "Nothing in this list."}</td></tr>
+                <tr role="row"><td role="cell" colSpan={6} className="empty">{view === "needs" ? "Nothing needs you here. We'll keep checking." : "Nothing in this list."}</td></tr>
               )}
               {list.data?.fixes.map((f) => (
-                <tr key={f.id} className="click" tabIndex={0} data-fix={f.id}
+                <tr key={f.id} role="row" className="click" tabIndex={0} data-fix={f.id}
                   onClick={() => go("fixes", { fix: f.id })} onKeyDown={(e) => { if (e.key === "Enter") go("fixes", { fix: f.id }); }}>
-                  <td><Sev s={f.severity} /></td>
-                  <td className="title">{f.title}<span className="sub">{f.texts.why}</span></td>
-                  <td>{f.template_name ? <span className="chip">{f.template_name}</span> : <span className="faint">Site-wide</span>}</td>
-                  <td className="num" data-count={countMethod(f.counts, f.counts_status)}>{count(f.pages_affected)}
+                  <td role="cell"><Sev s={f.severity} /></td>
+                  <td role="cell" className="title">{f.title}<span className="sub">{f.texts.why}</span></td>
+                  <td role="cell" data-label="Page type">{f.template_name ? <span className="chip">{f.template_name}</span> : <span className="faint">Site-wide</span>}</td>
+                  <td role="cell" data-label="Pages" className="num" data-count={countMethod(f.counts, f.counts_status)}>{count(f.pages_affected)}
                     <span className="sub">{f.counts?.count_method === "projected" ? countShort(f.counts, f.pages_affected).split(" · ")[1] : countMethod(f.counts, f.counts_status)}</span></td>
-                  <td><Avatar name={f.owner_name} /></td>
-                  <td>{statusPill(f)}</td>
+                  <td role="cell" data-label="Owner"><Avatar name={f.owner_name} /></td>
+                  <td role="cell">{statusPill(f)}</td>
                 </tr>
               ))}
             </tbody>
