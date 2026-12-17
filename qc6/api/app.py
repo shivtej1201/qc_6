@@ -2898,16 +2898,24 @@ async def non_domain_report(run_id: int, me=Depends(current_member)):
     site = await _run_site(run_id, me)
     pool = await get_pool()
     templates = {r["url"]: r["name"] for r in await repo.list_pages_for_non_domain_report(pool, run_id)}
-    from qc6 import host_audit
+    from qc6 import host_audit, report_cache
     import tempfile
-    fd, tmp = tempfile.mkstemp(suffix=".xlsx")
-    os.close(fd)
-    await asyncio.to_thread(host_audit.write_report, run_id, site, templates, tmp)
+
+    def make() -> bytes:                     # depends only on the check's crawl file, its templates and the host policy
+        fd, tmp = tempfile.mkstemp(suffix=".xlsx")
+        os.close(fd)
+        try:
+            host_audit.write_report(run_id, site, templates, tmp)
+            with open(tmp, "rb") as f:
+                return f.read()
+        finally:
+            os.unlink(tmp)
+    db = os.path.join(settings.data_dir, "runs", str(int(run_id)), "coverage.db")
+    body = await report_cache.cached("non_domain_xlsx", [db], [run_id, templates, host_audit.policy_for(site).describe()], make)
     await services.log(pool, me["workspace_id"], me["id"], "report.non_domain", f"run:{run_id}", {})
-    from starlette.background import BackgroundTask
     host = re.sub(r"[^a-z0-9.-]+", "-", site["primary_host"].lower())
-    return FileResponse(tmp, filename=f"qc-non-domain-urls-{host}-check{run_id}.xlsx", background=BackgroundTask(os.unlink, tmp),
-                        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    return Response(body, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": f'attachment; filename="qc-non-domain-urls-{host}-check{run_id}.xlsx"'})
 
 
 @app.get("/api/v2/runs/{run_id}/package.zip")
@@ -2952,7 +2960,7 @@ async def export_report(site_id: int, fmt: str, run: Optional[int] = None, me=De
         return FileResponse(path, filename=name, background=BackgroundTask(os.unlink, path), media_type="application/zip")
     if fmt == "report.xlsx":                    # the management report: dashboard, pivot summary, non-200 links, tickets
         from qc6 import smt_report
-        path = await smt_report.report_file(pool, s, rid)
+        path = await smt_report.report_file(pool, s, rid, cache=True)   # crawl-file figures reused (report_cache)
         if path is None:
             raise problem(404, "No link data for this check", "The management report needs a page check.")
         name = name.replace("qc-report-", "qc-management-report-").replace(".report.xlsx", ".xlsx")
