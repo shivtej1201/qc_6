@@ -93,8 +93,8 @@ Or set the full address. PowerShell: `$env:QC6_DATABASE_URL = "postgresql://post
 the `.venv` and install the packages (every package has a ready-made build for Windows, macOS Apple Silicon and Intel,
 and Linux on Python 3.11 to 3.13: `python scripts/check_wheels.py requirements.txt`). Everything after that is
 `qc6/launcher.py`, shared by both: find PostgreSQL (and ask for its password if needed), the data folder
-(`QC6_DATA_DIR`, default `var`), the encryption key, the database tables, the worker and the web app, opening the
-browser, and a clean stop. Another port on either: `PORT=8004 ./start.sh` / `set PORT=8004` then `start.bat`.
+(`QC6_DATA_DIR`, default `var`), the encryption key, the database tables, the worker (started again by itself if it stops unexpectedly; a check it
+was running goes back to the queue and carries on) and the web app, opening the browser, and a clean stop. Another port on either: `PORT=8004 ./start.sh` / `set PORT=8004` then `start.bat`.
 
 **Encryption key:** saved passwords (SMTP, staging logins) are encrypted with `QC6_SECRET_KEY`. If you don't set one,
 the first start makes one and keeps it in `var/secret.key`. Back it up with the `var` folder; with another key the
