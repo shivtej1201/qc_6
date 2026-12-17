@@ -50,7 +50,7 @@ The protocol, runner and raw run data were kept outside the repository. This sec
 
 ## Scope departures
 None of these is accepted because the tests pass. Each item gives what PR #63 does (this is the behaviour now on
-`main`), why, the options, and a recommendation. Items 2 and 5 still need the owner's explicit decision.
+`main`), why, the options, and a recommendation. Items 2 and 5 still need the owner's explicit decision. Both were approved on 17 Dec 2026 (see the decision table).
 
 ### 1. `pages_checked` empty (NULL) for journeys
 * **What:** `JOURNEY_FAILED` fixes come from `runner.py:273`, which calls `apply` without a page set, so the record
@@ -126,7 +126,7 @@ None of these is accepted because the tests pass. Each item gives what PR #63 do
 | # | Departure | Behaviour on `main` | Recommendation | Owner decision |
 |---|---|---|---|---|
 | 1 | `pages_checked` NULL for journeys | NULL, shown as "not applicable" | keep | pending |
-| 2 | Fix whose check was deleted | `pages_affected` with "Count method not recorded" | (d) distinct label + API reason field (scope change) | **pending, explicit approval needed** |
+| 2 | Fix whose check was deleted | `pages_affected` with "Count method not recorded" | (d) distinct label + API reason field (scope change) | **approved (17 Dec 2026): option (d)**; implementation needs its own scope and authorization |
 | 3 | V5 imports classified pre-3.4 | pre-3.4 by the approved rule | keep, documented | pending |
 | 4 | Ten surfaces not reconciled | unchanged, `pages_affected` without the label | keep out of 3.4; follow-up stage | pending |
-| 5 | Past-check PDF / Excel ordering | by the number shown (`pages_counted`) | keep | **pending, explicit approval needed** |
+| 5 | Past-check PDF / Excel ordering | by the number shown (`pages_counted`) | keep | **approved (17 Dec 2026): keep**; no change |

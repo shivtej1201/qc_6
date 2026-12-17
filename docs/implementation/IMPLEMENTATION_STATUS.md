@@ -8,7 +8,7 @@
 | 3.1 — Trustworthy fix verification | Merged (PR #60, `2d176bd`) |
 | 3.2 — Report accuracy and score explanation | Merged (PR #61, `47aad90`) |
 | 3.3 — Superseded fix hygiene | Merged (PR #62, `9e7c1a9`) |
-| 3.4 — Per-check fix counts: measured vs projected, report reconciliation | Merged to `main` (PR #63, merge `659e94a`, 16 Dec 2026); post-merge review in `PHASE_3_4_POST_MERGE_REVIEW.md`, two scope departures awaiting owner decision (scope: `PHASE_3_4_FIX_COUNTS_SCOPE.md`, revision 3, approved) |
+| 3.4 — Per-check fix counts: measured vs projected, report reconciliation | Merged to `main` (PR #63, merge `659e94a`, 16 Dec 2026); post-merge review in `PHASE_3_4_POST_MERGE_REVIEW.md`; departure 5 approved as is, departure 2 approved for a follow-up change (scope: `PHASE_3_4_FIX_COUNTS_SCOPE.md`, revision 3, approved) |
 | Later stages (roadmap Phase 3 items 2–3; report plan Phases 4–8) | Not started; each needs separate owner approval |
 
 ## Phase 0 — 12 Dec 2026
@@ -696,8 +696,9 @@ generation and recheck guards, over-blocking, and the error mapping): all 25 cau
 ## Phase 3.4 — 16 Dec 2026 (per-check fix counts: measured vs projected, report reconciliation)
 
 **Status:** merged to `main` by PR #63 (merge commit `659e94a`, tree `89ff6e8`, identical to the tested tree).
-Scope departures 2 (deleted-check label) and 5 (past-check ordering) await the owner's explicit decision; see
-`PHASE_3_4_POST_MERGE_REVIEW.md`.
+Owner decisions (17 Dec 2026): departure 5 (past-check ordering by the number shown) approved as implemented;
+departure 2 (deleted-check label) approved as option (d), a distinct label plus an API reason field, to be scoped
+and implemented separately. See `PHASE_3_4_POST_MERGE_REVIEW.md`.
 
 Branch `feature/qc6-phase3-4-fix-counts`, from `main` at `9e7c1a9`. Gaps C5 (projected counts shown as measured) and
 C4 (one check, different counts in different outputs). Governing specification: `PHASE_3_4_FIX_COUNTS_SCOPE.md`
