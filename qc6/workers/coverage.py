@@ -42,6 +42,62 @@ from qc6.workers.analysis import (REMOVED, VERIFIABLE_STATES, Item, apply, close
 
 log = logging.getLogger("qc6.coverage")
 
+class PageAnalysisStore:
+    """Each parsed page's V6 analysis, saved as the page is parsed (Phase 4.1).
+
+    The engine marks a page finished in coverage.db only after _parse_and_classify returns, and a finished page is
+    not fetched again when a check resumes. So the analysis is written here first, durably (synchronous=FULL),
+    inside _parse_and_classify: a page can't be finished without its analysis on disk, and a worker that crashes
+    (killed, out of memory, power cut) resumes with every finished page's results - not only those of the last
+    once-a-minute checkpoint. Its own file, so it never waits on the crawl writer's lock."""
+
+    NAME = "page_analysis.db"
+
+    def __init__(self, run_dir: str):
+        self.path = os.path.join(run_dir, self.NAME)
+        self._lock = threading.Lock()
+        self._warned = False
+        self._c = sqlite3.connect(self.path, check_same_thread=False, timeout=30)
+        self._c.execute("PRAGMA journal_mode=WAL")
+        self._c.execute("PRAGMA synchronous=FULL")
+        self._c.execute("CREATE TABLE IF NOT EXISTS page_analysis (url TEXT PRIMARY KEY, data TEXT NOT NULL)")
+        self._c.commit()
+
+    def put(self, url: str, rec: Dict[str, Any]) -> None:
+        try:
+            data = json.dumps(rec)
+            with self._lock:
+                self._c.execute("INSERT OR REPLACE INTO page_analysis (url, data) VALUES (?, ?)", (url, data))
+                self._c.commit()
+        except Exception:                              # noqa: BLE001  disk full or similar: the crawl goes on
+            if not self._warned:
+                self._warned = True
+                log.warning("could not save page analysis to %s (a crash before the check ends would lose some page "
+                            "results): %s", self.path, traceback.format_exc())
+
+    def finished(self, db_path: str, job: str) -> Dict[str, Dict[str, Any]]:
+        """The saved analysis of pages the crawl has finished. A page still PENDING is fetched and parsed again, so
+        its saved analysis (if any) is left out - as if the check had never stopped."""
+        with self._lock:
+            rows = self._c.execute("SELECT url, data FROM page_analysis").fetchall()
+        if not rows or not os.path.exists(db_path):
+            return {}
+        c = sqlite3.connect(ro_uri(db_path), uri=True, timeout=30)
+        try:
+            pending = {r[0] for r in c.execute("SELECT source_page_url FROM on_page_source_pages "
+                                               "WHERE job_id = ? AND crawl_state = 'PENDING'", (job,))}
+        finally:
+            c.close()
+        return {u: json.loads(d) for u, d in rows if u not in pending}
+
+    def close(self) -> None:
+        with self._lock:
+            try:
+                self._c.close()
+            except sqlite3.Error:
+                pass
+
+
 BROWSER_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
 
 
@@ -60,6 +116,7 @@ class FingerprintEngine(OnPageAuditEngine):
         self.page_checks: Dict[str, Any] = {}         # images + pagination per page (qc6.page_checks)
         self.embed_left = semantic.embed_max()         # pages whose text is kept for AI embeddings
         self.sec_headers: Dict[str, Dict[str, str]] = {}  # security response headers per page (qc6.security_checks)
+        self.analysis_store: Optional[PageAnalysisStore] = None   # each page's analysis, saved as it is parsed
         self._fp_lock = threading.Lock()
 
     def on_source_fetched(self, src_url, fetch_res):
@@ -117,7 +174,21 @@ class FingerprintEngine(OnPageAuditEngine):
                 if tfp is not None:
                     self.text_fps[src_url] = tfp
                 self.products[src_url] = prod
+            if self.analysis_store is not None:        # on disk before the engine can mark the page finished
+                self.analysis_store.put(src_url, {"layout": str(fp), "text": None if tfp is None else str(tfp),
+                                                  "product": prod, "schema": slim, "page_checks": pchk})
         return out
+
+    def restore_analysis(self, saved: Dict[str, Dict[str, Any]]) -> None:
+        """Put back the saved analysis of pages finished before a pause or a crash (PageAnalysisStore.finished)."""
+        with self._fp_lock:
+            for url, r in saved.items():
+                self.fingerprints[url] = int(r["layout"])
+                if r.get("text") is not None:
+                    self.text_fps[url] = int(r["text"])
+                self.products[url] = r.get("product")
+                self.schema[url] = r.get("schema")
+                self.page_checks[url] = r.get("page_checks")
 
     def save_fingerprints(self, path: str) -> None:
         """Checkpoint both fingerprint maps (atomic replace), so a paused or crashed check keeps its page types."""
@@ -382,8 +453,11 @@ async def run_coverage(pool, run_id: int, site: Dict[str, Any], urls: List[str],
             except Exception:
                 log.warning("reusing results of run %s failed (every link will be checked): %s", prev, traceback.format_exc())
     fp_path = os.path.join(run_dir, "fingerprints.json")
-    if os.path.exists(fp_path):                       # fingerprints of pages parsed before a pause or a crash
+    if os.path.exists(fp_path):                       # a checkpoint written by an earlier version (pause or crash)
         eng.load_fingerprints(fp_path)
+    analysis = PageAnalysisStore(run_dir)             # pages parsed before a pause or a crash, saved page by page
+    eng.restore_analysis(await asyncio.to_thread(analysis.finished, db_path, job))
+    eng.analysis_store = analysis
     if control is not None:
         control["engine"] = eng
     from qc6 import html_store
@@ -409,15 +483,8 @@ async def run_coverage(pool, run_id: int, site: Dict[str, Any], urls: List[str],
                            run_id, dp, max(0, de), max(0.0, dm))
 
     async def progress_loop():
-        tick = 0
         while True:
             await asyncio.sleep(2.0)
-            tick += 1
-            if tick % 30 == 0:                        # every minute: a crash loses at most a minute of fingerprints
-                try:
-                    await asyncio.to_thread(eng.save_fingerprints, fp_path)
-                except OSError:
-                    log.warning("could not checkpoint fingerprints for run %s", run_id)
             try:
                 c = sqlite3.connect(ro_uri(db_path), uri=True, timeout=1)
                 prog = crawl_progress(c, job)
@@ -439,12 +506,13 @@ async def run_coverage(pool, run_id: int, site: Dict[str, Any], urls: List[str],
     finally:
         ticker.cancel()
         eng.close()
+        eng.analysis_store = None
+        analysis.close()
         if store is not None:
             store.close()
         if control is not None:
             control["engine"] = None
-    if eng._stop_requested:                           # paused: keep the checkpoint, build nothing yet
-        eng.save_fingerprints(fp_path)
+    if eng._stop_requested:                           # paused: every parsed page is already saved; build nothing yet
         return {"paused": True, "pages_done": int(stats.get("source_pages_processed") or 0)}
     total = int(stats.get("source_pages_total") or len(urls))
     async with pool.acquire() as conn:                # every page is read; grouping problems and building the report next
