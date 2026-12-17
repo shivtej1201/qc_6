@@ -101,6 +101,7 @@ class Settings(BaseSettings):
 
     class Config:
         env_file = ".env"
+        extra = "ignore"        # the same .env holds QC V6's QC6_* settings; they are not engine fields
 
 settings = Settings()
 
