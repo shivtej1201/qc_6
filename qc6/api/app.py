@@ -2800,6 +2800,40 @@ async def build_run_report(run_id: int, me=Depends(current_member)):
     return {"building": True}
 
 
+@app.get("/api/v2/sites/{site_id}/reports")
+async def site_reports(site_id: int, me=Depends(current_member)):
+    """The Reports screen: the site's checks, newest first (50), each with which reports it can give and the state of
+    its stored report package. Read-only: nothing is built here."""
+    await site_for(site_id, me)
+    pool = await get_pool()
+    runs = [dict(r) for r in await repo.list_runs_for_site_reports(pool, site_id)]
+    stored: Dict[int, Dict[str, Any]] = {}
+    pending: Dict[int, str] = {}
+    for r in await repo.list_reports_for_site_reports(pool, site_id, [r["id"] for r in runs]):
+        if r["status"] == "ready":
+            stored.setdefault(r["run_id"], dict(r))
+        elif r["status"] in ("queued", "building"):
+            pending.setdefault(r["run_id"], r["status"])
+        elif r["status"] == "failed" and r["run_id"] not in stored:
+            stored.setdefault(r["run_id"], dict(r))
+    out = []
+    for r in runs:
+        done = r["status"] == "completed"
+        pkg = stored.get(r["id"])
+        out.append({
+            "id": r["id"], "kind": r["kind"], "status": r["status"], "spot": r["spot"], "pages": r["pages"], "score": r["score"],
+            "created_at": r["created_at"].isoformat() if r["created_at"] else None,
+            "finished_at": r["finished_at"].isoformat() if r["finished_at"] else None,
+            # what this check can give (the same rules the download endpoints apply)
+            "can": {"summary": done and not r["is_spot"],           # report.html / report.pdf ?run= : completed whole-site checks
+                    "page_reports": done and r["has_pages"],        # export.* / non-domain / crawl file: a finished page list
+                    "package": r["status"] in ("completed", "cancelled", "paused", "failed")},
+            "package": None if pkg is None else _report_out({**pkg, "detail": {}}),
+            "package_pending": pending.get(r["id"]),
+        })
+    return {"checks": out}
+
+
 @app.get("/api/v2/reports/{report_id}/download")
 async def download_report(report_id: int, me=Depends(current_member)):
     pool = await get_pool()

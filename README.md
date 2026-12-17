@@ -414,6 +414,14 @@ constant memory, CSV), so memory stays flat at any size, and sheets split at Exc
 **Seeds kept:** uploaded sheets and sitemap files are kept in `var/lists/<list>/seed/` (they used to be deleted
 after reading), as is typed text. The list keeps every URL with its sources. All of it goes into the ZIP's `seed/`.
 
+**Reports** (URL QC menu, `#/reports`): every report of every check in one place. The check history (newest first,
+the last 50) says for each check whether its complete report ZIP is stored, building or failed. For the chosen check:
+the summary for people (Preview opens `report.html` in a new tab; Download PDF), the stored complete report (download,
+rebuild, what's inside) and the Excel and data files. Files the server makes on request show "Preparing… N s" and can't
+be asked for twice at once; a failure is shown in words. Only the reports a check can give are offered (spot checks
+have no summary; running checks have no files yet). It reads `GET /api/v2/sites/{id}/reports` (read-only, nothing is
+built). Every **Download report** menu links to it.
+
 **Crawl queue** (URL QC menu): every page of a check with its state (queued, completed, failed / blocked / timed
 out), attempts, HTTP status, time taken, when it finished, its source and the error, live while the check runs.
 **Retry the failed pages** puts them in a new list through the common intake. Pause, resume and cancel stop at once,

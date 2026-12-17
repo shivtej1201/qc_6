@@ -222,6 +222,7 @@ export function DownloadMenu({ siteId, run }: { siteId: number; run?: number | n
         {items.map(([u, l, d]) => (
           <li key={u}><a href={u} download><b>{l}</b><span>{d}</span></a></li>
         ))}
+        <li><a href={`#/reports${run ? `?run=${run}` : ""}`}><b>All reports</b><span>every report of every check, with previews and history</span></a></li>
       </ul>
     </details>
   );

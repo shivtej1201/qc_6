@@ -922,3 +922,34 @@ td.num .chip[class*="co2-"] { margin-left: 6px; font-size: 11px; }
 .crawl-kpis .kpi:hover { transform: none; border-color: var(--line); }
 @media (max-width: 1180px) { .crawl-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 640px) { .crawl-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } .crawl-kpis .kpi:last-child { grid-column: auto; } }
+
+/* ---- Reports: the check history on the left, what the chosen check gives on the right (stacked on narrow screens) ---- */
+.rep-layout { display: grid; grid-template-columns: minmax(220px, 300px) minmax(0, 1fr); gap: 16px; align-items: start; }
+.rep-history ul { position: relative; list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; max-height: 70vh; overflow-y: auto; }
+.rep-check { display: grid; gap: 2px; width: 100%; text-align: left; padding: 10px 12px; border-radius: 8px; border: 1px solid transparent;
+  background: none; color: var(--ink); font: inherit; font-size: 13px; cursor: pointer; min-height: 44px; }
+.rep-check:hover { background: var(--surface-2, color-mix(in srgb, var(--ink) 5%, transparent)); }
+.rep-check[aria-current="true"] { border-color: var(--measure); background: color-mix(in srgb, var(--measure) 8%, transparent); }
+.rep-check .faint { font-size: 12px; }
+.rep-detail { gap: 16px; min-width: 0; }
+.rep-head h2 { margin: 0 0 4px; }
+.rep-head p { margin: 0; }
+.rep-list { list-style: none; margin: 0; padding: 0; }
+.rep-list li { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 12px 0; border-top: 1px solid var(--line); }
+.rep-list li:first-child { border-top: 0; }
+.rep-list li > div { display: grid; gap: 2px; min-width: 0; }
+.rep-list li .faint { font-size: 13px; }
+.rep-get { display: inline-grid; justify-items: end; gap: 4px; flex: none; }
+.rep-get .btn .spinner { margin-right: 6px; }
+.rep-err { color: var(--critical); font-size: 12px; max-width: 260px; text-align: right; }
+.rep-detail .report-pkg { margin: 0; }
+@media (max-width: 900px) {
+  .rep-layout { grid-template-columns: minmax(0, 1fr); }
+  .rep-history ul { max-height: 260px; }
+}
+@media (max-width: 600px) {
+  .rep-list li { flex-direction: column; align-items: stretch; }
+  .rep-get { justify-items: start; }
+  .rep-list li > a.btn { align-self: flex-start; }
+  .rep-err { text-align: left; }
+}

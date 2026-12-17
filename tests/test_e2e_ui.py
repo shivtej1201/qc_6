@@ -70,7 +70,9 @@ async def _until_hash(page, prefix: str, tries: int = 100):
 
 SETTLE_JS = """async () => {
     const finite = document.getAnimations().filter(a => a.effect && a.effect.getComputedTiming().endTime !== Infinity);
-    await Promise.all(finite.map(a => a.finished.catch(() => null)));
+    // each one, or its own remaining time: Chromium can leave a finished transition's promise pending for ever
+    await Promise.all(finite.map(a => Promise.race([a.finished.catch(() => null), new Promise(r => setTimeout(r,
+        Math.max(0, a.effect.getComputedTiming().endTime - (a.currentTime || 0)) / Math.max(Math.abs(a.playbackRate || 1), 0.01) + 100))])));
     // GSAP tweens (motion.ts) run on requestAnimationFrame with inline styles, so getAnimations() never sees them:
     // also wait until no element is still part-faded, or a staggered reveal is measured as a blended colour
     const fading = () => Array.from(document.querySelectorAll('[style]')).some(e => {

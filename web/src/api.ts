@@ -33,6 +33,20 @@ export async function postForFile(path: string, body: unknown): Promise<{ blob: 
   return { blob: await r.blob(), rows: Number(r.headers.get("X-Row-Count") || 0) };
 }
 
+/** GET a file the server makes on request (Excel, PDF): resolves when it has fully arrived, with the server's file name. */
+export async function getFile(path: string): Promise<{ blob: Blob; name: string }> {
+  const headers: Record<string, string> = { "X-QC-Requested-With": "qc6" };
+  const user = localStorageGet("qc6-user");
+  if (user) headers["X-QC-User"] = user;
+  const r = await fetch(path, { headers });
+  if (!r.ok) {
+    const d = (r.headers.get("content-type") || "").includes("json") ? await r.json() : {};
+    throw new ApiError(r.status, d.title || `Request failed (${r.status})`, d.detail || "", d);
+  }
+  const m = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(r.headers.get("content-disposition") || "");
+  return { blob: await r.blob(), name: m ? decodeURIComponent(m[1]) : path.split("/").pop()!.split("?")[0] };
+}
+
 export function localStorageGet(k: string): string | null {
   try { return window.localStorage.getItem(k); } catch { return null; }
 }
@@ -388,6 +402,7 @@ export const api = {
   sendSummary: (runId: number) => req<{ ok: boolean; to: number; subject: string; report_note: string }>("POST", `/api/v2/runs/${runId}/send-summary`),
   runReports: (runId: number) => req<{ reports: RunReport[] }>("GET", `/api/v2/runs/${runId}/reports`),
   buildReport: (runId: number) => req<{ building: boolean }>("POST", `/api/v2/runs/${runId}/reports`),
+  siteReports: (sid: number) => req<{ checks: ReportCheck[] }>("GET", `/api/v2/sites/${sid}/reports`),
   queue: (runId: number, state: string, q: string, offset: number, limit = 100) =>
     req<RunQueue>("GET", `/api/v2/runs/${runId}/queue?${new URLSearchParams({ state, q, offset: String(offset), limit: String(limit) })}`),
   retryFailed: (runId: number) => req<{ list_id: number; urls: number }>("POST", `/api/v2/runs/${runId}/queue/retry-failed`),
@@ -457,6 +472,10 @@ export interface MailSettings extends Partial<MailForm> { enabled: boolean; can_
 export interface RunReport { id: number; run_id: number; file_name: string; status: "queued" | "building" | "ready" | "failed" | "replaced";
   size_bytes: number | null; files: number | null; rows: Record<string, number>; seconds: number | null; error: string | null;
   downloads: number; created_at: string | null; finished_at: string | null; download: string | null }
+
+export interface ReportCheck { id: number; kind: string; status: string; spot: string | null; pages: number | null; score: number | null;
+  created_at: string | null; finished_at: string | null; can: { summary: boolean; page_reports: boolean; package: boolean };
+  package: RunReport | null; package_pending: "queued" | "building" | null }
 
 export interface RunQueue { run_status: string; started_at: string | null; finished_at: string | null;
   counts: { QUEUED: number; COMPLETED: number; FAILED: number; EXCLUDED: number; TOTAL: number }; total: number; offset: number; limit: number;

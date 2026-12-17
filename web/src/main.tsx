@@ -27,6 +27,7 @@ import { SchedulesView } from "./views/Schedules";
 import { CustomSearchView } from "./views/CustomSearch";
 import { LogsView } from "./views/Logs";
 import { QueueView } from "./views/Queue";
+import { ReportsView } from "./views/Reports";
 import { PageView } from "./views/Page";
 import { JourneysView } from "./views/Journeys";
 import { LinksView } from "./views/Links";
@@ -52,6 +53,7 @@ export function go(view: string, params: Record<string, string | number> = {}) {
 const NAV_GROUPS: { label: string; more?: boolean; items: [string, string, string, string][] }[] = [
   { label: "URL QC", items: [["start", "play", "New check", "start crawl sitemap upload sheet url jobs results ticket"], ["fixes", "fix", "Problems", "issues problems fixes inbox"],
     ["tickets", "page", "Tickets", "ticket raise ops jira template internal"],
+    ["reports", "data", "Reports", "reports download excel pdf zip workbook management package history export summary"],
     ["links", "link", "Links & images", "broken redirects images"],
     ["data", "database", "Data explorer", "sql query database explore table url_results debug"],
     ["custom", "search", "Custom search", "custom search find text regex contains extraction phone number tag"],
@@ -122,7 +124,7 @@ function App({ local }: { local: boolean }) {
     const p = { site, params: route.params };
     body = {
       today: <TodayView {...p} />, insights: <InsightsView {...p} />, growth: <GrowthView {...p} />, live: <LiveView {...p} />, fixes: <FixesView {...p} />, pages: <PagesView {...p} />, tickets: <TicketsView {...p} />, page: <PageView {...p} />,
-      journeys: <JourneysView {...p} />, links: <LinksView {...p} />, data: <DataView {...p} />, email: <MailView {...p} />, connections: <ConnectionsView {...p} />, settings: <SettingsView {...p} onSaved={sites.reload} />, schedules: <SchedulesView {...p} />, custom: <CustomSearchView {...p} onSaved={sites.reload} />, queue: <QueueView {...p} />, logs: <LogsView {...p} />,
+      journeys: <JourneysView {...p} />, links: <LinksView {...p} />, data: <DataView {...p} />, email: <MailView {...p} />, connections: <ConnectionsView {...p} />, settings: <SettingsView {...p} onSaved={sites.reload} />, schedules: <SchedulesView {...p} />, custom: <CustomSearchView {...p} onSaved={sites.reload} />, queue: <QueueView {...p} />, reports: <ReportsView {...p} />, logs: <LogsView {...p} />,
     }[route.view] || <TodayView {...p} />;
   }
 
