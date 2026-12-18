@@ -9,22 +9,53 @@ FIX_VIEWS = {"needs": "status IN ('open','in_progress')", "verify": "status = 'f
 SEV_ORDER = "CASE severity WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 ELSE 3 END"
 
 
-async def list_fixes(db, site_id, view, q, limit, offset):
-    """Problems of a site in one view (FIX_VIEWS), optionally matching text in the title or template name."""
+def _only_clause(only, args):
+    """SEO element filter (qc6.seo_status.rules_of_category): only problems of these rules, or V5 problems imported in
+    their generic PAGE_CHECK / LINK_CHECK form whose code maps to one of them. None: no filter."""
+    if only is None:
+        return ""
+    rules, subjects = only
+    args.extend([list(rules), list(subjects)])
+    return (f" AND (f.rule = ANY(${len(args) - 1}::text[])"
+            f" OR (f.rule IN ('PAGE_CHECK', 'LINK_CHECK') AND f.subject = ANY(${len(args)}::text[])))")
+
+
+async def list_fixes(db, site_id, view, q, limit, offset, only=None):
+    """Problems of a site in one view (FIX_VIEWS), optionally matching text in the title or template name, optionally
+    of one SEO element (only). limit None: every matching problem."""
     args = [site_id]
     where = f"f.site_id = $1 AND {FIX_VIEWS[view]}"
     if q:
         args.append(f"%{q.lower()}%")
         where += f" AND (lower(f.title) LIKE ${len(args)} OR lower(coalesce(t.name,'')) LIKE ${len(args)})"
+    where += _only_clause(only, args)
+    page = "" if limit is None else f" LIMIT {int(limit)} OFFSET {int(offset)}"
     return await db.fetch(f"""SELECT f.*, t.name AS template_name, m.name AS owner_name FROM fixes f
         LEFT JOIN templates t ON t.id = f.template_id LEFT JOIN members m ON m.id = f.owner_id
-        WHERE {where} ORDER BY f.regressed DESC, {SEV_ORDER}, f.pages_affected DESC, f.id LIMIT {int(limit)} OFFSET {int(offset)}""", *args)
+        WHERE {where} ORDER BY f.regressed DESC, {SEV_ORDER}, f.pages_affected DESC, f.id{page}""", *args)
 
 
-async def count_fixes_by_view(db, site_id):
-    """How many problems each view of FIX_VIEWS holds."""
+async def count_fixes_by_view(db, site_id, only=None):
+    """How many problems each view of FIX_VIEWS holds (of one SEO element, when only is given)."""
+    args = [site_id]
+    extra = _only_clause(only, args)
     return await db.fetchrow(f"""SELECT {', '.join(f"COUNT(*) FILTER (WHERE {v}) AS {k}" for k, v in FIX_VIEWS.items())}
-                                     FROM fixes WHERE site_id = $1""", site_id)
+                                     FROM fixes f WHERE f.site_id = $1{extra}""", *args)
+
+
+async def list_fixes_for_seo_status_counts(db, site_id, only=None):
+    """Used by the Problems SEO status filter: id, rule, subject, severity and status of every problem of the site (of
+    one SEO element, when only is given), to count each view after the status is derived."""
+    args = [site_id]
+    extra = _only_clause(only, args)
+    return await db.fetch(f"SELECT f.id, f.rule, f.subject, f.severity, f.status FROM fixes f WHERE f.site_id = $1{extra}",
+                          *args)
+
+
+def fix_in_view(view, status):
+    """Python twin of FIX_VIEWS (for counts after the SEO status filter)."""
+    return {"needs": status in ("open", "in_progress"), "verify": status == "fixed_pending_check",
+            "verified": status == "verified", "all": True}[view]
 
 
 async def get_fixes_for_get_fix(db, fix_id, workspace_id):
@@ -110,3 +141,49 @@ async def value_runs_for_report(db, site_id):
 async def value_runs_for_facts_query(db, run_id, workspace_id):
     """Used by facts_query."""
     return await db.fetchval("SELECT 1 FROM runs r JOIN sites s ON s.id = r.site_id WHERE r.id = $1 AND s.workspace_id = $2", run_id, workspace_id)
+
+
+# ------------------------------------------------------------------ SEO-1a: a problem's SEO status (qc6.seo_status)
+
+async def get_latest_check_for_seo_status(db, site_id):
+    """Used by seo_status.fix_states: the site's latest finished whole-site check that crawled pages (a spot check of
+    a few pages doesn't speak for the site's problems)."""
+    return await db.fetchval("""SELECT r.id FROM runs r WHERE r.site_id = $1 AND r.status = 'completed'
+                                  AND r.kind IN ('coverage', 'full') AND EXISTS (SELECT 1 FROM pages p WHERE p.run_id = r.id)
+                                  AND CASE jsonb_typeof(r.options->'spot') WHEN 'object' THEN false WHEN 'array' THEN false
+                                           WHEN 'boolean' THEN NOT (r.options->>'spot')::boolean
+                                           WHEN 'string' THEN r.options->>'spot' = '' ELSE true END
+                                ORDER BY r.id DESC LIMIT 1""", site_id)
+
+
+async def list_fixes_found_in_check(db, run_id, fix_ids):
+    """Used by seo_status.fix_states: which of these fixes the check found."""
+    return await db.fetch("""SELECT DISTINCT fix_id FROM findings WHERE run_id = $1 AND fix_id = ANY($2::bigint[])""",
+                          run_id, fix_ids)
+
+
+async def list_fix_last_pages(db, run_id, fix_ids):
+    """Used by seo_status.fix_states: for each fix, the pages it was last found on (in its latest check up to this one)
+    and whether that check listed every page (fix_counts)."""
+    return await db.fetch("""WITH last AS (SELECT fix_id, max(run_id) AS r FROM findings
+                                           WHERE fix_id = ANY($2::bigint[]) AND run_id <= $1 GROUP BY fix_id)
+                             SELECT l.fix_id, l.r AS run_id, array_agg(DISTINCT fd.page_url) AS pages,
+                                    coalesce(bool_or(c.examples_stored < c.pages_found), false) AS capped
+                             FROM last l JOIN findings fd ON fd.fix_id = l.fix_id AND fd.run_id = l.r
+                             LEFT JOIN fix_counts c ON c.fix_id = l.fix_id AND c.run_id = l.r
+                             GROUP BY l.fix_id, l.r""", run_id, fix_ids)
+
+
+async def list_check_pages_for_seo_status(db, run_id, urls):
+    """Used by seo_status.fix_states: these pages' answers in one check (pages it didn't have are absent)."""
+    return await db.fetch("""SELECT url, http_status, crawlability, indexability_reason FROM pages
+                             WHERE run_id = $1 AND url = ANY($2::text[])""", run_id, urls)
+
+
+async def list_pages_with_rules_in_check(db, run_id, rules, codes=()):
+    """Used by seo_status.fix_states: pages of one check with a finding of these rules, or of these V5 codes in their
+    generic PAGE_CHECK / LINK_CHECK form (e.g. links it couldn't verify)."""
+    return await db.fetch("""SELECT DISTINCT fd.page_url FROM findings fd JOIN fixes f ON f.id = fd.fix_id
+                             WHERE fd.run_id = $1 AND (f.rule = ANY($2::text[])
+                                   OR (f.rule IN ('PAGE_CHECK', 'LINK_CHECK') AND f.subject = ANY($3::text[])))""",
+                          run_id, list(rules), list(codes))

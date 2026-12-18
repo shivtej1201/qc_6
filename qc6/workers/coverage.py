@@ -1025,6 +1025,7 @@ async def import_coverage(pool, run_id: int, site: Dict[str, Any], db_path: str,
     ok_status = {r["url"]: r["http_status"] for r in pages}
     rule_pages: Dict[str, set] = {}                    # Phase 3.1: rule -> pages its checker ran on in this check
     scan_failed: Dict[str, str] = {}                   # page -> why its own checks are incomplete (holds its fixes)
+    checker_errors: Dict[str, str] = {}                # SEO-1a record: checker -> it raised in this check (never ran out)
     for u, res in (page_scans or {}).items():
         if isinstance(res, dict) and res.get("scan_errors"):
             scan_failed[u] = "checks_incomplete"
@@ -1036,6 +1037,7 @@ async def import_coverage(pool, run_id: int, site: Dict[str, Any], db_path: str,
         except Exception:
             log.warning("image / pagination checks failed (the check goes on): %s", traceback.format_exc())
             scan_failed.update({u: "checks_incomplete" for u in page_scans})
+            checker_errors["page_checks"] = "exception"
     rule_pages.update({r: set((weight or {}).get("pages") or {}) for r in WEIGHT_RULES})   # not measured: not judged
     # Acceptance audit: every rule is judged only where its own checker ran (qc6.domain.rule_checkers)
     scanned = set(page_scans or {})                    # pages with a scan record (lost ones: crash before checkpoint)
@@ -1098,6 +1100,7 @@ async def import_coverage(pool, run_id: int, site: Dict[str, Any], db_path: str,
                                   {"component": component_of(got[0]), "detail": got[1]}))
         except Exception:
             log.warning("http -> https check failed (the check goes on): %s", traceback.format_exc())
+            checker_errors["http_redirect"] = "exception"
     if robots_raw:                                     # the site's own robots.txt (qc6.robots_check)
         try:
             got_items, assets_complete = await asyncio.to_thread(_robots_items, db_path, job, robots_raw)
@@ -1107,6 +1110,7 @@ async def import_coverage(pool, run_id: int, site: Dict[str, Any], db_path: str,
         except Exception:
             log.warning("robots.txt checks failed (the check goes on): %s", traceback.format_exc())
             rule_pages.update({r: set() for r in ROBOTS_RULES})
+            checker_errors["robots_lint"] = "exception"
     try:                                               # QA / UAT / dev URLs on production pages (qc6.host_audit)
         from qc6 import host_audit
         for page, rule, host_, comp, _occ in await asyncio.to_thread(host_audit.findings, db_path, job,
@@ -1116,6 +1120,7 @@ async def import_coverage(pool, run_id: int, site: Dict[str, Any], db_path: str,
     except Exception:
         log.warning("environment URL audit failed (the check goes on): %s", traceback.format_exc())
         rule_pages.update({r: set() for r in ENV_RULES})
+        checker_errors["env_audit"] = "exception"
     steps.done("pages_and_problems")
     graph = await _link_intelligence(pool, run_id, site, pages, page_tpl, db_tpl, text_fps or {}, items, spot=spot is not None,
                                      scanned=scanned,
@@ -1125,6 +1130,7 @@ async def import_coverage(pool, run_id: int, site: Dict[str, Any], db_path: str,
     steps.done("link_intelligence")
     rule_pages.update(graph.pop("_unjudged", None) or {})
     fetched = graph.pop("_fetched", None)
+    checker_errors.update(graph.pop("_errors", None) or {})
     if unscanned:                                      # compared with every page's text: some pages' text unknown
         rule_pages.update({r: set() for r in ("NEAR_DUPLICATE", "SEMANTIC_SIMILAR", "LOW_RELEVANCE")})
     items, overlaps = drop_overlaps(items)
@@ -1145,6 +1151,9 @@ async def import_coverage(pool, run_id: int, site: Dict[str, Any], db_path: str,
     outcomes = await page_outcomes(pool, run_id)      # failed pages verify nothing (Phase 3.1)
     for u, why in scan_failed.items():                 # the page answered, but its own checks didn't all run
         outcomes.setdefault(u, why)
+    await asyncio.to_thread(_record_judged, run_id, db_path, pages=[r["url"] for r in pages], rule_pages=rule_pages,
+                            outcomes=outcomes, whole=spot is None and not cut, spot=spot is not None, cut=cut,
+                            images=images_on, fetched=fetched, checker_errors=checker_errors)
     moved = await close_coverage(pool, run_id, site["id"], reach=reach, outcomes=outcomes, complete=complete,
                                  whole=spot is None and not cut, rule_pages=rule_pages, items=items, fetched=fetched,
                                  products=products or {}, images=images_on)
@@ -1159,6 +1168,36 @@ async def import_coverage(pool, run_id: int, site: Dict[str, Any], db_path: str,
                "score": sc.get("score"), "trust_gate": pkg.get("final_qc_status"), "zip": pkg.get("zip_path"),
                "links": stats.get("url_relationships_persisted"), "images": stats.get("image_relationships_persisted")}
     return summary
+
+
+def _record_judged(run_id: int, db_path: str, *, pages, rule_pages: Dict[str, set], outcomes: Dict[str, str], whole: bool,
+                   spot: bool, cut: Optional[str], images: bool, fetched: Optional[set],
+                   checker_errors: Dict[str, str]) -> None:
+    """SEO-1a: write what verification is about to use (the same rule -> judged pages sets, the pages without an
+    answer, checker exceptions) into this check's own coverage.db, so the page view can show per-page states later.
+    Record only: verification itself is untouched. Never written into another database (the V5 importer passes the
+    V5 source database here), and a failure never stops the check: the record is dropped, the view says so."""
+    from qc6 import facts, seo_status
+    own = os.path.join(settings.data_dir, "runs", str(run_id), "coverage.db")
+    if os.path.realpath(db_path) != os.path.realpath(own):
+        return
+    try:
+        judged = {r: set(v) for r, v in rule_pages.items()}
+        if fetched is None:                            # whether the link targets were fetched is unknown
+            judged.update({r: set() for r in seo_status.FETCHED_TARGET_RULES})
+        else:
+            unsure = seo_status.pages_linking_unfetched(os.path.join(facts.facts_dir(run_id), "links.parquet"), fetched)
+            for r in seo_status.FETCHED_TARGET_RULES:
+                base = judged.get(r, set(pages))
+                judged[r] = set() if unsure is None else set(base) - unsure
+        seo_status.store_judged(db_path, pages=pages, rule_pages=judged, outcomes=outcomes, whole=whole, spot=spot,
+                                cut=cut, images=images, checker_errors=checker_errors)
+    except Exception:                                  # noqa: BLE001
+        log.warning("SEO page-status record failed for run %s (the check goes on): %s", run_id, traceback.format_exc())
+        try:
+            seo_status.drop_judged(db_path)
+        except Exception:                              # noqa: BLE001
+            log.warning("could not remove the SEO page-status record for run %s", run_id, exc_info=True)
 
 
 REDIRECT_HOPS_KEPT = 10
@@ -1226,13 +1265,16 @@ async def _link_intelligence(pool, run_id: int, site: Dict[str, Any], pages, pag
              "in_sitemap": bool(r["source_sitemap"])} for r in pages]
     links = os.path.join(facts.facts_dir(run_id), "links.parquet")
     unjudged: Dict[str, set] = {}                      # rule -> pages it can be judged on (empty: none), Phase 3.1
+    errors: Dict[str, str] = {}                        # checker -> it raised (SEO-1a record only)
     try:
         res = await asyncio.to_thread(linkgraph.analyse, rows, site["base_url"], links, text_fps)
     except Exception:                                  # never lose a finished check over the extra analysis
         log.warning("link analysis failed for run %s", run_id, exc_info=True)
         return {"error": "link analysis failed; see the worker log",
                 "_unjudged": {r: set() for r in (*LINKGRAPH_RULES, *SEARCH_RULES, *INSPECTION_RULES,
-                                                 *HREFLANG_TARGET_RULES, *SEMANTIC_RULES)}}
+                                                 *HREFLANG_TARGET_RULES, *SEMANTIC_RULES)},
+                "_errors": {c: "exception" for c in ("link_graph", "search_console", "url_inspection",
+                                                     "hreflang_targets", "semantic")}}
     m = res["metrics"]
     unjudged.update(res.get("judged") or {})          # canonical targets, depth / reach: only what was decided
     if spot:                                           # a few pages are not the site's link graph
@@ -1269,6 +1311,7 @@ async def _link_intelligence(pool, run_id: int, site: Dict[str, Any], pages, pag
         except Exception:                              # noqa: BLE001
             log.warning("search checks failed for run %s", run_id, exc_info=True)
             unjudged.update({r: set() for r in (*SEARCH_RULES, *INSPECTION_RULES)})
+            errors.update({"search_console": "exception", "url_inspection": "exception"})
     if signals:                                        # hreflang targets across pages (qc6.site_checks)
         try:
             targets = [h for s in signals.values() for _, h in s.get("hreflang", [])]
@@ -1284,6 +1327,7 @@ async def _link_intelligence(pool, run_id: int, site: Dict[str, Any], pages, pag
         except Exception:                              # noqa: BLE001
             log.warning("site checks failed for run %s", run_id, exc_info=True)
             unjudged.update({r: set() for r in HREFLANG_TARGET_RULES})
+            errors["hreflang_targets"] = "exception"
     if sem:                                            # topics and semantically similar pages (qc6.semantic)
         try:
             ok = {r["url"] for r in rows if r["http_status"] and 200 <= r["http_status"] < 300}
@@ -1322,6 +1366,7 @@ async def _link_intelligence(pool, run_id: int, site: Dict[str, Any], pages, pag
         except Exception:                              # noqa: BLE001
             log.warning("topic analysis failed for run %s", run_id, exc_info=True)
             unjudged.update({r: set() for r in SEMANTIC_RULES})
+            errors["semantic"] = "exception"
     else:                                              # no page gave topic words: the topic analysis didn't run
         unjudged.update({r: set() for r in SEMANTIC_RULES})
     if not signals:                                    # no page has hreflang: decided wherever a page was scanned
@@ -1329,7 +1374,7 @@ async def _link_intelligence(pool, run_id: int, site: Dict[str, Any], pages, pag
     return {k: res[k] for k in ("home_found", "edges", "near_duplicate_groups", "hreflang_pages", "topics", "semantic_similar",
                                 "low_relevance", "semantic_method", "search_problems", "search_sync")
             if k in res} \
-        | {"problems": len(res["problems"]), "_unjudged": unjudged,
+        | {"problems": len(res["problems"]), "_unjudged": unjudged, "_errors": errors,
            "_fetched": {r["url"] for r in rows if r["http_status"] is not None}}
 
 

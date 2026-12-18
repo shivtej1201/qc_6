@@ -94,3 +94,37 @@ async def list_visits_for_custom_js_rows(db, rid):
 async def value_runs_for_save_crawl_file(db, run_id, site_id):
     """Used by save_crawl_file."""
     return await db.fetchval("SELECT status FROM runs WHERE id = $1 AND site_id = $2", run_id, site_id)
+
+
+# ------------------------------------------------------------------ SEO-1a: per-page SEO status (qc6.seo_status)
+
+async def get_pages_for_page_seo(db, run_id, url):
+    """Used by seo_status.page_status: the page's answer in one check."""
+    return await db.fetchrow("""SELECT url, http_status, final_url, crawlability, indexability_reason FROM pages
+                                WHERE run_id = $1 AND url = $2""", run_id, url)
+
+
+async def list_findings_for_page_seo(db, run_id, url):
+    """Used by seo_status.page_status: the page's findings in one check, with their fix (rule, severity, texts)."""
+    return await db.fetch("""SELECT fd.fix_id, fd.subject, fd.evidence, f.rule, f.subject AS fix_subject, f.severity,
+                                    f.status, f.title, f.texts
+                             FROM findings fd JOIN fixes f ON f.id = fd.fix_id
+                             WHERE fd.run_id = $1 AND fd.page_url = $2 ORDER BY fd.fix_id""", run_id, url)
+
+
+async def list_fix_counts_capped_for_page_seo(db, run_id):
+    """Used by seo_status: fixes of one check found on more pages than are listed one by one."""
+    return await db.fetch("""SELECT f.rule, f.subject FROM fix_counts c JOIN fixes f ON f.id = c.fix_id
+                             WHERE c.run_id = $1 AND c.examples_stored < c.pages_found""", run_id)
+
+
+async def list_runs_for_page_seo(db, site_id, url):
+    """Used by page_seo: the site's checks that have this page, newest first (the check picker)."""
+    return await db.fetch("""SELECT r.id, r.kind, r.status, coalesce(r.finished_at, r.started_at, r.created_at) AS at,
+                                    CASE jsonb_typeof(r.options->'spot') WHEN 'object' THEN true WHEN 'array' THEN true
+                                         WHEN 'boolean' THEN (r.options->>'spot')::boolean
+                                         WHEN 'string' THEN r.options->>'spot' <> '' ELSE false END AS spot
+                             FROM runs r WHERE r.site_id = $1
+                               AND r.status IN ('completed', 'cancelled', 'failed', 'paused')
+                               AND EXISTS (SELECT 1 FROM pages p WHERE p.run_id = r.id AND p.url = $2)
+                             ORDER BY r.id DESC LIMIT 20""", site_id, url)
