@@ -579,7 +579,13 @@ async def fix_states(pool, site_id: int, fixes: List[Dict[str, Any]], data_dir: 
         return {"run_id": None, "states": out}
     ids = [f["id"] for f in seo]
     found = {r["fix_id"] for r in await repo.list_fixes_found_in_check(pool, run_id, ids)}
-    last = {r["fix_id"]: r for r in await repo.list_fix_last_pages(pool, run_id, ids)}
+    for f in seo:                                      # found in the check: its severity decides, no page lookups
+        if f["id"] in found:
+            out[f["id"]] = fix_state(effective_rule(f["rule"], f["subject"]), f["severity"], (), set(), None, {}, set(), set(), False)
+    rest = [f for f in seo if f["id"] not in found]
+    if not rest:
+        return {"run_id": run_id, "states": out}
+    last = {r["fix_id"]: r for r in await repo.list_fix_last_pages(pool, run_id, [f["id"] for f in rest])}
     urls = {u for r in last.values() for u in r["pages"]}
     in_check = {r["url"]: r for r in await repo.list_check_pages_for_seo_status(pool, run_id, list(urls))}
     outcomes = {u: page_outcome(r["http_status"], r["crawlability"], r["indexability_reason"]) for u, r in in_check.items()}
@@ -587,13 +593,14 @@ async def fix_states(pool, site_id: int, fixes: List[Dict[str, Any]], data_dir: 
     inconclusive = {r["page_url"] for r in await repo.list_pages_with_rules_in_check(
         pool, run_id, list(LINK_INCONCLUSIVE), [c for c, r in RULE_OF_CODE.items() if r in LINK_INCONCLUSIVE])}
     db_path = os.path.join(data_dir, "runs", str(run_id), "coverage.db")
-    rules = {effective_rule(f["rule"], f["subject"]) for f in seo}
+    rules = {effective_rule(f["rule"], f["subject"]) for f in rest}
     bulk = await asyncio.to_thread(_read_record_bulk, db_path, rules)
-    for f in seo:
+    in_check_urls = set(in_check)
+    for f in rest:
         rule = effective_rule(f["rule"], f["subject"])
         lp = last.get(f["id"])
-        out[f["id"]] = fix_state(rule, f["severity"] if f["id"] in found else None, lp["pages"] if lp else (),
-                                 set(in_check), bulk, outcomes, capped, inconclusive, bool(lp and lp["capped"]))
+        out[f["id"]] = fix_state(rule, None, lp["pages"] if lp else (), in_check_urls, bulk, outcomes, capped, inconclusive,
+                                 bool(lp and lp["capped"]))
     return {"run_id": run_id, "states": out}
 
 

@@ -20,16 +20,19 @@ def _only_clause(only, args):
             f" OR (f.rule IN ('PAGE_CHECK', 'LINK_CHECK') AND f.subject = ANY(${len(args)}::text[])))")
 
 
-async def list_fixes(db, site_id, view, q, limit, offset, only=None):
+async def list_fixes(db, site_id, view, q, limit, offset, only=None, ids=None):
     """Problems of a site in one view (FIX_VIEWS), optionally matching text in the title or template name, optionally
-    of one SEO element (only). limit None: every matching problem."""
+    of one SEO element (only) and only these problems (ids: the SEO status filter)."""
     args = [site_id]
     where = f"f.site_id = $1 AND {FIX_VIEWS[view]}"
     if q:
         args.append(f"%{q.lower()}%")
         where += f" AND (lower(f.title) LIKE ${len(args)} OR lower(coalesce(t.name,'')) LIKE ${len(args)})"
     where += _only_clause(only, args)
-    page = "" if limit is None else f" LIMIT {int(limit)} OFFSET {int(offset)}"
+    if ids is not None:
+        args.append(list(ids))
+        where += f" AND f.id = ANY(${len(args)}::bigint[])"
+    page = f" LIMIT {int(limit)} OFFSET {int(offset)}"
     return await db.fetch(f"""SELECT f.*, t.name AS template_name, m.name AS owner_name FROM fixes f
         LEFT JOIN templates t ON t.id = f.template_id LEFT JOIN members m ON m.id = f.owner_id
         WHERE {where} ORDER BY f.regressed DESC, {SEV_ORDER}, f.pages_affected DESC, f.id{page}""", *args)

@@ -660,13 +660,12 @@ async def list_fixes(site_id: int, view: str = "needs", q: str = "", limit: int 
         raise problem(400, "Unknown SEO status")
     only = SS.rules_of_category(category) if category else None
     pool = await get_pool()
-    if seo_status:                                     # derived per problem: filter, count and page in Python
+    if seo_status:                                     # derived per problem: filter and count here, page in SQL
         every = [dict(r) for r in await repo.list_fixes_for_seo_status_counts(pool, site_id, only)]
         st = await SS.fix_states(pool, site_id, every, settings.data_dir)
         keep = {i for i, (state, _) in st["states"].items() if state == seo_status}
         counts = {v: sum(1 for r in every if r["id"] in keep and repo.fix_in_view(v, r["status"])) for v in repo.FIX_VIEWS}
-        rows = [r for r in await repo.list_fixes(pool, site_id, view, q, None, 0, only) if r["id"] in keep]
-        rows = rows[max(offset, 0):max(offset, 0) + limit]
+        rows = await repo.list_fixes(pool, site_id, view, q, limit, offset, only, ids=sorted(keep))
     else:
         rows = await repo.list_fixes(pool, site_id, view, q, limit, offset, only)
         counts = dict(await repo.count_fixes_by_view(pool, site_id, only))
