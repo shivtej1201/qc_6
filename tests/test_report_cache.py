@@ -150,3 +150,27 @@ def test_a_reader_creating_an_empty_wal_is_not_a_change(tmp_path):
     asyncio.run(rc.cached("k", [db], [], opens_like_sqlite))
     asyncio.run(rc.cached("k", [db], [], opens_like_sqlite))
     assert len(calls) == 1 and len(rc._store) == 1
+
+
+def test_discard_runs_only_when_this_callers_compute_is_not_used(tmp_path):
+    f = tmp_path / "c.db"
+    f.write_bytes(b"x")
+    freed = []
+    gate = threading.Event()
+
+    def slow():
+        gate.wait(5)
+        return 1
+
+    async def go():
+        first = asyncio.ensure_future(rc.cached("k", [str(f)], [1], slow, discard=lambda: freed.append("miss")))
+        await asyncio.sleep(0.05)
+        second = asyncio.ensure_future(rc.cached("k", [str(f)], [1], slow, discard=lambda: freed.append("join")))
+        await asyncio.sleep(0.05)
+        assert freed == ["join"]                                   # the joiner frees its own inputs before waiting
+        gate.set()
+        assert await first == 1 and await second == 1
+        assert await rc.cached("k", [str(f)], [1], slow, discard=lambda: freed.append("hit")) == 1
+        assert await rc.cached("other", [str(tmp_path / "none.db")], [1], lambda: 2, discard=lambda: freed.append("uncached")) == 2
+    asyncio.run(go())
+    assert freed == ["join", "hit"]                                 # never for the compute that runs
