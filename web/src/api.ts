@@ -97,7 +97,19 @@ export interface FixCounts { run_id: number; pages_checked: number | null; pages
 export interface Fix { id: number; rule: string; severity: Severity; dimension: string; scope: string; title: string; status: FixStatus;
   pages_affected: number; counts?: FixCounts | null; counts_status?: CountsStatus; template_name?: string | null; owner_id?: number | null; owner_name?: string | null; regressed: boolean;
   texts: { title: string; why: string; fix: string; verify: string }; example_url?: string | null; source: string;
-  ticket_url?: string | null; updated_at: string }
+  ticket_url?: string | null; updated_at: string; seo_status?: SeoState | null; seo_reason?: string | null }
+/* SEO-1a: per-page SEO status, derived on read from a check's findings and its judged record (qc6/seo_status.py). */
+export type SeoState = "FAIL" | "WARNING" | "NOT_TESTED" | "PASS" | "NOT_APPLICABLE";
+export type SeoOutcome = "evaluated" | "unverified" | "skipped" | "error" | "incomplete" | "not_applicable" | "not_recorded";
+export interface SeoFinding { fix_id: number; title: string; severity: Severity; status: string; subject: string; detail: string;
+  recommendation: string; why: string }
+export interface SeoRule { rule: string; state: SeoState; reason: string | null; reason_text: string; outcome: SeoOutcome; findings: SeoFinding[] }
+export interface SeoCard { key: string; label: string; expected: string; state: SeoState; counts: Record<SeoState, number>;
+  finding_count: number; severity: Severity | null; recommendations: { fix_id: number; severity: Severity; text: string; why: string }[];
+  actual: { label: string; value: unknown }[]; rules: SeoRule[] }
+export interface PageSeo { run_id: number; url: string; recorded: boolean; totals: Record<SeoState, number>; categories: SeoCard[];
+  check: { spot: boolean; whole: boolean; images: boolean | null; checker_errors: string[] };
+  checks: { id: number; kind: string; status: string; at: string | null; spot: boolean }[] }
 export interface Run { id: number; kind: string; status: string; progress: Record<string, any>; summary: Record<string, any>;
   error?: string | null; created_at: string; started_at?: string | null; finished_at?: string | null; options?: Record<string, any>;
   spot?: { label: string; source: string; file: string | null; count: number } | null }
@@ -245,8 +257,12 @@ export const api = {
   createSite: (b: { name: string; base_url: string }) => req<Site>("POST", "/api/v2/sites", b),
   today: (sid: number) => req<Today>("GET", `/api/v2/sites/${sid}/today`),
   insights: (sid: number, runs = 12) => req<Insights>("GET", `/api/v2/sites/${sid}/insights?runs=${runs}`),
-  fixes: (sid: number, view: string, q: string, limit = 100) =>
-    req<{ fixes: Fix[]; counts: Record<string, number> }>("GET", `/api/v2/sites/${sid}/fixes?${new URLSearchParams({ view, q, limit: String(limit) })}`),
+  fixes: (sid: number, view: string, q: string, limit = 100, category = "", seoStatus = "") =>
+    req<{ fixes: Fix[]; counts: Record<string, number>; categories?: { key: string; label: string }[]; seo_states?: SeoState[];
+      seo_check?: number | null }>("GET", `/api/v2/sites/${sid}/fixes?${new URLSearchParams({ view, q, limit: String(limit),
+        ...(category ? { category } : {}), ...(seoStatus ? { seo_status: seoStatus } : {}) })}`),
+  pageSeo: (sid: number, url: string, run?: number | null) =>
+    req<PageSeo>("GET", `/api/v2/sites/${sid}/page/seo?${new URLSearchParams({ url, ...(run ? { run: String(run) } : {}) })}`),
   recheckFix: (id: number) => req<{ run_id: number; pages: number; kind: string }>("POST", `/api/v2/fixes/${id}/recheck`),
   fixImpact: (id: number) => req<FixImpact>("GET", `/api/v2/fixes/${id}/impact`),
   fix: (id: number) => req<{ fix: Fix; pages: string[]; examples: { page_url: string; screenshot: string }[]; measurements?: Measurement[];
