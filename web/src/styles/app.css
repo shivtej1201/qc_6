@@ -930,7 +930,7 @@ td.num .chip[class*="co2-"] { margin-left: 6px; font-size: 12px; }
 .seo-panel .panel-head select { flex: 0 1 280px; }
 .seo-totals { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: 0 0 12px; font-size: 13px; color: var(--ink-2); }
 .seo-note { font-size: 13px; color: var(--ink-2); margin: 0 0 10px; }
-.seo-grid { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); }
+.seo-grid { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr)); }
 .seo-card { border: 1px solid var(--line); border-radius: 10px; padding: 14px; background: var(--surface); min-width: 0; display: flex; flex-direction: column; gap: 8px; }
 .seo-card[data-state="FAIL"] { border-color: color-mix(in srgb, var(--critical) 40%, var(--line)); }
 .seo-card[data-state="WARNING"] { border-color: color-mix(in srgb, var(--medium) 40%, var(--line)); }

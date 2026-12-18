@@ -9,7 +9,7 @@ from test_e2e_responsive import METRICS_JS
 from test_e2e_ui import WEB_DIST, _axe, app_url  # noqa: F401  (shared seeded app fixture)
 
 pytestmark = pytest.mark.skipif(not os.path.isdir(WEB_DIST), reason="web app not built (cd web && npm run build)")
-WIDTHS = (390, 768, 1024, 1366)
+WIDTHS = (320, 390, 768, 1024, 1366)
 STATES = {"FAIL", "WARNING", "PASS", "NOT_TESTED", "NOT_APPLICABLE"}
 # The Page screen's other panels are covered by test_e2e_ui / test_e2e_responsive (its pre-existing "Fixes on this page"
 # links are smaller than 24px): the size guard here measures the SEO panel only.
