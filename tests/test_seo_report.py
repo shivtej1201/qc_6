@@ -70,7 +70,14 @@ def _pool(migrated):
 def test_site_figures_are_the_page_screens_states_counted(world, migrated):
     """Every element's and every rule's page counts equal page_status() over every page of the check."""
     rid = world["runs"][1]
-    summ = world["c"].get(f"/api/v2/runs/{rid}/seo/summary?pages=true", headers=H).json()
+    summ = world["c"].get(f"/api/v2/runs/{rid}/seo/summary?pages=true&issues=true", headers=H).json()
+    lean = world["c"].get(f"/api/v2/runs/{rid}/seo/summary", headers=H).json()      # the screen's call: no pages, no issues
+    assert "pages" not in lean and "issues" not in lean and lean["issue_count"] == summ["issue_count"]
+    assert lean == {k: v for k, v in summ.items() if k not in ("pages", "issues")}
+    only_pages = world["c"].get(f"/api/v2/runs/{rid}/seo/summary?pages=true", headers=H).json()
+    only_issues = world["c"].get(f"/api/v2/runs/{rid}/seo/summary?issues=true", headers=H).json()
+    assert "issues" not in only_pages and only_pages["pages"] == summ["pages"]
+    assert "pages" not in only_issues and only_issues["issues"] == summ["issues"]
 
     async def per_page():
         pool = await _pool(migrated)
@@ -400,3 +407,88 @@ def test_run_query_is_limited_to_the_members_workspace(world, migrated):
             await pool.close()
     mine, theirs = asyncio.run(go())
     assert mine is not None and mine["id"] == world["runs"][1] and theirs is None
+
+
+def test_cached_summary_follows_later_changes_to_the_fix_rows(world, migrated):
+    """Fix rows are shared by a site's checks: a later check (or a remap) rewrites a fix's texts and severity. A finished
+    check's cached summary must then match a fresh computation, never the texts from when it was cached."""
+    c, rid = world["c"], world["runs"][1]
+    before = c.get(f"/api/v2/runs/{rid}/seo/summary?issues=true", headers=H).json()
+    fix = before["top_issues"][0]["fix_id"]
+    assert c.get(f"/api/v2/runs/{rid}/seo/report.xlsx", headers=H).status_code == 200        # cached before the change
+
+    async def edit(text):
+        pool = await _pool(migrated)
+        try:
+            old = await pool.fetchval("SELECT texts FROM fixes WHERE id = $1", fix)
+            await pool.execute("UPDATE fixes SET texts = jsonb_set(texts, '{fix}', to_jsonb($2::text)) WHERE id = $1", fix, text)
+            return old
+        finally:
+            await pool.close()
+    old = asyncio.run(edit("Rewritten by a later check"))
+    try:
+        after = c.get(f"/api/v2/runs/{rid}/seo/summary?issues=true", headers=H).json()
+        assert {t["fix_id"]: t["recommendation"] for t in after["top_issues"]}[fix] == "Rewritten by a later check"
+        assert after["inputs"] != before["inputs"]
+        import openpyxl                                    # the cached workbook follows too
+        wb = openpyxl.load_workbook(io.BytesIO(c.get(f"/api/v2/runs/{rid}/seo/report.xlsx", headers=H).content), read_only=True)
+        assert any("Rewritten by a later check" in str(v) for row in wb["SEO problems"].iter_rows(values_only=True) for v in row)
+    finally:
+        async def restore():
+            pool = await _pool(migrated)
+            try:
+                await pool.execute("UPDATE fixes SET texts = $2 WHERE id = $1", fix, old)
+            finally:
+                await pool.close()
+        asyncio.run(restore())
+
+
+def test_core_summary_is_read_without_its_detail(world, migrated, monkeypatch):
+    """The screen / PDF path reads only the small core file; the per-page states and problems are a separate file read
+    for the workbook and ?pages= / ?issues=. A missing detail file makes a detail request recompute, never a partial
+    answer."""
+    rid = world["runs"][1]
+    calls = []
+    real = SR.build
+    monkeypatch.setattr(SR, "build", lambda *a, **k: calls.append(1) or real(*a, **k))
+
+    async def go():
+        pool = await _pool(migrated)
+        try:
+            run = dict(await pool.fetchrow("SELECT * FROM runs WHERE id = $1", rid))
+            full = await SR.summary(pool, run, detail=True)
+            n0 = len(calls)
+            assert os.path.exists(SR.cache_path(rid)) and os.path.exists(SR.cache_path(rid, detail=True))
+            os.unlink(SR.cache_path(rid, detail=True))
+            core = await SR.summary(pool, run)                     # still a hit: the core doesn't need the detail
+            n1 = len(calls)
+            again = await SR.summary(pool, run, detail=True)       # detail gone: recomputed, complete
+            return full, core, again, n0, n1, len(calls)
+        finally:
+            await pool.close()
+    full, core, again, n0, n1, n2 = asyncio.run(go())
+    assert n1 == n0 and n2 == n1 + 1
+    assert set(SR.DETAIL) <= set(full) and not set(SR.DETAIL) & set(core)
+    assert core == {k: v for k, v in json.loads(json.dumps(full, default=str)).items() if k not in SR.DETAIL}
+    assert json.loads(json.dumps(again, default=str)) == json.loads(json.dumps(full, default=str))
+
+
+def test_concurrent_workbook_requests_build_it_once(world, monkeypatch):
+    """Four workbook requests for one finished check at once: one build (report_cache single flight), four identical
+    files; a later request is served from the cache."""
+    import threading
+    from qc6 import report_cache
+    from qc6.api import app as A
+    report_cache.clear()
+    c, rid = world["c"], world["runs"][1]
+    builds, real = [], A._seo_workbook
+    monkeypatch.setattr(A, "_seo_workbook", lambda *a, **k: builds.append(1) or (time.sleep(0.3), real(*a, **k))[1])
+    out = []
+    ts = [threading.Thread(target=lambda: out.append(c.get(f"/api/v2/runs/{rid}/seo/report.xlsx", headers=H))) for _ in range(4)]
+    for t in ts:
+        t.start()
+    for t in ts:
+        t.join(120)
+    assert [r.status_code for r in out] == [200] * 4 and len({r.content for r in out}) == 1
+    assert out[0].headers["content-disposition"].endswith('.xlsx"') and len(builds) == 1
+    assert c.get(f"/api/v2/runs/{rid}/seo/report.xlsx", headers=H).content == out[0].content and len(builds) == 1

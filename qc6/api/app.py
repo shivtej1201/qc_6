@@ -14,6 +14,7 @@ import re
 import uuid
 import traceback
 import logging
+import threading
 import time
 import urllib.parse
 from contextlib import asynccontextmanager
@@ -3515,13 +3516,33 @@ async def _seo_run(run_id: int, me) -> tuple:
     return dict(run), await site_for(run["site_id"], me)
 
 
-async def _seo_summary(run: Dict[str, Any]) -> Dict[str, Any]:
+async def _seo_summary(run: Dict[str, Any], detail: bool = False) -> Dict[str, Any]:
     from qc6 import seo_report as SR
     try:
-        return await SR.summary(await get_pool(), run)
+        return await SR.summary(await get_pool(), run, detail)
     except SR.NotFinished:
         raise problem(409, "The check hasn't finished", "The SEO report is made when the check ends (it is "
                       f"{run['status']} now). Reports of earlier checks are under the site's SEO report history.")
+
+
+_SEO_WORKBOOK_BUILDS = threading.BoundedSemaphore(1)
+
+
+def _seo_workbook(site: Dict[str, Any], summ: Dict[str, Any], run_id: int) -> bytes:
+    """The SEO workbook's bytes (blocking; run by report_cache in its thread pool). XlsxWriter is pure Python and holds
+    the GIL while it writes: several builds at once starve the event loop (measured: 4 at once at 10K pages delayed other
+    requests by up to 1.2 s), so one is built at a time, and report_cache makes each check's workbook once."""
+    import tempfile
+    from qc6 import seo_report as SR, seo_report_render as RR
+    with _SEO_WORKBOOK_BUILDS:
+        fd, tmp = tempfile.mkstemp(suffix=".xlsx")
+        os.close(fd)
+        try:
+            RR.write_xlsx(tmp, site, summ, SR.db_path(run_id))
+            with open(tmp, "rb") as f:
+                return f.read()
+        finally:
+            os.unlink(tmp)
 
 
 def _seo_name(site: Dict[str, Any], run_id: int, what: str, ext: str) -> str:
@@ -3529,12 +3550,15 @@ def _seo_name(site: Dict[str, Any], run_id: int, what: str, ext: str) -> str:
 
 
 @app.get("/api/v2/runs/{run_id}/seo/summary")
-async def seo_summary(run_id: int, pages: bool = False, me=Depends(current_member)):
+async def seo_summary(run_id: int, pages: bool = False, issues: bool = False, me=Depends(current_member)):
     """SEO-1d: the check's SEO summary: coverage, pages per state per element and rule, canonical / mobile / hreflang
-    patterns, top problems and their own advice. Counted from the same per-page states as the page screen."""
+    patterns, top problems and their own advice. Counted from the same per-page states as the page screen.
+    The per-page states (`pages=true`) and every SEO problem (`issues=true`; `top_issues` and `issue_count` are always
+    there) are left out unless asked for: at 10K pages they are most of the summary's size (they feed the workbook)."""
     run, _ = await _seo_run(run_id, me)
-    out = await _seo_summary(run)
-    return out if pages else {k: v for k, v in out.items() if k != "pages"}
+    out = await _seo_summary(run, detail=pages or issues)
+    drop = {k for k, keep in (("pages", pages), ("issues", issues)) if not keep}
+    return {k: v for k, v in out.items() if k not in drop}
 
 
 @app.get("/api/v2/runs/{run_id}/seo/report.{fmt}")
@@ -3549,18 +3573,18 @@ async def seo_report_file(run_id: int, fmt: str, audience: str = Query("executiv
     summ = await _seo_summary(run)
     pool = await get_pool()
     if fmt == "xlsx":
-        import tempfile
-        from starlette.background import BackgroundTask
-        fd, tmp = tempfile.mkstemp(suffix=".xlsx")
-        os.close(fd)
-        try:                                            # written off the event loop
-            await asyncio.to_thread(RR.write_xlsx, tmp, site, summ, SR.db_path(run_id))
-        except Exception:
-            os.unlink(tmp)
-            raise
+        from qc6 import report_cache
+        loop = asyncio.get_running_loop()
+
+        def make() -> bytes:                 # only on a cache miss: the summary's detail is read for the build alone
+            full = asyncio.run_coroutine_threadsafe(SR.summary(pool, run, detail=True), loop).result()
+            return _seo_workbook(site, full, run_id)
+        body = await report_cache.cached("seo_xlsx", [SR.db_path(run_id)],
+                                         [SR.VERSION, run_id, run["status"], summ["inputs"], site["name"], site.get("base_url")],
+                                         make)
         await services.log(pool, me["workspace_id"], me["id"], "seo_report.xlsx", f"run:{run_id}", {})
-        return FileResponse(tmp, filename=_seo_name(site, run_id, "seo-workbook", "xlsx"), background=BackgroundTask(os.unlink, tmp),
-                            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+        return Response(body, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        headers={"Content-Disposition": f'attachment; filename="{_seo_name(site, run_id, "seo-workbook", "xlsx")}"'})
     doc = await asyncio.to_thread(RR.render_site_html, site, summ, audience)
     if fmt == "html":
         return HTMLResponse(doc, headers={"Content-Security-Policy": REPORT_CSP})

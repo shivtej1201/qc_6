@@ -157,6 +157,15 @@ async def list_issues_for_seo_report(db, run_id, examples):
                              WHERE fd.run_id = $1 GROUP BY f.id""", run_id, examples)
 
 
+async def fixes_digest_for_seo_report(db, site_id):
+    """Used by seo_report.summary: a digest of the site's fix rows as the summary reads them. Fix rows are shared by a
+    site's checks and a later check (or a remap) rewrites their rule, severity, title and texts, so a finished check's
+    cached summary is keyed on this as well as on its crawl file."""
+    return await db.fetchval("""SELECT md5(coalesce(string_agg(concat_ws('|', f.id, f.rule, f.subject, f.severity, f.title,
+                                                                      f.texts::text), ',' ORDER BY f.id), ''))
+                                FROM fixes f WHERE f.site_id = $1""", site_id)
+
+
 async def get_run_for_seo_report(db, run_id, workspace_id):
     """Used by the SEO report endpoints: one check of the member's workspace."""
     return await db.fetchrow("""SELECT r.id, r.site_id, r.kind, r.status, r.options, r.summary, r.created_at, r.started_at,

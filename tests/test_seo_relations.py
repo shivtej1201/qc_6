@@ -713,6 +713,62 @@ def test_shared_threshold_boundary_counts_pages_sharing_the_canonical():
     assert not [p for p in run(_shared(9, 1), shared_min=11)["problems"] if p[1] == "CANONICAL_SHARED"]
 
 
+def _verdicts(res, target):
+    return {r["source_url"]: r["verdict"] for r in res["relations"] if r["kind"] == "canonical" and r["target_url"] == target}
+
+
+def test_shared_threshold_with_only_unrelated_pages_nine_vs_ten():
+    """D4 as approved: >= 10 pages name one canonical and at least one of them is clearly another page. With only
+    unrelated pages in the group, 9 don't make a group finding and 10 do, on every one of the 10."""
+    nine, ten = run(_shared(0, 9)), run(_shared(0, 10))
+    assert set(_verdicts(nine, f"{H}/shoe").values()) == set(_verdicts(ten, f"{H}/shoe").values()) == {"mismatch"}
+    assert not [p for p in nine["problems"] if p[1] == "CANONICAL_SHARED"]
+    got = sorted(p[0] for p in ten["problems"] if p[1] == "CANONICAL_SHARED")
+    assert got == sorted(f"{H}/loan/{i}" for i in range(10))
+    ev = next(p[4] for p in ten["problems"] if p[1] == "CANONICAL_SHARED")
+    assert ev["actual"]["group_size"] == 10 and ev["actual"]["clearly_other_pages"] == 10 and ev["actual"]["variants_or_same"] == 0
+
+
+def test_related_pages_are_never_counted_as_unrelated():
+    """A page is unrelated only with a mismatch verdict. Variants, pages with the same content at another address and
+    pages whose evidence is mixed ("review") count toward the group size but are never reported, and a group with no
+    mismatch at all makes no finding however large it is."""
+    pages = {f"{H}/shoe": ("Leather running shoe", "Leather running shoe", SHOE, None)}
+    for i in range(4):                                             # parameter variants
+        pages[f"{H}/shoe?colour={i}"] = (f"Leather running shoe colour {i}", "Leather running shoe", SHOE, f"{H}/shoe")
+    for i in range(4):                                             # same content, another address
+        pages[f"{H}/sale/shoe-{i}"] = ("Leather running shoe", "Leather running shoe", SHOE, f"{H}/shoe")
+    for i in range(3):                                             # mixed evidence: same title, other heading and text
+        pages[f"{H}/guide/{i}"] = ("Leather running shoe", f"How to lace shoes, part {i}", LOAN, f"{H}/shoe")
+    res = run(pages)
+    v = _verdicts(res, f"{H}/shoe")
+    assert len(v) == 11 and "mismatch" not in v.values(), v
+    assert {v[f"{H}/shoe?colour=0"], v[f"{H}/sale/shoe-0"], v[f"{H}/guide/0"]} == {"variant", "same", "review"}, v
+    assert not [p for p in res["problems"] if p[1] == "CANONICAL_SHARED"]
+    pages[f"{H}/loan/0"] = ("Personal loan in city 0", "Personal loan 0", LOAN, f"{H}/shoe")      # one clearly other page
+    res = run(pages)
+    v = _verdicts(res, f"{H}/shoe")
+    got = [p for p in res["problems"] if p[1] == "CANONICAL_SHARED"]
+    assert [p[0] for p in got] == [f"{H}/loan/0"] and [u for u, x in v.items() if x == "mismatch"] == [f"{H}/loan/0"]
+    a = got[0][4]["actual"]
+    assert a["group_size"] == 12 and a["clearly_other_pages"] == 1 and a["variants_or_same"] == 8   # review is in neither
+
+
+def test_a_page_never_steps_to_itself_so_one_page_loops_cannot_exist():
+    """Evidence for the equivalent mutant of the loop guard (`len(cyc) >= 2`): find() returns a page itself only when
+    its canonical is its own address or its final (redirected) address, which is exactly self_canonical(), so the walk
+    ends there. Pages naming themselves in both forms, and a page whose final address another page shares, make no
+    loop and no relationship from a page to itself."""
+    rows, els, fps, tpl = site({f"{H}/a": ("Page A", "Page A", SHOE, f"{H}/a"),                  # exact address
+                                f"{H}/old": ("Page B", "Page B", LOAN, f"{H}/b"),               # final address
+                                f"{H}/c": ("Page C", "Page C", SHOE, f"{H}/b ")})              # padded: still B
+    rows[1]["final_url"] = f"{H}/b"
+    res = R.analyse(rows, els, fps, tpl)
+    assert not [p for p in res["problems"] if p[1] == "CANONICAL_LOOP"]
+    assert all(r["source_url"] != r["target_url"] for r in res["relations"] if r["kind"] == "canonical")
+    assert [(r["source_url"], r["target_url"]) for r in res["relations"] if r["kind"] == "canonical"] == [(f"{H}/c", f"{H}/b")]
+
+
 def test_a_spot_check_never_closes_open_cross_page_fixes(migrated, pg_pool, tmp_path, monkeypatch):
     """Check 1 (whole site) finds the loop, the shared canonical and the mismatches. Check 2 is a spot check of two
     clean pages: the cross-page rules can't be judged from it, so their open fixes stay open."""

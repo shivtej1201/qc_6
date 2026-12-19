@@ -3,9 +3,11 @@
 The site figures are the per-page states the page screen shows (seo_status.rule_state / category_state), counted over
 every page of the check: nothing is estimated, and a rule or page without evidence counts as NOT_TESTED, never PASS.
 
-summary() is cached for a finished check in runs/<id>/seo_summary.json, keyed on the identity of the check's own
-coverage.db and on this module's VERSION: the inputs of a finished check don't change, and any write to its crawl file
-(a reprocessing) changes the key. A check that hasn't finished is never summarised.
+summary() is cached for a finished check in runs/<id>/seo_summary.json (the core) and seo_summary_detail.json (the
+per-page states and every SEO problem, read only for the workbook and ?pages= / ?issues=). The key holds this module's VERSION, the check's
+status, the identity of its own coverage.db (any write, e.g. a reprocessing, changes it) and a digest of the site's fix
+rows (`inputs`): those rows are shared by the site's checks, and a later check or a remap rewrites their rule, severity,
+title and texts, which the summary shows. A check that hasn't finished is never summarised.
 """
 from __future__ import annotations
 
@@ -22,7 +24,7 @@ from qc6 import seo_status as S
 from qc6.domain.score_scope import scored
 from qc6.settings import settings
 
-VERSION = 1
+VERSION = 2                                    # 2: keyed on the fix rows too; `inputs`
 FINISHED = ("completed", "failed", "cancelled")
 NOT_FINISHED = ("queued", "running", "pausing", "paused", "cancelling")
 TOP_ISSUES = 20
@@ -38,8 +40,13 @@ def db_path(run_id: int) -> str:
     return os.path.join(settings.data_dir, "runs", str(run_id), "coverage.db")
 
 
-def cache_path(run_id: int) -> str:
-    return os.path.join(settings.data_dir, "runs", str(run_id), "seo_summary.json")
+DETAIL = ("pages", "issues")         # only the workbook (and ?pages= / ?issues=) reads these: ~99 % of the size at 10K
+
+
+def cache_path(run_id: int, detail: bool = False) -> str:
+    """The cached summary of a finished check: the core (seo_summary.json, tens of KB) and, separately, its DETAIL
+    (seo_summary_detail.json, MB at 10K pages), so the screen, the PDFs, history and comparison never parse the detail."""
+    return os.path.join(settings.data_dir, "runs", str(run_id), "seo_summary_detail.json" if detail else "seo_summary.json")
 
 
 # ------------------------------------------------------------------ bulk reads of the check's crawl file
@@ -243,24 +250,29 @@ async def _gather_pg(pool, run_id: int) -> Tuple[Any, ...]:
     return [dict(r) for r in pages], [dict(r) for r in findings], capped, [dict(r) for r in issues]
 
 
-def _read_cache(run_id: int, key: List[Any]) -> Optional[Dict[str, Any]]:
+def _read_one(path: str, key: List[Any]) -> Optional[Dict[str, Any]]:
     try:
-        with open(cache_path(run_id), encoding="utf-8") as fh:
+        with open(path, encoding="utf-8") as fh:
             blob = json.load(fh)
     except (OSError, ValueError):
         return None
     return blob.get("summary") if blob.get("key") == key else None
 
 
-def _write_cache(run_id: int, key: List[Any], summary: Dict[str, Any]) -> None:
-    d = os.path.dirname(cache_path(run_id))
-    if not os.path.isdir(d):
-        return
-    fd, tmp = tempfile.mkstemp(dir=d, prefix=".seo_summary.", suffix=".tmp")
+def _read_cache(run_id: int, key: List[Any], detail: bool = False) -> Optional[Dict[str, Any]]:
+    core = _read_one(cache_path(run_id), key)
+    if core is None or not detail:
+        return core
+    more = _read_one(cache_path(run_id, detail=True), key)      # same key, or it's from another computation: recompute
+    return None if more is None else {**core, **more}
+
+
+def _write_one(path: str, key: List[Any], part: Dict[str, Any]) -> None:
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=".seo_summary.", suffix=".tmp")
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            json.dump({"key": key, "summary": summary}, fh, default=str)
-        os.replace(tmp, cache_path(run_id))           # atomic: a reader sees the old file or the new one
+            json.dump({"key": key, "summary": part}, fh, default=str)
+        os.replace(tmp, path)                          # atomic: a reader sees the old file or the new one
     except OSError:
         try:
             os.unlink(tmp)
@@ -268,37 +280,47 @@ def _write_cache(run_id: int, key: List[Any], summary: Dict[str, Any]) -> None:
             pass
 
 
+def _write_cache(run_id: int, key: List[Any], summary: Dict[str, Any]) -> None:
+    if not os.path.isdir(os.path.dirname(cache_path(run_id))):
+        return
+    _write_one(cache_path(run_id, detail=True), key, {k: summary[k] for k in DETAIL})   # detail first: a core hit
+    _write_one(cache_path(run_id), key, {k: v for k, v in summary.items() if k not in DETAIL})   # implies both
+
+
 _locks: Dict[int, asyncio.Lock] = {}
 
 
-async def summary(pool, run: Dict[str, Any]) -> Dict[str, Any]:
-    """The SEO summary of a finished check (cached), or NotFinished."""
+async def summary(pool, run: Dict[str, Any], detail: bool = False) -> Dict[str, Any]:
+    """The SEO summary of a finished check (cached), or NotFinished. Without `detail`, the DETAIL keys are left out
+    (and their cached file isn't read)."""
     from qc6.report_cache import file_identity
     if run["status"] not in FINISHED:
         raise NotFinished(run["status"])
+    from qc6 import repo
     rid = int(run["id"])
     path = db_path(rid)
+    inputs = await repo.fixes_digest_for_seo_report(pool, run["site_id"])   # fix rows change after a check
     ident = file_identity([path])
-    key = [VERSION, rid, run["status"], [list(x) for x in ident] if ident else None]
+    key = [VERSION, rid, run["status"], inputs, [list(x) for x in ident] if ident else None]
     if ident is not None:
-        hit = await asyncio.to_thread(_read_cache, rid, key)
+        hit = await asyncio.to_thread(_read_cache, rid, key, detail)
         if hit is not None:
             return hit
     lock = _locks.setdefault(rid, asyncio.Lock())     # one computation per check at a time in this process
     async with lock:
         if ident is not None:
-            hit = await asyncio.to_thread(_read_cache, rid, key)
+            hit = await asyncio.to_thread(_read_cache, rid, key, detail)
             if hit is not None:
                 return hit
         pages, findings, capped, issues = await _gather_pg(pool, rid)
 
         def work() -> Dict[str, Any]:
             record = S._read_record_bulk(path, S.SEO_RULES)
-            return build(run, pages, findings, capped, issues, record, read_local_bulk(path))
+            return {**build(run, pages, findings, capped, issues, record, read_local_bulk(path)), "inputs": inputs}
         out = await asyncio.to_thread(work)
         if ident is not None and file_identity([path]) == ident:
             await asyncio.to_thread(_write_cache, rid, key, out)
-    return out
+    return out if detail else {k: v for k, v in out.items() if k not in DETAIL}
 
 
 def compare(a: Dict[str, Any], b: Dict[str, Any]) -> Dict[str, Any]:
