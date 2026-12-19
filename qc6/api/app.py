@@ -647,14 +647,34 @@ async def presets(site_id: int, me=Depends(current_member)):
 
 @app.get("/api/v2/sites/{site_id}/fixes")
 async def list_fixes(site_id: int, view: str = "needs", q: str = "", limit: int = Query(100, le=500), offset: int = 0,
-                     me=Depends(current_member)):
+                     category: str = "", seo_status: str = "", me=Depends(current_member)):
+    """Problems of one view. category: one SEO element (qc6.seo_status.CATEGORIES); seo_status: only problems whose
+    SEO status in the site's latest finished check is this one (derived, never stored); counts follow both filters."""
+    from qc6 import seo_status as SS
     await site_for(site_id, me)
     if view not in repo.FIX_VIEWS:
         raise problem(400, "Unknown view")
+    if category and category not in SS.CATEGORY_KEYS:
+        raise problem(400, "Unknown SEO element")
+    if seo_status and seo_status not in SS.STATES:
+        raise problem(400, "Unknown SEO status")
+    only = SS.rules_of_category(category) if category else None
     pool = await get_pool()
-    rows = await repo.list_fixes(pool, site_id, view, q, limit, offset)
-    counts = await repo.count_fixes_by_view(pool, site_id)
-    return {"fixes": await fixes_with_counts(pool, rows), "counts": dict(counts)}
+    if seo_status:                                     # derived per problem: filter and count here, page in SQL
+        every = [dict(r) for r in await repo.list_fixes_for_seo_status_counts(pool, site_id, only)]
+        st = await SS.fix_states(pool, site_id, every, settings.data_dir)
+        keep = {i for i, (state, _) in st["states"].items() if state == seo_status}
+        counts = {v: sum(1 for r in every if r["id"] in keep and repo.fix_in_view(v, r["status"])) for v in repo.FIX_VIEWS}
+        rows = await repo.list_fixes(pool, site_id, view, q, limit, offset, only, ids=sorted(keep))
+    else:
+        rows = await repo.list_fixes(pool, site_id, view, q, limit, offset, only)
+        counts = dict(await repo.count_fixes_by_view(pool, site_id, only))
+        st = await SS.fix_states(pool, site_id, [dict(r) for r in rows], settings.data_dir)
+    out = await fixes_with_counts(pool, rows)
+    for f in out:
+        f["seo_status"], f["seo_reason"] = st["states"].get(f["id"], (None, None))
+    return {"fixes": out, "counts": counts, "seo_check": st["run_id"], "categories": SS.category_list(),
+            "seo_states": list(SS.STATES)}
 
 
 @app.get("/api/v2/fixes/{fix_id}")
@@ -2073,6 +2093,26 @@ async def page(site_id: int, url: str, me=Depends(current_member)):
     v = await repo.get_visits_for_page(pool, site_id, url)
     fixes = await repo.list_findings_for_page(pool, site_id, url)
     return {"page": dict(p), "visit": dict(v) if v else None, "fixes": [dict(f) for f in fixes]}
+
+
+@app.get("/api/v2/sites/{site_id}/page/seo")
+async def page_seo(site_id: int, url: str, run: Optional[int] = None, me=Depends(current_member)):
+    """SEO-1a: one status per SEO element of one page in one check (the latest that has it, or ?run=), derived on read
+    from that check's findings and its judged record (qc6.seo_status). Read-only."""
+    from qc6 import seo_status as SS
+    await site_for(site_id, me)
+    pool = await get_pool()
+    checks = [dict(r) for r in await repo.list_runs_for_page_seo(pool, site_id, url)]
+    if not checks:
+        raise problem(404, "We haven't checked this page yet")
+    if run is None:
+        run = checks[0]["id"]
+    elif run not in {c["id"] for c in checks}:
+        raise problem(404, "That check doesn't have this page")
+    status = await SS.page_status(pool, run, url, os.path.join(settings.data_dir, "runs", str(run), "coverage.db"))
+    if status is None:
+        raise problem(404, "That check doesn't have this page")
+    return {**status, "checks": checks}
 
 
 @app.get("/api/v2/sites/{site_id}/pages")

@@ -578,6 +578,33 @@ indexable and canonical to themselves, with the check date as lastmod; `?images=
 page (image sitemap). Over 50,000 addresses it downloads a ZIP of sitemap files with a `sitemap_index.xml`
 (`GET /api/v2/sites/{id}/sitemap.xml`).
 
+## SEO checks per page and the Problems SEO filters (SEO-1a)
+
+The **Page** screen has an **SEO checks** panel: one card per SEO element (response, indexing and robots, title, meta
+description, canonical, address and sitemap, headings, links, images, language and hreflang, structured data,
+content). Each card shows the element's status, what QC expects, what the page has, how many problems were found and
+the worst severity, what to do (the existing rule texts of those problems; nothing new is invented) and, under
+*Evidence*, every check behind it with what happened to it.
+
+| Status | When |
+|---|---|
+| **Fail** | a critical or high problem of this element was found on the page |
+| **Warning** | a medium or low problem was found |
+| **Not tested** | a checker could not judge the page: it didn't answer, the checker didn't run, raised an error, or couldn't verify (link targets not fetched, too many pages to list, part of the site unanswered, a spot check for site-wide comparisons) |
+| **Pass** | the checker ran on this page in this check and found nothing |
+| **Not applicable** | nothing to judge (no images, no hreflang, no pagination, a removed page, not HTML) |
+
+A **Pass** is never inferred from a missing finding: it needs the check's record of what each checker actually
+judged. The coverage worker writes that record into the check's own `runs/<id>/coverage.db` (tables
+`qc_seo_judged_*`), from the same sets fix verification uses, plus any checker that raised. It is written after the
+crawl, so a paused check has none until it resumes and finishes. Checks made before this record existed, and V5 or
+crawl-file imports (whose database is never written to), show their problems and **Not tested** otherwise. The page
+view picks any earlier check of the page; old checks keep their own answer.
+
+On **Problems**, *SEO element* and *SEO status* filters work alone or together with the views, search and paging.
+A problem's SEO status is its status in the latest finished whole-site check (spot checks don't count). The counts
+on the view buttons follow both filters. Nothing here changes rules, scores, fix verification or the crawl.
+
 ## Pages behind a login form, log files, backlinks
 
 * **Login form** (Connections › Pages behind a login form). Give the login page (an address on the site), a test

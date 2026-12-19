@@ -923,3 +923,30 @@ td.num .chip[class*="co2-"] { margin-left: 6px; font-size: 12px; }
 @media (max-width: 1180px) { .crawl-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 640px) { .crawl-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } .crawl-kpis .kpi:last-child { grid-column: auto; } }
 
+
+/* SEO-1a: per-page SEO status cards (views/PageSeo.tsx) and the Problems SEO filters */
+.seo-panel { margin-top: 16px; }
+.seo-panel .panel-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.seo-panel .panel-head select { flex: 0 1 280px; }
+.seo-totals { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: 0 0 12px; font-size: 13px; color: var(--ink-2); }
+.seo-note { font-size: 13px; color: var(--ink-2); margin: 0 0 10px; }
+.seo-grid { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr)); }
+.seo-card { border: 1px solid var(--line); border-radius: 10px; padding: 14px; background: var(--surface); min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.seo-card[data-state="FAIL"] { border-color: color-mix(in srgb, var(--critical) 40%, var(--line)); }
+.seo-card[data-state="WARNING"] { border-color: color-mix(in srgb, var(--medium) 40%, var(--line)); }
+.seo-card-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.seo-card-head h3 { margin: 0; font-size: 15px; }
+.seo-chip { white-space: nowrap; }
+.seo-chip[data-state="NOT_TESTED"] { border-style: dashed; color: var(--ink-2); }
+.seo-chip[data-state="NOT_APPLICABLE"] { color: var(--ink-3); }
+.seo-expected, .seo-why { margin: 0; font-size: 13px; color: var(--ink-2); }
+.seo-findings { margin: 0; font-size: 13.5px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.seo-actual { grid-template-columns: 110px minmax(0, 1fr); font-size: 13px; }
+.seo-recs ul { margin: 0; padding-left: 18px; font-size: 13.5px; }
+.seo-recs .sub, .seo-rules .sub { display: block; font-size: 12.5px; color: var(--ink-3); }
+.seo-rules summary { cursor: pointer; font-size: 13px; color: var(--ink-2); min-height: 24px; line-height: 24px; }
+.seo-rules ul { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 8px; font-size: 12.5px; }
+.seo-rules .sub a { display: inline-block; min-height: 24px; line-height: 24px; }
+.seo-more { display: inline-block; min-height: 24px; line-height: 24px; font-size: 13px; }
+.fix-filter { flex: 0 1 200px; }
+.fix-filter-note { font-size: 12.5px; margin: -6px 0 10px; }

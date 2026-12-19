@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { api, type AIDraft, type AIText, type Fix, type FixImpact, type FixStatus, type Member, type Site } from "../api";
+import { api, type AIDraft, type AIText, type Fix, type FixImpact, type FixStatus, type Member, type SeoState, type Site } from "../api";
+import { SEO_STATE_LABEL, SeoChip } from "./PageSeo";
 import { go } from "../main";
 import { flash, slideIn, useViewMotion } from "../motion";
 import { Avatar, ErrorBox, Sev, count, countMethod, countShort, countText, day, statusPill, useLoad, useToast, EvidenceBadge } from "../ui";
@@ -11,8 +12,15 @@ export function FixesView({ site, params }: { site: Site; params: URLSearchParam
   const [layout, setLayout] = useState<"list" | "board">(() => (params.get("layout") === "board" ? "board" : "list"));
   const [q, setQ] = useState("");
   const [query, setQuery] = useState("");
-  const list = useLoad(() => api.fixes(site.id, layout === "board" ? "all" : view, query, layout === "board" ? 500 : 100),
-    [site.id, view, query, layout]);
+  const linkedCategory = params.get("category") || "";
+  const linkedStatus = params.get("seo_status") || "";
+  const [category, setCategory] = useState(linkedCategory);
+  const [seoStatus, setSeoStatus] = useState(linkedStatus);
+  useEffect(() => { if (linkedCategory) setCategory(linkedCategory); }, [linkedCategory]);
+  useEffect(() => { if (linkedStatus) setSeoStatus(linkedStatus); }, [linkedStatus]);
+  const list = useLoad(() => api.fixes(site.id, layout === "board" ? "all" : view, query, layout === "board" ? 500 : 100, category, seoStatus),
+    [site.id, view, query, layout, category, seoStatus]);
+  const filtered = !!(category || seoStatus);
   const members = useLoad(() => api.members(), []);
   const openId = Number(params.get("fix")) || null;
   const ref = useViewMotion<HTMLDivElement>([]);
@@ -40,7 +48,21 @@ export function FixesView({ site, params }: { site: Site; params: URLSearchParam
         </div>}
         <label className="sr-only" htmlFor="fix-q">Find a fix</label>
         <input id="fix-q" className="search" type="search" placeholder="Find a fix or page type" value={q} onChange={(e) => setQ(e.target.value)} />
+        <label className="sr-only" htmlFor="fix-cat">SEO element</label>
+        <select id="fix-cat" className="input fix-filter" value={category} onChange={(e) => setCategory(e.target.value)}>
+          <option value="">Every SEO element</option>
+          {(list.data?.categories || []).map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}
+        </select>
+        <label className="sr-only" htmlFor="fix-seo">SEO status</label>
+        <select id="fix-seo" className="input fix-filter" value={seoStatus} onChange={(e) => setSeoStatus(e.target.value)}
+          title="The problem's status in the latest finished whole-site check">
+          <option value="">Every SEO status</option>
+          {(list.data?.seo_states || ["FAIL", "WARNING", "NOT_TESTED", "PASS", "NOT_APPLICABLE"]).map((s) =>
+            <option key={s} value={s}>{SEO_STATE_LABEL[s as SeoState]}</option>)}
+        </select>
+        {filtered && <button className="btn quiet" onClick={() => { setCategory(""); setSeoStatus(""); }}>Clear filters</button>}
       </div>
+      {seoStatus && list.data && <p className="faint fix-filter-note">SEO status in check #{list.data.seo_check ?? "—"}, the latest finished whole-site check. Problems outside the SEO elements have no SEO status.</p>}
       {layout === "board" ? (list.error ? <ErrorBox text={list.error} onRetry={list.reload} />
         : <Board fixes={list.data?.fixes || null} onMoved={list.reload} />) : list.error ? <ErrorBox text={list.error} onRetry={list.reload} /> : (
         <div className="table-wrap rt rt-fixes" data-reveal>
@@ -50,7 +72,8 @@ export function FixesView({ site, params }: { site: Site; params: URLSearchParam
             <tbody role="rowgroup">
               {!list.data && <tr role="row"><td role="cell" colSpan={6} className="faint">Loading…</td></tr>}
               {list.data && list.data.fixes.length === 0 && (
-                <tr role="row"><td role="cell" colSpan={6} className="empty">{view === "needs" ? "Nothing needs you here. We'll keep checking." : "Nothing in this list."}</td></tr>
+                <tr role="row"><td role="cell" colSpan={6} className="empty">{filtered ? `No problems in this list match ${[category && `“${list.data.categories?.find((c) => c.key === category)?.label || category}”`, seoStatus && `“${SEO_STATE_LABEL[seoStatus as SeoState] || seoStatus}”`].filter(Boolean).join(" and ")}.`
+                  : view === "needs" ? "Nothing needs you here. We'll keep checking." : "Nothing in this list."}</td></tr>
               )}
               {list.data?.fixes.map((f) => (
                 <tr key={f.id} role="row" className="click" tabIndex={0} data-fix={f.id}
@@ -61,7 +84,7 @@ export function FixesView({ site, params }: { site: Site; params: URLSearchParam
                   <td role="cell" data-label="Pages" className="num" data-count={countMethod(f.counts, f.counts_status)}>{count(f.pages_affected)}
                     <span className="sub">{f.counts?.count_method === "projected" ? countShort(f.counts, f.pages_affected).split(" · ")[1] : countMethod(f.counts, f.counts_status)}</span></td>
                   <td role="cell" data-label="Owner"><Avatar name={f.owner_name} /></td>
-                  <td role="cell">{statusPill(f)}</td>
+                  <td role="cell">{statusPill(f)}{f.seo_status && <span className="sub"><SeoChip s={f.seo_status} /></span>}</td>
                 </tr>
               ))}
             </tbody>
