@@ -44,10 +44,10 @@ td a[href], main li > a[href], .opp-list a[href], .run-timeline a, ul.plain a, .
 @supports (animation-timeline: scroll()) {
   .table-wrap:not(.flat) { animation: qc-scroll-edge linear both; animation-timeline: scroll(self inline); }
   @keyframes qc-scroll-edge {
-    0%   { box-shadow: inset 0 0 0 1px var(--g-rim, var(--line)), inset -18px 0 14px -14px color-mix(in srgb, var(--ink) 35%, transparent); }
-    3%, 97% { box-shadow: inset 0 0 0 1px var(--g-rim, var(--line)), inset -18px 0 14px -14px color-mix(in srgb, var(--ink) 35%, transparent),
+    0%   { box-shadow: inset 0 0 0 1px var(--line), inset -18px 0 14px -14px color-mix(in srgb, var(--ink) 35%, transparent); }
+    3%, 97% { box-shadow: inset 0 0 0 1px var(--line), inset -18px 0 14px -14px color-mix(in srgb, var(--ink) 35%, transparent),
                           inset 18px 0 14px -14px color-mix(in srgb, var(--ink) 35%, transparent); }
-    100% { box-shadow: inset 0 0 0 1px var(--g-rim, var(--line)), inset 18px 0 14px -14px color-mix(in srgb, var(--ink) 35%, transparent); }
+    100% { box-shadow: inset 0 0 0 1px var(--line), inset 18px 0 14px -14px color-mix(in srgb, var(--ink) 35%, transparent); }
   }
 }
 @media (max-width: 600px) {
