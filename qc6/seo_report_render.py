@@ -10,11 +10,17 @@ import html
 import json
 import os
 import sqlite3
+import time
 from datetime import datetime, timezone
 from typing import Any, Dict, Iterable, List, Optional
 
 from qc6 import seo_status as S
 
+# The workbook is written by XlsxWriter, pure Python, in a worker thread of the API process. Its many small file writes
+# keep re-taking the interpreter lock, so the event loop can wait hundreds of ms for it (measured at 10K pages). Every
+# YIELD_ROWS rows the writer sleeps briefly, which hands the lock to the waiting event loop.
+YIELD_ROWS = 200                     # measured at 10K pages: no loop delay over 50 ms, build about 8 % slower
+YIELD_S = 0.001
 STATE_LABEL = {S.FAIL: "Fail", S.WARNING: "Warning", S.NOT_TESTED: "Not tested", S.PASS: "Pass", S.NOT_APPLICABLE: "Not applicable"}
 STATE_COLOR = {S.FAIL: "#B42318", S.WARNING: "#B54708", S.NOT_TESTED: "#8A969C", S.PASS: "#067647", S.NOT_APPLICABLE: "#C9D2D0"}
 SEV_COLOR = {"critical": "#B42318", "high": "#C4320A", "medium": "#B54708", "low": "#3E6A8A"}
@@ -289,6 +295,8 @@ def write_xlsx(path: str, site: Dict[str, Any], summ: Dict[str, Any], db_path: s
         r = 0
         for r, row in enumerate(rows, start=1):
             ws.write_row(r, 0, [cell(v) for v in row])
+            if not r % YIELD_ROWS:
+                time.sleep(YIELD_S)
         if r:
             ws.autofilter(0, 0, r, len(header) - 1)
 
