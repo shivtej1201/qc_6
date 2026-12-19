@@ -492,3 +492,23 @@ def test_concurrent_workbook_requests_build_it_once(world, monkeypatch):
     assert [r.status_code for r in out] == [200] * 4 and len({r.content for r in out}) == 1
     assert out[0].headers["content-disposition"].endswith('.xlsx"') and len(builds) == 1
     assert c.get(f"/api/v2/runs/{rid}/seo/report.xlsx", headers=H).content == out[0].content and len(builds) == 1
+
+
+def _many_pages(n):
+    return [{"url": f"http://a.test/p{i}", "http_status": 200, "crawlability": "crawled", "indexability_reason": ""}
+            for i in range(n)]
+
+
+def test_build_hands_the_interpreter_lock_over_and_counts_the_same(monkeypatch):
+    """build() sleeps every YIELD_EVERY_S of counting (YIELD_S each), and the counts don't depend on it."""
+    run = {"id": 1, "kind": "coverage", "status": "completed", "options": {}, "summary": {}}
+    pages, local = _many_pages(50), SR.read_local_bulk("")
+    found = [{"page_url": "http://a.test/p3", "rule": "TITLE_MISSING", "fix_subject": "", "severity": "high", "subject": ""}]
+    monkeypatch.setattr(SR, "YIELD_EVERY_S", 1e9)
+    plain = SR.build(run, pages, found, [], [], _record(), local)
+    slept, real = [], time.sleep
+    monkeypatch.setattr(SR.time, "sleep", lambda s: slept.append(s) or real(s))
+    monkeypatch.setattr(SR, "YIELD_EVERY_S", 0.0)
+    assert SR.build(run, pages, found, [], [], _record(), local) == plain
+    assert len(slept) == len(pages) and set(slept) == {SR.YIELD_S}
+

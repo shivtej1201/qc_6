@@ -16,6 +16,7 @@ import json
 import os
 import sqlite3
 import tempfile
+import time
 import urllib.parse
 from datetime import datetime, timezone
 from typing import Any, Dict, Iterable, List, Optional, Tuple
@@ -109,6 +110,15 @@ def read_local_bulk(path: str) -> Dict[str, Any]:
 
 # ------------------------------------------------------------------ the summary (pure: tested without a database)
 
+# The summary is counted in a worker thread of the API process: at 10K pages about 1.4 million rule states of pure Python
+# (seconds), holding the interpreter lock. A thread serving another request that reads SQLite gives the lock up on every
+# row and then waits up to the 5 ms switch interval to get it back, so its few-ms read took over a second while a summary
+# was counted (measured at 10K pages: the Page SEO read went from 24 ms to 1.3 s). Every YIELD_EVERY_S of counting the
+# build sleeps YIELD_S, which hands the lock to whichever thread is waiting.
+YIELD_EVERY_S = 0.005
+YIELD_S = 0.0005
+
+
 def build(run: Dict[str, Any], pages: List[Dict[str, Any]], findings: List[Dict[str, Any]], capped: Iterable[str],
           issues: List[Dict[str, Any]], record: Optional[Dict[str, Any]], local: Dict[str, Any]) -> Dict[str, Any]:
     """run: the runs row; pages: url, http_status, crawlability, indexability_reason; findings: page_url, rule,
@@ -138,7 +148,11 @@ def build(run: Dict[str, Any], pages: List[Dict[str, Any]], findings: List[Dict[
     page_rows: List[List[Any]] = []
     outcomes: Dict[str, int] = {}
     canon = {"none": 0, "self": 0, "same_host": 0, "other_host": 0}
+    next_yield = time.perf_counter() + YIELD_EVERY_S
     for p in pages:
+        if time.perf_counter() >= next_yield:
+            time.sleep(YIELD_S)
+            next_yield = time.perf_counter() + YIELD_EVERY_S
         u = p["url"]
         oc = page_outcome(p["http_status"], p["crawlability"], p["indexability_reason"])
         outcomes[oc or "inspected"] = outcomes.get(oc or "inspected", 0) + 1
