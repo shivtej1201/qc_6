@@ -60,6 +60,7 @@ def test_x_robots_header_is_parsed_apart_from_meta():
     assert X.parse_x_robots("noindex, nofollow") == [{"bot": "all", "directives": ["noindex", "nofollow"]}]
     assert X.parse_x_robots("googlebot: noindex\nmax-snippet: 20") == [
         {"bot": "googlebot", "directives": ["noindex"]}, {"bot": "all", "directives": ["max-snippet:20"]}]
+    assert X.parse_x_robots("custom-limit: 10") == [{"bot": "all", "directives": ["custom-limit:10"]}]   # a value, not a crawler
     assert X.parse_x_robots("") == [] and X.parse_x_robots(None) == []
     view = S.elements_view(URL, {"elements": None, "facts": {"x_robots_tag": "noindex"}})
     assert view["status"] == "not_extracted" and view["x_robots_header"] == [{"bot": "all", "directives": ["noindex"]}]
@@ -295,6 +296,9 @@ def test_real_check_extracts_every_html_page_and_failure_changes_nothing(migrate
     assert bad_view["elements"]["status"] == "failed"
     assert bad_view["check"].get("checker_errors") in (None, [])         # not a checker error, nothing held
     assert normal == broken and normal[0]                                # same findings and score
+    for u in html_pages:                                                 # nothing held: not "checks incomplete"
+        assert (S._read_local(_db(bad), u)["record"] or {}).get("outcome") is None, u
+        assert S._read_local(_db(bad), u)["record"] is not None
 
 
 def test_check_made_before_extraction_reads_not_extracted(migrated, pg_pool, tmp_path, monkeypatch):
