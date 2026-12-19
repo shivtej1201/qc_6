@@ -645,6 +645,9 @@ async def presets(site_id: int, me=Depends(current_member)):
 # ------------------------------------------------------------------ fixes
 
 
+from qc6.domain.score_scope import scored  # noqa: E402  (SEO-1c "Not scored")
+
+
 @app.get("/api/v2/sites/{site_id}/fixes")
 async def list_fixes(site_id: int, view: str = "needs", q: str = "", limit: int = Query(100, le=500), offset: int = 0,
                      category: str = "", seo_status: str = "", me=Depends(current_member)):
@@ -673,6 +676,7 @@ async def list_fixes(site_id: int, view: str = "needs", q: str = "", limit: int 
     out = await fixes_with_counts(pool, rows)
     for f in out:
         f["seo_status"], f["seo_reason"] = st["states"].get(f["id"], (None, None))
+        f["scored"] = scored(f["rule"])                # SEO-1c: shown, not counted in the health score
     return {"fixes": out, "counts": counts, "seo_check": st["run_id"], "categories": SS.category_list(),
             "seo_states": list(SS.STATES)}
 

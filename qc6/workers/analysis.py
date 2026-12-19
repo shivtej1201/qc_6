@@ -11,6 +11,7 @@ from typing import Any, Dict, Iterable, List, Optional
 from qc6.domain import fixes as fx
 from qc6.domain import rules as R
 from qc6.domain import score as S
+from qc6.domain.score_scope import scored
 from qc6 import remap
 
 
@@ -274,7 +275,8 @@ CROSS_PAGE_RULES = {"NEAR_DUPLICATE", "DEEP_PAGE", "NOT_REACHABLE_FROM_HOME", "T
                     # Phase 2 rules for the V5 cross-page / sitemap checks (their generic form is in CROSS_PAGE_SUBJECTS)
                     "ORPHAN_PAGE", "NOT_IN_SITEMAP", "CONTENT_DUPLICATE", "SITEMAP_SLASH_DUPLICATE", "HREFLANG_NO_RETURN_LINK",
                     "SITEMAP_URL_REDIRECTS", "SITEMAP_URL_PARAMETERS", "SITEMAP_LASTMOD_INVALID", "SITEMAP_LASTMOD_FUTURE",
-                    "SITEMAP_LASTMOD_MISSING", "SITEMAP_UNAVAILABLE", "SITEMAP_TOO_LARGE", "SITEMAP_DUPLICATE_URLS"}
+                    "SITEMAP_LASTMOD_MISSING", "SITEMAP_UNAVAILABLE", "SITEMAP_TOO_LARGE", "SITEMAP_DUPLICATE_URLS",
+                    "CANONICAL_LOOP", "CANONICAL_SHARED"}     # SEO-1c (qc6.seo_relations)
 CROSS_PAGE_SUBJECTS = {"ORPHAN_PAGE", "NOT_IN_SITEMAP", "DUPLICATE_TITLE", "DUPLICATE_META_DESCRIPTION", "DUPLICATE_H1",
                        "DUPLICATE_CONTENT", "TRAILING_SLASH_DUPLICATE", "NOINDEX_IN_SITEMAP", "SITEMAP_URL_NOT_CANONICAL"}
 
@@ -290,7 +292,7 @@ def cross_page(rule: str, subject: str) -> bool:
 SITE_DEPENDENT_RULES = {"CANONICAL_TO_BROKEN", "CANONICAL_TO_NOINDEX", "CANONICAL_TO_REDIRECT",
                         "HREFLANG_TO_BROKEN", "HREFLANG_TO_REDIRECT", "HREFLANG_TO_NOINDEX", "HREFLANG_TO_NON_CANONICAL",
                         "LINK_TO_NOINDEX", "LINK_TO_NON_CANONICAL", "SEMANTIC_SIMILAR", "LOW_RELEVANCE",
-                        "ROBOTS_TXT_BLOCKS_ASSETS",
+                        "ROBOTS_TXT_BLOCKS_ASSETS", "CANONICAL_TARGET_MISMATCH",
                         # about the host, not the page: only a whole-site check in which every page answered says
                         # the challenge is gone (acceptance audit)
                         "ACCESS_CHALLENGED"}
@@ -439,7 +441,7 @@ async def snapshot_score(pool, run_id: int, site_id: int, pages_total: int) -> D
         open_fixes = await conn.fetch("SELECT id, rule, title, severity, dimension, pages_affected FROM fixes WHERE site_id = $1 "
                                       "AND status IN ('open', 'in_progress', 'fixed_pending_check') "
                                       "AND rule NOT LIKE 'ENV\\_URL\\_%'", site_id)   # the environment-URL audit is additive
-        fixes = [dict(r) for r in open_fixes]
+        fixes = [dict(r) for r in open_fixes if scored(r["rule"])]    # SEO-1c: new rules shown, not scored (score_scope)
         sc = S.compute(pages_total, fixes)
         if sc["score"] is not None:                    # explain: the same inputs, broken down per fix (Phase 3.2)
             await conn.execute("INSERT INTO score_snapshots (site_id, run_id, formula, score, dimensions, explain) "
