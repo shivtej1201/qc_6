@@ -29,6 +29,7 @@ TITLE_SAME, TITLE_DIFF = 0.5, 0.2          # token Jaccard
 H1_SAME, H1_DIFF = 0.6, 0.2
 TEXT_SAME, TEXT_DIFF = 8, 20               # simhash distance in bits of 64 (8: linkgraph.NEAR_DUP_BITS)
 SHARED_MIN = 10                            # CANONICAL_SHARED: pages per canonical target (owner decision D4)
+NAMES = {"title": "title", "h1": "H1", "text": "main text"}
 METHOD = "stored crawl data of this check (no extra requests)"
 _TOK = re.compile(r"[^\W_]+", re.U)
 
@@ -115,10 +116,11 @@ def compare(s: Dict[str, Any], t: Dict[str, Any], s_fp: Optional[int], t_fp: Opt
         kind = "a mobile version named by the target" if mobile_pair else "a parameter, slash or letter-case variant"
         return "variant", sig, f"the page is {kind} of its canonical target"
     if diff >= 2 and same == 0:
-        what = ", ".join(k for k, v in verdicts.items() if v == "different")
+        what = [NAMES[k] for k, v in verdicts.items() if v == "different"]
+        what = " and ".join([", ".join(what[:-1]), what[-1]] if len(what) > 2 else what)
         return "mismatch", sig, f"the {what} of the two pages are clearly different"
     if diff == 1 and same == 0 and sig["same_template"] is False:
-        what = next(k for k, v in verdicts.items() if v == "different")
+        what = next(NAMES[k] for k, v in verdicts.items() if v == "different")
         return "mismatch", sig, f"the target is another kind of page (template) with a different {what}"
     if same >= 1 and diff == 0:
         return "same", sig, "the canonical target has the same content"

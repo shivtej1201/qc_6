@@ -495,3 +495,85 @@ def test_paused_and_resumed_check_has_the_same_relations(migrated, pg_pool, tmp_
     assert paused == "paused" and done == "completed"
     a, b = _relations(plain), _relations(rid)
     assert a and a == b
+
+
+CHILD = r"""
+import asyncio, sys
+sys.path[:0] = [{root!r}, {root!r} + "/engine", {root!r} + "/tests"]
+from qc6.db.pool import _init
+from qc6.workers.runner import execute_run
+import asyncpg
+
+async def main():
+    pool = await asyncpg.create_pool(sys.argv[1], min_size=1, max_size=4, init=_init)
+    await execute_run(pool, int(sys.argv[2]))
+asyncio.run(main())
+"""
+
+
+def test_killed_worker_resumes_with_identical_relations_and_findings(migrated, pg_pool, tmp_path, monkeypatch):
+    """Interrupted, not paused: the worker is SIGKILLed mid-crawl, the check is queued again (as recover_stale does)
+    and its relationship record and SEO-1c findings equal an uninterrupted check's."""
+    import signal
+    import subprocess
+    import sys
+    import time
+    from qc6 import services
+    from qc6.settings import settings
+    from qc6.workers.runner import execute_run
+    monkeypatch.setattr(settings, "data_dir", str(tmp_path))
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    srv = RelSite()
+    try:
+        async def setup(pool):
+            out = []
+            for name in ("Whole", "Killed"):
+                ws = await services.create_workspace(pool, f"{name} Co", f"k@{name.lower()}.test", name)
+                sid = await services.create_site(pool, ws["workspace_id"], name, srv.base, {"rate_rps": 2})
+                out.append(await services.start_run(pool, sid, "coverage", {"urls": srv.urls(), "images": False}))
+            return out
+        whole, killed = _go(pg_pool, setup)
+        env = {**os.environ, "QC6_DATA_DIR": str(tmp_path), "QC6_DATABASE_URL": migrated}
+        p = subprocess.Popen([sys.executable, "-c", CHILD.format(root=root), migrated, str(killed)], cwd=root, env=env,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        db = _db(killed)
+        t0 = time.time()
+        while time.time() - t0 < 90 and p.poll() is None:
+            try:
+                c = sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=1)
+                done = c.execute("SELECT COUNT(*) FROM on_page_source_pages WHERE crawl_state = 'COMPLETED'").fetchone()[0]
+                pend = c.execute("SELECT COUNT(*) FROM on_page_source_pages WHERE crawl_state = 'PENDING'").fetchone()[0]
+                c.close()
+                if done >= 4 and pend > 0:
+                    break
+            except sqlite3.Error:
+                pass
+            time.sleep(0.05)
+        assert p.poll() is None, "the crawl finished before it could be killed"
+        os.kill(p.pid, signal.SIGKILL)
+        p.wait()
+        c = sqlite3.connect(db)
+        assert not c.execute("SELECT 1 FROM sqlite_master WHERE name = 'qc_seo_relations'").fetchone()   # nothing half-written
+        c.close()
+
+        async def finish(pool):
+            await pool.execute("UPDATE runs SET status = 'queued', worker_id = NULL WHERE id = $1", killed)
+            await execute_run(pool, killed)
+            await execute_run(pool, whole)
+            st = {r["id"]: r["status"] for r in await pool.fetch("SELECT id, status FROM runs WHERE id = ANY($1)", [whole, killed])}
+            f = {}
+            for rid in (whole, killed):
+                f[rid] = sorted((r["rule"], r["page_url"], r["subject"]) for r in await pool.fetch(
+                    """SELECT f.rule, fd.page_url, fd.subject FROM findings fd JOIN fixes f ON f.id = fd.fix_id
+                       WHERE fd.run_id = $1 AND f.rule = ANY($2)""", rid, list(R.RULES)))
+            return st, f
+        st, f = _go(pg_pool, finish)
+    finally:
+        srv.close()
+    assert st == {whole: "completed", killed: "completed"}
+    a, b = _relations(whole), _relations(killed)
+    assert a and a == b
+    assert f[whole] and f[whole] == f[killed]
+    c = sqlite3.connect(_db(killed))
+    assert c.execute("SELECT COUNT(*), COUNT(DISTINCT source_url) FROM qc_seo_relations").fetchone() == (len(b), len(b))
+    c.close()

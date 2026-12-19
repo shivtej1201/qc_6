@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api, type AIDraft, type AIText, type Fix, type FixImpact, type FixStatus, type Member, type SeoState, type Site } from "../api";
-import { SEO_STATE_LABEL, SeoChip } from "./PageSeo";
+import { NotScored, SEO_STATE_LABEL, SeoChip } from "./PageSeo";
 import { go } from "../main";
 import { flash, slideIn, useViewMotion } from "../motion";
 import { Avatar, ErrorBox, Sev, count, countMethod, countShort, countText, day, statusPill, useLoad, useToast, EvidenceBadge } from "../ui";
@@ -79,7 +79,7 @@ export function FixesView({ site, params }: { site: Site; params: URLSearchParam
                 <tr key={f.id} role="row" className="click" tabIndex={0} data-fix={f.id}
                   onClick={() => go("fixes", { fix: f.id })} onKeyDown={(e) => { if (e.key === "Enter") go("fixes", { fix: f.id }); }}>
                   <td role="cell"><Sev s={f.severity} /></td>
-                  <td role="cell" className="title">{f.title}<span className="sub">{f.texts.why}</span></td>
+                  <td role="cell" className="title">{f.title}{f.scored === false && <> <NotScored /></>}<span className="sub">{f.texts.why}</span></td>
                   <td role="cell" data-label="Page type">{f.template_name ? <span className="chip">{f.template_name}</span> : <span className="faint">Site-wide</span>}</td>
                   <td role="cell" data-label="Pages" className="num" data-count={countMethod(f.counts, f.counts_status)}>{count(f.pages_affected)}
                     <span className="sub">{f.counts?.count_method === "projected" ? countShort(f.counts, f.pages_affected).split(" · ")[1] : countMethod(f.counts, f.counts_status)}</span></td>

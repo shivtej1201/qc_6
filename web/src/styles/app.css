@@ -957,3 +957,18 @@ td.num .chip[class*="co2-"] { margin-left: 6px; font-size: 12px; }
 .seo-outline { max-height: 240px; overflow-y: auto; }
 .seo-ev-line { margin: 0; font-size: 13px; overflow-wrap: anywhere; }
 .seo-ev-note { margin: 4px 0 0; font-size: 12.5px; color: var(--ink-3); }
+/* SEO-1c: related pages and the "Not scored" chip (views/PageSeo.tsx, views/Fixes.tsx) */
+.not-scored { white-space: nowrap; border-style: dashed; color: var(--ink-2); font-size: 12px; }
+.seo-related { margin-top: 16px; border-top: 1px solid var(--line); padding-top: 12px; }
+.seo-related h3 { margin: 0 0 8px; font-size: 15px; }
+.rel { display: grid; gap: 12px; font-size: 13.5px; min-width: 0; }
+.rel p { margin: 0 0 6px; }
+.rel .sub { display: block; font-size: 12.5px; color: var(--ink-3); }
+.rel-own { border: 1px solid var(--line); border-radius: 10px; padding: 12px; background: var(--surface); min-width: 0; }
+.rel-own[data-verdict="mismatch"] { border-color: color-mix(in srgb, var(--critical) 40%, var(--line)); }
+.rel-sides { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); margin: 8px 0; }
+.rel-side { min-width: 0; }
+.rel-side .kv, .rel-signals { grid-template-columns: 100px minmax(0, 1fr); font-size: 13px; }
+.rel-url, .rel-side dd, .rel-in li { overflow-wrap: anywhere; }
+.rel-url a, .rel-in a { display: inline-block; min-height: 24px; line-height: 24px; }
+.rel-in ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }

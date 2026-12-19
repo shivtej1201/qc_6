@@ -157,3 +157,31 @@ The alternative is a single PR. It is larger: about 6 rules, an extraction chang
 - **D3:** keep `CANONICAL_CHAIN` unchanged, so loops get both `CANONICAL_CHAIN` and `CANONICAL_LOOP` (recommended: no existing-rule change). The alternative, moving loops out of `CHAIN`, changes an existing rule and needs explicit approval.
 - **D4:** the `CANONICAL_SHARED` threshold: 10 pages by default (configurable per site).
 - **D5:** `CANONICAL_CROSS_DOMAIN` gets evidence and a written proposal only in SEO-1c (required by the master prompt); any change is a separate approval.
+
+## 7. As implemented in SEO-1c.1 (differences from the design above)
+
+The owner approved D1–D5 as recommended. SEO-1c.1 delivers §1.1, §1.2, the canonical part of §1.3, the three
+canonical rules of §1.4, §1.6–§1.8 for those rules. The mobile rules, `HREFLANG_LANG_MISMATCH` and the
+`CANONICAL_CROSS_DOMAIN` evidence and proposal (§1.5) are SEO-1c.2. Where the implementation differs:
+
+- **One severity per rule (§1.4 `CANONICAL_TARGET_MISMATCH`).** A fix's severity comes from its rule (`Item` has no
+  per-finding severity), so "high (clear) / medium (review)" isn't possible without a seventh rule. Implemented: the
+  rule (high) fires only on a clear mismatch. Mixed signals get verdict `review` in `qc_seo_relations`, with their
+  evidence, shown under Related pages, and leave the rule NOT_TESTED on that page (never PASS).
+- **Product identifier (§1.3).** `qc6/product.py` keeps only whether an identifier exists, not its value. Extraction
+  v2 therefore also stores a JSON-LD Product node's own `product_id` (sku / gtin* / mpn value, ≤ 100 characters).
+  Microdata identifiers are not compared.
+- **Data sources (§1.3).** Title and H1 come from the SEO-1b extraction (`qc_seo_elements`, in memory during the
+  check), not `on_page_seo_pages`. Pages without extraction (V5 imports, checks before SEO-1b) decide nothing.
+- **Thresholds.** Title token Jaccard: same ≥ 0.5, different ≤ 0.2. H1: same ≥ 0.6 (or equal), different ≤ 0.2.
+  Main-text simhash distance (64 bits): same ≤ 8 (`linkgraph.NEAR_DUP_BITS`), different ≥ 20. Verdict: different
+  product ids → mismatch; URL variant or mobile pair with no "different" signal → variant; ≥ 2 different and none
+  alike → mismatch; 1 different, none alike, other template → mismatch; ≥ 1 alike and none different, or ≥ 2 alike
+  and 1 different → same; otherwise review.
+- **Self canonical / no canonical.** `CANONICAL_TARGET_MISMATCH`, `CANONICAL_LOOP` and `CANONICAL_SHARED` read
+  NOT_APPLICABLE on such a page, like the existing `CANONICAL_TO_*` rules.
+- **Old checks.** The judged record gains `relations: true`; a record without it (a check made before SEO-1c) shows
+  the three rules as NOT_TESTED (`rule_newer`), not PASS.
+- **Catalogue count.** 134 → 137 in SEO-1c.1 (the remaining three rules come with SEO-1c.2).
+- **Related pages (§1.7).** SEO-1c.1 shows the canonical relationship and the pages that name this page as their
+  canonical (up to 50, mismatches first, with the total). hreflang and mobile relationships come with SEO-1c.2.
