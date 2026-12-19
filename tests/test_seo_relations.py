@@ -677,3 +677,47 @@ def test_a_failed_analysis_never_verifies_an_open_fix(migrated, pg_pool, tmp_pat
         srv.close()
     assert {r for r, _ in before} == set(R.RULES) and all(st == "open" for _, st in before), before
     assert after == before, after
+
+
+# ------------------------------------------------------------------ threshold boundary (owner decision D4)
+def test_shared_threshold_boundary_counts_pages_sharing_the_canonical():
+    """D4: CANONICAL_SHARED needs at least 10 pages naming one canonical (one of them clearly other content).
+    9 pages (8 variants + 1 other) don't trigger; 10 pages (9 variants + 1 other) do."""
+    nine, ten = run(_shared(8, 1)), run(_shared(9, 1))
+    assert not [p for p in nine["problems"] if p[1] == "CANONICAL_SHARED"]
+    got = [p for p in ten["problems"] if p[1] == "CANONICAL_SHARED"]
+    assert [p[0] for p in got] == [f"{H}/loan/0"] and got[0][4]["actual"]["group_size"] == 10
+    # the other page is still reported as a mismatch either way: the threshold only governs the group finding
+    assert [p[0] for p in nine["problems"] if p[1] == "CANONICAL_TARGET_MISMATCH"] == [f"{H}/loan/0"]
+    # per site: 9 trigger when the site sets 9, 10 don't when it sets 11
+    assert [p for p in run(_shared(8, 1), shared_min=9)["problems"] if p[1] == "CANONICAL_SHARED"]
+    assert not [p for p in run(_shared(9, 1), shared_min=11)["problems"] if p[1] == "CANONICAL_SHARED"]
+
+
+def test_a_spot_check_never_closes_open_cross_page_fixes(migrated, pg_pool, tmp_path, monkeypatch):
+    """Check 1 (whole site) finds the loop, the shared canonical and the mismatches. Check 2 is a spot check of two
+    clean pages: the cross-page rules can't be judged from it, so their open fixes stay open."""
+    from qc6 import services
+    from qc6.settings import settings
+    from qc6.workers.runner import execute_run
+    monkeypatch.setattr(settings, "data_dir", str(tmp_path))
+    srv = RelSite()
+    try:
+        async def body(pool):
+            ws = await services.create_workspace(pool, "Spot Co", "s@spot.test", "Sp")
+            sid = await services.create_site(pool, ws["workspace_id"], "Spot", srv.base, {"rate_rps": 50})
+            r1 = await services.start_run(pool, sid, "coverage", {"urls": srv.urls(), "images": False})
+            await execute_run(pool, r1)
+            q = "SELECT rule, status FROM fixes WHERE site_id = $1 AND rule = ANY($2)"
+            before = {(r["rule"], r["status"]) for r in await pool.fetch(q, sid, list(R.RULES))}
+            spot = [srv.base + "/", srv.base + "/shoe"]
+            r2 = await services.start_run(pool, sid, "coverage", {"urls": spot, "images": False, "spot": True})
+            await execute_run(pool, r2)
+            kind = await pool.fetchval("SELECT options::text FROM runs WHERE id = $1", r2)
+            after = {(r["rule"], r["status"]) for r in await pool.fetch(q, sid, list(R.RULES))}
+            return before, after, kind
+        before, after, kind = _go(pg_pool, body)
+    finally:
+        srv.close()
+    assert {r for r, _ in before} == set(R.RULES) and all(st == "open" for _, st in before), before
+    assert after == before, (after, kind)
