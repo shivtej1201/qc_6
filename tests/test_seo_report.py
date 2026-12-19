@@ -74,6 +74,10 @@ def test_site_figures_are_the_page_screens_states_counted(world, migrated):
     lean = world["c"].get(f"/api/v2/runs/{rid}/seo/summary", headers=H).json()      # the screen's call: no pages, no issues
     assert "pages" not in lean and "issues" not in lean and lean["issue_count"] == summ["issue_count"]
     assert lean == {k: v for k, v in summ.items() if k not in ("pages", "issues")}
+    only_pages = world["c"].get(f"/api/v2/runs/{rid}/seo/summary?pages=true", headers=H).json()
+    only_issues = world["c"].get(f"/api/v2/runs/{rid}/seo/summary?issues=true", headers=H).json()
+    assert "issues" not in only_pages and only_pages["pages"] == summ["pages"]
+    assert "pages" not in only_issues and only_issues["issues"] == summ["issues"]
 
     async def per_page():
         pool = await _pool(migrated)
@@ -467,3 +471,24 @@ def test_core_summary_is_read_without_its_detail(world, migrated, monkeypatch):
     assert set(SR.DETAIL) <= set(full) and not set(SR.DETAIL) & set(core)
     assert core == {k: v for k, v in json.loads(json.dumps(full, default=str)).items() if k not in SR.DETAIL}
     assert json.loads(json.dumps(again, default=str)) == json.loads(json.dumps(full, default=str))
+
+
+def test_concurrent_workbook_requests_build_it_once(world, monkeypatch):
+    """Four workbook requests for one finished check at once: one build (report_cache single flight), four identical
+    files; a later request is served from the cache."""
+    import threading
+    from qc6 import report_cache
+    from qc6.api import app as A
+    report_cache.clear()
+    c, rid = world["c"], world["runs"][1]
+    builds, real = [], A._seo_workbook
+    monkeypatch.setattr(A, "_seo_workbook", lambda *a, **k: builds.append(1) or (time.sleep(0.3), real(*a, **k))[1])
+    out = []
+    ts = [threading.Thread(target=lambda: out.append(c.get(f"/api/v2/runs/{rid}/seo/report.xlsx", headers=H))) for _ in range(4)]
+    for t in ts:
+        t.start()
+    for t in ts:
+        t.join(120)
+    assert [r.status_code for r in out] == [200] * 4 and len({r.content for r in out}) == 1
+    assert out[0].headers["content-disposition"].endswith('.xlsx"') and len(builds) == 1
+    assert c.get(f"/api/v2/runs/{rid}/seo/report.xlsx", headers=H).content == out[0].content and len(builds) == 1
