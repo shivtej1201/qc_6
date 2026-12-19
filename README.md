@@ -665,6 +665,33 @@ scored either.
 `CANONICAL_CROSS_DOMAIN` is unchanged: on a mobile page on another host it still fires even when the pair is confirmed.
 A proposed change, with evidence, is in `docs/implementation/CANONICAL_CROSS_DOMAIN_PROPOSAL.md`; it is not applied.
 
+### SEO report (SEO-1d)
+
+**More tools › SEO report** shows, for a finished check, how many pages are in each of the five states (Fail, Warning,
+Not tested, Pass, Not applicable) for each of the 12 SEO elements. It also shows the top SEO problems with their own
+advice, the check's history, and a comparison with another check. The figures are the page screen's per-page states,
+counted over every page of the check. Nothing is estimated, and a rule without evidence counts as Not tested, never
+Pass. Downloads (also in a check's **Download report** menu):
+
+| File | Endpoint | Contents |
+|---|---|---|
+| SEO report (PDF / HTML) | `GET /api/v2/runs/{id}/seo/report.pdf` (`.html`) | coverage, elements by state, top problems, what to do first |
+| Technical SEO report | `…/seo/report.pdf?audience=technical` | also every rule's states with the main Not tested reasons; canonical, mobile and hreflang patterns; example pages with their stored evidence |
+| SEO workbook | `…/seo/report.xlsx` | Summary, Elements, Rules, SEO problems, Pages (12 element states per page), Canonical, Mobile, Hreflang |
+| Page SEO report | `…/seo/page-report.pdf?url=` (`.html`) | one page's elements, the rules that didn't pass with evidence and advice, and its related pages |
+
+JSON: `GET /api/v2/runs/{id}/seo/summary`, `GET /api/v2/sites/{id}/seo/history`, `GET /api/v2/sites/{id}/seo/compare?a=&b=`.
+
+- **Unfinished checks:** a queued or running check has no report (409).
+- **Failed, cancelled, partial or older checks:** the report is made and says which kind of check it is. A check from
+  before SEO status has no record, so its rules read Not tested. Comparing with an older check shows rules it didn't
+  judge yet as Not tested.
+- **Dates:** each file names its check, the check's times and when the file was made.
+- **Formulas:** spreadsheet cells that could run as a formula start with an apostrophe.
+- **Off the event loop:** files are built in a worker thread, and PDFs share the existing limit of two at a time.
+- **Caching:** a finished check's summary is computed once and kept next to its crawl file (`seo_summary.json`),
+  keyed on that file's identity, so reprocessing the check recomputes it.
+
 ## Pages behind a login form, log files, backlinks
 
 * **Login form** (Connections › Pages behind a login form). Give the login page (an address on the site), a test

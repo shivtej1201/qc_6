@@ -1,0 +1,323 @@
+"""SEO-1d: the SEO report of one check, from stored data only (docs/implementation/SEO_1D_REPORTING_DESIGN.md).
+
+The site figures are the per-page states the page screen shows (seo_status.rule_state / category_state), counted over
+every page of the check: nothing is estimated, and a rule or page without evidence counts as NOT_TESTED, never PASS.
+
+summary() is cached for a finished check in runs/<id>/seo_summary.json, keyed on the identity of the check's own
+coverage.db and on this module's VERSION: the inputs of a finished check don't change, and any write to its crawl file
+(a reprocessing) changes the key. A check that hasn't finished is never summarised.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import sqlite3
+import tempfile
+import urllib.parse
+from datetime import datetime, timezone
+from typing import Any, Dict, Iterable, List, Optional, Tuple
+
+from qc6 import seo_status as S
+from qc6.domain.score_scope import scored
+from qc6.settings import settings
+
+VERSION = 1
+FINISHED = ("completed", "failed", "cancelled")
+NOT_FINISHED = ("queued", "running", "pausing", "paused", "cancelling")
+TOP_ISSUES = 20
+EXAMPLES = 3
+SEV_RANK = {s: i for i, s in enumerate(S.SEVERITIES)}
+
+
+class NotFinished(Exception):
+    """The check is still queued or running: there is no report yet."""
+
+
+def db_path(run_id: int) -> str:
+    return os.path.join(settings.data_dir, "runs", str(run_id), "coverage.db")
+
+
+def cache_path(run_id: int) -> str:
+    return os.path.join(settings.data_dir, "runs", str(run_id), "seo_summary.json")
+
+
+# ------------------------------------------------------------------ bulk reads of the check's crawl file
+
+def _bare_host(u: str) -> str:
+    h = (urllib.parse.urlsplit(u).hostname or "").lower()
+    return h[4:] if h.startswith("www.") else h
+
+
+def read_local_bulk(path: str) -> Dict[str, Any]:
+    """Per page, just what rule_state / _not_applicable read (facts, scan, content type, elements' alternates), plus the
+    relationship counts. Read-only; tables that don't exist give empty results."""
+    from qc6.seo_relations import media_alternates
+    from qc6.sqlite_ro import ro_uri
+    out: Dict[str, Any] = {"facts": {}, "scan": {}, "ctype": {}, "elements": {}, "ext_versions": {}, "relations": {},
+                           "hreflang": {"pages": 0, "annotations": 0, "mismatched": 0, "not_tested": 0}}
+    if not path or not os.path.exists(path):
+        return out
+    c = sqlite3.connect(ro_uri(path), uri=True, timeout=5)
+    try:
+        have = {r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+        if "on_page_seo_pages" in have:
+            cols = {r[1] for r in c.execute("PRAGMA table_info(on_page_seo_pages)")}
+            want = [k for k in ("canonical_href", "hreflang_count", "final_url") if k in cols]
+            for row in c.execute(f"SELECT source_page_url, {', '.join(want) or 'NULL'} FROM on_page_seo_pages"):
+                out["facts"].setdefault(row[0], dict(zip(want, row[1:])) or {"_": 1})
+        if "on_page_source_pages" in have:
+            for u, ct in c.execute("SELECT source_page_url, content_type FROM on_page_source_pages"):
+                out["ctype"].setdefault(u, ct)
+        if "qc_page_checks" in have:
+            for u, p, n, can, im, nd in c.execute(
+                    "SELECT page_url, rel_prev, rel_next, canonical, images, images_no_dimensions FROM qc_page_checks"):
+                out["scan"].setdefault(u, {"rel_prev": p, "rel_next": n, "canonical": can, "images": im,
+                                           "images_no_dimensions": nd})
+        if "qc_seo_elements" in have:
+            for u, d in c.execute("SELECT page_url, data FROM qc_seo_elements"):
+                if d is None:
+                    out["elements"][u] = "failed"
+                    continue
+                el = json.loads(d)
+                v = str(el.get("v", "?"))
+                out["ext_versions"][v] = out["ext_versions"].get(v, 0) + 1
+                out["elements"][u] = ({"alternates": media_alternates(el)} if "alternates" in el else {})
+        if "qc_seo_relations" in have:
+            for kind, verdict, n in c.execute("SELECT kind, verdict, count(*) FROM qc_seo_relations GROUP BY kind, verdict"):
+                out["relations"].setdefault(kind, {})[verdict] = n
+            for (d,) in c.execute("SELECT data FROM qc_seo_relations WHERE kind = 'hreflang'"):
+                x = json.loads(d or "{}")
+                h = out["hreflang"]
+                h["pages"] += 1
+                h["annotations"] += int(x.get("total") or 0)
+                h["mismatched"] += int(x.get("mismatches") or 0)
+                h["not_tested"] += int(x.get("not_tested") or 0)
+    except sqlite3.Error:
+        pass
+    finally:
+        c.close()
+    return out
+
+
+# ------------------------------------------------------------------ the summary (pure: tested without a database)
+
+def build(run: Dict[str, Any], pages: List[Dict[str, Any]], findings: List[Dict[str, Any]], capped: Iterable[str],
+          issues: List[Dict[str, Any]], record: Optional[Dict[str, Any]], local: Dict[str, Any]) -> Dict[str, Any]:
+    """run: the runs row; pages: url, http_status, crawlability, indexability_reason; findings: page_url, rule,
+    fix_subject, severity, subject; capped: effective rules whose pages aren't all listed; issues: fixes found in the
+    check (one row per fix); record: seo_status._read_record_bulk(...); local: read_local_bulk(...)."""
+    from qc6.workers.analysis import page_outcome
+    capped = set(capped)
+    worst: Dict[str, Dict[str, str]] = {}
+    shared_subjects = set()
+    for f in findings:
+        r = S.effective_rule(f["rule"], f.get("fix_subject") or "")
+        if r not in S.CATEGORY_OF:
+            continue
+        cur = worst.setdefault(f["page_url"], {})
+        if r not in cur or SEV_RANK[f["severity"]] < SEV_RANK[cur[r]]:
+            cur[r] = f["severity"]
+        if r == "CANONICAL_SHARED":
+            shared_subjects.add(f.get("subject") or "")
+    listed_of: Dict[str, set] = {}
+    if record is not None:
+        for rule, urls in record["listed_by_rule"].items():
+            for u in urls:
+                listed_of.setdefault(u, set()).add(rule)
+    rule_counts = {rule: dict.fromkeys(S.STATES, 0) for c in S.CATEGORIES for rule in c.rules}
+    cat_counts = {c.key: dict.fromkeys(S.STATES, 0) for c in S.CATEGORIES}
+    reasons: Dict[str, Dict[str, int]] = {}
+    page_rows: List[List[Any]] = []
+    outcomes: Dict[str, int] = {}
+    canon = {"none": 0, "self": 0, "same_host": 0, "other_host": 0}
+    for p in pages:
+        u = p["url"]
+        oc = page_outcome(p["http_status"], p["crawlability"], p["indexability_reason"])
+        outcomes[oc or "inspected"] = outcomes.get(oc or "inspected", 0) + 1
+        facts = local["facts"].get(u) or {}
+        loc = {"facts": facts, "scan": local["scan"].get(u), "content_type": local["ctype"].get(u),
+               "elements": local["elements"].get(u)}
+        rec = None if record is None else {**record, "listed": listed_of.get(u, set()), "outcome": record["outcomes"].get(u)}
+        found = worst.get(u, {})
+        inconclusive = any(r in S.LINK_INCONCLUSIVE for r in found)
+        states = []
+        for cat in S.CATEGORIES:
+            rows = []
+            for rule in cat.rules:
+                sev = found.get(rule)
+                st, why = S.rule_state(rule, u, {"severity": sev} if sev else None, rec, loc, oc, capped, inconclusive)
+                rule_counts[rule][st] += 1
+                if st == S.NOT_TESTED and why:
+                    reasons.setdefault(rule, {})[why] = reasons.setdefault(rule, {}).get(why, 0) + 1
+                rows.append({"rule": rule, "state": st})
+            cs = S.category_state(rows)
+            cat_counts[cat.key][cs] += 1
+            states.append(cs)
+        page_rows.append([u, p["http_status"], *states])
+        if facts and "canonical_href" in facts:
+            t = (facts.get("canonical_href") or "").strip()
+            if not t:
+                canon["none"] += 1
+            elif t.rstrip("/") == u.rstrip("/") or t.rstrip("/") == str(facts.get("final_url") or "").rstrip("/"):
+                canon["self"] += 1
+            elif _bare_host(t) == _bare_host(u):
+                canon["same_host"] += 1
+            else:
+                canon["other_host"] += 1
+    seo_issues = [i for i in issues if S.effective_rule(i["rule"], i.get("subject") or "") in S.CATEGORY_OF]
+    seo_issues.sort(key=lambda i: (SEV_RANK.get(i["severity"], 9), -int(i["pages"] or 0), i["fix_id"]))
+    every = []
+    for i in seo_issues:
+        rule = S.effective_rule(i["rule"], i.get("subject") or "")
+        adv = S._advice(rule, {"texts": S._json(i.get("texts"))})
+        every.append({"fix_id": i["fix_id"], "rule": rule, "title": i["title"], "severity": i["severity"],
+                    "category": S.CATEGORY_OF[rule], "pages": int(i["pages"] or 0), "pages_counted": i.get("pages_counted"),
+                    "scored": scored(rule), "recommendation": adv["recommendation"], "why": adv["why"],
+                    "examples": [{"page_url": e, "detail": str(d or "")[:300]}
+                                 for e, d in zip(i.get("example_pages") or [], i.get("example_details") or [])][:EXAMPLES]})
+    top = every[:TOP_ISSUES]
+    recs: List[Dict[str, Any]] = []
+    for t in top:                                     # the fixes' own texts, worst first; never new text
+        if t["recommendation"] and all(t["recommendation"] != r["text"] for r in recs):
+            recs.append({"fix_id": t["fix_id"], "severity": t["severity"], "text": t["recommendation"], "why": t["why"]})
+    rel = local["relations"]
+    opts = run.get("options") or {}
+    if isinstance(opts, str):
+        opts = json.loads(opts or "{}")
+    rsum = run.get("summary") or {}
+    if isinstance(rsum, str):
+        rsum = json.loads(rsum or "{}")
+    totals = dict.fromkeys(S.STATES, 0)
+    for c in cat_counts.values():
+        for k, v in c.items():
+            totals[k] += v
+    return {
+        "version": VERSION,
+        "check": {"id": run["id"], "kind": run["kind"], "status": run["status"], "created_at": _iso(run.get("created_at")),
+                  "started_at": _iso(run.get("started_at")), "finished_at": _iso(run.get("finished_at")),
+                  "spot": bool(opts.get("spot")), "score": rsum.get("score"),
+                  "finished": run["status"] == "completed",
+                  "record": None if record is None else {"whole": bool(record.get("whole")), "spot": bool(record.get("spot")),
+                                                         "cut": record.get("cut") or "", "relations": int(record.get("relations") or 0),
+                                                         "checker_errors": sorted(record.get("checker_errors") or {})}},
+        "coverage": {"pages": len(pages), "recorded": record is not None,
+                     "pages_with_answer": outcomes.get("inspected", 0),
+                     "pages_extracted": sum(local["ext_versions"].values()),
+                     "extraction_failed": sum(1 for v in local["elements"].values() if v == "failed"),
+                     "extraction_versions": local["ext_versions"],
+                     "outcomes": dict(sorted(outcomes.items(), key=lambda kv: -kv[1]))},
+        "totals": totals,
+        "categories": [{"key": c.key, "label": c.label, "counts": cat_counts[c.key],
+                        "rules": [{"rule": r, "counts": rule_counts[r], "scored": scored(r),
+                                   "not_tested_reasons": reasons.get(r, {})} for r in c.rules]} for c in S.CATEGORIES],
+        "canonical": {"pages": canon, "relations": rel.get("canonical", {}),
+                      "loop_pages": rule_counts["CANONICAL_LOOP"][S.FAIL] + rule_counts["CANONICAL_LOOP"][S.WARNING],
+                      "shared_groups": len(shared_subjects)},
+        "mobile": rel.get("mobile", {}),
+        "hreflang": {**local["hreflang"], "verdicts": rel.get("hreflang", {})},
+        "top_issues": top,
+        "issues": [{k: v for k, v in t.items() if k != "examples"} for t in every],
+        "issue_count": len(seo_issues),
+        "recommendations": recs[:5],
+        "pages": page_rows,
+    }
+
+
+def _iso(v: Any) -> Optional[str]:
+    if v is None:
+        return None
+    if isinstance(v, datetime):
+        return (v if v.tzinfo else v.replace(tzinfo=timezone.utc)).astimezone(timezone.utc).isoformat()
+    return str(v)
+
+
+# ------------------------------------------------------------------ gather (async) + file cache
+
+async def _gather_pg(pool, run_id: int) -> Tuple[Any, ...]:
+    from qc6 import repo
+    pages = await repo.list_pages_for_seo_report(pool, run_id)
+    findings = await repo.list_findings_for_seo_report(pool, run_id)
+    capped = {S.effective_rule(r["rule"], r["subject"]) for r in await repo.list_fix_counts_capped_for_page_seo(pool, run_id)}
+    issues = await repo.list_issues_for_seo_report(pool, run_id, EXAMPLES)
+    return [dict(r) for r in pages], [dict(r) for r in findings], capped, [dict(r) for r in issues]
+
+
+def _read_cache(run_id: int, key: List[Any]) -> Optional[Dict[str, Any]]:
+    try:
+        with open(cache_path(run_id), encoding="utf-8") as fh:
+            blob = json.load(fh)
+    except (OSError, ValueError):
+        return None
+    return blob.get("summary") if blob.get("key") == key else None
+
+
+def _write_cache(run_id: int, key: List[Any], summary: Dict[str, Any]) -> None:
+    d = os.path.dirname(cache_path(run_id))
+    if not os.path.isdir(d):
+        return
+    fd, tmp = tempfile.mkstemp(dir=d, prefix=".seo_summary.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump({"key": key, "summary": summary}, fh, default=str)
+        os.replace(tmp, cache_path(run_id))           # atomic: a reader sees the old file or the new one
+    except OSError:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+
+
+_locks: Dict[int, asyncio.Lock] = {}
+
+
+async def summary(pool, run: Dict[str, Any]) -> Dict[str, Any]:
+    """The SEO summary of a finished check (cached), or NotFinished."""
+    from qc6.report_cache import file_identity
+    if run["status"] not in FINISHED:
+        raise NotFinished(run["status"])
+    rid = int(run["id"])
+    path = db_path(rid)
+    ident = file_identity([path])
+    key = [VERSION, rid, run["status"], [list(x) for x in ident] if ident else None]
+    if ident is not None:
+        hit = await asyncio.to_thread(_read_cache, rid, key)
+        if hit is not None:
+            return hit
+    lock = _locks.setdefault(rid, asyncio.Lock())     # one computation per check at a time in this process
+    async with lock:
+        if ident is not None:
+            hit = await asyncio.to_thread(_read_cache, rid, key)
+            if hit is not None:
+                return hit
+        pages, findings, capped, issues = await _gather_pg(pool, rid)
+
+        def work() -> Dict[str, Any]:
+            record = S._read_record_bulk(path, S.SEO_RULES)
+            return build(run, pages, findings, capped, issues, record, read_local_bulk(path))
+        out = await asyncio.to_thread(work)
+        if ident is not None and file_identity([path]) == ident:
+            await asyncio.to_thread(_write_cache, rid, key, out)
+    return out
+
+
+def compare(a: Dict[str, Any], b: Dict[str, Any]) -> Dict[str, Any]:
+    """Two summaries (a older, b newer): per element and per rule, the pages in each state in each check and the change.
+    A rule the older check didn't judge reads NOT_TESTED there (rule_newer), so no PASS is invented for it."""
+    def by_rule(s):
+        return {r["rule"]: r["counts"] for c in s["categories"] for r in c["rules"]}
+    ra, rb = by_rule(a), by_rule(b)
+    ca = {c["key"]: c["counts"] for c in a["categories"]}
+    rules = []
+    for c in b["categories"]:
+        for r in c["rules"]:
+            x, y = ra.get(r["rule"]), rb[r["rule"]]
+            bad_a = None if x is None else x[S.FAIL] + x[S.WARNING]
+            bad_b = y[S.FAIL] + y[S.WARNING]
+            rules.append({"rule": r["rule"], "category": c["key"], "scored": r["scored"], "a": x, "b": y,
+                          "problem_pages_a": bad_a, "problem_pages_b": bad_b,
+                          "change": None if bad_a is None else bad_b - bad_a})
+    return {"a": a["check"], "b": b["check"],
+            "categories": [{"key": c["key"], "label": c["label"], "a": ca.get(c["key"]), "b": c["counts"]} for c in b["categories"]],
+            "totals": {"a": a["totals"], "b": b["totals"]},
+            "rules": sorted(rules, key=lambda r: (-(abs(r["change"]) if r["change"] is not None else 0), r["rule"]))}

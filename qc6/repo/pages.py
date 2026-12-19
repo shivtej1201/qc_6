@@ -128,3 +128,46 @@ async def list_runs_for_page_seo(db, site_id, url):
                                AND r.status IN ('completed', 'cancelled', 'failed', 'paused')
                                AND EXISTS (SELECT 1 FROM pages p WHERE p.run_id = r.id AND p.url = $2)
                              ORDER BY r.id DESC LIMIT 20""", site_id, url)
+
+
+# ------------------------------------------------------------------ SEO-1d: the SEO report of a check (qc6.seo_report)
+
+async def list_pages_for_seo_report(db, run_id):
+    """Used by seo_report.summary: every page of one check with its answer."""
+    return await db.fetch("""SELECT url, http_status, crawlability, indexability_reason FROM pages
+                             WHERE run_id = $1 ORDER BY url""", run_id)
+
+
+async def list_findings_for_seo_report(db, run_id):
+    """Used by seo_report.summary: every finding of one check (page, rule, severity)."""
+    return await db.fetch("""SELECT fd.page_url, fd.subject, f.rule, f.subject AS fix_subject, f.severity
+                             FROM findings fd JOIN fixes f ON f.id = fd.fix_id WHERE fd.run_id = $1""", run_id)
+
+
+async def list_issues_for_seo_report(db, run_id, examples):
+    """Used by seo_report.summary: each fix found in one check, with its pages (counted where a count was recorded) and
+    a few example pages with their stored evidence detail."""
+    return await db.fetch("""SELECT f.id AS fix_id, f.rule, f.subject, f.severity, f.title, f.texts,
+                                    count(DISTINCT fd.page_url) AS pages, max(c.pages_counted) AS pages_counted,
+                                    (array_agg(fd.page_url ORDER BY fd.page_url))[1:$2] AS example_pages,
+                                    (array_agg(coalesce(fd.evidence->>'detail', fd.evidence->>'explanation', '')
+                                               ORDER BY fd.page_url))[1:$2] AS example_details
+                             FROM findings fd JOIN fixes f ON f.id = fd.fix_id
+                             LEFT JOIN fix_counts c ON c.fix_id = f.id AND c.run_id = fd.run_id
+                             WHERE fd.run_id = $1 GROUP BY f.id""", run_id, examples)
+
+
+async def get_run_for_seo_report(db, run_id, workspace_id):
+    """Used by the SEO report endpoints: one check of the member's workspace."""
+    return await db.fetchrow("""SELECT r.id, r.site_id, r.kind, r.status, r.options, r.summary, r.created_at, r.started_at,
+                                       r.finished_at FROM runs r JOIN sites s ON s.id = r.site_id
+                                WHERE r.id = $1 AND s.workspace_id = $2""", run_id, workspace_id)
+
+
+async def list_runs_for_seo_history(db, site_id, limit):
+    """Used by seo_history: the site's finished page checks, newest first."""
+    return await db.fetch("""SELECT r.id, r.site_id, r.kind, r.status, r.options, r.summary, r.created_at, r.started_at,
+                                    r.finished_at FROM runs r
+                             WHERE r.site_id = $1 AND r.status IN ('completed', 'failed', 'cancelled')
+                               AND r.kind IN ('coverage', 'full') AND EXISTS (SELECT 1 FROM pages p WHERE p.run_id = r.id)
+                             ORDER BY r.id DESC LIMIT $2""", site_id, limit)
