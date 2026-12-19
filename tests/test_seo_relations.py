@@ -836,14 +836,16 @@ def test_hreflang_target_declaring_another_language_is_a_mismatch():
                de: ("Schuh", "Schuh", SHOE, de, 200, False, links, "de"),
                fr: ("Chaussure", "Chaussure", SHOE, fr, 200, False, links, "en")})    # fr page says lang=en
     got = by_rule(res, "HREFLANG_LANG_MISMATCH")
-    assert got == [(de, fr), (en, fr), (fr, fr)]                         # every page naming /fr, including itself
+    assert got == [(de, ""), (en, ""), (fr, "")]                         # every page naming /fr (itself too): one each
     ev = next(e for u, r, s_, f, e in res["problems"] if r == "HREFLANG_LANG_MISMATCH" and u == en)
     assert ev["actual"]["hreflang"] == "fr" and ev["actual"]["target_html_lang"] == "en" and ev["target"] == fr
+    assert ev["targets"] == [{"target_url": fr, "hreflang": "fr", "target_html_lang": "en"}] and ev["actual"]["named"] == 3
     assert {en, de, fr} <= res["judged"]["HREFLANG_LANG_MISMATCH"]
-    v = {(r["source_url"], r["target_url"]): r["verdict"] for r in res["relations"] if r["kind"] == "hreflang"}
-    assert v[(en, de)] == "lang_ok" and v[(en, en)] == "lang_ok" and v[(en, fr)] == "lang_mismatch"   # de-AT ~ de, en ~ en-GB
-    assert not any(t == en and l == "x-default" for (_, t), l in [((r["source_url"], r["target_url"]), r["data"]["lang"])
-                                                                   for r in res["relations"] if r["kind"] == "hreflang"])
+    row = next(r for r in res["relations"] if r["kind"] == "hreflang" and r["source_url"] == en)
+    assert row["verdict"] == "lang_mismatch" and row["data"]["total"] == 3 and row["data"]["source_lang"] == "en-GB"
+    v = {i["target_url"]: i["verdict"] for i in row["data"]["items"]}
+    assert v == {de: "lang_ok", en: "lang_ok", fr: "lang_mismatch"}            # de-AT ~ de, en ~ en-GB; x-default skipped
+    assert row["data"]["items"][0]["target_url"] == fr                        # mismatches first
 
 
 def test_hreflang_target_unfetched_or_without_lang_is_not_tested():
@@ -853,9 +855,11 @@ def test_hreflang_target_unfetched_or_without_lang_is_not_tested():
                de: ("Schuh", "Schuh", SHOE, de, 200, False, links, None)})    # no lang attribute; /es not fetched
     assert not by_rule(res, "HREFLANG_LANG_MISMATCH")
     assert en not in res["judged"]["HREFLANG_LANG_MISMATCH"]
-    v = {r["target_url"]: r for r in res["relations"] if r["kind"] == "hreflang" and r["source_url"] == en}
-    assert v[de]["verdict"] == "not_tested" and "declares no language" in v[de]["data"]["explanation"]
-    assert v[es]["verdict"] == "not_tested" and "not fetched" in v[es]["data"]["explanation"]
+    row = next(r for r in res["relations"] if r["kind"] == "hreflang" and r["source_url"] == en)
+    assert row["verdict"] == "not_tested" and row["data"]["not_tested"] == 2
+    v = {i["target_url"]: i for i in row["data"]["items"]}
+    assert v[de]["verdict"] == "not_tested" and v[de]["why"] == "no_lang" and S._lang_why(v[de]) == "the target page declares no language"
+    assert v[es]["verdict"] == "not_tested" and "not fetched" in S._lang_why(v[es]) and v[en]["verdict"] == "lang_ok"
 
 
 def test_hreflang_target_extracted_before_v3_is_not_tested():
@@ -865,6 +869,8 @@ def test_hreflang_target_extracted_before_v3_is_not_tested():
     els[de] = {k: v for k, v in els[de].items() if k != "html_lang"}
     res = R.analyse(rows, els, fps, tpl)
     assert not by_rule(res, "HREFLANG_LANG_MISMATCH") and en not in res["judged"]["HREFLANG_LANG_MISMATCH"]
+    item = next(r for r in res["relations"] if r["kind"] == "hreflang")["data"]["items"][0]
+    assert item["why"] == "before_v3" and "before QC kept" in S._lang_why(item)
 
 
 def test_page_without_hreflang_is_judged():
@@ -897,7 +903,36 @@ def test_store_keeps_every_hreflang_target_and_replaces_an_older_table(tmp_path,
     rel = S._read_local(db, en)["relations"]
     assert rel["hreflang_count"] == 3 and {h["target_url"] for h in rel["hreflang"]} == {en, de, fr}
     assert rel["hreflang"][0]["verdict"] == "lang_mismatch"                # other languages listed first
+    assert rel["hreflang"][0]["explanation"] == "hreflang says fr, the target page says lang=de" and not rel["hreflang_capped"]
     assert rel["canonical"] is None and rel["mobile"] == []
+    c = sqlite3.connect(db)
+    assert c.execute("SELECT count(*) FROM qc_seo_relations WHERE kind = 'hreflang'").fetchone()[0] == 3   # one row per page
+    assert c.execute("SELECT count(*) FROM sqlite_master WHERE name = 'qc_seo_relations_source'").fetchone()[0] == 1
+    c.close()
+
+
+def test_many_language_versions_are_bounded_one_finding_and_one_row_per_page(tmp_path, monkeypatch):
+    """A page naming 60 language versions, all of them declaring English: one finding (20 targets listed, all counted)
+    and one stored row (50 items kept, mismatches first, the total kept)."""
+    from qc6.workers import coverage
+    urls = [f"{H}/l{i}" for i in range(60)]
+    links = hl(*[(f"x{i}", u) for i, u in enumerate(urls)])
+    pages = {u: ("Shoe", "Shoe", SHOE, u, 200, False, links, "en") for u in urls}
+    res = run(pages)
+    mine = [p for p in res["problems"] if p[1] == "HREFLANG_LANG_MISMATCH"]
+    assert len(mine) == 60 and {p[0] for p in mine} == set(urls)            # one per page, not 60 x 60
+    ev = next(p[4] for p in mine if p[0] == urls[0])
+    assert ev["actual"]["mismatches"] == 60 and len(ev["targets"]) == R.HREFLANG_EVIDENCE == 20
+    rows_ = [r for r in res["relations"] if r["kind"] == "hreflang"]
+    assert len(rows_) == 60 and all(len(r["data"]["items"]) == R.HREFLANG_KEEP == 50 and r["data"]["total"] == 60 for r in rows_)
+    db = _own_db(tmp_path, monkeypatch)
+    coverage._store_seo_relations(1, db, "job", res["relations"])
+    rel = S._read_local(db, urls[0])["relations"]
+    assert rel["hreflang_count"] == 60 and len(rel["hreflang"]) == 50 and rel["hreflang_capped"]
+    ok = run({u: ("Shoe", "Shoe", SHOE, u, 200, False, hl(*[("en", v) for v in urls[:30]]), "en") for u in urls[:30]})
+    row = next(r for r in ok["relations"] if r["kind"] == "hreflang" and r["source_url"] == urls[0])
+    assert row["verdict"] == "lang_ok" and row["data"]["total"] == 30 and len(row["data"]["items"]) == R.HREFLANG_KEEP_OK == 10
+    assert not [p for p in ok["problems"] if p[1] == "HREFLANG_LANG_MISMATCH"] and urls[0] in ok["judged"]["HREFLANG_LANG_MISMATCH"]
 
 
 
@@ -935,8 +970,8 @@ def test_real_check_mobile_pairs_and_hreflang_language(migrated, pg_pool, tmp_pa
     b = srv.base
     got = {(r["rule"], r["page_url"].replace(b, ""), r["subject"].replace(b, "")) for r in found if r["rule"] in R.RULES}
     assert got == {("MOBILE_ALTERNATE_NOT_RECIPROCAL", "/d/bag", "/m/bag"), ("MOBILE_PAIR_MISMATCH", "/d/hat", "/m/hat"),
-                   ("HREFLANG_LANG_MISMATCH", "/en/x", "/fr/x"), ("HREFLANG_LANG_MISMATCH", "/de/x", "/fr/x"),
-                   ("HREFLANG_LANG_MISMATCH", "/fr/x", "/fr/x")}, got
+                   ("HREFLANG_LANG_MISMATCH", "/en/x", ""), ("HREFLANG_LANG_MISMATCH", "/de/x", ""),
+                   ("HREFLANG_LANG_MISMATCH", "/fr/x", "")}, got
     for r in found:
         if r["rule"] in R.RULES:
             ev = json.loads(r["ev"])

@@ -735,6 +735,7 @@ def _store_seo_relations(run_id: int, db_path: str, job: str, relations: List[Di
         c.execute("""CREATE TABLE qc_seo_relations (job_id TEXT, source_url TEXT, target_url TEXT, kind TEXT,
                      verdict TEXT, data TEXT, PRIMARY KEY (job_id, source_url, kind, target_url))""")
         c.execute("CREATE INDEX qc_seo_relations_target ON qc_seo_relations (target_url)")
+        c.execute("CREATE INDEX qc_seo_relations_source ON qc_seo_relations (source_url, kind)")   # page reads
         c.executemany("INSERT OR REPLACE INTO qc_seo_relations VALUES (?, ?, ?, ?, ?, ?)", seo_relations.iter_rows(job, relations))
         c.commit()
     finally:

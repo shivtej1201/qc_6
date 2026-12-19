@@ -372,12 +372,20 @@ def primary_lang(code: Optional[str]) -> str:
     return re.split(r"[-_]", (code or "").strip().lower(), maxsplit=1)[0]
 
 
+HREFLANG_KEEP = 50        # language versions kept per page in the relationship record (mismatches first); all are counted
+HREFLANG_KEEP_OK = 10     # of which matching ones (the record size stays bounded on sites naming dozens of languages)
+HREFLANG_EVIDENCE = 20    # mismatched targets listed in one finding's evidence; all are counted
+
+
 def _hreflang(rows, elements, find, problems, judged, relations) -> Dict[str, int]:
     """SEO-1c.2 (master §6.4 language): each hreflang annotation's language against the target page's own <html lang>
     (primary subtag: de-AT matches de). x-default is skipped. A target not fetched with HTML, extracted before v3, or
-    without a lang attribute decides nothing (HTML_LANG_MISSING reports the missing attribute)."""
+    without a lang attribute decides nothing (HTML_LANG_MISSING reports the missing attribute).
+    Page scope (design §1.4): at most one finding and one relationship row per page, so a site whose every page names
+    every language costs one row per page, not one per annotation."""
     judged.setdefault("HREFLANG_LANG_MISMATCH", set())
     match = mismatch = untested = 0
+    order = {"lang_mismatch": 0, "not_tested": 1, "lang_ok": 2}
     for r in rows:
         u = r["url"]
         el = elements.get(u)
@@ -387,39 +395,47 @@ def _hreflang(rows, elements, find, problems, judged, relations) -> Dict[str, in
         if not hl:
             judged["HREFLANG_LANG_MISMATCH"].add(u)    # no hreflang: not applicable (seo_status)
             continue
-        decided, bad = True, []
+        items, bad = [], []
         for h in hl:
             t = r if h["resolved"] in (u, r.get("final_url")) else find(h["resolved"])
             tel = elements.get(t["url"]) if t is not None else None
             tl = (tel or {}).get("html_lang")
-            rel = {"source_url": u, "target_url": h["resolved"], "kind": "hreflang"}
+            item = {"target_url": h["resolved"], "lang": h["lang"], "target_lang": tl, "target_status": (t or {}).get("http_status")}
             if not _ok(t) or tel is None or "html_lang" not in tel or not tl:
-                decided = False
                 untested += 1
-                why = ("the target was not fetched with HTML in this check" if not _ok(t) or tel is None else
-                       "the target page declares no language" if "html_lang" in tel else
-                       "the target was read before QC kept the page language")
-                relations.append({**rel, "verdict": "not_tested", "data": {"lang": h["lang"], "target_lang": tl,
-                                  "target_status": (t or {}).get("http_status"), "explanation": why}})
-                continue
-            same = primary_lang(h["lang"]) == primary_lang(tl)
-            match += same
-            relations.append({**rel, "verdict": "lang_ok" if same else "lang_mismatch",
-                              "data": {"lang": h["lang"], "target_lang": tl, "target_status": t.get("http_status"),
-                                       "explanation": "the target's language matches" if same else
-                                       f"hreflang says {h['lang']}, the target page says lang={tl}"}})
-            if not same:
-                bad.append((h, tl))
-        for h, tl in bad:
+                item["verdict"] = "not_tested"
+                item["why"] = "not_fetched" if not _ok(t) or tel is None else "no_lang" if "html_lang" in tel else "before_v3"
+            elif primary_lang(h["lang"]) == primary_lang(tl):
+                match += 1
+                item["verdict"] = "lang_ok"
+            else:
+                item["verdict"] = "lang_mismatch"
+                bad.append(item)
+            items.append(item)
+        items.sort(key=lambda x: order[x["verdict"]])
+        kept = [x for x in items if x["verdict"] != "lang_ok"][:HREFLANG_KEEP]
+        kept += [x for x in items if x["verdict"] == "lang_ok"][:max(0, min(HREFLANG_KEEP_OK, HREFLANG_KEEP - len(kept)))]
+        n_nt = sum(1 for x in items if x["verdict"] == "not_tested")
+        verdict = "lang_mismatch" if bad else "not_tested" if n_nt else "lang_ok"
+        relations.append({"source_url": u, "target_url": "", "kind": "hreflang", "verdict": verdict,
+                          "data": {"total": len(items), "mismatches": len(bad), "not_tested": n_nt,
+                                   "source_lang": el.get("html_lang"), "items": kept}})
+        if bad:
             mismatch += 1
-            problems.append((u, "HREFLANG_LANG_MISMATCH", h["resolved"], {"value": f"{h['lang']} → lang={tl}"},
-                             {"kind": "hreflang", "source": u, "target": h["resolved"],
-                              "actual": {"hreflang": h["lang"], "target_html_lang": tl, "source_html_lang": el.get("html_lang")},
-                              "expected": f"the page named for {h['lang']} declares lang={primary_lang(h['lang'])} (or a regional form of it)",
-                              "explanation": f"hreflang says {h['lang']}, the target page says lang={tl}", "method": METHOD}))
-        if decided:
+            first = bad[0]
+            why = (f"hreflang says {first['lang']}, the target page says lang={first['target_lang']}" if len(bad) == 1 else
+                   f"{len(bad)} of the {len(items)} language versions this page names declare another language")
+            problems.append((u, "HREFLANG_LANG_MISMATCH", "", {"value": f"{len(bad)} of {len(items)}: {first['lang']} → lang={first['target_lang']}"},
+                             {"kind": "hreflang", "source": u, "target": first["target_url"],
+                              "targets": [{"target_url": b["target_url"], "hreflang": b["lang"], "target_html_lang": b["target_lang"]}
+                                          for b in bad[:HREFLANG_EVIDENCE]],
+                              "actual": {"hreflang": first["lang"], "target_html_lang": first["target_lang"],
+                                         "source_html_lang": el.get("html_lang"), "mismatches": len(bad), "named": len(items)},
+                              "expected": "each page named for a language declares that language in <html lang> (or a regional form of it)",
+                              "explanation": why, "method": METHOD}))
+        if not n_nt:
             judged["HREFLANG_LANG_MISMATCH"].add(u)
-    return {"hreflang_lang_ok": match, "hreflang_lang_mismatch": mismatch, "hreflang_not_tested": untested}
+    return {"hreflang_lang_ok": match, "hreflang_pages_mismatch": mismatch, "hreflang_not_tested": untested}
 
 
 def iter_rows(job: str, relations: Iterable[Dict[str, Any]]):

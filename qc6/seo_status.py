@@ -323,6 +323,19 @@ def _read_local(db_path: str, url: str) -> Dict[str, Any]:
 RELATED_CAP = 50                                       # pages shown that name this page as their canonical
 
 
+_LANG_NOT_TESTED = {"not_fetched": "the target was not fetched with HTML in this check",
+                    "no_lang": "the target page declares no language",
+                    "before_v3": "the target was read before QC kept the page language"}
+
+
+def _lang_why(h: Dict[str, Any]) -> str:
+    if h.get("verdict") == "lang_ok":
+        return "the target's language matches"
+    if h.get("verdict") == "lang_mismatch":
+        return f"hreflang says {h.get('lang')}, the target page says lang={h.get('target_lang')}"
+    return _LANG_NOT_TESTED.get(h.get("why") or "", "not checked")
+
+
 def _relations_of(c: sqlite3.Connection, url: str) -> Dict[str, Any]:
     """This page's own canonical relationship and the pages that name it as their canonical (capped)."""
     row = c.execute("SELECT target_url, verdict, data FROM qc_seo_relations WHERE source_url = ? AND kind = 'canonical' LIMIT 1",
@@ -337,10 +350,10 @@ def _relations_of(c: sqlite3.Connection, url: str) -> Dict[str, Any]:
     mob = [{"desktop_url": s_, "mobile_url": t, "verdict": v, **json.loads(d or "{}")}
            for s_, t, v, d in c.execute("""SELECT source_url, target_url, verdict, data FROM qc_seo_relations
                                            WHERE kind = 'mobile' AND (source_url = ? OR target_url = ?) LIMIT 20""", (url, url))]
-    hn = c.execute("SELECT count(*) FROM qc_seo_relations WHERE source_url = ? AND kind = 'hreflang'", (url,)).fetchone()[0]
-    hl = [{"target_url": t, "verdict": v, **json.loads(d or "{}")}
-          for t, v, d in c.execute("""SELECT target_url, verdict, data FROM qc_seo_relations WHERE source_url = ? AND kind = 'hreflang'
-                                      ORDER BY verdict = 'lang_mismatch' DESC, target_url LIMIT ?""", (url, RELATED_CAP))]
+    row = c.execute("SELECT data FROM qc_seo_relations WHERE source_url = ? AND kind = 'hreflang' LIMIT 1", (url,)).fetchone()
+    hd = json.loads(row[0] or "{}") if row else {}
+    hl = [{**h, "explanation": _lang_why(h)} for h in (hd.get("items") or [])[:RELATED_CAP]]
+    hn = int(hd.get("total") or 0)
     return {"canonical": own, "named_by": inc, "named_by_count": n, "named_by_capped": n > len(inc),
             "mobile": mob, "hreflang": hl, "hreflang_count": hn, "hreflang_capped": hn > len(hl)}
 

@@ -206,7 +206,7 @@ function LangVersions({ rel }: { rel: SeoRelations }) {
           <span className="sub">Page says lang={h.target_lang || "—"} · {h.explanation}</span>
         </li>))}
       </ul>
-      {rel.hreflang_capped && <p className="seo-ev-note">Showing {rel.hreflang.length} of {rel.hreflang_count}; other languages first.</p>}
+      {rel.hreflang_capped && <p className="seo-ev-note">Showing {rel.hreflang.length} of {rel.hreflang_count}: all that don't match or weren't checked first, then up to 10 that match.</p>}
     </div>
   );
 }

@@ -208,9 +208,15 @@ SEO-1c.2 delivers the rest of §1.3 and §1.4 (`MOBILE_ALTERNATE_NOT_RECIPROCAL`
 - **N/A.** On a page that names no mobile version, the mobile rules read NOT_APPLICABLE (`no_mobile_alternate`). That
   needs a v2+ extraction; without one they read NOT_TESTED.
 - **Hreflang reciprocity** stays with the existing `HREFLANG_NO_RETURN_LINK`. Nothing is duplicated.
+- **`HREFLANG_LANG_MISMATCH` is page scoped (§1.4).** One finding per source page, subject empty. The evidence lists
+  up to 20 mismatched targets (`targets`) and counts all of them. The page stores one `hreflang` row: totals, the
+  page's own lang and its items. Kept items are every one that doesn't match or wasn't checked (up to 50), then up
+  to 10 matching ones. A per-annotation design was measured first and rejected. At 10K pages in clusters of 50
+  languages it produced 303,800 rows, 113 MB and 28 ms page reads, and a site whose every page says `lang="en"`
+  would have produced one finding per annotation (about 490K).
 - **Storage.** `qc_seo_relations` gets the primary key `(job_id, source_url, kind, target_url)` so that one page can
-  hold several hreflang and mobile rows. The table is recreated when relations are stored, and it holds only the
-  current check's derived data.
+  hold several mobile rows, and an index on `(source_url, kind)` for page reads. The table is recreated when relations
+  are stored, and it holds only the current check's derived data.
 - **Catalogue count.** 137 → 140.
 - **Related pages.** Adds "Mobile version" (both sides, the verdict, the media query, "on another host") and the
-  language versions (verdict, declared lang, the page's own lang; up to 50, mismatches first, with the total).
+  language versions (verdict, declared lang, the page's own lang; non-matching first, with the total).
