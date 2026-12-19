@@ -530,16 +530,19 @@ def test_real_check_score_is_identical_with_the_new_analysis_off(migrated, pg_po
     assert all(rows[r]["state"] == S.NOT_TESTED for r in R.RULES), {r: rows[r]["state"] for r in R.RULES}
 
 
-def test_paused_and_resumed_check_has_the_same_relations(migrated, pg_pool, tmp_path, monkeypatch):
+@pytest.mark.parametrize("kind", ["canonical", "mobile_and_language"])
+def test_paused_and_resumed_check_has_the_same_relations(kind, migrated, pg_pool, tmp_path, monkeypatch):
     from qc6 import services
     from qc6.settings import settings
     from qc6.workers.runner import execute_run
     monkeypatch.setattr(settings, "data_dir", str(tmp_path))
-    srv = RelSite()
+    srv = RelSite(lang_site_pages() if kind != "canonical" else None)
     try:
         async def body(pool):
-            ws = await services.create_workspace(pool, "Pause Co", "p@pause.test", "Pat")
-            sid = await services.create_site(pool, ws["workspace_id"], "Pause", srv.base, {"rate_rps": 4})
+            ws = await services.create_workspace(pool, f"Pause {kind} Co", f"p@{kind.replace('_', '')}.test", "Pat")
+            # 1 page/s on the 10-page site so the pause lands during the crawl (a pause sent in the last second before
+            # the end leaves the run 'pausing' until the stale-run recovery: a known runner race, out of SEO scope)
+            sid = await services.create_site(pool, ws["workspace_id"], "Pause", srv.base, {"rate_rps": 4 if kind == "canonical" else 1})
             plain = await services.start_run(pool, sid, "coverage", {"urls": srv.urls(), "images": False})
             await execute_run(pool, plain)
             rid = await services.start_run(pool, sid, "coverage", {"urls": srv.urls(), "images": False})
@@ -561,6 +564,11 @@ def test_paused_and_resumed_check_has_the_same_relations(migrated, pg_pool, tmp_
     assert paused == "paused" and done == "completed"
     a, b = _relations(plain), _relations(rid)
     assert a and a == b
+    if kind != "canonical":                                     # SEO-1c.2 rows, with their recorded data
+        assert {k for _, _, k in a} >= {"pair_ok", "not_reciprocal", "pair_mismatch", "lang_mismatch"}
+        full = lambda r: {tuple(x) for x in sqlite3.connect(_db(r)).execute(  # noqa: E731
+            "SELECT source_url, kind, target_url, verdict, data FROM qc_seo_relations WHERE kind IN ('mobile', 'hreflang')")}
+        assert full(plain) == full(rid)
 
 
 CHILD = r"""
