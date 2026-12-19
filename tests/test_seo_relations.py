@@ -143,6 +143,34 @@ def test_broken_redirected_or_noindex_target_is_left_to_the_existing_rules(statu
     assert res["relations"][0]["verdict"] in ("target_unusable", "not_tested")
 
 
+def test_one_clear_difference_on_the_same_page_type_is_only_review():
+    """Title clearly different, nothing else known (no H1, text too short to fingerprint): not enough for a finding."""
+    res = run({f"{H}/a": ("Leather running shoe", "", "short", f"{H}/b"),
+               f"{H}/b": ("Personal loan in Pune", "", "short", None)})
+    assert rules(res) == [] and res["relations"][0]["verdict"] == "review"
+    assert res["relations"][0]["data"]["signals"] == {"title": "different", "h1": None, "text": None}
+
+
+def test_partly_alike_titles_are_mixed_not_different():
+    """Titles sharing some words (Jaccard between the thresholds) are mixed: with one other clear difference that is
+    review, not a mismatch."""
+    res = run({f"{H}/a": ("Leather running shoe in red", "", SHOE, f"{H}/b"),
+               f"{H}/b": ("Leather running shoe care kit and polish", "", LOAN, None)})
+    sig = res["relations"][0]["data"]
+    assert R.TITLE_DIFF < sig["title_similarity"] < R.TITLE_SAME and sig["signals"]["title"] == "mixed"
+    assert sig["signals"]["text"] == "different" and rules(res) == [] and res["relations"][0]["verdict"] == "review"
+
+
+def test_target_that_answered_an_error_page_is_left_to_the_existing_rules():
+    """The target's error page was read (it has extracted elements): still not compared, CANONICAL_TO_BROKEN reports it."""
+    rows, els, fps, tpl = site({f"{H}/shoe": ("Leather running shoe", "Leather running shoe", SHOE, f"{H}/t"),
+                                f"{H}/t": ("Personal loan", "Personal loan", LOAN, None)})
+    rows[1]["http_status"] = 404
+    res = R.analyse(rows, els, fps, tpl)
+    assert rules(res) == [] and res["relations"][0]["verdict"] == "target_unusable"
+    assert f"{H}/shoe" not in res["judged"]["CANONICAL_TARGET_MISMATCH"]
+
+
 def test_target_not_fetched_is_not_tested():
     res = run({f"{H}/shoe": ("Leather running shoe", "Leather running shoe", SHOE, f"{H}/elsewhere")})
     assert rules(res) == [] and res["relations"][0]["verdict"] == "not_tested"
@@ -172,6 +200,13 @@ def test_two_and_three_page_loops_are_reported_on_every_page_in_them():
     assert res["counts"]["loops"] == 5
 
 
+def test_a_page_leading_into_a_loop_is_not_in_it_whatever_the_order():
+    """The walk starting at the lead-in page closes the loop: only the pages on the cycle are reported."""
+    res = run({f"{H}/in": ("O", "O", SHOE, f"{H}/a"), f"{H}/a": ("A", "A", SHOE, f"{H}/b"), f"{H}/b": ("A", "A", SHOE, f"{H}/a")})
+    assert sorted(u for u, r, *_ in res["problems"] if r == "CANONICAL_LOOP") == [f"{H}/a", f"{H}/b"]
+    assert f"{H}/in" in res["judged"]["CANONICAL_LOOP"]
+
+
 def test_a_chain_that_ends_is_not_a_loop():
     res = run({f"{H}/a": ("A", "A", SHOE, f"{H}/b"), f"{H}/b": ("A", "A", SHOE, f"{H}/c"), f"{H}/c": ("A", "A", SHOE, None)})
     assert not [p for p in res["problems"] if p[1] == "CANONICAL_LOOP"]
@@ -185,12 +220,12 @@ def test_loop_through_an_unfetched_page_is_undecided():
 
 
 # ------------------------------------------------------------------ CANONICAL_SHARED
-def _shared(n_variants, unrelated):
+def _shared(n_variants, unrelated, other="loan"):
     pages = {f"{H}/shoe": ("Leather running shoe", "Leather running shoe", SHOE, None)}
     for i in range(n_variants):
         pages[f"{H}/shoe?size={i}"] = (f"Leather running shoe size {i}", "Leather running shoe", SHOE, f"{H}/shoe")
     for i in range(unrelated):
-        pages[f"{H}/loan/{i}"] = (f"Personal loan in city {i}", f"Personal loan {i}", LOAN, f"{H}/shoe")
+        pages[f"{H}/{other}/{i}"] = (f"Personal loan in city {i}", f"Personal loan {i}", LOAN, f"{H}/shoe")
     return pages
 
 
@@ -282,7 +317,27 @@ def test_store_and_read_relations(tmp_path, monkeypatch):
     assert own["canonical"]["source"]["title"] == "Personal loan in city 0"
     tgt = S._read_local(db, f"{H}/shoe")["relations"]
     assert tgt["canonical"] is None and tgt["named_by_count"] == 11 and not tgt["named_by_capped"]
-    assert [x["verdict"] for x in tgt["named_by"][:2]] == ["mismatch", "mismatch"]      # clearly other pages first
+
+
+def test_pages_with_other_content_are_listed_first(tmp_path, monkeypatch):
+    from qc6.workers import coverage
+    db = _own_db(tmp_path, monkeypatch)
+    coverage._store_seo_relations(1, db, "job", run(_shared(9, 2, other="zz-loan"))["relations"])   # sort after /shoe?size
+    tgt = S._read_local(db, f"{H}/shoe")["relations"]
+    assert [x["verdict"] for x in tgt["named_by"][:2]] == ["mismatch", "mismatch"]
+    assert all(x["verdict"] != "mismatch" for x in tgt["named_by"][2:])
+
+
+def test_a_relation_that_disappears_on_reprocessing_is_removed(tmp_path, monkeypatch):
+    """INSERT OR REPLACE alone would keep a page's old relationship when the next run of the step has none for it."""
+    from qc6.workers import coverage
+    db = _own_db(tmp_path, monkeypatch)
+    rels = run(_shared(9, 2))["relations"]
+    coverage._store_seo_relations(1, db, "job", rels)
+    coverage._store_seo_relations(1, db, "job", rels[:3])
+    c = sqlite3.connect(db)
+    assert c.execute("SELECT count(*) FROM qc_seo_relations").fetchone()[0] == 3
+    c.close()
 
 
 def test_store_never_writes_into_another_database(tmp_path, monkeypatch):
@@ -577,3 +632,48 @@ def test_killed_worker_resumes_with_identical_relations_and_findings(migrated, p
     c = sqlite3.connect(_db(killed))
     assert c.execute("SELECT COUNT(*), COUNT(DISTINCT source_url) FROM qc_seo_relations").fetchone() == (len(b), len(b))
     c.close()
+
+
+def test_site_setting_raises_the_shared_threshold(migrated, pg_pool, tmp_path, monkeypatch):
+    """canonical_shared_min (site settings): with 20, the 11 pages naming /shoe are not 'many'."""
+    from qc6.settings import settings
+    monkeypatch.setattr(settings, "data_dir", str(tmp_path))
+    srv = RelSite()
+    try:
+        async def body(pool):
+            _, rid = await _check(pool, srv, "Few", {"urls": srv.urls(), "images": False}, {"canonical_shared_min": 20})
+            return {r["rule"] for r in await pool.fetch("""SELECT f.rule FROM findings fd JOIN fixes f ON f.id = fd.fix_id
+                                                           WHERE fd.run_id = $1""", rid)}
+        got = _go(pg_pool, body)
+    finally:
+        srv.close()
+    assert "CANONICAL_TARGET_MISMATCH" in got and "CANONICAL_SHARED" not in got
+
+
+def test_a_failed_analysis_never_verifies_an_open_fix(migrated, pg_pool, tmp_path, monkeypatch):
+    """Check 1 finds the mismatches; check 2 of the same site has seo_relations raising. Its rules weren't judged, so
+    the open fixes stay open (not verified as fixed) and the page reads not tested."""
+    from qc6 import services
+    from qc6.settings import settings
+    from qc6.workers.runner import execute_run
+    monkeypatch.setattr(settings, "data_dir", str(tmp_path))
+    srv = RelSite()
+    try:
+        async def body(pool):
+            ws = await services.create_workspace(pool, "Twice Co", "t@twice.test", "Tw")
+            sid = await services.create_site(pool, ws["workspace_id"], "Twice", srv.base, {"rate_rps": 50})
+            opts = {"urls": srv.urls(), "images": False}
+            r1 = await services.start_run(pool, sid, "coverage", opts)
+            await execute_run(pool, r1)
+            q = "SELECT rule, status FROM fixes WHERE site_id = $1 AND rule = ANY($2)"
+            before = {(r["rule"], r["status"]) for r in await pool.fetch(q, sid, list(R.RULES))}
+            monkeypatch.setattr(R, "analyse", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("boom")))
+            r2 = await services.start_run(pool, sid, "coverage", opts)
+            await execute_run(pool, r2)
+            after = {(r["rule"], r["status"]) for r in await pool.fetch(q, sid, list(R.RULES))}
+            return before, after
+        before, after = _go(pg_pool, body)
+    finally:
+        srv.close()
+    assert {r for r, _ in before} == set(R.RULES) and all(st == "open" for _, st in before), before
+    assert after == before, after
