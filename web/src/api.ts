@@ -97,13 +97,14 @@ export interface FixCounts { run_id: number; pages_checked: number | null; pages
 export interface Fix { id: number; rule: string; severity: Severity; dimension: string; scope: string; title: string; status: FixStatus;
   pages_affected: number; counts?: FixCounts | null; counts_status?: CountsStatus; template_name?: string | null; owner_id?: number | null; owner_name?: string | null; regressed: boolean;
   texts: { title: string; why: string; fix: string; verify: string }; example_url?: string | null; source: string;
-  ticket_url?: string | null; updated_at: string; seo_status?: SeoState | null; seo_reason?: string | null }
+  ticket_url?: string | null; updated_at: string; seo_status?: SeoState | null; seo_reason?: string | null; scored?: boolean }
 /* SEO-1a: per-page SEO status, derived on read from a check's findings and its judged record (qc6/seo_status.py). */
 export type SeoState = "FAIL" | "WARNING" | "NOT_TESTED" | "PASS" | "NOT_APPLICABLE";
 export type SeoOutcome = "evaluated" | "unverified" | "skipped" | "error" | "incomplete" | "not_applicable" | "not_recorded";
 export interface SeoFinding { fix_id: number; title: string; severity: Severity; status: string; subject: string; detail: string;
   recommendation: string; why: string }
-export interface SeoRule { rule: string; state: SeoState; reason: string | null; reason_text: string; outcome: SeoOutcome; findings: SeoFinding[] }
+export interface SeoRule { rule: string; state: SeoState; reason: string | null; reason_text: string; outcome: SeoOutcome; findings: SeoFinding[];
+  scored?: boolean }
 export interface SeoCard { key: string; label: string; expected: string; state: SeoState; counts: Record<SeoState, number>;
   finding_count: number; severity: Severity | null; recommendations: { fix_id: number; severity: Severity; text: string; why: string }[];
   actual: { label: string; value: unknown }[]; rules: SeoRule[] }
@@ -124,8 +125,17 @@ export interface SeoElementData {
     rdfa: { typeof: string; vocab: string | null; line: number }[]; rdfa_props: string[] };
   images_alt: { images: number; missing: number; empty: number; filename_like: number; examples: { src: string; alt: string | null }[] };
   truncated: string[] }
+/* SEO-1c: this page's canonical relationship and the pages that name it (qc6/seo_relations.py). */
+export type RelVerdict = "same" | "variant" | "mismatch" | "review" | "not_tested" | "target_unusable";
+export interface RelSide { url: string; status: number | null; indexable: boolean; canonical: string; title: string; h1: string;
+  template: number | null; product_id: string | null }
+export interface SeoRelations {
+  canonical: ({ target_url: string; verdict: RelVerdict; source: RelSide; target: RelSide | { url: string }; explanation: string; method: string;
+    title_similarity?: number | null; h1_similarity?: number | null; text_distance_bits?: number | null; same_template?: boolean | null;
+    url_variant?: boolean; mobile_pair?: boolean; loop?: string[]; group_size?: number }) | null;
+  named_by: { source_url: string; verdict: RelVerdict; title: string }[]; named_by_count: number; named_by_capped: boolean }
 export interface PageSeo { run_id: number; url: string; recorded: boolean; totals: Record<SeoState, number>; categories: SeoCard[];
-  elements?: SeoElements;
+  elements?: SeoElements; relations?: SeoRelations | null;
   check: { spot: boolean; whole: boolean; images: boolean | null; checker_errors: string[] };
   checks: { id: number; kind: string; status: string; at: string | null; spot: boolean }[] }
 export interface Run { id: number; kind: string; status: string; progress: Record<string, any>; summary: Record<string, any>;

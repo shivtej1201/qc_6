@@ -270,3 +270,111 @@ def test_page_seo_evidence_matches_the_api(app_url):  # noqa: F811
     assert "A title tag that is empty" in cut["title"]
     assert "List cut short" in cut["canon"] and "20+ canonical declarations" in cut["canon"]
     assert "before QC kept the page's elements" in old["note"] and old["evidence"] == ["url"]   # only the derived address
+
+
+REL = {"canonical": {"target_url": "https://shop.test/loan", "verdict": "mismatch",
+                     "source": {"url": "https://shop.test/shoe", "status": 200, "indexable": True, "canonical": "https://shop.test/loan",
+                                "title": "Leather running shoe", "h1": "Leather running shoe", "template": 1, "product_id": None},
+                     "target": {"url": "https://shop.test/loan", "status": 200, "indexable": True, "canonical": "",
+                                "title": "Personal loan in Pune", "h1": "Personal loan", "template": 2, "product_id": None},
+                     "title_similarity": 0.0, "h1_similarity": 0.0, "text_distance_bits": 31, "same_template": False,
+                     "url_variant": False, "mobile_pair": False, "loop": ["https://shop.test/shoe", "https://shop.test/loan"],
+                     "group_size": 12, "explanation": "the title, h1, text of the two pages are clearly different",
+                     "method": "stored crawl data of this check (no extra requests)"},
+       "named_by": [{"source_url": f"https://shop.test/very/long/path/segment/that/keeps/going/{i}?colour=red&size={i}",
+                     "verdict": "mismatch" if i < 2 else "variant", "title": f"Shoe {i}"} for i in range(6)],
+       "named_by_count": 80, "named_by_capped": True}
+
+
+def test_related_pages_and_not_scored_chip(app_url):  # noqa: F811
+    """SEO-1c: the Related pages section shows the canonical relationship from the API (both pages' values, the
+    verdict, the explanation) and the pages that name this one; new rules carry a "Not scored" chip in the page's
+    evidence list and on the Problems screen. At 320 and 1366 px, light and dark, with axe."""
+    import json as _json
+    from playwright.async_api import async_playwright
+    shots = os.environ.get("QC6_SHOTS")
+
+    async def go():
+        errors, out = [], {}
+        async with async_playwright() as p:
+            b = await p.chromium.launch()
+            for w, scheme in ((320, "light"), (1366, "light"), (1366, "dark")):
+                ctx = await b.new_context(viewport={"width": w, "height": 844 if w < 800 else 900}, has_touch=w < 800, color_scheme=scheme)
+                page = await ctx.new_page()
+                page.on("pageerror", lambda e: errors.append(str(e)))
+                page.on("console", _console(errors))
+                async with page.expect_response(lambda r: "/page/seo" in r.url) as resp:
+                    await _open_page(page, app_url)
+                api = await (await resp.value).json()
+                real = {"section": await page.locator(".seo-related").count(),
+                        "text": await page.locator(".seo-related").inner_text(),
+                        "chips": await page.locator(".seo-card li[data-rule] .not-scored").count(),
+                        "new_rules": await page.locator('.seo-card li[data-rule^="CANONICAL_TARGET_MISMATCH"], .seo-card li[data-rule="CANONICAL_LOOP"], .seo-card li[data-rule="CANONICAL_SHARED"]').count()}
+
+                async def tamper(route):
+                    r = await route.fetch()
+                    d = await r.json()
+                    d["relations"] = REL
+                    await route.fulfill(response=r, body=_json.dumps(d))
+                await page.route("**/page/seo*", tamper)
+                await page.reload()
+                await page.wait_for_selector(".rel-own")
+                await page.wait_for_timeout(300)
+                shown = await page.evaluate("""() => ({ verdict: document.querySelector('.rel-own').dataset.verdict,
+                    text: document.querySelector('.seo-related').innerText,
+                    sides: document.querySelectorAll('.rel-side').length,
+                    incoming: document.querySelectorAll('.rel-in li').length,
+                    links: [...document.querySelectorAll('.rel-in a')].map(a => a.getAttribute('href')) })""")
+                m = await page.evaluate(SEO_METRICS_JS)
+                ax = await _axe(page)
+                if shots:
+                    await page.locator(".seo-related").screenshot(path=os.path.join(shots, f"seo-related-{w}-{scheme}.png"))
+                await page.unroute("**/page/seo*")
+
+                async def tamper_fixes(route):
+                    r = await route.fetch()
+                    d = await r.json()
+                    if d.get("fixes"):
+                        d["fixes"][0]["scored"] = False
+                    await route.fulfill(response=r, body=_json.dumps(d))
+                async with page.expect_response(lambda r: "/fixes?" in r.url) as fresp:
+                    await page.goto(f"{app_url}/#/fixes?view=all")
+                fixes = await (await fresp.value).json()
+                await page.wait_for_selector(".table-wrap tbody tr")
+                plain_chips = await page.locator(".table-wrap .not-scored").count()
+                await page.route("**/fixes?*", tamper_fixes)
+                await page.reload()
+                await page.wait_for_selector(".table-wrap tbody tr .not-scored")
+                chip = await page.locator(".table-wrap tbody tr").first.locator(".not-scored").inner_text()
+                fm = await page.evaluate(METRICS_JS)
+                fax = await _axe(page)
+                if shots and scheme == "light":
+                    await page.locator(".table-wrap tbody tr").first.screenshot(path=os.path.join(shots, f"not-scored-{w}.png"))
+                out[(w, scheme)] = {"api": api, "real": real, "shown": shown, "m": m, "axe": ax, "fixes": fixes,
+                                    "plain_chips": plain_chips, "chip": chip, "fm": fm, "fax": fax}
+                await ctx.close()
+            await b.close()
+        return errors, out
+
+    errors, out = asyncio.run(go())
+    assert not errors, errors
+    for k, r in out.items():
+        api, real, shown = r["api"], r["real"], r["shown"]
+        assert "relations" in api and real["section"] == 1
+        assert real["new_rules"] == 3                                   # the three rules in the canonical card's evidence
+        assert real["chips"] == 3                                       # each marked Not scored
+        rel = api["relations"]
+        if rel and not rel["canonical"] and not rel["named_by_count"]:
+            assert "names itself (or nothing)" in real["text"]
+        assert shown["verdict"] == "mismatch" and shown["sides"] == 2 and shown["incoming"] == 6
+        for s in ("Leather running shoe", "Personal loan in Pune", "clearly different", "80 pages name this page",
+                  "Showing 6 of 80", "Canonicals go round", "12 pages name the same canonical", "no extra requests"):
+            assert s in shown["text"], (k, s)
+        assert all(h.startswith("#/page?url=") for h in shown["links"])
+        assert r["m"]["overflow"] <= 0 and not r["m"]["tinyN"] and not r["m"]["smallN"], (k, r["m"])
+        assert r["axe"] == [], (k, r["axe"])
+        assert all(f.get("scored") is True for f in r["fixes"]["fixes"] if not f["rule"].startswith("CANONICAL_")) and r["fixes"]["fixes"]
+        assert r["plain_chips"] == sum(1 for f in r["fixes"]["fixes"] if f.get("scored") is False)
+        assert r["chip"] == "Not scored"
+        assert r["fm"]["overflow"] <= 0, (k, r["fm"])
+        assert r["fax"] == [], (k, r["fax"])
