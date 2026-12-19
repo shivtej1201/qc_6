@@ -341,3 +341,62 @@ def test_partial_checks_never_pass_site_wide_rules_and_say_so(world, migrated):
     summ = check("cut", "A partial check (max_pages)")
     assert summ["check"]["spot"] is False and summ["check"]["record"]["whole"] is False
     assert summ["check"]["record"]["cut"] == "max_pages"
+
+
+def _record(**kw):
+    rec = {"whole": True, "spot": False, "cut": "", "pages_without_answer": 0, "robots_blocked_pages": 0, "images": True,
+           "checker_errors": {}, "relations": 2, "modes": {}, "listed_by_rule": {}, "outcomes": {}}
+    return {**rec, **kw}
+
+
+def _counts(summ):
+    return {r["rule"]: r["counts"] for c in summ["categories"] for r in c["rules"]}
+
+
+def test_build_keeps_the_worst_severity_the_page_outcome_and_capped_rules():
+    """build() on its own: a rule found twice on a page counts at its worst severity (in either order); a removed page
+    reads Not applicable, never Pass; a capped rule reads Not tested on pages not listed, never Pass."""
+    run = {"id": 1, "kind": "coverage", "status": "completed", "options": {}, "summary": {}}
+    local = SR.read_local_bulk("")
+    page = {"http_status": 200, "crawlability": "crawled", "indexability_reason": ""}
+    clean = SR.build(run, [{"url": "http://a.test/c", **page}], [], [], [], _record(), local)
+    rule = next(r for r, n in _counts(clean).items() if n[S.PASS] == 1)
+    for order in (("high", "low"), ("low", "high")):
+        found = [{"page_url": "http://a.test/c", "rule": rule, "fix_subject": "", "severity": s, "subject": ""} for s in order]
+        n = _counts(SR.build(run, [{"url": "http://a.test/c", **page}], found, [], [], _record(), local))[rule]
+        assert n[S.FAIL] == 1 and n[S.WARNING] == 0, order
+    gone = SR.build(run, [{"url": "http://a.test/c", **page, "http_status": 404}], [], [], [], _record(), local)
+    assert _counts(gone)[rule] == {**dict.fromkeys(S.STATES, 0), S.NOT_APPLICABLE: 1}
+    assert gone["coverage"]["outcomes"] == {"removed": 1}
+    capped = SR.build(run, [{"url": "http://a.test/c", **page}], [], [rule], [], _record(), local)
+    assert _counts(capped)[rule][S.PASS] == 0 and _counts(capped)[rule][S.NOT_TESTED] == 1
+    assert capped["categories"] and {k: v for c in capped["categories"] for r in c["rules"] if r["rule"] == rule
+                                     for k, v in r["not_tested_reasons"].items()} == {"too_many_pages": 1}
+
+
+def test_compare_with_a_summary_missing_a_rule_invents_no_figure():
+    """compare(): a rule absent from the older summary has no problem count and no change there, not 0."""
+    run = {"id": 1, "kind": "coverage", "status": "completed", "options": {}, "summary": {}}
+    page = [{"url": "http://a.test/c", "http_status": 200, "crawlability": "crawled", "indexability_reason": ""}]
+    b = SR.build(run, page, [], [], [], _record(), SR.read_local_bulk(""))
+    a = json.loads(json.dumps(b))
+    gone = a["categories"][0]["rules"].pop(0)["rule"]
+    row = {r["rule"]: r for r in SR.compare(a, b)["rules"]}[gone]
+    assert row["a"] is None and row["problem_pages_a"] is None and row["change"] is None
+
+
+def test_run_query_is_limited_to_the_members_workspace(world, migrated):
+    """The repo query itself refuses another workspace's check (the endpoint also checks the site)."""
+    from qc6 import repo
+
+    async def go():
+        pool = await _pool(migrated)
+        try:
+            mine = await pool.fetchval("SELECT workspace_id FROM sites WHERE id = $1", world["site"])
+            theirs = await pool.fetchval("SELECT workspace_id FROM sites WHERE id = $1", world["other_site"])
+            rid = world["runs"][1]
+            return (await repo.get_run_for_seo_report(pool, rid, mine), await repo.get_run_for_seo_report(pool, rid, theirs))
+        finally:
+            await pool.close()
+    mine, theirs = asyncio.run(go())
+    assert mine is not None and mine["id"] == world["runs"][1] and theirs is None
