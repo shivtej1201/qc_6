@@ -256,7 +256,7 @@ def pages_linking_unfetched(links_parquet: str, fetched: set) -> Optional[set]:
 def _read_local(db_path: str, url: str) -> Dict[str, Any]:
     """The check's record and stored facts for one page (read-only)."""
     from qc6.sqlite_ro import ro_uri
-    out: Dict[str, Any] = {"record": None, "facts": {}, "scan": None, "content_type": None}
+    out: Dict[str, Any] = {"record": None, "facts": {}, "scan": None, "content_type": None, "elements": None}
     if not db_path or not os.path.exists(db_path):
         return out
     c = sqlite3.connect(ro_uri(db_path), uri=True, timeout=5)
@@ -284,6 +284,10 @@ def _read_local(db_path: str, url: str) -> Dict[str, Any]:
             row = cur.fetchone()
             if row:
                 out["scan"] = dict(zip(("rel_prev", "rel_next", "canonical", "images", "images_no_dimensions"), row))
+        if "qc_seo_elements" in have:                  # SEO-1b extraction (qc6.seo_extract); NULL data: it failed
+            row = c.execute("SELECT data FROM qc_seo_elements WHERE page_url = ? LIMIT 1", (url,)).fetchone()
+            if row:
+                out["elements"] = json.loads(row[0]) if row[0] is not None else "failed"
     except sqlite3.Error:
         pass
     finally:
@@ -491,9 +495,26 @@ async def page_status(pool, run_id: int, url: str, db_path: str) -> Optional[Dic
     totals = {s: sum(1 for c in cards if c["state"] == s) for s in STATES}
     rec = local.get("record")
     return {"run_id": run_id, "url": url, "recorded": rec is not None, "totals": totals, "categories": cards,
+            "elements": elements_view(url, local),
             "check": {"spot": bool(rec and rec.get("spot")), "whole": bool(rec and rec.get("whole")),
                       "images": bool(rec.get("images", True)) if rec else None,
                       "checker_errors": sorted((rec or {}).get("checker_errors") or {})}}
+
+
+def elements_view(url: str, local: Dict[str, Any]) -> Dict[str, Any]:
+    """SEO-1b evidence for one page: what the extractor found in its HTML (status "extracted"), "failed" (extraction
+    raised on this page) or "not_extracted" (a check from before SEO-1b, or an import: never shown as "none found"),
+    plus the address parts (derived from the URL) and the X-Robots-Tag header the crawl recorded, kept apart from the
+    HTML meta robots."""
+    from qc6 import seo_extract as X
+    el = local.get("elements")
+    facts = local.get("facts") or {}
+    status = "extracted" if isinstance(el, dict) else ("failed" if el == "failed" else "not_extracted")
+    return {"status": status, "data": el if isinstance(el, dict) else None,
+            "headings": X.summary_counts(el) if isinstance(el, dict) else None,
+            "url": X.url_parts(url),
+            "x_robots_header": X.parse_x_robots(facts.get("x_robots_tag") or "") if facts else None,
+            "x_robots_raw": (facts.get("x_robots_tag") or "") if facts else None}
 
 
 # ------------------------------------------------------------------ one problem's SEO status (Problems filter)

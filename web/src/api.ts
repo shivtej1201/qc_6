@@ -107,7 +107,25 @@ export interface SeoRule { rule: string; state: SeoState; reason: string | null;
 export interface SeoCard { key: string; label: string; expected: string; state: SeoState; counts: Record<SeoState, number>;
   finding_count: number; severity: Severity | null; recommendations: { fix_id: number; severity: Severity; text: string; why: string }[];
   actual: { label: string; value: unknown }[]; rules: SeoRule[] }
+/* SEO-1b: the page's SEO elements as found in its HTML (qc6/seo_extract.py), with where each was found. */
+export interface SeoElements { status: "extracted" | "failed" | "not_extracted"; data: SeoElementData | null;
+  headings: Record<string, number> | null; x_robots_header: { bot: string; directives: string[] }[] | null; x_robots_raw: string | null;
+  url: { scheme: string; host: string; path: string; segments: string[]; depth: number; query: { name: string; value: string }[];
+    trailing_slash: boolean; fragment: boolean; percent_encoded: boolean; non_ascii: boolean; length: number } }
+export interface SeoElementData {
+  title: { present: boolean; count: number; empty: boolean; text: string };
+  description: { present: boolean; count: number; empty: boolean; text: string };
+  robots_meta: { name: string; directives: string[]; where: string }[];
+  canonicals: { href: string; resolved: string | null; host: string; where: string; line: number }[];
+  headings: { level: number; text: string; empty: boolean; from_alt: boolean; pos: number; line: number }[];
+  hreflang: { lang: string; href: string; resolved: string | null; media: string | null }[];
+  structured: { jsonld: { types: string[]; id: string | null; props: string[] }[]; jsonld_blocks: number; jsonld_invalid: number;
+    microdata: { itemtype: string | null; line: number }[]; microdata_props: string[];
+    rdfa: { typeof: string; vocab: string | null; line: number }[]; rdfa_props: string[] };
+  images_alt: { images: number; missing: number; empty: number; filename_like: number; examples: { src: string; alt: string | null }[] };
+  truncated: string[] }
 export interface PageSeo { run_id: number; url: string; recorded: boolean; totals: Record<SeoState, number>; categories: SeoCard[];
+  elements?: SeoElements;
   check: { spot: boolean; whole: boolean; images: boolean | null; checker_errors: string[] };
   checks: { id: number; kind: string; status: string; at: string | null; spot: boolean }[] }
 export interface Run { id: number; kind: string; status: string; progress: Record<string, any>; summary: Record<string, any>;

@@ -1,4 +1,4 @@
-"""SEO-1a in the browser: the Page screen's SEO cards and the Problems screen's SEO element and SEO status filters, at
+"""SEO-1a/1b in the browser: the Page screen's SEO cards (with what was found on the page) and the Problems screen's SEO element and SEO status filters, at
 phone, tablet and desktop widths, light and dark, with axe."""
 import asyncio
 import os
@@ -59,9 +59,11 @@ def test_page_seo_cards(app_url):  # noqa: F811
                     found = await page.evaluate("""() => [...document.querySelectorAll('.seo-card')].filter(c =>
                         c.dataset.state === 'FAIL' || c.dataset.state === 'WARNING').map(c => !!c.querySelector('.seo-recs li'))""")
                     outcomes = await page.locator(".seo-card details li[data-rule] .sub").count()
+                    evidence = await page.evaluate("""() => [...document.querySelectorAll('.seo-card .seo-evidence')].map(e => ({
+                        key: e.dataset.ev, card: e.closest('.seo-card').dataset.key, text: e.innerText.trim().length }))""")
                     out[(w, scheme)] = {"cards": cards, "metrics": m, "axe": await _axe(page),
                                         "select": await page.locator("#seo-h ~ * select, .seo-panel select").count(),
-                                        "recs": recs, "found": found, "outcomes": outcomes}
+                                        "recs": recs, "found": found, "outcomes": outcomes, "evidence": evidence}
                     if shots and scheme == "light":
                         await page.locator(".seo-panel").screenshot(path=os.path.join(shots, f"seo-page-{w}.png"))
                     if shots and w == 1366 and scheme == "dark":
@@ -81,6 +83,9 @@ def test_page_seo_cards(app_url):  # noqa: F811
         assert r["select"] == 1, k                                   # the check picker
         assert r["found"] and all(r["found"]), (k, r["found"])     # every card with problems says what to do
         assert r["outcomes"] > 0, k                                  # each rule says what happened to it
+        ev = {e["key"] for e in r["evidence"]}                       # SEO-1b: what was found on the page, per card
+        assert {"title", "description", "indexing", "canonical", "url", "headings", "schema"} <= ev, (k, r["evidence"])
+        assert all(e["key"] == e["card"] and e["text"] > 0 for e in r["evidence"]), (k, r["evidence"])
     states = {c["state"] for c in out[(1366, "light")]["cards"]}
     assert "PASS" in states and states & {"FAIL", "WARNING"}, states   # a real check: some pass, some problems
 

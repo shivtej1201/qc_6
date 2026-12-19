@@ -605,6 +605,20 @@ On **Problems**, *SEO element* and *SEO status* filters work alone or together w
 A problem's SEO status is its status in the latest finished whole-site check (spot checks don't count). The counts
 on the view buttons follow both filters. Nothing here changes rules, scores, fix verification or the crawl.
 
+### What was found on the page (SEO-1b)
+
+Each card also shows, under **Found on the page**, the element as QC read it from the page's server HTML in that
+check: the title and description text (an empty tag is told apart from a missing one), every robots meta tag and,
+separately, the X-Robots-Tag header, **every** canonical link in order with where it was found (head or body, line),
+the address's parts, the H1–H6 outline in page order with empty headings marked, image alt counts (no alt attribute
+vs. decorative `alt=""` vs. file-name-like alt), hreflang links with `media`, and JSON-LD / microdata / RDFa types
+and property names, each kind reported separately (this lists what's there; it is not a full structured-data
+validation). Long lists are capped and say so. Extraction runs in the coverage worker's parse step on the HTML it
+already holds (nothing is fetched again) and is stored in the check's own `coverage.db` (`qc_seo_elements`); it
+decides nothing, so findings, fixes, verification and the score are unchanged, and a page where it fails still gets
+all its checks. Checks made before this, and V5 imports, say "not extracted". Canonicals or hreflang sent only in an
+HTTP `Link` header are not read (the crawl doesn't keep that header).
+
 ## Pages behind a login form, log files, backlinks
 
 * **Login form** (Connections › Pages behind a login form). Give the login page (an address on the site), a test

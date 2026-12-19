@@ -950,3 +950,10 @@ td.num .chip[class*="co2-"] { margin-left: 6px; font-size: 12px; }
 .seo-more { display: inline-block; min-height: 24px; line-height: 24px; font-size: 13px; }
 .fix-filter { flex: 0 1 200px; }
 .fix-filter-note { font-size: 12.5px; margin: -6px 0 10px; }
+/* SEO-1b: evidence found on the page (views/PageSeo.tsx) */
+.seo-evidence { border-top: 1px dashed var(--line); padding-top: 8px; }
+.seo-ev-list, .seo-outline { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: 13px; overflow-wrap: anywhere; }
+.seo-ev-list .sub, .seo-outline .sub { display: block; font-size: 12.5px; color: var(--ink-3); }
+.seo-outline { max-height: 240px; overflow-y: auto; }
+.seo-ev-line { margin: 0; font-size: 13px; overflow-wrap: anywhere; }
+.seo-ev-note { margin: 4px 0 0; font-size: 12.5px; color: var(--ink-3); }

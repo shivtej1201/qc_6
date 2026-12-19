@@ -64,6 +64,15 @@ It returns a compact, capped dict per page:
  "truncated":   [element names whose cap was hit]}
 ```
 
+*As implemented* (`qc6/seo_extract.py`, `VERSION = 1`): the shape above with these differences — microdata and RDFa
+property names are listed once per page (`microdata_props`, `rdfa_props`), not per item, because the server HTML
+gives no reliable item boundary without a full tree; items carry `itemtype` / `typeof`, `vocab` and `line`.
+Canonicals carry `line`; headings carry `line` and `from_alt` (text taken from an image's alt inside the heading);
+title and description carry `empty`. The X-Robots-Tag header is not stored here: it is parsed at read time from the
+header the crawl already stores (`on_page_seo_pages.x_robots_tag`), so meta and header stay apart. Table:
+`qc_seo_elements(job_id, page_url, data)` in the check's own `runs/<id>/coverage.db`, `data` NULL where extraction
+raised on that page (shown as "failed"); no table = check made before SEO-1b ("not extracted").
+
 Each value is the **source evidence**: the raw attribute/text as found plus where it was found (`where`, `pos`).
 Caps are recorded in `truncated`, so a capped list is never presented as complete. URL structure (§5.5) is derived
 from the stored URL at read time — no extraction, no storage.
