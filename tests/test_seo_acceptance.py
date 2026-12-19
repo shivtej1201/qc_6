@@ -1,7 +1,8 @@
 """SEO-1e acceptance: SEO-1a, 1b, 1c.1, 1c.2 and 1d working together on one real check.
 
 One site carries every case at once:
-- the canonical relationships (SEO-1c.1): a mismatch, a loop, a canonical shared by 12 pages with 2 unrelated ones, and
+- the canonical relationships (SEO-1c.1): a mismatch, a loop, a canonical named by 11 other pages with 2 unrelated ones, two more groups at the D4 edge
+  (exactly SHARED_MIN pages, and one fewer), and
   a canonical to a missing page;
 - mobile pairs and language versions (SEO-1c.2);
 - a page with every SEO element (SEO-1b), and a page whose headings pass the cap.
@@ -40,6 +41,7 @@ H = {"X-QC-User": "lead@seoacc.test"}
 NEW_RULES = ("CANONICAL_TARGET_MISMATCH", "CANONICAL_LOOP", "CANONICAL_SHARED",
              "MOBILE_ALTERNATE_NOT_RECIPROCAL", "MOBILE_PAIR_MISMATCH", "HREFLANG_LANG_MISMATCH")
 MEDIA = "only screen and (max-width: 640px)"
+FORMULA_TITLE = "=1+2 Personal loan offer"
 
 FULL = """<!doctype html><html lang="en-GB"><head>
 <title>Full page title</title>
@@ -65,6 +67,16 @@ def pages():
         P[f"/shoe?size={i}"] = html(f"Leather running shoe size {i}", "Leather running shoe", SHOE, "/shoe")
     for i in range(2):                                                     # unrelated pages naming /shoe: mismatch + shared
         P[f"/loan/{i}"] = html(f"Personal loan in city {i}", f"Personal loan {i}", LOAN, "/shoe")
+    # D4 at its edge: a canonical named by exactly SHARED_MIN other pages (one unrelated) is shared; by one fewer, it
+    # isn't (the canonical page itself, being self-canonical, isn't counted)
+    P["/coat"] = html("Leather running shoe", "Leather running shoe", SHOE, "/coat")
+    for i in range(R.SHARED_MIN - 1):
+        P[f"/coat?size={i}"] = html(f"Leather running shoe size {i}", "Leather running shoe", SHOE, "/coat")
+    P["/coat-loan"] = html("Personal loan in Nashik", "Personal loan", LOAN, "/coat")
+    P["/cap"] = html("Leather running shoe", "Leather running shoe", SHOE, "/cap")
+    for i in range(R.SHARED_MIN - 2):
+        P[f"/cap?size={i}"] = html(f"Leather running shoe size {i}", "Leather running shoe", SHOE, "/cap")
+    P["/cap-loan"] = html(FORMULA_TITLE, "Personal loan", LOAN, "/cap")    # its title reaches the workbook: formula guard
     P["/loop-a"] = html("Loop", "Loop", LOAN, "/loop-b")
     P["/loop-b"] = html("Loop", "Loop", LOAN, "/loop-a")
     P["/self"] = html("Self", "Self", LOAN, "/self")                       # self-canonical: never a loop
@@ -220,6 +232,15 @@ def test_all_six_cross_page_rules_fire_on_the_right_pages_with_full_evidence(che
             assert ev["source"] and ev["target"] and ev["actual"] and ev["expected"] and ev["explanation"], f
 
 
+def test_d4_threshold_is_exactly_shared_min_pages(check):
+    got = _got(check)
+    assert ("CANONICAL_SHARED", "/coat-loan") in got                         # SHARED_MIN pages name /coat, one unrelated
+    assert ("CANONICAL_SHARED", "/cap-loan") not in got                      # one page fewer: not shared ...
+    assert ("CANONICAL_TARGET_MISMATCH", "/cap-loan") in got                 # ... but still the wrong canonical
+    assert not {p for r, p in got if r == "CANONICAL_SHARED" and (p.startswith("/coat?") or p.startswith("/cap"))
+                and p != "/cap-loan"}
+
+
 def test_related_self_canonical_and_valid_mobile_pages_are_never_flagged(check):
     new = {(r, p) for r, p in _got(check) if r in NEW_RULES}
     assert not {p for _, p in new if p.startswith("/shoe")}                 # true variants of the shared canonical
@@ -330,3 +351,34 @@ def test_no_finding_is_stored_twice(check):
 
 def test_new_rules_registered_once_and_cross_page(check):
     assert set(R.RULES) >= set(NEW_RULES)
+
+
+def test_a_cached_summary_with_another_key_is_never_served(check):
+    """A summary file whose key doesn't match this check's inputs (stale, or from another computation) is recomputed."""
+    c, rid = check["c"], check["run"]
+    real = c.get(f"/api/v2/runs/{rid}/seo/summary", headers=H).json()
+    path = SR.cache_path(rid)
+    with open(path, encoding="utf-8") as fh:
+        blob = json.load(fh)
+    blob["key"] = ["stale"]
+    blob["summary"]["coverage"]["pages"] = -1
+    with open(path, "w", encoding="utf-8") as fh:
+        json.dump(blob, fh)
+    again = c.get(f"/api/v2/runs/{rid}/seo/summary", headers=H).json()
+    assert again["coverage"]["pages"] == real["coverage"]["pages"] == check["pages"]
+    assert again == real
+
+
+def test_workbook_text_from_the_site_never_runs_as_a_formula(check):
+    import openpyxl
+    from qc6 import report_cache
+    report_cache.clear()
+    c, rid = check["c"], check["run"]
+    r = c.get(f"/api/v2/runs/{rid}/seo/report.xlsx", headers=H)
+    assert r.status_code == 200
+    wb = openpyxl.load_workbook(io.BytesIO(r.content))
+    cells = [x for ws in wb.worksheets for row in ws.iter_rows() for x in row if x.value is not None]
+    assert not [x.coordinate for x in cells if x.data_type == "f"]
+    assert [x.value for x in cells if x.value == "'" + FORMULA_TITLE]                  # the page title, escaped
+    assert not [x.coordinate for x in cells if x.value == FORMULA_TITLE]
+    assert not [x.value for x in cells if isinstance(x.value, str) and x.value[:1] in ("=", "+", "@")]
