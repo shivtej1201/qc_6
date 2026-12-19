@@ -20,6 +20,7 @@ from qc6.domain import score as SC  # noqa: E402
 from qc6.domain.score_scope import SCORE_EXCLUDED_RULES, scored  # noqa: E402
 
 H = "https://www.example.com"
+CANON = ("CANONICAL_TARGET_MISMATCH", "CANONICAL_LOOP", "CANONICAL_SHARED")     # SEO-1c.1 rules (the canonical fixture site)
 SHOE = ("Leather running shoe with a cushioned sole, breathable mesh lining and a reinforced heel cup for long "
         "distances on road and track. Available in five colours and every half size from five to thirteen. The upper "
         "is cut from full grain leather, stitched by hand and treated against rain. A removable insole supports the arch, "
@@ -32,9 +33,10 @@ LOAN = ("Our personal loan offers fixed monthly instalments, no prepayment charg
         "applies. Documents: identity proof, address proof, salary slips and bank statements.")
 
 
-def html(title, h1, text, canonical=None, extra_head=""):
+def html(title, h1, text, canonical=None, extra_head="", lang="en"):
     can = f'<link rel="canonical" href="{canonical}">' if canonical else ""
-    return (f"<!doctype html><html lang='en'><head><title>{title}</title>{can}{extra_head}</head>"
+    la = f" lang='{lang}'" if lang is not None else ""
+    return (f"<!doctype html><html{la}><head><title>{title}</title>{can}{extra_head}</head>"
             f"<body><h1>{h1}</h1><p>{text}</p></body></html>")
 
 
@@ -51,9 +53,10 @@ def site(pages):
         status = p[4] if len(p) > 4 else 200
         noindex = p[5] if len(p) > 5 else False
         extra = p[6] if len(p) > 6 else ""
+        lang = p[7] if len(p) > 7 else "en"
         rows.append({"url": u, "final_url": u, "http_status": status, "canonical_url": can or "", "noindex": noindex})
         if status == 200:
-            els[u] = X.extract(html(title, h1, text, can, extra), u)
+            els[u] = X.extract(html(title, h1, text, can, extra, lang), u)
             fps[u] = fp(text)  # may be None for very short text
         tpl[u] = 1
     return rows, els, fps, tpl
@@ -280,17 +283,25 @@ def test_rules_are_registered_and_cross_page():
     from qc6.domain.rules import RULES
     from qc6.workers.analysis import CROSS_PAGE_RULES, SITE_DEPENDENT_RULES
     for r in R.RULES:
-        assert r in RULES and RC.RULE_CHECKER[r] == "seo_relations" and S.CATEGORY_OF[r] == "canonical"
+        assert r in RULES and RC.RULE_CHECKER[r] == "seo_relations"
+        assert S.CATEGORY_OF[r] == ("language" if r.startswith("HREFLANG_") else "canonical"), r
     assert {"CANONICAL_LOOP", "CANONICAL_SHARED"} <= CROSS_PAGE_RULES and "CANONICAL_TARGET_MISMATCH" in SITE_DEPENDENT_RULES
     assert RULES["CANONICAL_TARGET_MISMATCH"].severity == "high"
     assert RULES["CANONICAL_LOOP"].severity == "medium" and RULES["CANONICAL_SHARED"].severity == "low"
+    assert RULES["MOBILE_ALTERNATE_NOT_RECIPROCAL"].severity == "medium"
+    assert RULES["MOBILE_PAIR_MISMATCH"].severity == RULES["HREFLANG_LANG_MISMATCH"].severity == "low"
+    assert {"MOBILE_ALTERNATE_NOT_RECIPROCAL", "MOBILE_PAIR_MISMATCH", "HREFLANG_LANG_MISMATCH"} <= SITE_DEPENDENT_RULES
+    assert len(R.RULES) == 6 and set(R.RULES) == SCORE_EXCLUDED_RULES
 
 
 def test_a_check_from_before_seo1c_shows_the_new_rules_not_tested():
     rec = {"version": S.JUDGED_VERSION, "whole": True, "spot": False, "modes": {}, "listed": set(), "outcome": None}
     for r in R.RULES:
         assert S.rule_state(r, f"{H}/a", None, rec, {}, None, set(), False) == (S.NOT_TESTED, "rule_newer")
-        assert S.rule_state(r, f"{H}/a", None, {**rec, "relations": True}, {}, None, set(), False)[0] == S.PASS
+        # a SEO-1c.1 record (relations: true) judged the canonical rules only; SEO-1c.2 records (2) judge all six
+        v1 = S.rule_state(r, f"{H}/a", None, {**rec, "relations": True}, {}, None, set(), False)
+        assert v1 == ((S.PASS, None) if R.RULE_SINCE[r] == 1 else (S.NOT_TESTED, "rule_newer")), (r, v1)
+        assert S.rule_state(r, f"{H}/a", None, {**rec, "relations": 2}, {}, None, set(), False)[0] == S.PASS
     assert S.outcome_of("rule_newer") == "not_recorded"
 
 
@@ -357,7 +368,7 @@ def test_store_never_writes_into_another_database(tmp_path, monkeypatch):
 def test_extraction_v2_keeps_alternates_and_product_id():
     e = X.extract(html("T", "T", "x", None, '<link rel="alternate" media="only screen and (max-width: 640px)" href="https://m.example.com/p">'
                        '<script type="application/ld+json">{"@type": "Product", "gtin13": "4006381333931"}</script>'), f"{H}/p")
-    assert e["v"] == 2 and e["alternates"][0]["resolved"] == "https://m.example.com/p" and e["alternates"][0]["media"]
+    assert e["v"] == X.VERSION >= 2 and e["alternates"][0]["resolved"] == "https://m.example.com/p" and e["alternates"][0]["media"]
     assert R.product_id(e) == "4006381333931"
 
 
@@ -365,7 +376,7 @@ def test_extraction_v2_keeps_alternates_and_product_id():
 class RelSite:
     """A small site with known canonical relationships (one host)."""
 
-    def __init__(self):
+    def __init__(self, pages=None):
         P = {}
         P["/"] = html("Home", "Home", "Welcome. " + SHOE)
         P["/shoe"] = html("Leather running shoe", "Leather running shoe", SHOE, "/shoe")
@@ -376,7 +387,7 @@ class RelSite:
         P["/loop-a"] = html("Loop", "Loop", LOAN, "/loop-b")
         P["/loop-b"] = html("Loop", "Loop", LOAN, "/loop-a")
         P["/to-gone"] = html("Leather running shoe", "Leather running shoe", SHOE, "/gone")
-        self.pages = P
+        self.pages = pages if pages is not None else P
         site = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -515,8 +526,8 @@ def test_real_check_score_is_identical_with_the_new_analysis_off(migrated, pg_po
     assert [x for x in on[0] if x[0] in R.RULES] and not [x for x in off[0] if x[0] in R.RULES]
     assert on[1] == off[1]                                                   # identical health score and dimensions
     assert "seo_relations" in view["check"]["checker_errors"]
-    rows = {r["rule"]: r for r in next(c for c in view["categories"] if c["key"] == "canonical")["rules"]}
-    assert all(rows[r]["state"] == S.NOT_TESTED for r in R.RULES)
+    rows = {r["rule"]: r for c in view["categories"] for r in c["rules"]}
+    assert all(rows[r]["state"] == S.NOT_TESTED for r in R.RULES), {r: rows[r]["state"] for r in R.RULES}
 
 
 def test_paused_and_resumed_check_has_the_same_relations(migrated, pg_pool, tmp_path, monkeypatch):
@@ -675,7 +686,7 @@ def test_a_failed_analysis_never_verifies_an_open_fix(migrated, pg_pool, tmp_pat
         before, after = _go(pg_pool, body)
     finally:
         srv.close()
-    assert {r for r, _ in before} == set(R.RULES) and all(st == "open" for _, st in before), before
+    assert {r for r, _ in before} == set(CANON) and all(st == "open" for _, st in before), before
     assert after == before, after
 
 
@@ -719,5 +730,252 @@ def test_a_spot_check_never_closes_open_cross_page_fixes(migrated, pg_pool, tmp_
         before, after, kind = _go(pg_pool, body)
     finally:
         srv.close()
-    assert {r for r, _ in before} == set(R.RULES) and all(st == "open" for _, st in before), before
+    assert {r for r, _ in before} == set(CANON) and all(st == "open" for _, st in before), before
     assert after == before, (after, kind)
+
+
+
+# ================================================================== SEO-1c.2: mobile pairs and hreflang language
+MEDIA = "only screen and (max-width: 640px)"
+
+
+def alt(m):
+    return f'<link rel="alternate" media="{MEDIA}" href="{m}">'
+
+
+def by_rule(res, rule):
+    return sorted((u, s_) for u, r, s_, *_ in res["problems"] if r == rule)
+
+
+def test_mobile_page_whose_canonical_points_back_is_a_confirmed_pair():
+    d, m = f"{H}/shoe", "https://m.example.com/shoe"
+    res = run({d: ("Leather running shoe", "Leather running shoe", SHOE, d, 200, False, alt(m)),
+               m: ("Leather running shoe", "Leather running shoe", SHOE, d)})
+    assert not by_rule(res, "MOBILE_ALTERNATE_NOT_RECIPROCAL") and not by_rule(res, "MOBILE_PAIR_MISMATCH")
+    assert not by_rule(res, "CANONICAL_TARGET_MISMATCH")                  # the valid m. -> www. canonical: no finding
+    rel = next(r for r in res["relations"] if r["kind"] == "mobile")
+    assert rel["verdict"] == "pair_ok" and rel["data"]["reciprocal"] and rel["data"]["cross_host"]
+    assert rel["data"]["source"]["url"] == d and rel["data"]["target"]["url"] == m      # both sides
+    assert d in res["judged"]["MOBILE_ALTERNATE_NOT_RECIPROCAL"] and d in res["judged"]["MOBILE_PAIR_MISMATCH"]
+    assert res["counts"]["mobile_pairs"] == 1
+
+
+def test_mobile_page_without_a_canonical_back_is_not_reciprocal():
+    d, m, other = f"{H}/shoe", f"{H}/m/shoe", f"{H}/elsewhere"
+    res = run({d: ("Leather running shoe", "Leather running shoe", SHOE, d, 200, False, alt(m)),
+               m: ("Leather running shoe", "Leather running shoe", SHOE, other),
+               other: ("Leather running shoe", "Leather running shoe", SHOE, other)})
+    assert by_rule(res, "MOBILE_ALTERNATE_NOT_RECIPROCAL") == [(d, m)]
+    ev = next(e for u, r, s_, f, e in res["problems"] if r == "MOBILE_ALTERNATE_NOT_RECIPROCAL")
+    assert ev["source"] == d and ev["target"] == m and ev["actual"]["mobile"]["canonical"] == other
+    assert ev["actual"]["media"] == MEDIA and ev["expected"] and other in ev["explanation"]
+    assert not by_rule(res, "MOBILE_PAIR_MISMATCH")                       # not a confirmed pair: not compared
+
+
+@pytest.mark.parametrize("what", ["types", "product", "title_h1"])
+def test_confirmed_pair_with_clearly_different_content_is_a_mismatch(what):
+    d, m = f"{H}/shoe", f"{H}/m/shoe"
+    ld = lambda t, sku: f'<script type="application/ld+json">{{"@type": "{t}", "sku": "{sku}"}}</script>'  # noqa: E731
+    dh, mh = alt(m) + ld("Product", "A1"), ld("Product", "A1")
+    dt, mt = ("Leather running shoe", "Leather running shoe"), ("Leather running shoe", "Leather running shoe")
+    if what == "types":
+        mh = ld("Article", "A1")
+    elif what == "product":
+        mh = ld("Product", "B2")
+    else:
+        mt = ("Personal loan in Pune", "Personal loan")
+    res = run({d: (*dt, SHOE, d, 200, False, dh), m: (*mt, SHOE, d, 200, False, mh)})
+    assert by_rule(res, "MOBILE_PAIR_MISMATCH") == [(d, m)]
+    ev = next(e for u, r, s_, f, e in res["problems"] if r == "MOBILE_PAIR_MISMATCH")
+    assert ev["actual"]["desktop"]["url"] == d and ev["actual"]["mobile"]["url"] == m and ev["explanation"]
+    # one difference, one finding: the mobile page's canonical comparison leaves it to the pair rule
+    assert not by_rule(res, "CANONICAL_TARGET_MISMATCH")
+    can = next(r for r in res["relations"] if r["kind"] == "canonical" and r["source_url"] == m)
+    assert can["verdict"] in ("mobile_pair", "variant") and m in res["judged"]["CANONICAL_TARGET_MISMATCH"]
+    if what != "types":                                                   # types alone: content matches (variant)
+        assert can["verdict"] == "mobile_pair"
+
+
+def test_mobile_page_not_fetched_is_not_tested():
+    d = f"{H}/shoe"
+    res = run({d: ("Leather running shoe", "Leather running shoe", SHOE, d, 200, False, alt("https://m.example.com/shoe"))})
+    assert not by_rule(res, "MOBILE_ALTERNATE_NOT_RECIPROCAL")
+    assert d not in res["judged"]["MOBILE_ALTERNATE_NOT_RECIPROCAL"] and d not in res["judged"]["MOBILE_PAIR_MISMATCH"]
+    assert next(r for r in res["relations"] if r["kind"] == "mobile")["verdict"] == "not_tested"
+
+
+def test_no_mobile_version_is_judged_and_reads_not_applicable():
+    d = f"{H}/shoe"
+    rows, els, fps, tpl = site({d: ("Leather running shoe", "Leather running shoe", SHOE, d)})
+    res = R.analyse(rows, els, fps, tpl)
+    assert d in res["judged"]["MOBILE_ALTERNATE_NOT_RECIPROCAL"]
+    assert S._not_applicable("MOBILE_ALTERNATE_NOT_RECIPROCAL", {"elements": els[d], "facts": {}}, d) == "no_mobile_alternate"
+    assert S._not_applicable("MOBILE_ALTERNATE_NOT_RECIPROCAL", {"elements": None, "facts": {}}, d) is None
+    old = {k: v for k, v in els[d].items() if k != "alternates"}          # extracted before v2: undecided
+    res = R.analyse(rows, {d: old}, fps, tpl)
+    assert d not in res["judged"]["MOBILE_ALTERNATE_NOT_RECIPROCAL"]
+    assert S._not_applicable("MOBILE_PAIR_MISMATCH", {"elements": old, "facts": {}}, d) is None
+
+
+def test_self_canonical_desktop_page_is_not_excused_from_mobile_rules():
+    """The 'no canonical target' not-applicable state is for the canonical rules only."""
+    d = f"{H}/shoe"
+    local = {"elements": X.extract(html("T", "T", "x", d, alt(f"{H}/m/shoe")), d), "facts": {"canonical_href": d}}
+    assert S._not_applicable("MOBILE_ALTERNATE_NOT_RECIPROCAL", local, d) is None
+    assert S._not_applicable("CANONICAL_TARGET_MISMATCH", local, d) == "no_canonical_target"
+
+
+def hl(*pairs):
+    return "".join(f'<link rel="alternate" hreflang="{c}" href="{u}">' for c, u in pairs)
+
+
+def test_hreflang_target_declaring_another_language_is_a_mismatch():
+    en, de, fr = f"{H}/en/shoe", f"{H}/de/schuh", f"{H}/fr/chaussure"
+    links = hl(("en", en), ("de-AT", de), ("fr", fr), ("x-default", en))
+    res = run({en: ("Shoe", "Shoe", SHOE, en, 200, False, links, "en-GB"),
+               de: ("Schuh", "Schuh", SHOE, de, 200, False, links, "de"),
+               fr: ("Chaussure", "Chaussure", SHOE, fr, 200, False, links, "en")})    # fr page says lang=en
+    got = by_rule(res, "HREFLANG_LANG_MISMATCH")
+    assert got == [(de, fr), (en, fr), (fr, fr)]                         # every page naming /fr, including itself
+    ev = next(e for u, r, s_, f, e in res["problems"] if r == "HREFLANG_LANG_MISMATCH" and u == en)
+    assert ev["actual"]["hreflang"] == "fr" and ev["actual"]["target_html_lang"] == "en" and ev["target"] == fr
+    assert {en, de, fr} <= res["judged"]["HREFLANG_LANG_MISMATCH"]
+    v = {(r["source_url"], r["target_url"]): r["verdict"] for r in res["relations"] if r["kind"] == "hreflang"}
+    assert v[(en, de)] == "lang_ok" and v[(en, en)] == "lang_ok" and v[(en, fr)] == "lang_mismatch"   # de-AT ~ de, en ~ en-GB
+    assert not any(t == en and l == "x-default" for (_, t), l in [((r["source_url"], r["target_url"]), r["data"]["lang"])
+                                                                   for r in res["relations"] if r["kind"] == "hreflang"])
+
+
+def test_hreflang_target_unfetched_or_without_lang_is_not_tested():
+    en, de, es = f"{H}/en", f"{H}/de", f"{H}/es"
+    links = hl(("en", en), ("de", de), ("es", es))
+    res = run({en: ("Shoe", "Shoe", SHOE, en, 200, False, links, "en"),
+               de: ("Schuh", "Schuh", SHOE, de, 200, False, links, None)})    # no lang attribute; /es not fetched
+    assert not by_rule(res, "HREFLANG_LANG_MISMATCH")
+    assert en not in res["judged"]["HREFLANG_LANG_MISMATCH"]
+    v = {r["target_url"]: r for r in res["relations"] if r["kind"] == "hreflang" and r["source_url"] == en}
+    assert v[de]["verdict"] == "not_tested" and "declares no language" in v[de]["data"]["explanation"]
+    assert v[es]["verdict"] == "not_tested" and "not fetched" in v[es]["data"]["explanation"]
+
+
+def test_hreflang_target_extracted_before_v3_is_not_tested():
+    en, de = f"{H}/en", f"{H}/de"
+    rows, els, fps, tpl = site({en: ("Shoe", "Shoe", SHOE, en, 200, False, hl(("de", de)), "en"),
+                                de: ("Schuh", "Schuh", SHOE, de, 200, False, "", "fr")})
+    els[de] = {k: v for k, v in els[de].items() if k != "html_lang"}
+    res = R.analyse(rows, els, fps, tpl)
+    assert not by_rule(res, "HREFLANG_LANG_MISMATCH") and en not in res["judged"]["HREFLANG_LANG_MISMATCH"]
+
+
+def test_page_without_hreflang_is_judged():
+    u = f"{H}/a"
+    res = run({u: ("A", "A", SHOE, u)})
+    assert u in res["judged"]["HREFLANG_LANG_MISMATCH"]
+
+
+def test_extraction_v3_keeps_html_lang():
+    assert X.extract(html("T", "T", "x", None, "", "pt-BR"), f"{H}/p")["html_lang"] == "pt-BR"
+    assert X.extract(html("T", "T", "x", None, "", None), f"{H}/p")["html_lang"] is None
+    assert X.extract(html("T", "T", "x", None, "", ""), f"{H}/p")["html_lang"] is None
+    assert X.VERSION == 3
+
+
+def test_store_keeps_every_hreflang_target_and_replaces_an_older_table(tmp_path, monkeypatch):
+    from qc6.workers import coverage
+    db = _own_db(tmp_path, monkeypatch)
+    c = sqlite3.connect(db)                                                 # the SEO-1c.1 layout: one row per page and kind
+    c.execute("""CREATE TABLE qc_seo_relations (job_id TEXT, source_url TEXT, target_url TEXT, kind TEXT, verdict TEXT,
+                 data TEXT, PRIMARY KEY (job_id, source_url, kind))""")
+    c.execute("INSERT INTO qc_seo_relations VALUES ('job', 'x', 'y', 'canonical', 'same', '{}')")
+    c.commit()
+    c.close()
+    en, de, fr = f"{H}/en", f"{H}/de", f"{H}/fr"
+    links = hl(("en", en), ("de", de), ("fr", fr))
+    res = run({en: ("Shoe", "Shoe", SHOE, en, 200, False, links, "en"), de: ("Schuh", "Schuh", SHOE, de, 200, False, links, "de"),
+               fr: ("Chaussure", "Chaussure", SHOE, fr, 200, False, links, "de")})
+    coverage._store_seo_relations(1, db, "job", res["relations"])
+    rel = S._read_local(db, en)["relations"]
+    assert rel["hreflang_count"] == 3 and {h["target_url"] for h in rel["hreflang"]} == {en, de, fr}
+    assert rel["hreflang"][0]["verdict"] == "lang_mismatch"                # other languages listed first
+    assert rel["canonical"] is None and rel["mobile"] == []
+
+
+
+def lang_site_pages():
+    ld = lambda t: f'<script type="application/ld+json">{{"@type": "{t}", "name": "x"}}</script>'  # noqa: E731
+    P = {"/": html("Home", "Home", "Welcome. " + SHOE)}
+    P["/d/shoe"] = html("Leather running shoe", "Leather running shoe", SHOE, "/d/shoe", alt("/m/shoe"))
+    P["/m/shoe"] = html("Leather running shoe", "Leather running shoe", SHOE, "/d/shoe")             # confirmed pair
+    P["/d/bag"] = html("Leather bag", "Leather bag", SHOE, "/d/bag", alt("/m/bag"))
+    P["/m/bag"] = html("Leather bag", "Leather bag", SHOE, "/m/bag")                                # no canonical back
+    P["/d/hat"] = html("Felt hat", "Felt hat", SHOE, "/d/hat", alt("/m/hat") + ld("Product"))
+    P["/m/hat"] = html("Personal loan in Pune", "Personal loan", SHOE, "/d/hat", ld("FinancialProduct"))   # differs
+    links = hl(("en", "/en/x"), ("de", "/de/x"), ("fr", "/fr/x"), ("x-default", "/en/x"))
+    P["/en/x"] = html("Shoe", "Shoe", SHOE, "/en/x", links, "en")
+    P["/de/x"] = html("Schuh", "Schuh", SHOE, "/de/x", links, "de-DE")
+    P["/fr/x"] = html("Chaussure", "Chaussure", SHOE, "/fr/x", links, "en")                         # says English
+    return P
+
+
+def test_real_check_mobile_pairs_and_hreflang_language(migrated, pg_pool, tmp_path, monkeypatch):
+    from qc6.settings import settings
+    monkeypatch.setattr(settings, "data_dir", str(tmp_path))
+    srv = RelSite(lang_site_pages())
+    try:
+        async def body(pool):
+            sid, rid = await _check(pool, srv, "Lang", {"urls": srv.urls(), "images": False})
+            found = await pool.fetch("""SELECT f.rule, fd.page_url, fd.subject, fd.evidence::text AS ev FROM findings fd
+                                        JOIN fixes f ON f.id = fd.fix_id WHERE fd.run_id = $1""", rid)
+            score = await pool.fetchval("SELECT score FROM score_snapshots WHERE run_id = $1", rid)
+            views = {p: await S.page_status(pool, rid, srv.base + p, _db(rid)) for p in ("/d/shoe", "/m/shoe", "/d/bag", "/en/x", "/")}
+            return rid, [dict(r) for r in found], score, views
+        rid, found, score, views = _go(pg_pool, body)
+    finally:
+        srv.close()
+    b = srv.base
+    got = {(r["rule"], r["page_url"].replace(b, ""), r["subject"].replace(b, "")) for r in found if r["rule"] in R.RULES}
+    assert got == {("MOBILE_ALTERNATE_NOT_RECIPROCAL", "/d/bag", "/m/bag"), ("MOBILE_PAIR_MISMATCH", "/d/hat", "/m/hat"),
+                   ("HREFLANG_LANG_MISMATCH", "/en/x", "/fr/x"), ("HREFLANG_LANG_MISMATCH", "/de/x", "/fr/x"),
+                   ("HREFLANG_LANG_MISMATCH", "/fr/x", "/fr/x")}, got
+    for r in found:
+        if r["rule"] in R.RULES:
+            ev = json.loads(r["ev"])
+            assert ev["source"] and ev["target"] and ev["actual"] and ev["expected"] and ev["explanation"], r
+    assert score is not None
+    cards = lambda v: {r["rule"]: r for c in v["categories"] for r in c["rules"]}  # noqa: E731
+    shoe = cards(views["/d/shoe"])
+    assert shoe["MOBILE_ALTERNATE_NOT_RECIPROCAL"]["state"] == S.PASS and shoe["MOBILE_PAIR_MISMATCH"]["state"] == S.PASS
+    assert shoe["MOBILE_PAIR_MISMATCH"]["scored"] is False
+    home = cards(views["/"])
+    assert home["MOBILE_ALTERNATE_NOT_RECIPROCAL"]["state"] == S.NOT_APPLICABLE                        # names no mobile page
+    assert cards(views["/d/bag"])["MOBILE_ALTERNATE_NOT_RECIPROCAL"]["state"] == S.WARNING
+    assert cards(views["/en/x"])["HREFLANG_LANG_MISMATCH"]["state"] == S.WARNING
+    m = views["/d/shoe"]["relations"]["mobile"][0]                                                      # both sides
+    assert m["verdict"] == "pair_ok" and m["source"]["url"] == b + "/d/shoe" and m["target"]["url"] == b + "/m/shoe"
+    assert views["/m/shoe"]["relations"]["mobile"][0]["desktop_url"] == b + "/d/shoe"                 # seen from the mobile page
+    hl_ = {h["target_url"].replace(b, ""): h for h in views["/en/x"]["relations"]["hreflang"]}
+    assert hl_["/fr/x"]["verdict"] == "lang_mismatch" and hl_["/de/x"]["verdict"] == "lang_ok" and hl_["/de/x"]["target_lang"] == "de-DE"
+
+
+def test_cross_host_mobile_pair_keeps_the_existing_cross_domain_finding(migrated, pg_pool, tmp_path, monkeypatch):
+    """SEO-1c.2 documents, and does not change, CANONICAL_CROSS_DOMAIN: a confirmed separate-URL mobile pair on another
+    host still raises it on the mobile page (see CANONICAL_CROSS_DOMAIN_PROPOSAL.md); the new mobile rules pass."""
+    from qc6.settings import settings
+    monkeypatch.setattr(settings, "data_dir", str(tmp_path))
+    srv = RelSite({"/": html("Home", "Home", "Welcome. " + SHOE)})
+    mhost = "http://localhost:" + srv.base.rsplit(":", 1)[1]
+    srv.pages["/d/shoe"] = html("Leather running shoe", "Leather running shoe", SHOE, "/d/shoe", alt(mhost + "/m/shoe"))
+    srv.pages["/m/shoe"] = html("Leather running shoe", "Leather running shoe", SHOE, "/d/shoe")
+    try:
+        async def body(pool):
+            _, rid = await _check(pool, srv, "Xhost", {"urls": [srv.base + "/", srv.base + "/d/shoe", mhost + "/m/shoe"],
+                                                      "images": False})
+            found = await pool.fetch("""SELECT f.rule, fd.page_url FROM findings fd JOIN fixes f ON f.id = fd.fix_id
+                                        WHERE fd.run_id = $1""", rid)
+            return rid, {(r["rule"], r["page_url"]) for r in found}
+        rid, found = _go(pg_pool, body)
+    finally:
+        srv.close()
+    assert ("CANONICAL_CROSS_DOMAIN", mhost + "/m/shoe") in found                 # unchanged existing behaviour
+    assert not {r for r, _ in found} & {"MOBILE_ALTERNATE_NOT_RECIPROCAL", "MOBILE_PAIR_MISMATCH", "CANONICAL_TARGET_MISMATCH"}
+    assert (srv.base + "/d/shoe", mhost + "/m/shoe", "pair_ok") in _relations(rid)

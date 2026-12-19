@@ -645,6 +645,25 @@ first). The record is stored in the check's own `coverage.db` (`qc_seo_relations
 These rules are **not scored**: they are shown with a "Not scored" chip and excluded from the health score
 (`qc6/domain/score_scope.py`), whose formula and weights are unchanged.
 
+**Mobile and language versions (SEO-1c.2).** Three more relationship rules use the same stored data:
+
+| Rule | Card | Severity | When |
+|---|---|---|---|
+| `MOBILE_ALTERNATE_NOT_RECIPROCAL` | Canonical | medium | a page names a mobile version (`rel=alternate` with `media`), the check fetched it, and its canonical does not point back |
+| `MOBILE_PAIR_MISMATCH` | Canonical | low | a confirmed desktop/mobile pair shows different products, different title *and* H1, or unrelated JSON-LD types |
+| `HREFLANG_LANG_MISMATCH` | Language | low | an hreflang annotation names a page whose own `<html lang>` is another language (primary subtag compared; `x-default` skipped) |
+
+A pair is confirmed only by both sides: the desktop page names the mobile page, and the mobile page's canonical names
+the desktop page. It is never inferred from an `m.` host name. On a confirmed pair, differences are reported once, as
+`MOBILE_PAIR_MISMATCH`, and never also as `CANONICAL_TARGET_MISMATCH`. A mobile or language page the check didn't fetch,
+or one extracted before this version (no `lang` recorded), reads **Not tested**. A page that names no mobile version
+reads **Not applicable**. Return links between hreflang pages stay with the existing `HREFLANG_NO_RETURN_LINK`.
+**Related pages** shows both sides of each mobile pair and every language version, with its verdict (up to 50,
+mismatches first). These rules are not scored either.
+
+`CANONICAL_CROSS_DOMAIN` is unchanged: on a mobile page on another host it still fires even when the pair is confirmed.
+A proposed change, with evidence, is in `docs/implementation/CANONICAL_CROSS_DOMAIN_PROPOSAL.md`; it is not applied.
+
 ## Pages behind a login form, log files, backlinks
 
 * **Login form** (Connections › Pages behind a login form). Give the login page (an address on the site), a test

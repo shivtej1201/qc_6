@@ -126,14 +126,21 @@ export interface SeoElementData {
   images_alt: { images: number; missing: number; empty: number; filename_like: number; examples: { src: string; alt: string | null }[] };
   truncated: string[] }
 /* SEO-1c: this page's canonical relationship and the pages that name it (qc6/seo_relations.py). */
-export type RelVerdict = "same" | "variant" | "mismatch" | "review" | "not_tested" | "target_unusable";
+export type RelVerdict = "same" | "variant" | "mismatch" | "review" | "not_tested" | "target_unusable" | "mobile_pair";
+export type MobileVerdict = "pair_ok" | "pair_mismatch" | "not_reciprocal" | "not_tested";
+export type LangVerdict = "lang_ok" | "lang_mismatch" | "not_tested";
 export interface RelSide { url: string; status: number | null; indexable: boolean; canonical: string; title: string; h1: string;
   template: number | null; product_id: string | null }
 export interface SeoRelations {
   canonical: ({ target_url: string; verdict: RelVerdict; source: RelSide; target: RelSide | { url: string }; explanation: string; method: string;
     title_similarity?: number | null; h1_similarity?: number | null; text_distance_bits?: number | null; same_template?: boolean | null;
     url_variant?: boolean; mobile_pair?: boolean; loop?: string[]; group_size?: number }) | null;
-  named_by: { source_url: string; verdict: RelVerdict; title: string }[]; named_by_count: number; named_by_capped: boolean }
+  named_by: { source_url: string; verdict: RelVerdict; title: string }[]; named_by_count: number; named_by_capped: boolean;
+  mobile?: { desktop_url: string; mobile_url: string; verdict: MobileVerdict; source: RelSide; target: RelSide | { url: string };
+    media: string; reciprocal?: boolean; cross_host?: boolean; differences?: string[]; explanation: string }[];
+  hreflang?: { target_url: string; verdict: LangVerdict; lang: string; target_lang: string | null; target_status: number | null;
+    explanation: string }[];
+  hreflang_count?: number; hreflang_capped?: boolean }
 export interface PageSeo { run_id: number; url: string; recorded: boolean; totals: Record<SeoState, number>; categories: SeoCard[];
   elements?: SeoElements; relations?: SeoRelations | null;
   check: { spot: boolean; whole: boolean; images: boolean | null; checker_errors: string[] };

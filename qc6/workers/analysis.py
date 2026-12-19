@@ -293,6 +293,7 @@ SITE_DEPENDENT_RULES = {"CANONICAL_TO_BROKEN", "CANONICAL_TO_NOINDEX", "CANONICA
                         "HREFLANG_TO_BROKEN", "HREFLANG_TO_REDIRECT", "HREFLANG_TO_NOINDEX", "HREFLANG_TO_NON_CANONICAL",
                         "LINK_TO_NOINDEX", "LINK_TO_NON_CANONICAL", "SEMANTIC_SIMILAR", "LOW_RELEVANCE",
                         "ROBOTS_TXT_BLOCKS_ASSETS", "CANONICAL_TARGET_MISMATCH",
+                        "MOBILE_ALTERNATE_NOT_RECIPROCAL", "MOBILE_PAIR_MISMATCH", "HREFLANG_LANG_MISMATCH",
                         # about the host, not the page: only a whole-site check in which every page answered says
                         # the challenge is gone (acceptance audit)
                         "ACCESS_CHALLENGED"}
