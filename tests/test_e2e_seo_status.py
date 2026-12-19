@@ -196,3 +196,77 @@ def test_problems_filter_by_seo_status(app_url):  # noqa: F811
         assert r["cleared"] == ("", "") and r["linked"] == "FAIL", r
         assert r["metrics"]["overflow"] <= 0 and not r["metrics"]["tinyN"] and not r["metrics"]["smallN"], (w, r["metrics"])
         assert r["axe"] == [], (w, r["axe"])
+
+
+def test_page_seo_evidence_matches_the_api(app_url):  # noqa: F811
+    """SEO-1b: what each card shows under "Found on the page" is the stored extraction the API returns; an empty title
+    reads as empty (not missing), a capped list says it was cut short, and a check without extraction says so."""
+    import json as _json
+    from playwright.async_api import async_playwright
+    shots = os.environ.get("QC6_SHOTS")
+
+    async def go():
+        errors = []
+        async with async_playwright() as p:
+            b = await p.chromium.launch()
+            ctx = await b.new_context(viewport={"width": 1366, "height": 900})
+            page = await ctx.new_page()
+            page.on("pageerror", lambda e: errors.append(str(e)))
+            page.on("console", _console(errors))
+            async with page.expect_response(lambda r: "/page/seo" in r.url) as resp:
+                await _open_page(page, app_url)
+            api = await (await resp.value).json()
+            ui = await page.evaluate("""() => {
+                const ev = k => document.querySelector(`.seo-evidence[data-ev="${k}"]`);
+                return { title: ev('title')?.innerText, outline: ev('headings')?.querySelectorAll('.seo-outline li').length,
+                         canon: ev('canonical')?.querySelectorAll('.seo-ev-list li').length,
+                         images: [...(ev('images')?.querySelectorAll('dd') || [])].map(d => d.innerText.trim()),
+                         schemaNote: ev('schema')?.innerText.includes('not a full structured-data validation'),
+                         path: ev('url')?.querySelector('dd')?.innerText.trim() }; }""")
+
+            async def tamper(route, change):
+                r = await route.fetch()
+                d = await r.json()
+                change(d)
+                await route.fulfill(response=r, body=_json.dumps(d))
+
+            def empty_and_cut(d):
+                el = d["elements"]["data"]
+                el["title"] = {"present": True, "count": 1, "empty": True, "text": ""}
+                el["canonicals"] = [{"href": f"/c{i}", "resolved": f"https://x.test/c{i}", "host": "x.test", "where": "head", "line": i}
+                                    for i in range(20)]
+                el["truncated"] = ["canonicals"]
+            await page.route("**/page/seo*", lambda route: tamper(route, empty_and_cut))
+            await page.reload()
+            await page.wait_for_selector(".seo-card")
+            cut = await page.evaluate("""() => ({ title: document.querySelector('.seo-evidence[data-ev="title"]').innerText,
+                canon: document.querySelector('.seo-evidence[data-ev="canonical"]').innerText })""")
+            if shots:
+                await page.locator('.seo-card[data-key="canonical"]').screenshot(path=os.path.join(shots, "seo-evidence-truncated.png"))
+            await page.unroute("**/page/seo*")
+
+            def old_check(d):
+                d["elements"] = {**d["elements"], "status": "not_extracted", "data": None, "headings": None}
+            await page.route("**/page/seo*", lambda route: tamper(route, old_check))
+            await page.reload()
+            await page.wait_for_selector(".seo-card")
+            old = await page.evaluate("""() => ({ note: document.querySelector('.seo-note')?.innerText || '',
+                evidence: [...document.querySelectorAll('.seo-evidence')].map(e => e.dataset.ev) })""")
+            await ctx.close()
+            await b.close()
+        return errors, api, ui, cut, old
+
+    errors, api, ui, cut, old = asyncio.run(go())
+    assert not errors, errors
+    el = api["elements"]
+    assert el["status"] == "extracted"
+    d = el["data"]
+    assert ui["title"] and (d["title"]["text"] in ui["title"] if d["title"]["text"] else "No title" in ui["title"] or "empty" in ui["title"])
+    assert ui["outline"] == max(1, len(d["headings"]))
+    assert ui["canon"] == (max(1, len(d["canonicals"])) + (1 if len(d["canonicals"]) > 1 else 0))
+    a = d["images_alt"]
+    assert ui["images"] == [str(a["images"]), str(a["missing"]), str(a["empty"]), str(a["filename_like"])]
+    assert ui["schemaNote"] and ui["path"] == el["url"]["path"]
+    assert "A title tag that is empty" in cut["title"]
+    assert "List cut short" in cut["canon"] and "20+ canonical declarations" in cut["canon"]
+    assert "before QC kept the page's elements" in old["note"] and old["evidence"] == ["url"]   # only the derived address

@@ -56,7 +56,7 @@ function Evidence({ k, el }: { k: string; el: SeoElements }) {
   } else if (k === "canonical") {
     body = <ul className="seo-ev-list">{d.canonicals.length ? d.canonicals.map((c, i) => <li key={i}><span className="mono">{c.href || "(empty href)"}</span>
       <span className="sub">{c.resolved && c.resolved !== c.href ? `→ ${c.resolved} · ` : ""}{c.host ? `${c.host} · ` : ""}in &lt;{c.where}&gt;, line {c.line}</span></li>)
-      : <li>No canonical link in the HTML</li>}{d.canonicals.length > 1 && <li><b>{d.canonicals.length} canonical declarations</b></li>}</ul>;
+      : <li>No canonical link in the HTML</li>}{d.canonicals.length > 1 && <li><b>{d.canonicals.length}{d.truncated.includes("canonicals") ? "+" : ""} canonical declarations</b></li>}</ul>;
   } else if (k === "headings") {
     body = <ol className="seo-outline">{d.headings.length ? d.headings.map((h) => <li key={h.pos} style={{ paddingLeft: (h.level - 1) * 12 }}>
       <span className="chip">H{h.level}</span> {h.empty ? <i>(empty)</i> : h.text}{h.from_alt ? <span className="sub">text from an image alt</span> : null}</li>)

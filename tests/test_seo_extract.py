@@ -208,6 +208,18 @@ def test_store_never_writes_into_another_database(tmp_path, monkeypatch):
     assert hashlib.sha256(other.read_bytes()).hexdigest() == digest
 
 
+def test_repeated_processing_keeps_one_row_per_page(tmp_path, monkeypatch):
+    """The step runs again on a resumed check (and on any re-import): one row per page, the latest value wins."""
+    from qc6.workers import coverage
+    db = _own_db(tmp_path, monkeypatch)
+    a, b = ex(page("<title>A</title>")), ex(page("<title>B</title>"))
+    coverage._store_seo_elements(1, db, "job", {URL: {"el": a}, URL + "/2": {"el": a}})
+    coverage._store_seo_elements(1, db, "job", {URL: {"el": b}, URL + "/2": {"el": a}})
+    coverage._store_seo_elements(1, db, "job", {URL + "/2": {"el_error": True}})
+    rows = sqlite3.connect(db).execute("SELECT page_url, data FROM qc_seo_elements ORDER BY page_url").fetchall()
+    assert [(u, json.loads(d) if d else None) for u, d in rows] == [(URL, b), (URL + "/2", None)]
+
+
 def test_extraction_failure_is_not_a_scan_error():
     """el_error never marks the page's checks incomplete (that would hold its fixes)."""
     import inspect
@@ -292,6 +304,9 @@ def test_real_check_extracts_every_html_page_and_failure_changes_nothing(migrate
     rows = _elements(ok)
     assert html_pages and html_pages <= set(rows) and all(rows[u] for u in html_pages)
     assert view["elements"]["status"] == "extracted" and view["elements"]["data"]["v"] == X.VERSION
+    assert {"run_id", "url", "recorded", "totals", "categories", "check"} <= set(view)          # SEO-1a shape kept
+    assert set(view["check"]) == {"spot", "whole", "images", "checker_errors"}
+    assert all({"key", "state", "rules"} <= set(c) for c in view["categories"])
     assert set(_elements(bad).values()) == {None}                        # every page marked failed, none missing
     assert bad_view["elements"]["status"] == "failed"
     assert bad_view["check"].get("checker_errors") in (None, [])         # not a checker error, nothing held
@@ -355,3 +370,81 @@ def test_paused_and_resumed_check_extracts_the_same(migrated, pg_pool, tmp_path,
     assert paused == "paused" and done == "completed"
     a, b = _elements(plain), _elements(rid)
     assert a and a == b
+
+
+CHILD = r"""
+import asyncio, sys
+sys.path[:0] = [{root!r}, {root!r} + "/engine", {root!r} + "/tests"]
+from qc6.db.pool import _init
+from qc6.workers.runner import execute_run
+import asyncpg
+
+async def main():
+    pool = await asyncpg.create_pool(sys.argv[1], min_size=1, max_size=4, init=_init)
+    await execute_run(pool, int(sys.argv[2]))
+asyncio.run(main())
+"""
+
+
+def test_killed_worker_resumes_with_identical_elements(migrated, pg_pool, tmp_path, monkeypatch):
+    """Interrupted, not paused: the worker is SIGKILLed mid-crawl (no cleanup), the check is queued again as
+    recover_stale does, and its qc_seo_elements equal an uninterrupted check's: no page missing, none twice."""
+    import signal
+    import subprocess
+    import sys
+    import time
+    from fixture_site import FixtureSite
+    from qc6 import services
+    from qc6.settings import settings
+    from qc6.workers.runner import execute_run
+    monkeypatch.setattr(settings, "data_dir", str(tmp_path))
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    srv = FixtureSite()
+    try:
+        urls = srv.urls(per_template=20)
+
+        async def setup(pool):
+            out = []
+            for name in ("Whole", "Killed"):
+                ws = await services.create_workspace(pool, f"{name} Co", f"k@{name.lower()}.test", name)
+                sid = await services.create_site(pool, ws["workspace_id"], name, srv.base, {"rate_rps": 6})
+                out.append(await services.start_run(pool, sid, "coverage", {"urls": urls, "images": False}))
+            return out
+        whole, killed = _go(pg_pool, setup)
+        env = {**os.environ, "QC6_DATA_DIR": str(tmp_path), "QC6_DATABASE_URL": migrated}
+        p = subprocess.Popen([sys.executable, "-c", CHILD.format(root=root), migrated, str(killed)], cwd=root, env=env,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        db = _db(killed)
+        t0 = time.time()
+        while time.time() - t0 < 90 and p.poll() is None:
+            try:
+                c = sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=1)
+                done = c.execute("SELECT COUNT(*) FROM on_page_source_pages WHERE crawl_state = 'COMPLETED'").fetchone()[0]
+                pend = c.execute("SELECT COUNT(*) FROM on_page_source_pages WHERE crawl_state = 'PENDING'").fetchone()[0]
+                c.close()
+                if done >= 12 and pend > 0:
+                    break
+            except sqlite3.Error:
+                pass
+            time.sleep(0.05)
+        assert p.poll() is None, "the crawl finished before it could be killed"
+        os.kill(p.pid, signal.SIGKILL)
+        p.wait()
+        c = sqlite3.connect(db)
+        assert not c.execute("SELECT 1 FROM sqlite_master WHERE name = 'qc_seo_elements'").fetchone()   # nothing half-written
+        c.close()
+
+        async def finish(pool):
+            await pool.execute("UPDATE runs SET status = 'queued', worker_id = NULL WHERE id = $1", killed)
+            await execute_run(pool, killed)
+            await execute_run(pool, whole)
+            return {r["id"]: r["status"] for r in await pool.fetch("SELECT id, status FROM runs WHERE id = ANY($1)", [whole, killed])}
+        st = _go(pg_pool, finish)
+    finally:
+        srv.close()
+    assert st == {whole: "completed", killed: "completed"}
+    a, b = _elements(whole), _elements(killed)
+    assert len(a) >= 60 and a == b and all(b.values())
+    c = sqlite3.connect(_db(killed))
+    assert c.execute("SELECT COUNT(*), COUNT(DISTINCT page_url) FROM qc_seo_elements").fetchone() == (len(b), len(b))
+    c.close()
