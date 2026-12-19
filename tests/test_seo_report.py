@@ -290,3 +290,54 @@ def test_concurrent_exports_do_not_block_the_api(world):
     for t in ts:
         t.join(120)
     assert out == [200] * 4 and max(lat) < 5, lat
+
+
+def test_partial_checks_never_pass_site_wide_rules_and_say_so(world, migrated):
+    """A real spot check, then the same check's record marked cut (stopped at a limit): site-wide rules read NOT_TESTED
+    with the reason, never PASS, and the report names the kind of check."""
+    from qc6.workers.runner import execute_run
+
+    async def spot():                     # on the module's site; kept last so the history test sees only the two checks
+        pool = await _pool(migrated)
+        try:
+            urls = [world["base"] + p for p in sorted(site_pages())[:2]]
+            rid = await services.start_run(pool, world["site"], "coverage", {"urls": urls, "images": False,
+                                           "spot": {"label": "two pages", "source": "test", "count": 2}})
+            await execute_run(pool, rid)
+            return rid, await pool.fetchval("SELECT status FROM runs WHERE id = $1", rid)
+        finally:
+            await pool.close()
+    rid, status = asyncio.run(spot())
+    assert status == "completed"
+    c = world["c"]
+    site_wide = ("TITLE_DUPLICATE", "CANONICAL_SHARED", "MOBILE_ALTERNATE_NOT_RECIPROCAL")
+
+    def check(reason, banner):
+        summ = c.get(f"/api/v2/runs/{rid}/seo/summary", headers=H).json()
+        rules = {r["rule"]: r for k in summ["categories"] for r in k["rules"]}
+        for rule in site_wide:                # Not applicable stays allowed (e.g. a page without a canonical); Pass never
+            n = rules[rule]["counts"]
+            assert n[S.PASS] == n[S.FAIL] == n[S.WARNING] == 0 and n[S.NOT_TESTED] + n[S.NOT_APPLICABLE] == summ["coverage"]["pages"], rule
+            assert rules[rule]["not_tested_reasons"].get(reason, 0) == n[S.NOT_TESTED], (rule, rules[rule])
+        assert rules["TITLE_DUPLICATE"]["counts"][S.NOT_TESTED] == summ["coverage"]["pages"]
+        assert banner in c.get(f"/api/v2/runs/{rid}/seo/report.html", headers=H).text
+        return summ
+    summ = check("spot", "A spot check of some pages")
+    assert summ["check"]["spot"] is True and summ["check"]["record"]["spot"] is True and summ["coverage"]["pages"] == 2
+    db = SR.db_path(rid)
+    con = sqlite3.connect(db)
+    con.executemany("UPDATE qc_seo_judged_meta SET v = ? WHERE k = ?",
+                    [("false", "spot"), ("false", "whole"), (json.dumps("max_pages"), "cut")])
+    con.commit()
+    con.close()
+
+    async def not_spot():                                      # now as a whole-site check that stopped at a page limit
+        pool = await _pool(migrated)
+        try:
+            await pool.execute("UPDATE runs SET options = options - 'spot' WHERE id = $1", rid)
+        finally:
+            await pool.close()
+    asyncio.run(not_spot())
+    summ = check("cut", "A partial check (max_pages)")
+    assert summ["check"]["spot"] is False and summ["check"]["record"]["whole"] is False
+    assert summ["check"]["record"]["cut"] == "max_pages"
