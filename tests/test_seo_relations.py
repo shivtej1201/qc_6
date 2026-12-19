@@ -1022,3 +1022,25 @@ def test_cross_host_mobile_pair_keeps_the_existing_cross_domain_finding(migrated
     assert ("CANONICAL_CROSS_DOMAIN", mhost + "/m/shoe") in found                 # unchanged existing behaviour
     assert not {r for r, _ in found} & {"MOBILE_ALTERNATE_NOT_RECIPROCAL", "MOBILE_PAIR_MISMATCH", "CANONICAL_TARGET_MISMATCH"}
     assert (srv.base + "/d/shoe", mhost + "/m/shoe", "pair_ok") in _relations(rid)
+
+
+def test_pair_differing_in_title_only_is_still_a_matching_pair():
+    """MOBILE_PAIR_MISMATCH needs title AND H1 clearly different: a mobile page with a shortened title but the same H1
+    (common on m. sites) is a matching pair."""
+    d, m = f"{H}/shoe", "https://m.example.com/shoe"
+    res = run({d: ("Leather running shoe with cushioned sole for road and track", "Leather running shoe", SHOE, d, 200, False, alt(m)),
+               m: ("Buy now", "Leather running shoe", SHOE, d)})
+    assert not by_rule(res, "MOBILE_PAIR_MISMATCH")
+    rel = next(r for r in res["relations"] if r["kind"] == "mobile")
+    assert rel["verdict"] == "pair_ok" and rel["data"]["differences"] == []
+
+
+def test_alternate_without_media_is_not_a_mobile_page():
+    """rel=alternate without a media query (a feed, a print version) never makes a mobile pair: the mobile rules read
+    not applicable and nothing is reported, even when that page's canonical doesn't point back."""
+    d, feed = f"{H}/shoe", f"{H}/shoe/feed"
+    res = run({d: ("Leather running shoe", "Leather running shoe", SHOE, d, 200, False,
+                   f'<link rel="alternate" type="application/rss+xml" href="{feed}">'),
+               feed: ("Feed", "Feed", LOAN, feed)})
+    assert not by_rule(res, "MOBILE_ALTERNATE_NOT_RECIPROCAL") and not [r for r in res["relations"] if r["kind"] == "mobile"]
+    assert d in res["judged"]["MOBILE_ALTERNATE_NOT_RECIPROCAL"]
