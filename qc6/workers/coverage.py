@@ -729,10 +729,13 @@ def _store_seo_relations(run_id: int, db_path: str, job: str, relations: List[Di
     from qc6 import seo_relations
     c = sqlite3.connect(db_path, timeout=30)
     try:
-        c.execute("""CREATE TABLE IF NOT EXISTS qc_seo_relations (job_id TEXT, source_url TEXT, target_url TEXT, kind TEXT,
-                     verdict TEXT, data TEXT, PRIMARY KEY (job_id, source_url, kind))""")
-        c.execute("CREATE INDEX IF NOT EXISTS qc_seo_relations_target ON qc_seo_relations (target_url)")
-        c.execute("DELETE FROM qc_seo_relations WHERE job_id = ?", (job,))
+        # a derived record, rewritten whole on every run of the step: recreated, so an older layout (SEO-1c.1 keyed one
+        # relation per page and kind; hreflang and mobile need one per target) never blocks the write
+        c.execute("DROP TABLE IF EXISTS qc_seo_relations")
+        c.execute("""CREATE TABLE qc_seo_relations (job_id TEXT, source_url TEXT, target_url TEXT, kind TEXT,
+                     verdict TEXT, data TEXT, PRIMARY KEY (job_id, source_url, kind, target_url))""")
+        c.execute("CREATE INDEX qc_seo_relations_target ON qc_seo_relations (target_url)")
+        c.execute("CREATE INDEX qc_seo_relations_source ON qc_seo_relations (source_url, kind)")   # page reads
         c.executemany("INSERT OR REPLACE INTO qc_seo_relations VALUES (?, ?, ?, ?, ?, ?)", seo_relations.iter_rows(job, relations))
         c.commit()
     finally:

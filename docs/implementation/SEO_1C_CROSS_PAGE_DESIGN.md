@@ -185,3 +185,38 @@ canonical rules of §1.4, §1.6–§1.8 for those rules. The mobile rules, `HREF
 - **Catalogue count.** 134 → 137 in SEO-1c.1 (the remaining three rules come with SEO-1c.2).
 - **Related pages (§1.7).** SEO-1c.1 shows the canonical relationship and the pages that name this page as their
   canonical (up to 50, mismatches first, with the total). hreflang and mobile relationships come with SEO-1c.2.
+
+## 8. As implemented in SEO-1c.2 (differences from the design above)
+
+SEO-1c.2 delivers the rest of §1.3 and §1.4 (`MOBILE_ALTERNATE_NOT_RECIPROCAL` medium, `MOBILE_PAIR_MISMATCH` low,
+`HREFLANG_LANG_MISMATCH` low; all excluded from the score) and §1.5 as evidence plus a proposal
+(`CANONICAL_CROSS_DOMAIN_PROPOSAL.md`, not applied). Where the implementation differs:
+
+- **Extraction v3.** `qc6/seo_extract.py` adds `html_lang` (the first `<html lang>`). v2 already kept `media` on
+  `rel=alternate` links. A target extracted before v3 has no `html_lang` key, so `HREFLANG_LANG_MISMATCH` reads
+  NOT_TESTED for that link (never PASS).
+- **Pair confirmation needs both sides.** The desktop page's `rel=alternate media` must name the mobile page, and that
+  page's canonical must name the desktop page. Host names (`m.`) are never used. The reverse case (a mobile canonical
+  pointing at a desktop page that names no alternate) can't be confirmed and isn't reported. That is a limitation.
+- **One finding per difference (change to SEO-1c.1 behaviour, unmerged branch).** On a confirmed pair, a difference
+  that 1c.1 would have reported as `CANONICAL_TARGET_MISMATCH` on the mobile page now gets verdict `mobile_pair` and is
+  reported once, as `MOBILE_PAIR_MISMATCH` on the desktop page. The pair counts as different when the product ids
+  differ, when title *and* H1 are both clearly different, or when the JSON-LD types are disjoint.
+- **Judged record versions.** `relations` becomes a version number (1 = SEO-1c.1, 2 = SEO-1c.2). Each rule has a
+  version it starts at, so a 1c.1 check shows the three new rules as NOT_TESTED (`rule_newer`) and keeps its canonical
+  results.
+- **N/A.** On a page that names no mobile version, the mobile rules read NOT_APPLICABLE (`no_mobile_alternate`). That
+  needs a v2+ extraction; without one they read NOT_TESTED.
+- **Hreflang reciprocity** stays with the existing `HREFLANG_NO_RETURN_LINK`. Nothing is duplicated.
+- **`HREFLANG_LANG_MISMATCH` is page scoped (§1.4).** One finding per source page, subject empty. The evidence lists
+  up to 20 mismatched targets (`targets`) and counts all of them. The page stores one `hreflang` row: totals, the
+  page's own lang and its items. Kept items are every one that doesn't match or wasn't checked (up to 50), then up
+  to 10 matching ones. A per-annotation design was measured first and rejected. At 10K pages in clusters of 50
+  languages it produced 303,800 rows, 113 MB and 28 ms page reads, and a site whose every page says `lang="en"`
+  would have produced one finding per annotation (about 490K).
+- **Storage.** `qc_seo_relations` gets the primary key `(job_id, source_url, kind, target_url)` so that one page can
+  hold several mobile rows, and an index on `(source_url, kind)` for page reads. The table is recreated when relations
+  are stored, and it holds only the current check's derived data.
+- **Catalogue count.** 137 → 140.
+- **Related pages.** Adds "Mobile version" (both sides, the verdict, the media query, "on another host") and the
+  language versions (verdict, declared lang, the page's own lang; non-matching first, with the total).
