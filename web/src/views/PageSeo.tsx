@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useState } from "react";
-import { api, type PageSeo, type SeoCard, type SeoState, type Site } from "../api";
+import { api, type PageSeo, type SeoCard, type SeoElements, type SeoState, type Site } from "../api";
 import { ErrorBox, Sev, day, useLoad } from "../ui";
 
 /* SEO-1a: one status per SEO element of this page in one check. Every state comes from the check's own findings and the
@@ -29,7 +29,67 @@ function show(v: unknown): string {
   return String(v);
 }
 
-function Card({ c }: { c: SeoCard }) {
+const CAP_NOTE = (el: SeoElements, ...keys: string[]) =>
+  keys.some((k) => el.data?.truncated.includes(k)) ? <p className="seo-ev-note">List cut short: the page has more than QC keeps.</p> : null;
+
+/* SEO-1b: what QC found in the page's HTML for this element, each value with where it was found. */
+function Evidence({ k, el }: { k: string; el: SeoElements }) {
+  const d = el.data;
+  const yesno = (b: boolean) => (b ? "yes" : "no");
+  let body: JSX.Element | null = null;
+  if (k === "url") {
+    const u = el.url;
+    body = <dl className="kv seo-actual"><dt>Path</dt><dd className="mono">{u.path}</dd><dt>Segments</dt><dd>{u.segments.length ? u.segments.join(" / ") : "none"}</dd>
+      <dt>Query</dt><dd>{u.query.length ? u.query.map((q) => `${q.name}=${q.value}`).join(" & ") : "none"}</dd>
+      <dt>Trailing slash</dt><dd>{yesno(u.trailing_slash)}</dd><dt>Encoded / non-ASCII</dt><dd>{yesno(u.percent_encoded)} / {yesno(u.non_ascii)}</dd></dl>;
+  } else if (!d) {
+    return null;
+  } else if (k === "title" || k === "description") {
+    const t = d[k];
+    body = <p className="seo-ev-line">{!t.present ? `No ${k} tag in the HTML` : t.empty ? `A ${k} tag that is empty` : `“${t.text}”`}{t.count > 1 ? ` · ${t.count} ${k} tags` : ""}</p>;
+  } else if (k === "indexing") {
+    const h = el.x_robots_header || [];
+    body = <ul className="seo-ev-list">
+      {d.robots_meta.map((m, i) => <li key={`m${i}`}><span className="chip">meta {m.name}</span> {m.directives.join(", ") || "(empty)"}{m.where === "body" ? " · in <body>" : ""}</li>)}
+      {h.map((x, i) => <li key={`h${i}`}><span className="chip">X-Robots-Tag{x.bot !== "all" ? ` ${x.bot}` : ""}</span> {x.directives.join(", ")}</li>)}
+      {!d.robots_meta.length && !h.length && <li>No robots meta tag and no X-Robots-Tag header</li>}</ul>;
+  } else if (k === "canonical") {
+    body = <ul className="seo-ev-list">{d.canonicals.length ? d.canonicals.map((c, i) => <li key={i}><span className="mono">{c.href || "(empty href)"}</span>
+      <span className="sub">{c.resolved && c.resolved !== c.href ? `→ ${c.resolved} · ` : ""}{c.host ? `${c.host} · ` : ""}in &lt;{c.where}&gt;, line {c.line}</span></li>)
+      : <li>No canonical link in the HTML</li>}{d.canonicals.length > 1 && <li><b>{d.canonicals.length}{d.truncated.includes("canonicals") ? "+" : ""} canonical declarations</b></li>}</ul>;
+  } else if (k === "headings") {
+    body = <ol className="seo-outline">{d.headings.length ? d.headings.map((h) => <li key={h.pos} style={{ paddingLeft: (h.level - 1) * 12 }}>
+      <span className="chip">H{h.level}</span> {h.empty ? <i>(empty)</i> : h.text}{h.from_alt ? <span className="sub">text from an image alt</span> : null}</li>)
+      : <li>No headings</li>}</ol>;
+  } else if (k === "images") {
+    const a = d.images_alt;
+    body = <><dl className="kv seo-actual"><dt>Images</dt><dd>{a.images}</dd><dt>No alt attribute</dt><dd>{a.missing}</dd>
+      <dt>alt="" (decorative)</dt><dd>{a.empty}</dd><dt>File-name-like alt</dt><dd>{a.filename_like}</dd></dl>
+      {a.examples.length > 0 && <ul className="seo-ev-list">{a.examples.map((x, i) => <li key={i} className="mono">{x.src}{x.alt ? ` · “${x.alt}”` : " · no alt"}</li>)}</ul>}
+      <p className="seo-ev-note">From the page HTML; the image files themselves aren't checked here.</p></>;
+  } else if (k === "language") {
+    body = <ul className="seo-ev-list">{d.hreflang.length ? d.hreflang.map((h, i) => <li key={i}><span className="chip">{h.lang}</span> <span className="mono">{h.href}</span>
+      {h.media ? <span className="sub">media: {h.media}</span> : null}</li>) : <li>No hreflang links in the HTML</li>}</ul>;
+  } else if (k === "schema") {
+    const st = d.structured;
+    body = <><ul className="seo-ev-list">
+      {st.jsonld.map((n, i) => <li key={`j${i}`}><span className="chip">JSON-LD</span> {n.types.join(", ")}{n.id ? ` · @id ${n.id}` : ""}
+        {n.props.length > 0 && <span className="sub">{n.props.join(", ")}</span>}</li>)}
+      {st.jsonld_invalid > 0 && <li><span className="chip">JSON-LD</span> {st.jsonld_invalid} block{st.jsonld_invalid > 1 ? "s" : ""} that can't be read</li>}
+      {st.microdata.map((m, i) => <li key={`m${i}`}><span className="chip">Microdata</span> {m.itemtype || "(no itemtype)"}</li>)}
+      {st.microdata_props.length > 0 && <li><span className="chip">Microdata</span> properties: {st.microdata_props.join(", ")}</li>}
+      {st.rdfa.map((r, i) => <li key={`r${i}`}><span className="chip">RDFa</span> {r.typeof}{r.vocab ? ` · ${r.vocab}` : ""}</li>)}
+      {st.rdfa_props.length > 0 && <li><span className="chip">RDFa</span> properties: {st.rdfa_props.join(", ")}</li>}
+      {!st.jsonld.length && !st.jsonld_invalid && !st.microdata.length && !st.rdfa.length && <li>No structured data in the HTML</li>}</ul>
+      <p className="seo-ev-note">Types and properties found; not a full structured-data validation.</p></>;
+  }
+  if (!body) return null;
+  const caps: Record<string, string[]> = { canonical: ["canonicals"], headings: ["headings"], language: ["hreflang"], indexing: ["robots"],
+    schema: ["jsonld", "jsonld_props", "microdata", "rdfa", "props"] };
+  return <div className="seo-evidence" data-ev={k}><p className="section-label">Found on the page</p>{body}{CAP_NOTE(el, ...(caps[k] || []))}</div>;
+}
+
+function Card({ c, el }: { c: SeoCard; el?: SeoElements }) {
   const nt = c.rules.filter((r) => r.state === "NOT_TESTED");
   const why = c.state === "NOT_TESTED" && nt.length ? nt[0].reason_text : "";
   return (
@@ -42,6 +102,7 @@ function Card({ c }: { c: SeoCard }) {
       {c.actual.length > 0 && (
         <dl className="kv seo-actual">{c.actual.map((a) => <Fragment key={a.label}><dt>{a.label}</dt><dd>{show(a.value)}</dd></Fragment>)}</dl>
       )}
+      {el && <Evidence k={c.key} el={el} />}
       <p className="seo-findings">
         {c.finding_count === 0 ? "No problems found" : <>{c.finding_count} problem{c.finding_count === 1 ? "" : "s"} found {c.severity && <Sev s={c.severity} />}</>}
       </p>
@@ -104,7 +165,9 @@ export function PageSeoPanel({ site, url }: { site: Site; url: string }) {
           {!d.data.recorded && <p className="seo-note">This check was made before QC kept a record of what each checker judged: only its problems are shown, nothing is marked as passed.</p>}
           {d.data.check.spot && <p className="seo-note">A spot check of a few pages: comparisons across the site weren't made.</p>}
           {d.data.check.checker_errors.length > 0 && <p className="seo-note">Some checkers failed in this check ({d.data.check.checker_errors.join(", ")}): what they cover is not tested.</p>}
-          <ul className="seo-grid">{d.data.categories.map((c) => <Card key={c.key} c={c} />)}</ul>
+          {d.data.elements?.status === "not_extracted" && <p className="seo-note">This check was made before QC kept the page's elements (all canonicals, the heading outline, structured data): only the stored facts are shown.</p>}
+          {d.data.elements?.status === "failed" && <p className="seo-note">QC couldn't read this page's elements in this check; the checks themselves ran as usual.</p>}
+          <ul className="seo-grid">{d.data.categories.map((c) => <Card key={c.key} c={c} el={d.data!.elements} />)}</ul>
         </>
       )}
     </section>

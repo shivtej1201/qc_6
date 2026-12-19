@@ -33,6 +33,7 @@ from qc6.linkgraph import main_text_words, text_simhash
 from qc6 import schema_check
 from qc6 import page_checks
 from qc6 import seo_checks
+from qc6 import seo_extract
 from qc6.components import component as component_of
 from qc6.product import extract as product_extract
 from qc6.settings import settings
@@ -160,6 +161,10 @@ class FingerprintEngine(OnPageAuditEngine):
                         pchk["text"] = " ".join(words)[:semantic.EMBED_TEXT]
             except Exception:                          # noqa: BLE001
                 pchk.setdefault("scan_errors", []).append("semantic")
+            try:                                       # SEO-1b: the page's SEO elements as evidence (qc6.seo_extract)
+                pchk["el"] = seo_extract.extract(html, final_url or src_url)
+            except Exception:                          # noqa: BLE001  extraction only: never holds fixes or the crawl
+                pchk["el_error"] = True
             if self.extractor:
                 try:
                     ext = self.extractor.run(html)
@@ -688,6 +693,27 @@ def _robots_items(db_path: str, job: str, raw: Dict[str, Any]) -> Tuple[List[Ite
             for rule, subject, fields in robots_check.lint(raw, assets)], not capped
 
 
+def _store_seo_elements(run_id: int, db_path: str, job: str, scans: Dict[str, Any]) -> None:
+    """SEO-1b: each page's extracted SEO elements (qc6.seo_extract) into the check's own coverage.db, table
+    qc_seo_elements (data: the JSON, or NULL where extraction failed on that page). Evidence only: nothing here feeds
+    findings, verification or the score. Never written into another database (the V5 importer passes its source
+    database here) and a failure never stops the check."""
+    own = os.path.join(settings.data_dir, "runs", str(run_id), "coverage.db")
+    if os.path.realpath(db_path) != os.path.realpath(own):
+        return
+    rows = [(job, u, json.dumps(r["el"]) if r.get("el") is not None else None)
+            for u, r in (scans or {}).items() if isinstance(r, dict) and ("el" in r or r.get("el_error"))]
+    if not rows:
+        return
+    c = sqlite3.connect(db_path, timeout=30)
+    try:
+        c.execute("CREATE TABLE IF NOT EXISTS qc_seo_elements (job_id TEXT, page_url TEXT, data TEXT, PRIMARY KEY (job_id, page_url))")
+        c.executemany("INSERT OR REPLACE INTO qc_seo_elements VALUES (?, ?, ?)", rows)
+        c.commit()
+    finally:
+        c.close()
+
+
 def _store_page_checks(db_path: str, job: str, scans: Dict[str, Any]) -> None:
     c = sqlite3.connect(db_path, timeout=30)
     try:
@@ -1038,6 +1064,11 @@ async def import_coverage(pool, run_id: int, site: Dict[str, Any], db_path: str,
             log.warning("image / pagination checks failed (the check goes on): %s", traceback.format_exc())
             scan_failed.update({u: "checks_incomplete" for u in page_scans})
             checker_errors["page_checks"] = "exception"
+        try:                                           # SEO-1b evidence; separate, so it can't affect the checks above
+            await asyncio.to_thread(_store_seo_elements, run_id, db_path, job, page_scans)
+        except Exception:                              # noqa: BLE001
+            log.warning("SEO element extraction could not be stored for run %s (the check goes on): %s", run_id,
+                        traceback.format_exc())
     rule_pages.update({r: set((weight or {}).get("pages") or {}) for r in WEIGHT_RULES})   # not measured: not judged
     # Acceptance audit: every rule is judged only where its own checker ran (qc6.domain.rule_checkers)
     scanned = set(page_scans or {})                    # pages with a scan record (lost ones: crash before checkpoint)
