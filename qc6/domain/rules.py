@@ -224,6 +224,24 @@ _r("CANONICAL_SHARED", "subject", "low", "technical",
    "When unrelated pages share one canonical, search engines may drop them from results in favour of that one page.",
    "Check which of these pages are really versions of {subject}; give the others a canonical to their own address.",
    "The next check finds only true variants pointing at {subject}.")
+# SEO-1c.2 mobile pairs and hreflang language (qc6.seo_relations). New rules: shown, not scored (score_scope).
+_r("MOBILE_ALTERNATE_NOT_RECIPROCAL", "template", "medium", "technical",
+   "{n_pages} {template} name a mobile version whose canonical doesn't point back",
+   "The page names a separate mobile page (rel=alternate with media), but that mobile page doesn't name this page as "
+   "its canonical, so search engines may not treat the two as one page ({value}).",
+   "Give the mobile page {subject} a canonical pointing to this desktop page, or remove the alternate link.",
+   "The next check finds each named mobile page's canonical pointing back.")
+_r("MOBILE_PAIR_MISMATCH", "template", "low", "technical",
+   "{n_pages} {template} have a mobile version with different content",
+   "The desktop page and its mobile version ({subject}) differ: {value}. Search engines index the mobile version, so "
+   "what they see may not be this page.",
+   "Make the mobile page show the same product, title, heading and structured data as the desktop page.",
+   "The next check finds matching desktop and mobile pages.")
+_r("HREFLANG_LANG_MISMATCH", "template", "low", "technical",
+   "{n_pages} {template} name a language version whose page declares another language",
+   "An hreflang link names a page for one language, but that page's own lang attribute says another ({value}).",
+   "Correct the hreflang code, or the lang attribute of {subject}, so they name the same language.",
+   "The next check finds every hreflang target declaring the language it is named for.")
 _r("NEAR_DUPLICATE", "subject", "medium", "content",
    "{value} pages have almost the same main text",
    "Search engines pick one of them to show and may ignore the rest, and visitors can't tell them apart.",

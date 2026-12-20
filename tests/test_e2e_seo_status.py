@@ -283,7 +283,20 @@ REL = {"canonical": {"target_url": "https://shop.test/loan", "verdict": "mismatc
                      "method": "stored crawl data of this check (no extra requests)"},
        "named_by": [{"source_url": f"https://shop.test/very/long/path/segment/that/keeps/going/{i}?colour=red&size={i}",
                      "verdict": "mismatch" if i < 2 else "variant", "title": f"Shoe {i}"} for i in range(6)],
-       "named_by_count": 80, "named_by_capped": True}
+       "named_by_count": 80, "named_by_capped": True,
+       # SEO-1c.2: a confirmed mobile pair that differs (both sides) and two hreflang targets checked against their lang
+       "mobile": [{"desktop_url": "https://shop.test/shoe", "mobile_url": "https://m.shop.test/shoe", "verdict": "pair_mismatch",
+                   "source": {"url": "https://shop.test/shoe", "status": 200, "indexable": True, "canonical": "https://shop.test/shoe",
+                              "title": "Leather running shoe", "h1": "Leather running shoe", "template": 1, "product_id": "SKU-1"},
+                   "target": {"url": "https://m.shop.test/shoe", "status": 200, "indexable": True, "canonical": "https://shop.test/shoe",
+                              "title": "Felt hat", "h1": "Felt hat", "template": 3, "product_id": "SKU-9"},
+                   "media": "only screen and (max-width: 640px)", "reciprocal": True, "cross_host": True,
+                   "differences": ["product id"], "explanation": "the desktop and mobile pages show different products"}],
+       "hreflang": [{"target_url": "https://shop.test/fr/shoe", "verdict": "lang_mismatch", "lang": "fr", "target_lang": "en",
+                     "target_status": 200, "explanation": "hreflang says fr, the page says en"},
+                    {"target_url": "https://shop.test/de/shoe", "verdict": "lang_ok", "lang": "de", "target_lang": "de-DE",
+                     "target_status": 200, "explanation": "the languages match"}],
+       "hreflang_count": 30, "hreflang_capped": True}
 
 
 def test_related_pages_and_not_scored_chip(app_url):  # noqa: F811
@@ -320,10 +333,13 @@ def test_related_pages_and_not_scored_chip(app_url):  # noqa: F811
                 await page.reload()
                 await page.wait_for_selector(".rel-own")
                 await page.wait_for_timeout(300)
-                shown = await page.evaluate("""() => ({ verdict: document.querySelector('.rel-own').dataset.verdict,
+                shown = await page.evaluate("""() => ({ verdict: document.querySelector('.rel-own:not([data-kind])').dataset.verdict,
                     text: document.querySelector('.seo-related').innerText,
-                    sides: document.querySelectorAll('.rel-side').length,
-                    incoming: document.querySelectorAll('.rel-in li').length,
+                    sides: document.querySelectorAll('.rel-own:not([data-kind]) .rel-side').length,
+                    incoming: document.querySelectorAll('.rel-in:not([data-kind]) li').length,
+                    mobile: [...document.querySelectorAll('.rel-own[data-kind=mobile]')].map(e => ({ verdict: e.dataset.verdict,
+                        sides: e.querySelectorAll('.rel-side').length })),
+                    langs: [...document.querySelectorAll('.rel-in[data-kind=hreflang] li')].map(e => e.dataset.verdict),
                     links: [...document.querySelectorAll('.rel-in a')].map(a => a.getAttribute('href')) })""")
                 m = await page.evaluate(SEO_METRICS_JS)
                 ax = await _axe(page)
@@ -362,13 +378,18 @@ def test_related_pages_and_not_scored_chip(app_url):  # noqa: F811
         api, real, shown = r["api"], r["real"], r["shown"]
         assert "relations" in api and real["section"] == 1
         assert real["new_rules"] == 3                                   # the three rules in the canonical card's evidence
-        assert real["chips"] == 3                                       # each marked Not scored
+        assert real["chips"] == 6                                       # the six SEO-1c rules, each marked Not scored
         rel = api["relations"]
         if rel and not rel["canonical"] and not rel["named_by_count"]:
             assert "names itself (or nothing)" in real["text"]
         assert shown["verdict"] == "mismatch" and shown["sides"] == 2 and shown["incoming"] == 6
         for s in ("Leather running shoe", "Personal loan in Pune", "clearly different", "80 pages name this page",
                   "Showing 6 of 80", "Canonicals go round", "12 pages name the same canonical", "no extra requests"):
+            assert s in shown["text"], (k, s)
+        assert shown["mobile"] == [{"verdict": "pair_mismatch", "sides": 2}]                      # both sides of the pair
+        assert shown["langs"] == ["lang_mismatch", "lang_ok"]
+        for s in ("Pair differs", "Felt hat", "SKU-9", "different products", "on another host", "30 language versions",
+                  "Other language", "Page says lang=en", "Showing 2 of 30"):
             assert s in shown["text"], (k, s)
         assert all(h.startswith("#/page?url=") for h in shown["links"])
         assert r["m"]["overflow"] <= 0 and not r["m"]["tinyN"] and not r["m"]["smallN"], (k, r["m"])

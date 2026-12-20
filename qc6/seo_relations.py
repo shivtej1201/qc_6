@@ -23,7 +23,13 @@ import urllib.parse
 from collections import defaultdict
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
-RULES = ("CANONICAL_TARGET_MISMATCH", "CANONICAL_LOOP", "CANONICAL_SHARED")
+RULES = ("CANONICAL_TARGET_MISMATCH", "CANONICAL_LOOP", "CANONICAL_SHARED",
+         "MOBILE_ALTERNATE_NOT_RECIPROCAL", "MOBILE_PAIR_MISMATCH", "HREFLANG_LANG_MISMATCH")
+MOBILE_RULES = ("MOBILE_ALTERNATE_NOT_RECIPROCAL", "MOBILE_PAIR_MISMATCH")
+# the relationship record's version that first judged each rule (seo_status shows a rule NOT_TESTED on older records)
+RULE_SINCE = {"CANONICAL_TARGET_MISMATCH": 1, "CANONICAL_LOOP": 1, "CANONICAL_SHARED": 1,
+              "MOBILE_ALTERNATE_NOT_RECIPROCAL": 2, "MOBILE_PAIR_MISMATCH": 2, "HREFLANG_LANG_MISMATCH": 2}
+RECORD_VERSION = 2
 # thresholds (documented in docs/implementation/SEO_1C_CROSS_PAGE_DESIGN.md; tuned on the fixtures)
 TITLE_SAME, TITLE_DIFF = 0.5, 0.2          # token Jaccard
 H1_SAME, H1_DIFF = 0.6, 0.2
@@ -110,7 +116,11 @@ def compare(s: Dict[str, Any], t: Dict[str, Any], s_fp: Optional[int], t_fp: Opt
     sig["mobile_pair"] = mobile_pair
     same = sum(1 for v in verdicts.values() if v == "same")
     diff = sum(1 for v in verdicts.values() if v == "different")
-    if pid[0] and pid[1] and pid[0] != pid[1]:
+    pid_diff = bool(pid[0] and pid[1] and pid[0] != pid[1])
+    if mobile_pair and (diff or pid_diff):            # SEO-1c.2: a confirmed pair's differences have their own rule
+        return "mobile_pair", sig, ("a mobile page of its canonical target; how the two differ is reported as "
+                                    "MOBILE_PAIR_MISMATCH on the desktop page")
+    if pid_diff:
         return "mismatch", sig, f"both pages have product data with different identifiers ({pid[0]} vs {pid[1]})"
     if (sig["url_variant"] or mobile_pair) and diff == 0:
         kind = "a mobile version named by the target" if mobile_pair else "a parameter, slash or letter-case variant"
@@ -184,7 +194,7 @@ def analyse(rows: List[Dict[str, Any]], elements: Dict[str, Dict[str, Any]], fps
                 verdict, sig, why = "target_unusable", {}, "the target is broken, redirected or noindex (see the CANONICAL_TO_* rules)"
             else:
                 verdict, sig, why = compare(s_side, t_side, fp(u), fp(t["url"]), _mobile_pair(u, elements.get(t["url"])))
-                if verdict in ("same", "variant", "mismatch"):
+                if verdict in ("same", "variant", "mismatch", "mobile_pair"):
                     judged["CANONICAL_TARGET_MISMATCH"].add(u)
                 if verdict == "mismatch":
                     ev = {"kind": "canonical", "source": u, "target": c, "actual": {"source": s_side, "target": t_side, **sig},
@@ -237,7 +247,7 @@ def analyse(rows: List[Dict[str, Any]], elements: Dict[str, Dict[str, Any]], fps
     if not spot:
         big = {m for c, ms in groups.items() if len(ms) >= shared_min for m in ms}
         judged["CANONICAL_SHARED"] = {r["url"] for r in rows if r.get("http_status") is not None and r["url"] in elements
-                                      and (r["url"] not in big or verdict_of.get(r["url"]) in ("same", "variant", "mismatch"))}
+                                      and (r["url"] not in big or verdict_of.get(r["url"]) in ("same", "variant", "mismatch", "mobile_pair"))}
         for c, members in groups.items():
             if len(members) < shared_min:
                 continue
@@ -245,7 +255,7 @@ def analyse(rows: List[Dict[str, Any]], elements: Dict[str, Dict[str, Any]], fps
             unrelated = [m for m in members if verdict_of.get(m) == "mismatch"]
             if not unrelated:
                 continue
-            variants = [m for m in members if verdict_of.get(m) in ("variant", "same")]
+            variants = [m for m in members if verdict_of.get(m) in ("variant", "same", "mobile_pair")]
             for m in unrelated:
                 ev = {"kind": "canonical_group", "source": m, "target": c,
                       "actual": {"group_size": len(members), "clearly_other_pages": len(unrelated), "variants_or_same": len(variants),
@@ -258,11 +268,174 @@ def analyse(rows: List[Dict[str, Any]], elements: Dict[str, Dict[str, Any]], fps
             g = groups.get(rel["target_url"])
             if g and len(g) > 1:
                 rel["data"]["group_size"] = len(g)
+    mob = _mobile(rows, elements, find, side, problems, judged, relations)
+    hl = _hreflang(rows, elements, find, problems, judged, relations)
     return {"problems": problems, "judged": judged, "relations": relations,
-            "counts": {"relations": len(relations), "loops": len(in_loop),
+            "counts": {"relations": len(relations), "loops": len(in_loop), **mob, **hl,
                        "mismatch": sum(1 for v in verdict_of.values() if v == "mismatch"),
                        "review": sum(1 for v in verdict_of.values() if v == "review"),
                        "not_tested": sum(1 for v in verdict_of.values() if v == "not_tested")}}
+
+
+def _ok(r: Optional[Dict[str, Any]]) -> bool:
+    return r is not None and bool(r.get("http_status")) and 200 <= r["http_status"] < 300
+
+
+def _types(el: Optional[Dict[str, Any]]) -> List[str]:
+    return sorted({t for n in ((el or {}).get("structured") or {}).get("jsonld") or [] for t in n.get("types") or []})
+
+
+def media_alternates(el: Optional[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """rel=alternate links with a media query (a desktop page naming its separate mobile page)."""
+    return [a for a in (el or {}).get("alternates") or [] if a.get("media") and a.get("resolved")]
+
+
+def _mobile(rows, elements, find, side, problems, judged, relations) -> Dict[str, int]:
+    """SEO-1c.2 (master §6.2): a desktop page that names a separate mobile page with rel=alternate media=… . The pair is
+    confirmed only by that annotation plus the mobile page's canonical pointing back; an m. host name alone never makes
+    a pair. Both rules are reported on the desktop page, subject = the mobile page."""
+    for r_ in MOBILE_RULES:
+        judged.setdefault(r_, set())
+    pairs = unreciprocal = mismatched = untested = 0
+    for r in rows:
+        d = r["url"]
+        el = elements.get(d)
+        if not _ok(r) or el is None or "alternates" not in el:
+            continue                                   # not read, or extracted before v2: nothing to decide
+        alts = media_alternates(el)
+        if not alts:
+            for r_ in MOBILE_RULES:
+                judged[r_].add(d)                      # no mobile version named: not applicable (seo_status)
+            continue
+        decided = True
+        for a in alts:
+            m_url = a["resolved"]
+            mt = find(m_url)
+            d_side = side(r)
+            rel = {"source_url": d, "target_url": m_url, "kind": "mobile"}
+            if not _ok(mt) or mt["url"] not in elements:
+                decided = False
+                untested += 1
+                relations.append({**rel, "verdict": "not_tested", "data": {
+                    "source": d_side, "target": side(mt) if mt is not None else {"url": m_url}, "media": a["media"],
+                    "explanation": "the mobile page was not fetched with HTML in this check", "method": METHOD}})
+                continue
+            m_side = side(mt)
+            back = (mt.get("canonical_url") or "").strip() in (d, r.get("final_url"))
+            data = {"source": d_side, "target": m_side, "media": a["media"], "reciprocal": back,
+                    "cross_host": (urllib.parse.urlsplit(d).hostname or "") != (urllib.parse.urlsplit(mt["url"]).hostname or ""),
+                    "method": METHOD}
+            if not back:
+                unreciprocal += 1
+                why = (f"the mobile page's canonical is {m_side['canonical'] or 'missing'}, not this page"
+                       if m_side["canonical"] else "the mobile page has no canonical pointing back to this page")
+                data["explanation"] = why
+                relations.append({**rel, "verdict": "not_reciprocal", "data": data})
+                problems.append((d, "MOBILE_ALTERNATE_NOT_RECIPROCAL", m_url, {"value": m_url},
+                                 {"kind": "mobile", "source": d, "target": m_url, "actual": {"desktop": d_side, "mobile": m_side,
+                                  "media": a["media"]}, "expected": "the mobile page's canonical points to this desktop page",
+                                  "explanation": why, "method": METHOD}))
+                continue
+            pairs += 1
+            diffs = []
+            pid = (d_side["product_id"], m_side["product_id"])
+            if pid[0] and pid[1] and pid[0] != pid[1]:
+                diffs.append(f"product id {pid[0]} vs {pid[1]}")
+            tj, hj = jaccard(d_side["title"], m_side["title"]), jaccard(d_side["h1"], m_side["h1"])
+            if tj is not None and hj is not None and tj <= TITLE_DIFF and hj <= H1_DIFF:
+                diffs.append("title and H1")
+            dt, mty = _types(el), _types(elements.get(mt["url"]))
+            if dt and mty and not set(dt) & set(mty):
+                diffs.append(f"structured data types {', '.join(dt)} vs {', '.join(mty)}")
+            data.update({"title_similarity": tj, "h1_similarity": hj, "types": {"desktop": dt, "mobile": mty}, "differences": diffs})
+            if diffs:
+                mismatched += 1
+                why = "the desktop and mobile pages differ: " + "; ".join(diffs)
+                data["explanation"] = why
+                relations.append({**rel, "verdict": "pair_mismatch", "data": data})
+                problems.append((d, "MOBILE_PAIR_MISMATCH", m_url, {"value": "; ".join(diffs)},
+                                 {"kind": "mobile", "source": d, "target": m_url, "actual": {"desktop": d_side, "mobile": m_side,
+                                  "types": data["types"], "title_similarity": tj, "h1_similarity": hj},
+                                  "expected": "a mobile page with the same content as its desktop page",
+                                  "explanation": why, "method": METHOD}))
+            else:
+                data["explanation"] = "a reciprocal desktop/mobile pair with matching content"
+                relations.append({**rel, "verdict": "pair_ok", "data": data})
+        if decided:
+            for r_ in MOBILE_RULES:
+                judged[r_].add(d)
+    return {"mobile_pairs": pairs, "mobile_not_reciprocal": unreciprocal, "mobile_mismatch": mismatched,
+            "mobile_not_tested": untested}
+
+
+def primary_lang(code: Optional[str]) -> str:
+    return re.split(r"[-_]", (code or "").strip().lower(), maxsplit=1)[0]
+
+
+HREFLANG_KEEP = 50        # language versions kept per page in the relationship record (mismatches first); all are counted
+HREFLANG_KEEP_OK = 10     # of which matching ones (the record size stays bounded on sites naming dozens of languages)
+HREFLANG_EVIDENCE = 20    # mismatched targets listed in one finding's evidence; all are counted
+
+
+def _hreflang(rows, elements, find, problems, judged, relations) -> Dict[str, int]:
+    """SEO-1c.2 (master §6.4 language): each hreflang annotation's language against the target page's own <html lang>
+    (primary subtag: de-AT matches de). x-default is skipped. A target not fetched with HTML, extracted before v3, or
+    without a lang attribute decides nothing (HTML_LANG_MISSING reports the missing attribute).
+    Page scope (design §1.4): at most one finding and one relationship row per page, so a site whose every page names
+    every language costs one row per page, not one per annotation."""
+    judged.setdefault("HREFLANG_LANG_MISMATCH", set())
+    match = mismatch = untested = 0
+    order = {"lang_mismatch": 0, "not_tested": 1, "lang_ok": 2}
+    for r in rows:
+        u = r["url"]
+        el = elements.get(u)
+        if not _ok(r) or el is None:
+            continue
+        hl = [h for h in el.get("hreflang") or [] if h.get("resolved") and h.get("lang", "").lower() != "x-default"]
+        if not hl:
+            judged["HREFLANG_LANG_MISMATCH"].add(u)    # no hreflang: not applicable (seo_status)
+            continue
+        items, bad = [], []
+        for h in hl:
+            t = r if h["resolved"] in (u, r.get("final_url")) else find(h["resolved"])
+            tel = elements.get(t["url"]) if t is not None else None
+            tl = (tel or {}).get("html_lang")
+            item = {"target_url": h["resolved"], "lang": h["lang"], "target_lang": tl, "target_status": (t or {}).get("http_status")}
+            if not _ok(t) or tel is None or "html_lang" not in tel or not tl:
+                untested += 1
+                item["verdict"] = "not_tested"
+                item["why"] = "not_fetched" if not _ok(t) or tel is None else "no_lang" if "html_lang" in tel else "before_v3"
+            elif primary_lang(h["lang"]) == primary_lang(tl):
+                match += 1
+                item["verdict"] = "lang_ok"
+            else:
+                item["verdict"] = "lang_mismatch"
+                bad.append(item)
+            items.append(item)
+        items.sort(key=lambda x: order[x["verdict"]])
+        kept = [x for x in items if x["verdict"] != "lang_ok"][:HREFLANG_KEEP]
+        kept += [x for x in items if x["verdict"] == "lang_ok"][:max(0, min(HREFLANG_KEEP_OK, HREFLANG_KEEP - len(kept)))]
+        n_nt = sum(1 for x in items if x["verdict"] == "not_tested")
+        verdict = "lang_mismatch" if bad else "not_tested" if n_nt else "lang_ok"
+        relations.append({"source_url": u, "target_url": "", "kind": "hreflang", "verdict": verdict,
+                          "data": {"total": len(items), "mismatches": len(bad), "not_tested": n_nt,
+                                   "source_lang": el.get("html_lang"), "items": kept}})
+        if bad:
+            mismatch += 1
+            first = bad[0]
+            why = (f"hreflang says {first['lang']}, the target page says lang={first['target_lang']}" if len(bad) == 1 else
+                   f"{len(bad)} of the {len(items)} language versions this page names declare another language")
+            problems.append((u, "HREFLANG_LANG_MISMATCH", "", {"value": f"{len(bad)} of {len(items)}: {first['lang']} → lang={first['target_lang']}"},
+                             {"kind": "hreflang", "source": u, "target": first["target_url"],
+                              "targets": [{"target_url": b["target_url"], "hreflang": b["lang"], "target_html_lang": b["target_lang"]}
+                                          for b in bad[:HREFLANG_EVIDENCE]],
+                              "actual": {"hreflang": first["lang"], "target_html_lang": first["target_lang"],
+                                         "source_html_lang": el.get("html_lang"), "mismatches": len(bad), "named": len(items)},
+                              "expected": "each page named for a language declares that language in <html lang> (or a regional form of it)",
+                              "explanation": why, "method": METHOD}))
+        if not n_nt:
+            judged["HREFLANG_LANG_MISMATCH"].add(u)
+    return {"hreflang_lang_ok": match, "hreflang_pages_mismatch": mismatch, "hreflang_not_tested": untested}
 
 
 def iter_rows(job: str, relations: Iterable[Dict[str, Any]]):

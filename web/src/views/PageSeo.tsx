@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useState } from "react";
-import { api, type PageSeo, type RelSide, type RelVerdict, type SeoCard, type SeoElements, type SeoRelations, type SeoState, type Site } from "../api";
+import { api, type LangVerdict, type MobileVerdict, type PageSeo, type RelSide, type RelVerdict, type SeoCard, type SeoElements, type SeoRelations, type SeoState, type Site } from "../api";
 import { ErrorBox, Sev, day, useLoad } from "../ui";
 
 /* SEO-1a: one status per SEO element of this page in one check. Every state comes from the check's own findings and the
@@ -139,9 +139,9 @@ function Card({ c, el }: { c: SeoCard; el?: SeoElements }) {
 
 const VERDICT: Record<RelVerdict, string> = {
   same: "Same content", variant: "Variant of the target", mismatch: "Different page", review: "Unclear: review",
-  not_tested: "Target not checked", target_unusable: "Target broken, redirected or noindex",
+  not_tested: "Target not checked", target_unusable: "Target broken, redirected or noindex", mobile_pair: "Mobile page of the target",
 };
-const VERDICT_PILL: Record<RelVerdict, string> = { same: "good", variant: "good", mismatch: "bad", review: "warn", not_tested: "", target_unusable: "bad" };
+const VERDICT_PILL: Record<RelVerdict, string> = { same: "good", variant: "good", mismatch: "bad", review: "warn", not_tested: "", target_unusable: "bad", mobile_pair: "" };
 
 function pct(v: number | null | undefined) {
   return v === null || v === undefined ? "—" : `${Math.round(v * 100)} %`;
@@ -166,13 +166,59 @@ function Side({ label, s }: { label: string; s: RelSide | { url: string } }) {
   );
 }
 
-/* SEO-1c: related pages are explicit relationships only — the canonical this page names, and the pages that name this
-   page as theirs. Similar-looking addresses are never treated as related. */
+/* SEO-1c: related pages are explicit relationships only — the canonical this page names, the pages that name this
+   page as theirs and (SEO-1c.2) the mobile and language versions it names. Similar-looking addresses are never treated
+   as related. */
+const MOBILE: Record<MobileVerdict, string> = {
+  pair_ok: "Pair confirmed", pair_mismatch: "Pair differs", not_reciprocal: "Canonical doesn't point back", not_tested: "Mobile page not checked",
+};
+const MOBILE_PILL: Record<MobileVerdict, string> = { pair_ok: "good", pair_mismatch: "warn", not_reciprocal: "warn", not_tested: "" };
+const LANG: Record<LangVerdict, string> = { lang_ok: "Language matches", lang_mismatch: "Other language", not_tested: "Not checked" };
+const LANG_PILL: Record<LangVerdict, string> = { lang_ok: "good", lang_mismatch: "warn", not_tested: "" };
+
+/* SEO-1c.2: a desktop page and the separate mobile page it names (rel=alternate media), both sides shown. */
+function MobilePairs({ rel }: { rel: SeoRelations }) {
+  if (!rel.mobile?.length) return null;
+  return (
+    <div className="rel-mobile">
+      {rel.mobile.map((m) => (
+        <div className="rel-own" key={m.desktop_url + m.mobile_url} data-verdict={m.verdict} data-kind="mobile">
+          <p><strong>Mobile version</strong> <span className={`pill ${MOBILE_PILL[m.verdict]}`} data-verdict={m.verdict}>{MOBILE[m.verdict]}</span></p>
+          <p className="sub">{m.explanation}</p>
+          <div className="rel-sides"><Side label="Desktop page" s={m.source} /><Side label="Mobile page" s={m.target} /></div>
+          <p className="seo-ev-note">Named with media “{m.media}”{m.cross_host ? " · on another host" : ""}.</p>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/* SEO-1c.2: each hreflang annotation against the target page's own lang attribute. */
+function LangVersions({ rel }: { rel: SeoRelations }) {
+  if (!rel.hreflang?.length) return null;
+  return (
+    <div className="rel-in" data-kind="hreflang">
+      <p><strong>{rel.hreflang_count} language version{rel.hreflang_count === 1 ? "" : "s"} named by this page</strong></p>
+      <ul>{rel.hreflang.map((h) => (
+        <li key={h.target_url + h.lang} data-verdict={h.verdict}>
+          <span className={`pill ${LANG_PILL[h.verdict]}`}>{LANG[h.verdict]}</span>{" "}
+          <span className="mono">{h.lang}</span> → <a className="mono" href={`#/page?url=${encodeURIComponent(h.target_url)}`}>{h.target_url}</a>
+          <span className="sub">Page says lang={h.target_lang || "—"} · {h.explanation}</span>
+        </li>))}
+      </ul>
+      {rel.hreflang_capped && <p className="seo-ev-note">Showing {rel.hreflang.length} of {rel.hreflang_count}: all that don't match or weren't checked first, then up to 10 that match.</p>}
+    </div>
+  );
+}
+
 function RelatedPages({ rel }: { rel: SeoRelations }) {
   const c = rel.canonical;
-  if (!c && rel.named_by_count === 0) return <p className="empty">This page names itself (or nothing) as canonical, and no other page names it.</p>;
+  const extra = (rel.mobile?.length || 0) + (rel.hreflang?.length || 0);
+  if (!c && rel.named_by_count === 0 && !extra) return <p className="empty">This page names itself (or nothing) as canonical, no other page names it, and it names no mobile or language versions.</p>;
   return (
     <div className="rel">
+      <MobilePairs rel={rel} />
+      <LangVersions rel={rel} />
       {c && (
         <div className="rel-own" data-verdict={c.verdict}>
           <p><strong>Canonical target</strong> <span className={`pill ${VERDICT_PILL[c.verdict]}`} data-verdict={c.verdict}>{VERDICT[c.verdict]}</span></p>
