@@ -619,6 +619,32 @@ decides nothing, so findings, fixes, verification and the score are unchanged, a
 all its checks. Checks made before this, and V5 imports, say "not extracted". Canonicals or hreflang sent only in an
 HTTP `Link` header are not read (the crawl doesn't keep that header).
 
+### Related pages: canonical targets compared (SEO-1c)
+
+After the crawl, QC compares each page with the canonical it names, using only what the check already holds (each
+page's status, final address, noindex, title, H1, main-text fingerprint, page type and JSON-LD product identifier; no
+extra requests). Three rules come from it, all in the **Canonical** card:
+
+| Rule | Severity | When |
+|---|---|---|
+| `CANONICAL_TARGET_MISMATCH` | high | the target is a working, indexable page with clearly other content: different product identifiers, or at least two of title / H1 / main text clearly different with nothing alike, or another page type with one clear difference |
+| `CANONICAL_LOOP` | medium | the canonicals go round in a circle (each page in it is reported; `CANONICAL_CHAIN` still reports them too) |
+| `CANONICAL_SHARED` | low | at least 10 pages (site setting `canonical_shared_min`) name one canonical and some of them clearly have other content |
+
+Parameter, trailing-slash and letter-case variants of the target, and a mobile page whose desktop target names it as
+its mobile alternate, are never flagged; similar-looking addresses alone never make two pages related. A broken,
+redirected or noindex target is left to the existing `CANONICAL_TO_*` rules. Mixed signals ("review"), a target the
+check didn't fetch with HTML, a spot check (for the shared rule) and pages without extracted elements decide nothing:
+the rule reads **Not tested**, never Pass. Checks made before SEO-1c show these rules as not tested.
+
+Every finding carries the source page, the target, both pages' values (status, indexable, title, H1, canonical,
+product id), the signals, what was expected and why it was flagged. The page screen's **Related pages** section shows
+this page's canonical relationship and the pages that name it as their canonical (up to 50, clearly different ones
+first). The record is stored in the check's own `coverage.db` (`qc_seo_relations`), never in a V5 source database.
+
+These rules are **not scored**: they are shown with a "Not scored" chip and excluded from the health score
+(`qc6/domain/score_scope.py`), whose formula and weights are unchanged.
+
 ## Pages behind a login form, log files, backlinks
 
 * **Login form** (Connections › Pages behind a login form). Give the login page (an address on the site), a test
