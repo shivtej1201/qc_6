@@ -376,7 +376,7 @@ def test_extraction_v2_keeps_alternates_and_product_id():
 class RelSite:
     """A small site with known canonical relationships (one host)."""
 
-    def __init__(self, pages=None):
+    def __init__(self, pages=None, host="127.0.0.1"):
         P = {}
         P["/"] = html("Home", "Home", "Welcome. " + SHOE)
         P["/shoe"] = html("Leather running shoe", "Leather running shoe", SHOE, "/shoe")
@@ -409,8 +409,8 @@ class RelSite:
                 self.end_headers()
                 self.wfile.write(b)
 
-        self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-        self.base = f"http://127.0.0.1:{self.httpd.server_address[1]}"
+        self.httpd = ThreadingHTTPServer((host, 0), Handler)
+        self.base = f"http://{host}:{self.httpd.server_address[1]}"
         threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
 
     def urls(self):
@@ -1062,9 +1062,12 @@ def test_cross_host_mobile_pair_keeps_the_existing_cross_domain_finding(migrated
     from qc6.settings import settings
     monkeypatch.setattr(settings, "data_dir", str(tmp_path))
     srv = RelSite({"/": html("Home", "Home", "Welcome. " + SHOE)})
-    mhost = "http://localhost:" + srv.base.rsplit(":", 1)[1]
+    # The mobile host is a second loopback address, not "localhost": on hosts where localhost resolves to ::1 first
+    # (GitHub runners), the SSRF guard rightly refuses it. macOS CI aliases 127.0.0.2-9; Linux has all of 127/8.
+    msrv = RelSite({"/m/shoe": html("Leather running shoe", "Leather running shoe", SHOE, srv.base + "/d/shoe")},
+                   host="127.0.0.2")
+    mhost = msrv.base
     srv.pages["/d/shoe"] = html("Leather running shoe", "Leather running shoe", SHOE, "/d/shoe", alt(mhost + "/m/shoe"))
-    srv.pages["/m/shoe"] = html("Leather running shoe", "Leather running shoe", SHOE, "/d/shoe")
     try:
         async def body(pool):
             _, rid = await _check(pool, srv, "Xhost", {"urls": [srv.base + "/", srv.base + "/d/shoe", mhost + "/m/shoe"],
@@ -1075,6 +1078,7 @@ def test_cross_host_mobile_pair_keeps_the_existing_cross_domain_finding(migrated
         rid, found = _go(pg_pool, body)
     finally:
         srv.close()
+        msrv.close()
     assert ("CANONICAL_CROSS_DOMAIN", mhost + "/m/shoe") in found                 # unchanged existing behaviour
     assert not {r for r, _ in found} & {"MOBILE_ALTERNATE_NOT_RECIPROCAL", "MOBILE_PAIR_MISMATCH", "CANONICAL_TARGET_MISMATCH"}
     assert (srv.base + "/d/shoe", mhost + "/m/shoe", "pair_ok") in _relations(rid)
