@@ -111,6 +111,10 @@ th[aria-sort="none"] .th-arrow { opacity: 0.35; }
 .field input, .field select, .field textarea { border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface);
   padding: 8px 10px; min-height: 36px; }
 .field [aria-invalid="true"] { border-color: var(--critical); }
+/* Bare controls outside .field take the surface colours too, so the browser's default dark-scheme control background
+   never decides the contrast. :where() keeps this at zero specificity: any component rule still wins. */
+:where(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), select, textarea) {
+  border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); color: var(--ink); }
 .field-hint { margin: 0; font-size: var(--fs-xs); color: var(--ink-3); }
 .field-error { margin: 0; font-size: var(--fs-xs); color: var(--critical); font-weight: 500; }
 
