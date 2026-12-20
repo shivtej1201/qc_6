@@ -1,6 +1,8 @@
 # WP-3: Unified Projects & Websites (design and audit)
 
-Status: **DESIGN SUBMITTED FOR APPROVAL. Nothing here is implemented.** 20 Dec 2026.
+Status: **DESIGN APPROVED by the owner (20 Dec 2026), with the recommended answers to W3-0 to W3-7. Implemented on branch
+`feature/qc6-wp3-sites` (not merged); see §6 for what was built and where it differs from this design.**
+Original submission: 20 Dec 2026.
 Baseline: CrawlPulse `main` = `e0d122a`. QC5 reference `4b28bad`. WP-14 = PR #83 (open, **not merged**).
 Evidence tags: **[V]** verified in code at that commit (file:line), **[NV]** assumption or needs data.
 
@@ -181,3 +183,38 @@ WP-14 merged (not required for code, required for QC5 project mapping) → backe
 | W3-5 | Split Settings into Site settings (on the site page) and Server/workspace settings (stay in Settings) | Yes |
 | W3-6 | Do WP-2's sitemap picker and profiles on the Site page after this WP | Yes |
 | W3-7 | Implementation starts only after WP-14 (#83) is merged | Your call; code doesn't depend on it |
+
+---
+
+## 6. Implementation record (branch `feature/qc6-wp3-sites`, base `main` = `ca1e7d8`)
+
+Commits: `143429e` (backend: one rule for site identity, list, duplicates) and `1c598e0` (frontend: Sites, Site page,
+menu, delete moved, `web/dist`). No schema change, no migration, no scoring or crawler change.
+
+| Design item | Built | Evidence |
+|---|---|---|
+| One identity rule (W3-2) | `qc6/site_identity.py`: `bare`, `same_site`, `normalise_address`, `find_site`, a per-workspace advisory lock, `duplicates` | `tests/test_sites_wp3.py` (unit tables + API) |
+| Both create paths use it | `services.create_site` raises `Duplicate(existing site)`; `jobs.site_for_host` uses `find_site` then `create_site` | `test_new_check_path_uses_the_same_rule`, `test_concurrent_twins_make_one_site` (6 concurrent twins → 1 site) |
+| 409 with a pointer (F3) | `POST /sites` twin → 409 `existing_site_id`, `existing_host`; bad port → 400 (was a 500) | `test_create_and_twin_refused_with_pointer`, `test_create_validation_and_roles` |
+| List summary, `q`, `sort` | `GET /sites?q=&sort=name|host|last_check|created`, `next_check_at`; one statement (LATERAL) | `test_list_search_sort_and_next_check` |
+| Twins listed, never merged (W3-3) | `GET /sites/duplicates`, owners only, read only; notice on Sites | `test_duplicates_listing_owner_only_and_read_only`, E2E |
+| Sites entry first in Overview (W3-1) | `web/src/views/Sites.tsx`, `main.tsx` | `test_e2e_sites.py`, `test_e2e_shell.py` |
+| Site page (Overview, History, Settings, Danger zone) | `web/src/views/Site.tsx`; Settings tab = the same `SiteSettings` component and PATCH | E2E: keyboard through tabs, settings save, axe light/dark, 375 px |
+| Delete moved (W3-4) | check card now links "Manage or delete <host>…" to the Danger zone | E2E delete path |
+| Start a check prefilled | `#/start?sitemap=` | E2E |
+
+**Differences from the design (for review):**
+
+1. **List fields already existed.** `GET /sites` already returned `score`, `last_run` and `open_fixes` (§3 said "add"); only
+   `next_check_at`, `q` and `sort` were added. Default order (by name) is unchanged.
+2. **No SSRF check when a site is added.** Adding a site fetches nothing; every check still applies the SSRF guard before
+   it fetches. A DNS lookup at create time would refuse offline and local sites that work today. Owner may decide otherwise.
+3. **W3-5 done in part.** The site settings are on the Site page's Settings tab *and* still on Settings (one component,
+   one PATCH), so existing paths, saved links and tests keep working. Removing them from Settings is a later, separate step.
+4. **Existing twin pairs:** `find_site` prefers the exact host, then the oldest. Before WP-3, New check took the oldest twin
+   whatever was typed. This only matters for twin pairs made before WP-3 (listed for owners).
+5. **History** still shows the 50 most recent checks (`GET /sites/{id}/runs` unchanged; paging is in WP-9 §3.3). The page says so.
+6. **Accessibility fix found by the E2E test:** replaying the page animation on a tab change hid the view for a moment
+   and dropped keyboard focus; the animation now runs once per site load.
+7. **Existing test changed (new behaviour, not weaker):** `test_e2e_shell` now expects the Sites entry in the menu and the
+   site breadcrumb to link to `#/site?id=…` instead of `#/today`.
