@@ -399,3 +399,20 @@ if needed.
 | U2-4 | Lifecycle conflict rule (§7: QC6 human decisions win; newest QC5 status otherwise) | Yes |
 | U2-5 | SC-1 (`visits.network`) in principle, for U5 | Decide in U5 |
 | U2-6 | SC-2 index only if measured | Yes |
+
+---
+
+## 19. Changes found while implementing WP-14 (U3)
+
+Found against fixtures written by QC5 itself (`tests/fixtures/v5/regenerate.py`: QC5 `63af5a0`, `753f100`, `4b28bad`
+auditing a synthetic site). Each change is narrower or safer than the design above. None changes the schema.
+
+| § | Design said | Implemented | Why (evidence) |
+|---|---|---|---|
+| 7 | QC5 VERIFIED → `verified` | VERIFIED **never moves a fix**. If QC6 hasn't verified the fix, a note says QC5 did | In QC6 only a check can verify (`fixes.can_move` refuses `verified` from a person). QC5 sets VERIFIED itself (`issue_store.apply_lifecycle`), and QC6 rebuilds that lifecycle from the same audits |
+| 7 | A status row applies to its fix | Applied only when the fix covers **that one page** (page or subject scope, or a page-type fix of one page). Otherwise it becomes a note | On the fixture, QC5 DISMISSED on `b.html`'s thin content would have set a page-type fix covering 3 pages to won't-fix |
+| 7 | Notes → comments | QC5's **own** lifecycle notes ("Regression: detected again in …", "Not detected in …") are not imported as notes | QC5 writes them over the person's note (seen on the fixture); QC6 rebuilds the same lifecycle |
+| 7 | Remediations matched to on-page audits | QC5 remediations belong to **classic Link Auditor jobs** (`POST /api/jobs/{id}/remediations/generate` requires a `jobs` row). They're matched by target URL to the site's fixes about that URL | QC5 `4b28bad` `api/server.py` |
+| 8.4 | G-A/G-B: import pages and links; issues from `12_issues.csv` | G-A/G-B audits are **listed and refused** by `import` (no run row, no files). CSV import waits for decision U2-3 | Importing pages without issues would make the check verify every open fix (nothing found = fixed) |
+| 11.1 | The source is opened read-only | Opened `immutable` unless it has a non-empty `-wal` | `mode=ro` alone on a WAL-mode database creates empty `-wal`/`-shm` files next to it (seen on the fixture) |
+| 13 | Rollback script | **Not in WP-14**: it deletes data, so it comes with its own approval | Approval limits |
