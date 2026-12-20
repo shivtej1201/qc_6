@@ -1,6 +1,6 @@
 # U1 — CrawlPulse Unified Architecture and Feature Mapping
 
-Status: **U1 APPROVED IN PRINCIPLE — FINAL DOCUMENT REVIEW PENDING.** Revision 2, 20 Dec 2026.
+Status: **U1 APPROVED** (final). Revision 2, 20 Dec 2026.
 Approval boundary: U0 accepted · U1 approved in principle · **U2 NOT approved** · no schema changes, migrations, imports,
 destructive changes, merges or deployments.
 
@@ -368,7 +368,7 @@ WP-7, WP-9 UI → U5: WP-5, WP-8 → U6: WP-10a, WP-10b, WP-11, WP-12 → U7: WP
 | D6 | Priority/effort computed at read time, never in the score | **Approved** | 20 Dec | |
 | D7 | Retire QC5 UIs/APIs/classic tools after U8; archive classic job history read-only | **Approved** | 20 Dec | nothing deleted before U8 |
 | D8 | `/api/v1` compatibility layer only if an external consumer exists | **Approved** | 20 Dec | **open input:** none named so far, so no layer is planned |
-| D9 | Committed spreadsheet | **Open** | — | §10: recommendation is removal from `main` + synthetic fixture; awaiting your decision |
+| D9 | Committed spreadsheet | **Approved, done** | 20 Dec 2026 | Removed from `main` by normal commit `e0d122a` (no history rewrite, no force-push). No code, test or packaging referenced it; no synthetic replacement was needed |
 | D10 | Keep package names; rename only the product | **Approved** | 20 Dec | |
 | D11 | CI fix, merge #78 → #81, then R1 | **Approved and done** | 20 Dec | `c397262` (SEO) → `cf9178b` (R1); CI fix `a75d398` |
 | D12 | QC5 databases | **Approved; waiting on you** | — | §8.1: S1–S6 per installation, `import_v5 list` output first |
