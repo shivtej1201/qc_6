@@ -133,7 +133,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <ToastCtx.Provider value={show}>
       {children}
-      {msg && <div className="toast" role="status">{msg}</div>}
+      {/* the live region stays in the page so screen readers announce each new message (revamp R1) */}
+      <div className="toast-region" role="status" aria-live="polite">{msg && <div className="toast">{msg}</div>}</div>
     </ToastCtx.Provider>
   );
 }

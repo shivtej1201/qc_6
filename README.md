@@ -177,6 +177,29 @@ export QC6_TEST_DATABASE_URL=postgresql://postgres:YOUR_PASSWORD@127.0.0.1:5432/
 python -m pytest -q
 ```
 
+Component tests for the web app's design-system pieces (fast, no browser; Node only, as for a rebuild):
+
+```bash
+cd web && npm ci && npm test
+```
+
+## Design system and navigation (revamp R1)
+
+Every screen is built from one set of design tokens (`web/src/styles/tokens.css`) and components (`web/src/components/ui`):
+- buttons;
+- status badges, which always carry a word and a shape, never colour alone;
+- stat tiles, where a missing value shows a dash, never 0;
+- tables, with sortable headers and a card layout on phones;
+- drawers, tabs, form fields, and loading, empty and partial states.
+
+`docs/revamp/DESIGN_SYSTEM.md` lists what each one guarantees. **#/design** (quick jump → "Design system") shows them all working.
+
+**Side menu.** It is grouped by what you're doing: Overview, Crawl, Analyze, Act & share, Tools, Settings. Every screen and every saved `#/…` link is where it was.
+
+**App bar.** Above 900 px it shows where you are (site / area / screen) and opens Search (Ctrl K).
+
+**Theme.** The bottom of the side menu offers **System / Light / Dark**. The choice is remembered on this computer.
+
 ## Configuration (environment)
 
 `.env.example` lists the ones you need on your own machine, with their defaults (database: `postgresql://postgres@127.0.0.1:5432/qc6`). Copy it to `.env` (git-ignored) and fill in what you need: `start.sh` / `start.bat`, the web app, the worker and scripts read it by themselves. Only `QC6_*` names (and `PORT`) are taken, a variable already set in your shell wins, and empty values are skipped. `QC6_ENV_FILE` points at another file, or `none` to read none (the tests do this).

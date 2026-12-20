@@ -1,6 +1,16 @@
-/* Tailwind v4 for shadcn-style components in src/components/ui. Preflight (Tailwind's reset) is left out on
-   purpose: the app's own stylesheets already set the base, and the reset would restyle every existing screen. */
+/* Tailwind v4, utilities only. Preflight (Tailwind's reset) is left out on purpose: the app's own stylesheets set the
+   base, and the reset would restyle every existing screen. The design tokens (tokens.css) are exposed to Tailwind
+   here, so a utility class and a hand-written rule use the same values (revamp R1). */
 @layer theme, base, components, utilities;
 @import "tailwindcss/theme.css" layer(theme);
 @import "tailwindcss/utilities.css" layer(utilities);
 @source "../";
+
+@theme inline {
+  --color-ground: var(--ground); --color-surface: var(--surface); --color-surface-2: var(--surface-2); --color-line: var(--line);
+  --color-ink: var(--ink); --color-ink-2: var(--ink-2); --color-ink-3: var(--ink-3);
+  --color-measure: var(--measure); --color-marker: var(--marker);
+  --color-critical: var(--critical); --color-high: var(--high); --color-medium: var(--medium); --color-low: var(--low); --color-good: var(--good);
+  --font-display: var(--display); --font-body: var(--body); --font-mono: var(--mono);
+  --radius-sm: var(--r-sm); --radius-md: var(--r-md); --radius-lg: var(--r-lg); --radius-xl: var(--r-xl);
+}

@@ -118,9 +118,16 @@ def test_side_menu_is_an_icon_rail_between_901_and_1200_and_opens_on_keyboard_fo
             for w in (1024, 1200, 1201, 1366):
                 page = await b.new_page(viewport={"width": w, "height": 900})
                 await _open(page, app_url, "fixes")
+                # the pointer rests on the content: Playwright starts it at (0, 0), on the rail since the rail sits flush
+                # with the window edge (revamp R1), and a hovered rail is open by design (checked below)
+                await page.mouse.move(w - 10, 450)
+                await page.wait_for_timeout(600)
                 out[w] = await page.evaluate("""() => ({ rail: Math.round(document.querySelector('.rail').getBoundingClientRect().width),
                     main: Math.round(document.querySelector('main').getBoundingClientRect().left) })""")
                 if w == 1024:
+                    await page.mouse.move(20, 450)                       # over the rail: it opens ...
+                    await page.wait_for_timeout(600)
+                    out["hover"] = await page.evaluate("Math.round(document.querySelector('.rail').getBoundingClientRect().width)")
                     await page.mouse.move(w - 10, 450)
                     await page.locator(".rail .jump").focus()
                     await page.wait_for_timeout(600)                     # the rail widens with a short transition
@@ -134,6 +141,7 @@ def test_side_menu_is_an_icon_rail_between_901_and_1200_and_opens_on_keyboard_fo
     assert out[1024]["rail"] == 72 and out[1200]["rail"] == 72, out
     assert out[1024]["main"] < 140, out                             # content starts right after the rail
     assert out[1201]["rail"] > 200 and out[1366]["rail"] > 200, out
+    assert out["hover"] > 200, out                                  # opened by the pointer
     assert out["focus"] > 200, out                                  # opened over the content ...
     assert out["main_after"] == out[1024]["main"], out             # ... without pushing it
 
