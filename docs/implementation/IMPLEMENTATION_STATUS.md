@@ -644,6 +644,8 @@ breakdown wasn't stored; history is never recomputed.
 * A report for an older check lists the problems seen in it; fixes that were open but not seen in that check (kept
   because their pages weren't judged) count in its score and explanation but aren't listed among its problems.
 * Explanations exist only for checks scored after migration 031.
+feature/qc6-phase3-2-report-score
+
 
 ## Phase 3.3 — 16 Dec 2026 (superseded fix hygiene)
 
@@ -916,3 +918,4 @@ unavailable (check deleted)", and axe finds nothing serious or critical.
 
 All 7 are caught. The 21 Phase 3.4 variants were rerun on this tree, with their label patterns updated to the new
 helper, and all 21 are still caught. Total: 28 of 28.
+ main

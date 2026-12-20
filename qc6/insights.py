@@ -50,8 +50,11 @@ async def _score(pool, site_id: int, run_ids: List[int]) -> Dict[str, Any]:
             "formula": r["formula"]} for r in rows]
     # why the latest score is what it is (Phase 3.2); None for snapshots made before the breakdown was stored
     explain = rows[-1]["explain"] if rows and rows[-1]["run_id"] == run_ids[-1] else None
+ feature/qc6-phase3-2-report-score
+
     if explain:
         explain = await explain_counts(pool, run_ids[-1], explain)
+ main
     change: Dict[str, float] = {}
     if len(pts) >= 2 and pts[0]["formula"] == pts[-1]["formula"]:      # never compare scores made with different weights
         a, b = pts[0]["dimensions"] or {}, pts[-1]["dimensions"] or {}

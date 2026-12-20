@@ -442,7 +442,11 @@ async def snapshot_score(pool, run_id: int, site_id: int, pages_total: int) -> D
         open_fixes = await conn.fetch("SELECT id, rule, title, severity, dimension, pages_affected FROM fixes WHERE site_id = $1 "
                                       "AND status IN ('open', 'in_progress', 'fixed_pending_check') "
                                       "AND rule NOT LIKE 'ENV\\_URL\\_%'", site_id)   # the environment-URL audit is additive
+ feature/qc6-phase3-2-report-score
+        fixes = [dict(r) for r in open_fixes]
+
         fixes = [dict(r) for r in open_fixes if scored(r["rule"])]    # SEO-1c: new rules shown, not scored (score_scope)
+ main
         sc = S.compute(pages_total, fixes)
         if sc["score"] is not None:                    # explain: the same inputs, broken down per fix (Phase 3.2)
             await conn.execute("INSERT INTO score_snapshots (site_id, run_id, formula, score, dimensions, explain) "

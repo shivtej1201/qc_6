@@ -549,7 +549,11 @@ export interface RunQueue { run_status: string; started_at: string | null; finis
 export type ScoreExplain = {
   formula: string; pages_total: number;
   dimensions: Record<string, { score: number; points_lost: number; capped: boolean; fixes: number; weight: number;
+ feature/qc6-phase3-2-report-score
+    top: { fix_id: number | null; rule: string | null; title: string | null; severity: Severity; pages_affected: number; points: number }[];
+
     top: { fix_id: number | null; rule: string | null; title: string | null; severity: Severity; pages_affected: number; points: number;
       counts?: FixCounts | null; counts_status?: CountsStatus }[];
+ main
     other: { fixes: number; points: number } }>;
 };
