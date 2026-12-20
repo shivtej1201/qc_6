@@ -188,8 +188,13 @@ WP-14 merged (not required for code, required for QC5 project mapping) → backe
 
 ## 6. Implementation record (branch `feature/qc6-wp3-sites`, base `main` = `ca1e7d8`)
 
-Commits: `143429e` (backend: one rule for site identity, list, duplicates) and `1c598e0` (frontend: Sites, Site page,
-menu, delete moved, `web/dist`). No schema change, no migration, no scoring or crawler change.
+Commits: `143429e` (backend: one rule for site identity, list, duplicates), `1c598e0` (frontend: Sites, Site page,
+menu, delete moved, `web/dist`) and `0b5b9c5` (frontend unit tests; one "Sites" heading while loading). Branch head
+`0b5b9c5`, pushed, not merged. No schema change, no migration, no scoring or crawler change.
+
+Verification on `0b5b9c5` (clean tree, PostgreSQL 16): full suite **1,821 passed, 0 failed, 0 skipped** in 21:37;
+Vitest 26 passed (8 new); `tsc --noEmit` + `vite build` clean. An earlier full run on `1c598e0` had 1 failure (two
+"Sites" headings for a moment while the list loaded), fixed in `0b5b9c5`.
 
 | Design item | Built | Evidence |
 |---|---|---|
