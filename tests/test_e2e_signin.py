@@ -93,9 +93,9 @@ def test_sign_in_and_two_factor_in_browser(app_url):
             await page.wait_for_selector("text=Wrong e-mail or password")
             await page.fill("input[type=password]", PW)
             await page.get_by_role("button", name="Sign in").click()
-            await page.wait_for_selector("text=Your account", state="attached")
+            await page.get_by_role("button", name="Account").click()          # UI-1: account and sign-out live in the Account menu,
+            await page.get_by_role("link", name="Your account").click()        # on a phone too (top bar); the menu closes
 
-            await page.goto(f"{app_url}/#/account")
             await page.wait_for_selector("h1:text('Your account')")
             await page.get_by_role("button", name="Set up two-factor").click()
             key = (await page.locator("b.mono").text_content()).replace(" ", "")

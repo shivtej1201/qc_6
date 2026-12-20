@@ -76,7 +76,7 @@ function Overview({ site }: { site: Site }) {
 }
 
 function History({ site }: { site: Site }) {
-  const runs = useLoad(() => api.runs(site.id), [site.id]);
+  const runs = useLoad(() => api.runs(site.id), [site.id], "runs");
   const cols: Column<Run>[] = [
     { key: "id", header: "Check", cell: (r) => <a href={`#/live?run=${r.id}`}>#{r.id}</a>, sortValue: (r) => r.id },
     { key: "status", header: "Status", cell: (r) => <RunStatusBadge status={r.status} /> },
@@ -98,7 +98,7 @@ function History({ site }: { site: Site }) {
 }
 
 function Danger({ site, onDeleted }: { site: Site; onDeleted: () => void }) {
-  const me = useLoad(() => api.me(), []);
+  const me = useLoad(() => api.me(), [], "me");
   const [open, setOpen] = useState(false);
   const toast = useToast();
   const owner = me.data?.member.role === "owner";

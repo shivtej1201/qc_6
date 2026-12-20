@@ -19,7 +19,7 @@ export function GrowthView({ site, params }: { site: Site; params: URLSearchPara
     <div className="view" ref={ref}>
       <div className="head">
         <div>
-          <h1>Growth</h1>
+          <h1>Search growth</h1>
           <p className="lede">Which pages are worth working on first, and why, and what Search Console says about every URL. Uses the latest check, plus Search Console and GA4 when they're connected.</p>
         </div>
         <div className="seg" role="group" aria-label="Show">

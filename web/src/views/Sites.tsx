@@ -16,7 +16,7 @@ export function SitesView({ onChanged }: { params?: URLSearchParams; onChanged: 
   const [typed, setTyped] = useState("");
   const [sort, setSort] = useState<SiteSort>("name");
   const list = useLoad(() => api.sites(q, sort), [q, sort]);
-  const me = useLoad(() => api.me(), []);
+  const me = useLoad(() => api.me(), [], "me");
   const owner = me.data?.member.role === "owner";
   const editor = owner || me.data?.member.role === "editor";
   const twins = useLoad(() => (owner ? api.siteDuplicates() : Promise.resolve({ groups: [] })), [owner]);

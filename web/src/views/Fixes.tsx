@@ -3,7 +3,12 @@ import { api, type AIDraft, type AIText, type Fix, type FixImpact, type FixStatu
 import { NotScored, SEO_STATE_LABEL, SeoChip } from "./PageSeo";
 import { go } from "../main";
 import { flash, slideIn, useViewMotion } from "../motion";
+import { PageHeader, Pager, SegmentedControl } from "../components/ui";
 import { Avatar, ErrorBox, Sev, count, countMethod, countShort, countText, day, statusPill, useLoad, useToast, EvidenceBadge } from "../ui";
+
+/* The list endpoint returns at most this many rows (worst first); the screen pages through them 50 at a time. */
+export const LIST_CAP = 100;
+export const PAGE_SIZE = 50;
 
 const VIEWS: [string, string][] = [["needs", "Needs you"], ["verify", "Waiting for check"], ["verified", "Verified"], ["all", "All"]];
 
@@ -24,28 +29,21 @@ export function FixesView({ site, params }: { site: Site; params: URLSearchParam
   const members = useLoad(() => api.members(), []);
   const openId = Number(params.get("fix")) || null;
   const ref = useViewMotion<HTMLDivElement>([]);
+  const [offset, setOffset] = useState(0);
+  useEffect(() => setOffset(0), [site.id, view, query, category, seoStatus]);
+  const rows = list.data?.fixes || [];
+  const shown = rows.slice(offset, offset + PAGE_SIZE);
+  const capped = rows.length >= LIST_CAP;
   useEffect(() => { const t = window.setTimeout(() => setQuery(q.trim()), 300); return () => window.clearTimeout(t); }, [q]);
 
   return (
     <div className="view" ref={ref}>
-      <div className="head">
-        <div>
-          <h1>Problems</h1>
-          <p className="lede">Each row is one thing to fix, however many pages it touches. Worst first.</p>
-        </div>
-      </div>
+      <PageHeader title="Problems" lede="Each row is one thing to fix, however many pages it touches. Worst first." />
       <div className="toolbar" data-reveal>
-        <div className="seg" role="group" aria-label="Layout">
-          <button aria-pressed={layout === "list"} onClick={() => setLayout("list")}>List</button>
-          <button aria-pressed={layout === "board"} onClick={() => setLayout("board")}>Board</button>
-        </div>
-        {layout === "list" && <div className="seg" role="group" aria-label="Show">
-          {VIEWS.map(([k, label]) => (
-            <button key={k} aria-pressed={view === k} onClick={() => setView(k)}>
-              {label}{list.data ? ` · ${count(list.data.counts[k])}` : ""}
-            </button>
-          ))}
-        </div>}
+        <SegmentedControl label="Layout" value={layout} onChange={setLayout}
+          options={[{ value: "list", label: "List" }, { value: "board", label: "Board" }]} />
+        {layout === "list" && <SegmentedControl label="Show" value={view} onChange={setView}
+          options={VIEWS.map(([k, label]) => ({ value: k, label, count: list.data ? count(list.data.counts[k]) : null }))} />}
         <label className="sr-only" htmlFor="fix-q">Find a fix</label>
         <input id="fix-q" className="search" type="search" placeholder="Find a fix or page type" value={q} onChange={(e) => setQ(e.target.value)} />
         <label className="sr-only" htmlFor="fix-cat">SEO element</label>
@@ -65,6 +63,7 @@ export function FixesView({ site, params }: { site: Site; params: URLSearchParam
       {seoStatus && list.data && <p className="faint fix-filter-note">SEO status in check #{list.data.seo_check ?? "—"}, the latest finished whole-site check. Problems outside the SEO elements have no SEO status.</p>}
       {layout === "board" ? (list.error ? <ErrorBox text={list.error} onRetry={list.reload} />
         : <Board fixes={list.data?.fixes || null} onMoved={list.reload} />) : list.error ? <ErrorBox text={list.error} onRetry={list.reload} /> : (
+        <>
         <div className="table-wrap rt rt-fixes" data-reveal>
           <table role="table">
             <thead role="rowgroup"><tr role="row"><th role="columnheader">Severity</th><th role="columnheader">What's wrong</th><th role="columnheader">Page type</th>
@@ -75,7 +74,7 @@ export function FixesView({ site, params }: { site: Site; params: URLSearchParam
                 <tr role="row"><td role="cell" colSpan={6} className="empty">{filtered ? `No problems in this list match ${[category && `“${list.data.categories?.find((c) => c.key === category)?.label || category}”`, seoStatus && `“${SEO_STATE_LABEL[seoStatus as SeoState] || seoStatus}”`].filter(Boolean).join(" and ")}.`
                   : view === "needs" ? "Nothing needs you here. We'll keep checking." : "Nothing in this list."}</td></tr>
               )}
-              {list.data?.fixes.map((f) => (
+              {shown.map((f) => (
                 <tr key={f.id} role="row" className="click" tabIndex={0} data-fix={f.id}
                   onClick={() => go("fixes", { fix: f.id })} onKeyDown={(e) => { if (e.key === "Enter") go("fixes", { fix: f.id }); }}>
                   <td role="cell"><Sev s={f.severity} /></td>
@@ -83,13 +82,17 @@ export function FixesView({ site, params }: { site: Site; params: URLSearchParam
                   <td role="cell" data-label="Page type">{f.template_name ? <span className="chip">{f.template_name}</span> : <span className="faint">Site-wide</span>}</td>
                   <td role="cell" data-label="Pages" className="num" data-count={countMethod(f.counts, f.counts_status)}>{count(f.pages_affected)}
                     <span className="sub">{f.counts?.count_method === "projected" ? countShort(f.counts, f.pages_affected).split(" · ")[1] : countMethod(f.counts, f.counts_status)}</span></td>
-                  <td role="cell" data-label="Owner"><Avatar name={f.owner_name} /></td>
-                  <td role="cell">{statusPill(f)}{f.seo_status && <span className="sub"><SeoChip s={f.seo_status} /></span>}</td>
+                  <td role="cell" data-label="Owner"><span className="owner"><Avatar name={f.owner_name} /><span className={f.owner_name ? "" : "faint"}>{f.owner_name || "Unassigned"}</span></span></td>
+                  <td role="cell"><span className="status-line">{statusPill(f)}{f.seo_status && <SeoChip s={f.seo_status} />}</span></td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
+          {rows.length > PAGE_SIZE && <Pager offset={offset} limit={PAGE_SIZE} count={shown.length} total={rows.length} onPage={setOffset} />}
+          {capped && <p className="faint cap-note" role="note">Showing the worst {count(LIST_CAP)}{list.data && list.data.counts[view] > LIST_CAP && !query && !filtered
+            ? ` of ${count(list.data.counts[view])}` : ""}. Search or filter to reach the rest.</p>}
+        </>
       )}
       {openId && <FixDrawer tickets={!!site.settings?.tickets?.provider} id={openId} members={members.data?.members || []} onChanged={list.reload} />}
     </div>

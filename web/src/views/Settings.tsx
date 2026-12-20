@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { ClearAllData } from "./ClearAllData";
 import { api, type ServerSetting, type Site } from "../api";
 import { useViewMotion } from "../motion";
 import { ErrorBox, ago, useLoad, useToast } from "../ui";
@@ -61,6 +62,7 @@ export function SettingsView({ site, onSaved }: { site: Site; params?: URLSearch
       </div></div>
       <SiteSettings site={site} onSaved={onSaved} />
       <ServerSettings />
+      <ClearAllData />
     </div>
   );
 }

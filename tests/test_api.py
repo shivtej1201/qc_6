@@ -132,6 +132,14 @@ def test_security_headers(world):
     assert r.headers["cache-control"] == "no-store"
 
 
+def test_csp_serves_fonts_and_styles_from_self_only(world):
+    # UI-1: the fonts ship with the app (web/src/styles/fonts), so no third-party font or style host is allowed
+    csp = world["c"].get("/api/v2/me", headers=H).headers["content-security-policy"]
+    directives = {d.split()[0]: d.split()[1:] for d in (x.strip() for x in csp.split(";")) if d}
+    assert directives["font-src"] == ["'self'"] and directives["style-src"] == ["'self'"]
+    assert "googleapis" not in csp and "gstatic" not in csp
+
+
 def test_links_explorer(world):
     c = world["c"]
     r = c.get(f"/api/v2/runs/{world['run']}/facts/links?filter=broken&limit=50", headers=H).json()

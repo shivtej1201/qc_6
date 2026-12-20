@@ -11,7 +11,7 @@ const START_SQL = "SELECT url, http_status, remark\nFROM url_status\nWHERE http_
 
 export function DataView({ site }: { site: Site; params: URLSearchParams }) {
   const toast = useToast();
-  const runs = useLoad(() => api.runs(site.id), [site.id]);
+  const runs = useLoad(() => api.runs(site.id), [site.id], "runs");
   const usable = (runs.data?.runs || []).filter((r) => (r.kind === "coverage" || r.kind === "full" || r.kind === "spot") && r.status !== "queued");
   const [runId, setRunId] = useState<number | null>(null);
   const run = usable.find((r) => r.id === runId) || usable[0];
@@ -148,9 +148,13 @@ export function DataView({ site }: { site: Site; params: URLSearchParams }) {
 
 function TableItem({ name, columns, onPick, open }: { name: string; columns: string[]; onPick: (t: string) => void; open?: boolean }) {
   return (
-    <details className="explore-table-item" open={open}>
-      <summary><span className="mono">{name}</span><button className="link-btn" aria-label={`Insert ${name}`} onClick={(e) => { e.preventDefault(); onPick(name); }}>insert</button></summary>
-      <ul>{columns.map((c) => <li key={c}><button className="link-btn mono" onClick={() => onPick(c)}>{c}</button></li>)}</ul>
-    </details>
+    <div className="explore-table-row">
+      {/* the insert button sits beside the summary, not inside it: a button in a <summary> is a control nested in a control */}
+      <details className="explore-table-item" open={open}>
+        <summary><span className="mono">{name}</span></summary>
+        <ul>{columns.map((c) => <li key={c}><button className="link-btn mono" onClick={() => onPick(c)}>{c}</button></li>)}</ul>
+      </details>
+      <button className="link-btn explore-insert" aria-label={`Insert ${name}`} onClick={() => onPick(name)}>insert</button>
+    </div>
   );
 }

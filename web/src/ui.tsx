@@ -110,6 +110,13 @@ const PATHS: Record<string, string> = {
   database: "M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3zM4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3",
   mail: "M3 6h18v12H3zM3 7l9 6 9-6",
   calendar: "M4 6h16v14H4zM4 10h16M8 3v5M16 3v5M8 14h3v3H8z",
+  pulse: "M3 12h4l2.5-6 5 12 2.5-6H21",
+  image: "M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15 9h.01",
+  sun: "M12 17a5 5 0 1 0 0-10 5 5 0 0 0 0 10zM12 1v2M12 21v2M4.2 4.2l1.4 1.4M18.4 18.4l1.4 1.4M1 12h2M21 12h2M4.2 19.8l1.4-1.4M18.4 5.6l1.4-1.4",
+  user: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0",
+  "panel-close": "M4 4h16v16H4zM9 4v16M16 10l-2 2 2 2",
+  "panel-open": "M4 4h16v16H4zM9 4v16M14 10l2 2-2 2",
+  chevron: "M6 9l6 6 6-6",
 };
 export function Icon({ name }: { name: string }) {
   return (
@@ -144,10 +151,14 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 // thing are shared, a screen you come back to shows what it had while it refreshes, and
 // `reload` refetches. The key is the call site (its position in the tree and the loader's
 // source) plus the dependencies, so two different screens never share an answer by accident.
-export function useLoad<T>(fn: () => Promise<T>, deps: unknown[]): { data: T | null; error: string | null; reload: () => void; loading: boolean } {
+/* Loads data through React Query. Without `share`, each component keeps its own cache entry (keyed by where it is),
+   as before. With `share` (a name for the request, e.g. "runs"), every component asking for the same name and deps
+   uses one cache entry: one request, the same data everywhere (UI-1). Only share requests whose result depends on
+   nothing but the deps. */
+export function useLoad<T>(fn: () => Promise<T>, deps: unknown[], share?: string): { data: T | null; error: string | null; reload: () => void; loading: boolean } {
   const where = useId();
   const q = useQuery<T, { detail?: string; message?: string }>({
-    queryKey: ["load", where, fn.toString(), ...deps.map(keyPart)],
+    queryKey: share ? ["api", share, ...deps.map(keyPart)] : ["load", where, fn.toString(), ...deps.map(keyPart)],
     queryFn: fn,
     placeholderData: keepPreviousData,
   });

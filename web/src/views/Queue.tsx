@@ -13,7 +13,7 @@ const PAGE = 100;
 
 export function QueueView({ site, params }: { site: Site; params: URLSearchParams }) {
   const toast = useToast();
-  const runs = useLoad(() => api.runs(site.id), [site.id]);
+  const runs = useLoad(() => api.runs(site.id), [site.id], "runs");
   const usable = (runs.data?.runs || []).filter((r) => r.kind === "coverage" || r.kind === "full");
   const [runId, setRunId] = useState<number | null>(Number(params.get("run")) || null);
   const run = usable.find((r) => r.id === runId) || usable[0];

@@ -81,7 +81,7 @@ export function JourneysView({ site, params }: { site: Site; params: URLSearchPa
           <div className="row" style={{ marginTop: 10 }}><button className="btn primary" onClick={save}>Save journey</button></div>
         </div>
       )}
-      <div className="table-wrap" data-reveal style={{ marginBottom: 18 }}>
+      <div className="table-wrap" data-reveal style={{ marginBottom: 18 }} tabIndex={0} role="region" aria-label="Journeys and their recent runs">
         <table>
           <thead><tr><th>Journey</th><th>Device</th><th>Recent runs</th><th>Last run</th><th><span className="sr-only">Actions</span></th></tr></thead>
           <tbody>

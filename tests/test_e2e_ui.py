@@ -250,6 +250,7 @@ def test_keep_screen_awake_toggle(app_url):
             await ctx.add_init_script(fake)
             page = await ctx.new_page()
             await page.goto(f"{app_url}/#/start")
+            await page.get_by_role("button", name="Display").click()          # UI-1: the switch lives in the Display menu
             sw = page.get_by_role("switch", name="Keep screen awake")
             await sw.wait_for()
             assert await sw.get_attribute("aria-checked") == "false"
@@ -263,6 +264,7 @@ def test_keep_screen_awake_toggle(app_url):
             await page.wait_for_function("window.__wl.requests === 2")
             # remembered on this computer
             await page.reload()
+            await page.get_by_role("button", name="Display").click()
             await page.get_by_role("switch", name="Keep screen awake").wait_for()
             await page.wait_for_selector("text=Screen stays on")
             assert await page.evaluate("window.__wl.requests") >= 1

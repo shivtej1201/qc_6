@@ -9,7 +9,7 @@ import { CHECK_DELETED, DownloadMenu, ErrorBox, NOT_RECORDED, Sev, count, day, u
    --viz-new / --viz-done, validated for both themes. */
 
 const RANGES: [number, string][] = [[6, "Last 6 checks"], [12, "Last 12"], [30, "Last 30"]];
-const DIM_NAMES: Record<string, string> = { technical: "Technical", links: "Links", content: "Content", experience: "Experience",
+export const DIM_NAMES: Record<string, string> = { technical: "Technical", links: "Links", content: "Content", experience: "Experience",
   performance: "Performance", security: "Security" };
 const RATING: Record<string, [string, string]> = { good: ["good", "Good"], "needs work": ["warn", "Needs work"], poor: ["bad", "Poor"] };
 
@@ -23,7 +23,7 @@ export function InsightsView({ site }: { site: Site; params: URLSearchParams }) 
     <div className="view" ref={ref}>
       <div className="head">
         <div>
-          <h1>Insights</h1>
+          <h1>Health &amp; trends</h1>
           <p className="lede">How {site.primary_host} and the team are trending, from the checks QC has run. Every number says what it's based on.</p>
         </div>
         <div className="row">

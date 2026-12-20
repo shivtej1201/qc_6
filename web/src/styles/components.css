@@ -129,3 +129,82 @@ th[aria-sort="none"] .th-arrow { opacity: 0.35; }
 .ds-stack { display: grid; gap: var(--sp-3); }
 .ds-stack > .section-label:not(:first-child) { margin-top: var(--sp-4); }
 .view > section.panel + section.panel { margin-top: var(--sp-4); }
+
+/* ================================================================ UI-1 "Signal" shell and components (DESIGN.md) */
+/* ---- top bar: site switcher, breadcrumbs, search, display and account menus ---- */
+.appbar { background: color-mix(in srgb, var(--ground) 92%, transparent); backdrop-filter: none; padding: var(--sp-2) 32px; }
+.site-switch select { min-height: 32px; max-width: 240px; padding: 4px 28px 4px 10px; font: 500 var(--fs-sm) var(--mono);
+  border: 1px solid var(--line-strong); border-radius: var(--r-sm); background: var(--surface); color: var(--text); text-overflow: ellipsis; }
+.site-switch + .crumbs { padding-left: var(--sp-3); border-left: 1px solid var(--line); }
+/* the site is already named by the switcher: its crumb is hidden from sight (it stays a link for screen readers) */
+.appbar .site-switch + .crumbs li:first-child:has(> a[href^="#/site?"]) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.appbar .site-switch + .crumbs li:first-child:has(> a[href^="#/site?"]) + li::before { content: none; }
+
+/* ---- menus (display, account) ---- */
+.menu { position: relative; display: inline-flex; }
+.menu-btn.icon-only { width: 34px; padding: 0; justify-content: center; }
+.menu-btn svg { width: 18px; height: 18px; }
+.menu-panel { position: absolute; top: calc(100% + 6px); right: 0; z-index: var(--z-overlay); min-width: 240px; padding: var(--sp-3);
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-xl); box-shadow: var(--e-2);
+  animation: menu-in var(--t-med) var(--ease); }
+.menu-panel.start { right: auto; left: 0; }
+@keyframes menu-in { from { opacity: 0; transform: translateY(-4px); } }
+.menu-stack { display: grid; gap: var(--sp-2); }
+.menu-label { margin: 0; font: 500 var(--fs-xs) var(--mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-3); }
+.menu-item { display: flex; align-items: center; min-height: 32px; padding: 4px 8px; border-radius: var(--r-sm); border: 0; background: none;
+  color: var(--text); text-decoration: none; font: inherit; cursor: pointer; text-align: left; }
+.menu-item:hover, .menu-item:focus-visible { background: var(--surface-2); }
+.menu .theme-pick { display: flex; }
+.menu .theme-pick button { flex: 1; }
+
+/* ---- side menu ---- */
+.rail .foot { padding: 8px 0 0; border-top: 1px solid var(--line); }
+.rail-toggle { width: 100%; border: 0; background: none; cursor: pointer; text-align: left; }
+.nav-group + .nav-group { margin-top: 6px; }
+.nav-label { margin: 10px 10px 4px; font: 500 var(--fs-xs) var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-3); }
+@media (max-width: 1200px) { .rail-toggle { display: none; } }
+/* collapsed by choice (wide screens): icons only, with a tooltip (RailTips). The labels stay in the page (font-size 0)
+   so every entry keeps its name for screen readers, exactly like the 901–1200 px icon rail. */
+@media (min-width: 1201px) {
+  .app.rail-compact { grid-template-columns: var(--rail-compact) minmax(0, 1fr); }
+  .rail-compact .rail { padding: 16px 10px; overflow-y: auto; overflow-x: hidden; scrollbar-width: none; }
+  .rail-compact .rail :is(.logo > div:not(.logo-mark), .nav-label, .jump kbd, .nav .count) { display: none; }
+  .rail-compact .rail .jump span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .rail-compact .rail :is(.nav, .jump) { font-size: 0; gap: 0; justify-content: center; padding-left: 0; padding-right: 0; }
+  .rail-compact .rail .logo { justify-content: center; padding-left: 0; padding-right: 0; }
+  .rail-compact .rail .nav-group + .nav-group { margin-top: 0; padding-top: 6px; border-top: 1px solid var(--line); }
+}
+.rail-tip { position: fixed; z-index: var(--z-toast); transform: translateY(-50%); padding: 4px 8px; border-radius: var(--r-sm);
+  background: var(--text); color: var(--ground); font-size: var(--fs-xs); font-weight: 500; white-space: nowrap; pointer-events: none; box-shadow: var(--e-1); }
+
+/* ---- segmented control ---- */
+.seg-count { font-family: var(--mono); font-size: var(--fs-xs); color: var(--text-3); }
+.seg button[aria-pressed="true"] .seg-count { color: var(--text-2); }
+
+/* ---- KPI strip (Command Center) ---- */
+.kpi-strip { display: grid; grid-template-columns: minmax(340px, 2.2fr) repeat(4, minmax(0, 1fr)); gap: 1px; background: var(--line);
+  border: 1px solid var(--line); border-radius: var(--r-md); overflow: hidden; margin-bottom: var(--sp-4); }
+.kpi-strip > .kpi { border: 0; border-radius: 0; background: var(--surface); padding: var(--sp-3) var(--sp-4); }
+.kpi-strip > button.kpi:hover { transform: none; background: var(--surface-2); }
+.kpi-strip > .kpi-main { cursor: default; }
+.kpi-main .kpi-value b { font-size: 40px; }
+.dims { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-2) var(--sp-3); margin: var(--sp-2) 0 0; padding: 0; list-style: none; }
+.dim-row { display: grid; gap: 2px; font-size: var(--fs-xs); color: var(--text-2); min-width: 0; }
+.dim-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dim-weight { font-size: var(--fs-xs); }
+.kpi-strip .kpi-sub { white-space: normal; }
+.dim-row b { font: 500 var(--fs-lg) var(--mono); color: var(--text); }
+.dim-bar { height: 4px; border-radius: 2px; background: var(--surface-3); overflow: hidden; }
+.dim-bar i { display: block; height: 100%; background: var(--signal); border-radius: 2px; }
+@media (max-width: 1100px) { .kpi-strip { grid-template-columns: repeat(4, minmax(0, 1fr)); } .kpi-strip > .kpi-main { grid-column: 1 / -1; } }
+@media (max-width: 640px) { .kpi-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); } .kpi-strip > .kpi:last-child { grid-column: auto; } }
+
+/* ---- Problems: one status line, owner named ---- */
+.status-line { display: inline-flex; flex-wrap: nowrap; white-space: nowrap; align-items: center; gap: 6px; }
+.status-line .sub { display: inline; margin: 0; }
+.owner { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+.owner span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cap-note { margin: var(--sp-2) 0 0; }
+.danger-zone { margin-top: var(--sp-4); display: grid; gap: var(--sp-2); justify-items: start; }
+.danger-zone p { margin: 0; }
+.table-wrap + .pager { margin-top: var(--sp-2); }

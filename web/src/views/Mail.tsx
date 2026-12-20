@@ -16,7 +16,7 @@ const PORTS: Record<MailForm["security"], number> = { starttls: 587, ssl: 465, n
 export function MailView({ site }: { site: Site; params: URLSearchParams }) {
   const toast = useToast();
   const cur = useLoad(() => api.mail(), []);
-  const runs = useLoad(() => api.runs(site.id), [site.id]);
+  const runs = useLoad(() => api.runs(site.id), [site.id], "runs");
   const fm = useForm<MailValues>({ resolver: zodResolver(mailSchema), defaultValues: EMPTY });
   const { register, watch, setValue, reset, formState } = fm;
   const f = watch();

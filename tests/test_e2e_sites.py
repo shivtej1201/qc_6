@@ -76,11 +76,13 @@ def test_sites_screens(sites_app):
             expected = ("status of 400", "status of 404", "status of 409")    # the refusals this test asks for
             page.on("console", lambda m: m.type == "error" and not any(x in m.text for x in expected) and errors.append(m.text))
 
-            # the menu entry, first in Overview
+            # the menu entry, in Overview (UI-1, D-UI-5: after Command Center)
             await page.goto(f"{url}/#/sites")
             await page.get_by_role("heading", level=1, name="Sites", exact=True).wait_for()
-            first = page.locator("nav[aria-label='Sections'] .nav-group").first.locator("a.nav").first
-            assert (await first.inner_text()).strip() == "Sites" and await first.get_attribute("aria-current") == "page"
+            overview = page.locator("nav[aria-label='Sections'] .nav-group").first
+            assert [t.strip() for t in await overview.locator("a.nav").all_inner_texts()] == ["Command Center", "Sites"]
+            entry = overview.locator("a.nav[href='#/sites']")
+            assert await entry.get_attribute("aria-current") == "page"
             table = page.locator("table:has(th:has-text('Next scheduled check'))")
             await table.locator("tbody tr").nth(3).wait_for()
             text = await table.inner_text()
@@ -128,7 +130,8 @@ def test_sites_screens(sites_app):
             assert "Sites" in crumbs and "www.shop-e2e.example" in crumbs
             await page.locator(".site-kpis .stat-value").nth(3).wait_for()
             assert "sitemap_index.xml" in await page.locator(".site-facts").inner_text()
-            assert "Showing" in await page.locator(".site-now").inner_text()
+            # UI-1: the top bar's site switcher (it replaced the rail's "Showing …" line) names the opened site
+            assert await page.get_by_label("Site", exact=True).input_value() == str(info["main"])
             await page.get_by_role("tab", name="Overview").focus()
             await page.keyboard.press("ArrowRight")
             await page.get_by_role("tab", name="History", selected=True).wait_for()

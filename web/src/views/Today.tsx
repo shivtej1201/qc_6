@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import { api, type Site, type TodayCard } from "../api";
+import { api, type Insights, type Site, type TodayCard } from "../api";
 import { go } from "../main";
 import { countTo, useViewMotion } from "../motion";
 import { ErrorBox, Icon, Spark, copyText, count, useLoad, useToast } from "../ui";
-import { FlowBars } from "./Insights";
+import { DIM_NAMES, FlowBars } from "./Insights";
+import { PageHeader } from "../components/ui";
 import { SpotCheckButton } from "./SpotCheck";
 
 const CARD_ICON: Record<string, [string, boolean]> = {
@@ -42,19 +43,17 @@ export function TodayView({ site }: { site: Site; params: URLSearchParams }) {
 
   return (
     <div className="view" ref={ref}>
-      <div className="head">
-        <div>
-          <h1>{d.greeting}</h1>
-          <p className="lede">{d.lede}</p>
+      <PageHeader title="Command Center" lede={`${d.greeting}. ${d.lede}`}
+        actions={running ? <button className="btn primary" onClick={() => go("live", { run: d.last_run!.id })}><Icon name="live" />{d.last_run!.status === "paused" ? "Resume the check" : "Watch the check"}</button>
+          : <><SpotCheckButton site={site} /><button className="btn primary" disabled={starting} onClick={start}><Icon name="play" />Check the site now</button></>} />
+      <div className="kpi-strip" data-reveal>
+        <div className="kpi kpi-main">
+          <span className="kpi-label">Site health</span>
+          <span className="kpi-value"><b className="num">{d.score == null ? "—" : d.score.toFixed(0)}</b><small>/ 100</small></span>
+          <span className={`kpi-sub ${change != null && change < 0 ? "down" : change ? "up" : ""}`}>{change == null ? "no earlier check to compare"
+            : change === 0 ? "same as the check before" : `${change > 0 ? "up" : "down"} ${Math.abs(change)} since the check before`}</span>
+          <Dimensions site={site} />
         </div>
-        {running ? <button className="btn primary" onClick={() => go("live", { run: d.last_run!.id })}><Icon name="live" />{d.last_run!.status === "paused" ? "Resume the check" : "Watch the check"}</button>
-          : <div className="row"><SpotCheckButton site={site} /><button className="btn primary" disabled={starting} onClick={start}><Icon name="play" />Check the site now</button></div>}
-      </div>
-      <div className="kpis" data-reveal>
-        <Kpi label="Site health" value={d.score} format={(n) => n.toFixed(0)} sub={change == null ? "out of 100"
-          : change === 0 ? "same as the check before" : `${change > 0 ? "up" : "down"} ${Math.abs(change)} since the check before`}
-          tone={change != null && change < 0 ? "down" : change ? "up" : undefined} onClick={() => go("insights")}
-          spark={d.trend.map((x) => x.score)} />
         <Kpi label="Open fixes" value={d.fixes.open} sub={d.kpis.open_by_severity.critical + d.kpis.open_by_severity.high > 0
           ? `${d.kpis.open_by_severity.critical} critical, ${d.kpis.open_by_severity.high} high` : "none critical or high"}
           tone={d.kpis.open_by_severity.critical ? "down" : undefined} onClick={() => go("fixes")} />
@@ -90,13 +89,11 @@ export function TodayView({ site }: { site: Site; params: URLSearchParams }) {
               );
             })}
           </div>
-          {d.flow.length > 0 && (
-            <div className="panel" data-reveal>
-              <div className="panel-head"><h2>Fixes over the last checks</h2>
-                <button className="btn quiet small" onClick={() => go("insights")}>More in Insights</button></div>
-              <FlowBars runs={d.flow} />
-            </div>
-          )}
+          <div className="panel" data-reveal>
+            <div className="panel-head"><h2>Fixes over the last checks</h2>
+              <button className="btn quiet small" onClick={() => go("insights")}>Health &amp; trends</button></div>
+            {d.flow.length >= 2 ? <FlowBars runs={d.flow} /> : <p className="empty">The trend appears after the next check.</p>}
+          </div>
         </div>
         <div className="grid">
           <TopOpportunities site={site} />
@@ -107,6 +104,34 @@ export function TodayView({ site }: { site: Site; params: URLSearchParams }) {
         </div>
       </div>
     </div>
+  );
+}
+
+/* The five score areas in their fixed order, read from the stored breakdown of the latest check (never recomputed here). */
+const DIM_ORDER = ["technical", "links", "content", "performance", "security"];
+
+export function dimensionsOf(x: Insights | null | undefined): { key: string; name: string; score: number; weight: number | null }[] {
+  if (!x) return [];
+  const ex = x.score.explain?.dimensions, last = x.score.points[x.score.points.length - 1]?.dimensions;
+  return DIM_ORDER.flatMap((k) => {
+    const score = ex?.[k]?.score ?? last?.[k];
+    return score == null ? [] : [{ key: k, name: DIM_NAMES[k] || k, score, weight: ex?.[k]?.weight ?? null }];
+  });
+}
+
+function Dimensions({ site }: { site: Site }) {
+  const x = useLoad(() => api.insights(site.id, 2).catch(() => null), [site.id]);
+  const dims = dimensionsOf(x.data);
+  if (!dims.length) return null;
+  return (
+    <ul className="dims plain" aria-label="Health by area">
+      {dims.map((m) => (
+        <li className="dim-row" key={m.key}>
+          <span className="dim-name">{m.name}</span>
+          <span><b>{Math.round(m.score)}</b>{m.weight != null && <span className="faint dim-weight" title="This area's share of the health score"> · {Math.round(m.weight * 100)}%</span>}</span>
+          <span className="dim-bar" aria-hidden="true"><i style={{ width: `${Math.max(0, Math.min(100, m.score))}%` }} /></span>
+        </li>))}
+    </ul>
   );
 }
 

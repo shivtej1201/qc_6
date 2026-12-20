@@ -11,7 +11,7 @@ const FILTERS: Record<string, [string, string][]> = {
 const PAGE = 100;
 
 export function LinksView({ site, params }: { site: Site; params: URLSearchParams }) {
-  const runs = useLoad(() => api.runs(site.id), [site.id]);
+  const runs = useLoad(() => api.runs(site.id), [site.id], "runs");
   const dataset = params.get("d") === "images" ? "images" : "links";
   const anchorsTab = params.get("d") === "anchors";
   const [filter, setFilter] = useState(params.get("f") || "");
@@ -52,7 +52,7 @@ export function LinksView({ site, params }: { site: Site; params: URLSearchParam
         {run && <a className="btn" href={api.factsCsvUrl(run.id, dataset, filter)}>Download CSV</a>}
       </div>
       {data.error ? <ErrorBox text={data.error} onRetry={data.reload} /> : (
-        <div className="table-wrap" data-reveal>
+        <div className="table-wrap" data-reveal tabIndex={0} role="region" aria-label={dataset === "links" ? "Links found in the check" : "Images found in the check"}>
           <table>
             <thead><tr><th>On page</th><th>{dataset === "links" ? "Links to" : "Image"}</th><th>{dataset === "links" ? "Text" : "Description (alt)"}</th><th className="num">Status</th></tr></thead>
             <tbody>

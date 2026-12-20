@@ -7,8 +7,9 @@ At 320 / 375 / 768 / 1024 / 1366 px, light and dark:
 
 And once:
 - every screen address the old menu had (#/view) is still in the side menu, grouped, with nothing collapsed away;
-- the theme picker sets light or dark, remembers it across a reload, and "System" follows the operating system;
-- the retired glass and Corbel themes and their fonts are gone;
+- the theme picker (UI-1: in the top bar's Display menu) sets light or dark, remembers it across a reload, and "System"
+  follows the operating system;
+- the retired glass and Corbel themes and their fonts are gone, and the one sans and the mono ship with the app (UI-1);
 - the design system page: the drawer is a modal dialog that takes focus, keeps it, closes on Escape and returns focus;
   the tabs work with the keyboard; axe is clean with the drawer open."""
 import asyncio
@@ -24,6 +25,7 @@ pytestmark = pytest.mark.skipif(not os.path.isdir(WEB_DIST), reason="web app not
 WIDTHS = (320, 375, 768, 1024, 1366)
 OLD_SCREENS = {"start", "fixes", "tickets", "links", "data", "custom", "queue", "schedules", "email", "today", "insights", "seo",
                "growth", "pages", "journeys", "live", "logs", "connections", "settings"}     # the menu before R1
+NEW_SCREENS = {"sites", "links?d=images"}        # WP-3 adds Sites; UI-1 lists Images (a Links view) on its own
 
 
 def _errors(page, errors, key):
@@ -74,13 +76,13 @@ def test_shell_and_design_page_at_every_width_light_and_dark(app_url):  # noqa: 
         bar = r["bar"]
         if w > 900:
             assert bar["appbar"] and not bar["topbar"], (k, bar)
-            want = ["Analyze", "Problems"] if screen == "fixes" else ["Settings", "Design system"]
+            want = ["Work", "Problems"] if screen == "fixes" else ["Settings", "Design system"]     # UI-1 menu groups
             assert bar["crumbs"][1:] == want and bar["current"] == want[-1], (k, bar)
             assert len(bar["links"]) == 1 and re.fullmatch(r"#/site\?id=\d+", bar["links"][0]), (k, bar)   # WP-3: the site links
             # to its page; the current page isn't a link
         else:
             assert bar["topbar"] and not bar["appbar"], (k, bar)
-        assert bar["title"] == ("Problems" if screen == "fixes" else "Design system") + " · CrawlPulse QC V6", (k, bar)
+        assert bar["title"] == ("Problems" if screen == "fixes" else "Design system") + " · CrawlPulse", (k, bar)
 
 
 def test_menu_keeps_every_screen_and_hides_none(app_url):  # noqa: F811
@@ -107,9 +109,9 @@ def test_menu_keeps_every_screen_and_hides_none(app_url):  # noqa: F811
 
     r, errors = asyncio.run(go())
     assert not errors, errors
-    assert set(r["hrefs"]) == OLD_SCREENS | {"sites"} and len(r["hrefs"]) == len(OLD_SCREENS) + 1, r   # WP-3 adds Sites
+    assert set(r["hrefs"]) == OLD_SCREENS | NEW_SCREENS and len(r["hrefs"]) == len(OLD_SCREENS) + len(NEW_SCREENS), r
     assert r["collapsed"] == 0 and r["hidden"] == 0, r
-    assert [g for g, _ in r["groups"]] == ["Overview", "Crawl", "Analyze", "Act & share", "Tools", "Settings"], r
+    assert [g for g, _ in r["groups"]] == ["Overview", "Crawl", "Intelligence", "Work", "Data", "Settings"], r   # UI-1 (D-UI-5)
 
 
 def test_theme_picker_remembers_light_dark_and_system(app_url):  # noqa: F811
@@ -118,22 +120,30 @@ def test_theme_picker_remembers_light_dark_and_system(app_url):  # noqa: F811
                      ground: getComputedStyle(document.documentElement).getPropertyValue('--ground').trim().toUpperCase(),
                      checked: (document.querySelector('.theme-pick [aria-checked=true]') || {}).textContent })"""
 
+    async def display(page):                                                # UI-1: the picker lives in the Display menu
+        if not await page.locator(".theme-pick").count():
+            await page.get_by_role("button", name="Display").click()
+        await page.wait_for_selector(".theme-pick")
+
     async def go():
         async with async_playwright() as p:
             b = await p.chromium.launch()
             ctx = await b.new_context(viewport={"width": 1366, "height": 900}, color_scheme="dark")
             page = await ctx.new_page()
-            await _goto(page, f"{app_url}/#/today", ".theme-pick")
+            await _goto(page, f"{app_url}/#/today", ".appbar")
+            await display(page)
             seen = {"start": await page.evaluate(state_js)}
             await page.get_by_role("radio", name="Light").click()
             seen["light"] = await page.evaluate(state_js)
             await page.reload()
-            await page.wait_for_selector(".theme-pick")
+            await page.wait_for_selector(".appbar")
+            await display(page)
             seen["light_reload"] = await page.evaluate(state_js)
             await page.get_by_role("radio", name="System").click()
             seen["system"] = await page.evaluate(state_js)
             await page.reload()
-            await page.wait_for_selector(".theme-pick")
+            await page.wait_for_selector(".appbar")
+            await display(page)
             seen["system_reload"] = await page.evaluate(state_js)
             await page.get_by_role("radio", name="Dark").click()
             await page.emulate_media(color_scheme="light")                   # an explicit choice beats the OS
@@ -141,13 +151,13 @@ def test_theme_picker_remembers_light_dark_and_system(app_url):  # noqa: F811
             await b.close()
             return seen
 
-    s = asyncio.run(go())
-    assert s["start"]["checked"] == "System" and s["start"]["ground"] == "#0F1519", s     # OS is dark, nothing chosen
-    assert s["light"] == {"attr": "light", "stored": "light", "ground": "#F5F7F6", "checked": "Light"}, s
+    s = asyncio.run(go())     # UI-1 "Signal" grounds: light #F4F6F7, dark #0E1418
+    assert s["start"]["checked"] == "System" and s["start"]["ground"] == "#0E1418", s     # OS is dark, nothing chosen
+    assert s["light"] == {"attr": "light", "stored": "light", "ground": "#F4F6F7", "checked": "Light"}, s
     assert s["light_reload"] == s["light"], s
-    assert s["system"] == {"attr": None, "stored": "system", "ground": "#0F1519", "checked": "System"}, s
+    assert s["system"] == {"attr": None, "stored": "system", "ground": "#0E1418", "checked": "System"}, s
     assert s["system_reload"] == s["system"], s
-    assert s["dark_on_light_os"] == {"attr": "dark", "stored": "dark", "ground": "#0F1519", "checked": "Dark"}, s
+    assert s["dark_on_light_os"] == {"attr": "dark", "stored": "dark", "ground": "#0E1418", "checked": "Dark"}, s
 
 
 def test_retired_themes_are_gone(app_url):  # noqa: F811
@@ -161,13 +171,18 @@ def test_retired_themes_are_gone(app_url):  # noqa: F811
             r = await page.evaluate("""() => { const cs = getComputedStyle(document.documentElement);
                 return { glass: cs.getPropertyValue('--g-scene').trim(), corbel: cs.getPropertyValue('--tile-sky').trim(),
                          fonts: [...document.querySelectorAll('link[rel=stylesheet]')].map(l => l.href).join(' '),
+                         faces: [...document.fonts].map(f => f.family.replace(/"/g, '')),
+                         thirdParty: [...document.querySelectorAll('link[href]')].map(l => l.href).filter(h => !h.startsWith(location.origin)),
                          body: getComputedStyle(document.body).fontFamily, ground: cs.getPropertyValue('--ground').trim() }; }""")
             await b.close()
             return r
 
     r = asyncio.run(go())
     assert r["glass"] == "" and r["corbel"] == "", r
-    assert "Manrope" not in r["fonts"] and "Urbanist" not in r["fonts"] and "Instrument+Sans" in r["fonts"], r
+    assert "Manrope" not in r["fonts"] and "Urbanist" not in r["fonts"], r
+    # UI-1 (D-UI-2, D-UI-3): Instrument Sans and JetBrains Mono come from the app's own @font-face rules, nothing from Google
+    assert r["thirdParty"] == [] and "fonts.g" not in r["fonts"], r
+    assert {"Instrument Sans", "JetBrains Mono"} <= set(r["faces"]) and "Bricolage Grotesque" not in r["faces"], r
     assert r["body"].startswith('"Instrument Sans"'), r
 
 

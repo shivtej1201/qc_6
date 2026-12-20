@@ -14,7 +14,7 @@ const STEP_TEXT: Record<string, string> = {
 type Lane = { url: string; device: string; status: string; steps: string[] };
 
 export function LiveView({ site, params }: { site: Site; params: URLSearchParams }) {
-  const runs = useLoad(() => api.runs(site.id), [site.id]);
+  const runs = useLoad(() => api.runs(site.id), [site.id], "runs");
   const runId = Number(params.get("run")) || runs.data?.runs[0]?.id || 0;
   const detail = useLoad(() => (runId ? api.run(runId) : Promise.resolve(null)), [runId]);
   const [run, setRun] = useState<Run | null>(null);

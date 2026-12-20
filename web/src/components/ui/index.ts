@@ -9,3 +9,7 @@ export { Drawer } from "./Drawer";
 export { Tabs, type Tab } from "./Tabs";
 export { Field } from "./Field";
 export { ConfirmDialog, ErrorBox, useToast } from "./reexports";
+export { MenuButton } from "./Menu";
+export { IconButton } from "./IconButton";
+export { SegmentedControl, type Segment } from "./SegmentedControl";
+export { SiteSwitcher } from "./SiteSwitcher";
