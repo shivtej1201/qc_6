@@ -48,7 +48,7 @@ export function SitesView({ onChanged }: { params?: URLSearchParams; onChanged: 
       )}
       <section className="panel" data-reveal aria-labelledby="sites-h">
         <div className="panel-head sites-tools">
-          <h2 id="sites-h" className="section-label">{list.data ? `${count(list.data.sites.length)} site${list.data.sites.length === 1 ? "" : "s"}` : "Sites"}</h2>
+          <h2 id="sites-h" className="section-label">{list.data ? `${count(list.data.sites.length)} site${list.data.sites.length === 1 ? "" : "s"}` : "All sites"}</h2>
           <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
             <label className="sr-only" htmlFor="sites-q">Find a site</label>
             <input id="sites-q" className="input" type="search" placeholder="Find by address or name" value={typed} onChange={(e) => setTyped(e.target.value)} />

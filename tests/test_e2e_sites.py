@@ -78,7 +78,7 @@ def test_sites_screens(sites_app):
 
             # the menu entry, first in Overview
             await page.goto(f"{url}/#/sites")
-            await page.get_by_role("heading", name="Sites", exact=True).wait_for()
+            await page.get_by_role("heading", level=1, name="Sites", exact=True).wait_for()
             first = page.locator("nav[aria-label='Sections'] .nav-group").first.locator("a.nav").first
             assert (await first.inner_text()).strip() == "Sites" and await first.get_attribute("aria-current") == "page"
             table = page.locator("table:has(th:has-text('Next scheduled check'))")
@@ -161,7 +161,7 @@ def test_sites_screens(sites_app):
             dialog = page.get_by_role("alertdialog")
             await dialog.locator("input").fill("blog-e2e.example")
             await dialog.get_by_role("button", name="Delete the site").click()
-            await page.get_by_role("heading", name="Sites", exact=True).wait_for()
+            await page.get_by_role("heading", level=1, name="Sites", exact=True).wait_for()
             await page.get_by_text("blog-e2e.example deleted").wait_for()
             assert "blog-e2e.example" not in await page.locator("table:has(th:has-text('Next scheduled check'))").inner_text()
             # a deleted or unknown site: a clear message, not an error
