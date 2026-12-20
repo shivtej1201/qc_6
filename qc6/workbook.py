@@ -434,8 +434,8 @@ def _qc_metrics(run: Dict[str, Any], extra: Dict[str, Any]) -> List[Tuple[str, A
         out.append(("Health score (0-100)", round(float(extra["score"]), 1)))
     sev = extra.get("severity") or {}
     for s in ("critical", "high", "medium", "low"):
-        n, p = sev.get(s, (0, 0))
-        out.append((f"{s.capitalize()} problems (pages affected)", f"{n} ({p} pages)"))
+        n, p, what = (tuple(sev.get(s)) + ("",))[:3] if sev.get(s) else (0, 0, "")
+        out.append((f"{s.capitalize()} problems (pages affected)", f"{n} ({what or f'{p} pages'})"))   # Phase 3.4: says which number
     return out
 
 
@@ -489,7 +489,7 @@ def _alternates(run: Dict[str, Any], c: sqlite3.Connection, job: str):
 
 def _problems_sheet(book: _Book, extra: Dict[str, Any]) -> None:
     if extra.get("problems") is not None:
-        book.table("QC Problems", extra["problem_header"], extra["problems"], [12, 10, 50, 10, 16, 16, 20, 60, 60, 50, 20],
+        book.table("QC Problems", extra["problem_header"], extra["problems"], [12, 10, 50, 10, 12, 12, 30, 16, 16, 20, 60, 60, 50, 20],
                    note_if_empty="No problems found.")
     if extra.get("page_rows") is not None:
         book.table("QC Problem Pages", extra["page_header"], extra["page_rows"](), [70, 10, 22, 12, 10, 50, 40, 60, 20, 30],

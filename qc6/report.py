@@ -12,6 +12,8 @@ import html
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
+from qc6 import fix_counts
+
 SEV_ORDER = ["critical", "high", "medium", "low"]
 SEV_COLOR = {"critical": "#B42318", "high": "#C4320A", "medium": "#B54708", "low": "#3E6A8A"}
 _pdf_lock = asyncio.Semaphore(2)               # at most two PDFs rendering at once per API process
@@ -86,11 +88,26 @@ async def gather(pool, site: Dict[str, Any], run_id: Optional[int] = None) -> Di
     if opps:
         opps["pages"] = explain(opps, [p for p in opps["pages"] if p["bucket"] != "monitor"][:8])
     if historical:                      # the problems seen in that check, with the pages they were seen on in it
+ feature/qc6-phase3-2-report-score
         fixes = await pool.fetch("""SELECT f.title, f.severity, count(DISTINCT fd.page_url) AS pages_affected, NULL AS status,
+
+        fixes = await pool.fetch("""SELECT f.id, f.title, f.severity, count(DISTINCT fd.page_url) AS pages_affected, NULL AS status,
+ main
                                            NULL AS owner, f.texts->>'fix' AS how
                                     FROM findings fd JOIN fixes f ON f.id = fd.fix_id WHERE fd.run_id = $1
                                     GROUP BY f.id ORDER BY CASE f.severity WHEN 'critical' THEN 0 WHEN 'high' THEN 1
                                              WHEN 'medium' THEN 2 ELSE 3 END, 3 DESC, f.id""", anchor)
+ feature/qc6-phase3-2-report-score
+
+        # Phase 3.4: this check's own count records; a check before 3.4 keeps the pages it was seen on (not recorded)
+        got = await fix_counts.lookup(pool, [(anchor, r["id"]) for r in fixes])
+        fixes = [{**dict(r), "counts": fix_counts.public(got[(anchor, r["id"])]),
+                  "counts_status": fix_counts.status(got[(anchor, r["id"])])} for r in fixes]
+        for r in fixes:
+            if r["counts"] is not None:
+                r["pages_affected"] = r["counts"]["pages_counted"]
+        fixes.sort(key=lambda r: (SEV_ORDER.index(r["severity"]) if r["severity"] in SEV_ORDER else 4, -int(r["pages_affected"] or 0), r["id"]))
+ main
         sev = {x: {"open": 0, "pages": 0} for x in ("critical", "high", "medium", "low")}
         for r in fixes:
             if r["severity"] in sev:
@@ -101,11 +118,22 @@ async def gather(pool, site: Dict[str, Any], run_id: Optional[int] = None) -> Di
         ins["headlines"] = headlines(ins)
         fixes = fixes[:10]
     else:
+ feature/qc6-phase3-2-report-score
         fixes = await pool.fetch("""SELECT f.title, f.severity, f.pages_affected, f.status, m.name AS owner, f.texts->>'fix' AS how
+
+        fixes = await pool.fetch("""SELECT f.id, f.last_seen_run, f.title, f.severity, f.pages_affected, f.status, m.name AS owner,
+                                           f.texts->>'fix' AS how
+ main
                                     FROM fixes f LEFT JOIN members m ON m.id = f.owner_id
                                     WHERE f.site_id = $1 AND f.status IN ('open', 'in_progress', 'fixed_pending_check')
                                     ORDER BY CASE f.severity WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 ELSE 3 END,
                                              f.pages_affected DESC LIMIT 10""", site["id"])
+ feature/qc6-phase3-2-report-score
+
+        got = await fix_counts.lookup(pool, [(r["last_seen_run"], r["id"]) for r in fixes])
+        fixes = [{**dict(r), "counts": fix_counts.public(got[(r["last_seen_run"], r["id"])]),
+                  "counts_status": fix_counts.status(got[(r["last_seen_run"], r["id"])])} for r in fixes]
+ main
     run = await pool.fetchrow("SELECT id, finished_at, summary FROM runs WHERE id = $1", anchor) if anchor else None
     ix = await indexability.summary(pool, anchor) if has_pages else None
     pts = ins["score"]["points"]
@@ -115,6 +143,42 @@ async def gather(pool, site: Dict[str, Any], run_id: Optional[int] = None) -> Di
             "explain": ins["score"].get("explain") if snap else None}
 
 
+ feature/qc6-phase3-2-report-score
+
+def _method_word(f: Dict[str, Any]) -> str:
+    c = fix_counts.of(f)
+    return c["count_method"] if isinstance(c, dict) else fix_counts.unrecorded_label(c)
+
+
+def _pages_note(d: Dict[str, Any]) -> str:
+    """What the 'pages' numbers in this report are (Phase 3.4)."""
+    fx = d.get("fixes") or []
+    labels = sorted({fix_counts.unrecorded_label(f.get("counts_status")) for f in fx if f.get("counts") is None})
+    if fx and all(f.get("counts") is None for f in fx):
+        base = ("Pages = pages the problem was seen on in this check" if d.get("historical") else "Pages = pages affected")
+        return f"{base}. " + "; ".join(labels) + "."
+    note = "Pages = pages counted for the score" + (" in this check" if d.get("historical") else "")
+    if any((f.get("counts") or {}).get("count_method") == "projected" for f in fx):
+        note += "; some are projected from the pages checked to every page of their template"
+    for lab in labels:
+        note += f"; where marked, {lab[0].lower() + lab[1:]}"
+    return note + "."
+
+
+def _explain_basis(t: Dict[str, Any]) -> str:
+    """Phase 3.4: how a named fix's pages were counted, after 'X of Y pages'."""
+    if not t.get("fix_id"):
+        return ""
+    c = fix_counts.of(t)
+    if not isinstance(c, dict):
+        return f"; {fix_counts.unrecorded_label(c)}"
+    if c["count_method"] == "projected":
+        chk = c["pages_checked"]
+        return f"; projected from {n(c['pages_found'])}" + (f" of {n(chk)} checked" if chk is not None else "")
+    return "; measured"
+
+
+ main
 def _explain_html(d: Dict[str, Any]) -> str:
     """Why the score is what it is: per area, the points the costliest fixes cost (stored with the snapshot)."""
     if not d.get("snapshot"):
@@ -132,7 +196,12 @@ def _explain_html(d: Dict[str, Any]) -> str:
                     + ("nothing open counts here" if not x["fixes"] else
                        f"{n(round(lost, 1))} points lost to {n(x['fixes'])} open fix{'' if x['fixes'] == 1 else 'es'}"
                        + (" (floored at 0)" if x.get("capped") else "") + ": "
+ feature/qc6-phase3-2-report-score
                        + "; ".join(f"{e(t['title'] or t['rule'])} ({e(t['severity'])}, {n(t['pages_affected'])} of {n(total)} pages) "
+
+                       + "; ".join(f"{e(t['title'] or t['rule'])} ({e(t['severity'])}, {n(t['pages_affected'])} of {n(total)} pages"
+                                   f"{_explain_basis(t)}) "
+ main
                                    f"&minus;{n(round(t['points'], 1))}" for t in x["top"])
                        + (f"; {n(x['other']['fixes'])} more &minus;{n(round(x['other']['points'], 1))}" if x["other"]["fixes"] else ""))
                     + "</td></tr>")
@@ -165,7 +234,12 @@ def render_html(d: Dict[str, Any]) -> str:
                  + "".join(f"<tr><td><i style='background:{SEV_COLOR[k]}'></i>{k.title()}</td><td class='num'>{n(sev.get(k, {}).get('open', 0))}</td>"
                            f"<td class='num muted'>{n(sev.get(k, {}).get('pages', 0))} pages</td></tr>" for k in SEV_ORDER)
                  + "</table><p class='muted'>"
+ feature/qc6-phase3-2-report-score
                  + ("Pages = pages the problem was seen on in this check." if hist else
+
+                 + _pages_note(d) + " "
+                 + ("" if hist else
+ main
                     f"{n(ins['backlog']['unowned'])} open fixes have no owner. "
                     + (f"Median time to confirm a fix: {_span(ins['time_to_verify'])}." if ins["time_to_verify"]["count"] else ""))
                  + "</p></div></section>")
@@ -174,8 +248,14 @@ def render_html(d: Dict[str, Any]) -> str:
         parts.append("<section><h2>The fixes that matter most</h2><table class='grid'><tr><th>Severity</th><th>What's wrong</th><th class='num'>Pages</th>"
                      + ("" if hist else "<th>Owner</th><th>Status</th>") + "</tr>"
                      + "".join(f"<tr><td><span class='sev-tag' style='color:{SEV_COLOR[f['severity']]}'>{e(f['severity'].title())}</span></td>"
+ feature/qc6-phase3-2-report-score
                                f"<td><b>{e(f['title'])}</b><br><span class='muted'>{e((f['how'] or '')[:220])}</span></td>"
                                f"<td class='num'>{n(f['pages_affected'])}</td>"
+
+                               f"<td><b>{e(f['title'])}</b><br><span class='muted'>{e((f['how'] or '')[:220])}</span>"
+                               f"<br><span class='muted count'>{e(fix_counts.text(fix_counts.of(f), f['pages_affected']))}</span></td>"
+                               f"<td class='num'>{n(f['pages_affected'])}<br><span class='muted'>{e(_method_word(f))}</span></td>"
+ main
                                + ("" if hist else f"<td>{e(f['owner'] or 'Nobody')}</td>"
                                   f"<td>{e(f['status'].replace('_', ' ').replace('fixed pending check', 'waiting for the next check'))}</td>")
                                + "</tr>" for f in d["fixes"]) + "</table></section>")

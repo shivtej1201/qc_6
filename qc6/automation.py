@@ -19,7 +19,10 @@ SEV = ("critical", "high", "medium", "low")
 
 
 class AutomationError(Exception):
-    """Something the person can fix: shown as is."""
+    """Something the person can fix: shown as is. detail carries machine-readable fields (e.g. code, fix_id)."""
+    def __init__(self, message: str = "", **detail: Any):
+        super().__init__(message)
+        self.detail = detail
 
 
 async def member(pool, email: Optional[str] = None) -> Dict[str, Any]:
@@ -154,6 +157,8 @@ async def update_problem(pool, me: Dict[str, Any], problem: int, *, status: Opti
     try:
         f = await services.update_fix(pool, int(problem), me["id"], status=status, owner_id=owner_id, unassign=unassign,
                                       comment=(comment or None), ticket_url=(ticket_url or None))
+    except services.Superseded as e:
+        raise AutomationError(str(e), code="FIX_SUPERSEDED", fix_id=e.fix_id, successor_ids=e.successor_ids)
     except services.NotAllowed as e:
         raise AutomationError(str(e))
     who = await pool.fetchval("SELECT email FROM members WHERE id = $1", f["owner_id"]) if f.get("owner_id") else None
@@ -251,6 +256,16 @@ EXPORTS = ("report", "csv", "xlsx", "workbook", "crawl")
 
 
 async def export(pool, me: Dict[str, Any], run_id: int, kind: str, out: str) -> str:
+    """Phase 3.4: the CSV / Excel / workbook files are the same as the web export, so they read the same count
+    records; a missing record for a check from 3.4 onwards is reported (code FIX_COUNTS_MISSING), never filled in."""
+    from qc6 import fix_counts
+    try:
+        return await _export(pool, me, run_id, kind, out)
+    except fix_counts.FixCountsMissing as e:
+        raise AutomationError(str(e), code="FIX_COUNTS_MISSING", run_id=e.run_id, fix_ids=e.fix_ids)
+
+
+async def _export(pool, me: Dict[str, Any], run_id: int, kind: str, out: str) -> str:
     """Save a check's report package (ZIP), page CSV, XLSX or full workbook to `out` (a file or a folder)."""
     from qc6 import export as ex
     if kind not in EXPORTS:

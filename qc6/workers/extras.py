@@ -59,6 +59,14 @@ def visible_text(html: str, limit: int = 4000) -> str:
     return " ".join(parts)[:limit]
 
 
+
+def _checked_per_template(rows) -> Dict[Any, int]:
+    """Phase 3.4: pages checked per template = the distinct pages these tools ran on in this check."""
+    out: Dict[Any, set] = {}
+    for r in rows:
+        out.setdefault(r["template_id"], set()).add(r["url"])
+    return {t: len(u) for t, u in out.items()}
+
 async def _client(timeout: float = 30, site_fetch: bool = False) -> httpx.AsyncClient:
     kw: Dict[str, Any] = {"timeout": timeout}
     if _transport is not None:
@@ -333,7 +341,8 @@ async def run_extras(pool, run_id: int, site: Dict[str, Any], max_templates: int
     from qc6.workers.analysis import apply, close_run
     tpl = {r["template_id"]: r for r in rows}
     applied = await apply(pool, run_id, site["id"], items, template_pages={k: v["page_count"] for k, v in tpl.items()},
-                          template_names={k: v["name"] for k, v in tpl.items()}, project_templates=True)
+                          template_names={k: v["name"] for k, v in tpl.items()}, project_templates=True,
+                          checked_by_template=_checked_per_template(rows))
     # Phase 3.1: one page per template is checked. A fix is judged only on the page it was found on, and only when
     # that rule's own tool answered completely for it in this check (another page of the template says nothing).
     for rule in INTEGRATION_RULES:

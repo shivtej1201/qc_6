@@ -1,0 +1,22 @@
+"""Which fixes count in the health score (SEO-1c score guard). The formula and its weights (qc6.domain.score) are not
+touched: this only decides which open fixes are handed to it.
+
+Not scored:
+  * the environment-URL audit (ENV_URL_*): additive, it never counted;
+  * new rules, until the owner approves their severity. A new rule is added to SCORE_EXCLUDED_RULES when it is
+    introduced and leaves it with a separate, explicit approval.
+Excluded fixes are still shown everywhere (Problems, the page screen, reports), marked "Not scored".
+"""
+from __future__ import annotations
+
+SCORE_EXCLUDED_PREFIXES = ("ENV_URL_",)
+SCORE_EXCLUDED_RULES = frozenset({
+    # SEO-1c (cross-page SEO intelligence)
+    "CANONICAL_TARGET_MISMATCH", "CANONICAL_LOOP", "CANONICAL_SHARED",
+    # SEO-1c.2 (mobile pairs, hreflang language)
+    "MOBILE_ALTERNATE_NOT_RECIPROCAL", "MOBILE_PAIR_MISMATCH", "HREFLANG_LANG_MISMATCH",
+})
+
+
+def scored(rule: str) -> bool:
+    return not (rule in SCORE_EXCLUDED_RULES or rule.startswith(SCORE_EXCLUDED_PREFIXES))

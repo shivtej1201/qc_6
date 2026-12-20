@@ -5,3 +5,5 @@ var/
 web/node_modules/
 *.zip
 .env
+.env.*
+!.env.example

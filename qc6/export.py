@@ -16,7 +16,7 @@ import io
 import os
 import tempfile
 from datetime import datetime, timezone
-from typing import Any, AsyncIterator, Dict, Iterable, List, Optional
+from typing import Any, AsyncIterator, Dict, Iterable, List, Optional, Tuple
 
 from qc6.history import remark
 
@@ -24,8 +24,38 @@ SEV_ORDER = "CASE f.severity WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'med
 DETAIL_HEADER = ["Page", "Answer", "Page type", "Problem no.", "Severity", "Problem", "Found", "Remarks", "Evidence type",
                  "Evidence source"]
 EXCEL_MAX_ROWS = 1_048_576
-PROBLEM_HEADER = ["Problem no.", "Severity", "What's wrong", "Pages", "Status", "Owner", "First found", "Why it matters", "How to fix",
-                  "How we'll know", "Evidence type"]
+# Phase 3.4 (D4): "Pages" is the number counted for the score; Pages Checked / Pages Found / Count Method say how.
+PROBLEM_HEADER = ["Problem no.", "Severity", "What's wrong", "Pages", "Pages Checked", "Pages Found", "Count Method", "Status",
+                  "Owner", "First found", "Why it matters", "How to fix", "How we'll know", "Evidence type"]
+WRAP_COLS = (2, 6, 10, 11, 12)                     # long texts in the problems table
+
+
+async def run_counts(pool, run_id: int) -> Dict[int, Any]:
+    """Phase 3.4: fix id -> this check's count record (qc6.fix_counts), or None for every fix of a check made before
+    3.4 ("Count method not recorded"). Raises FixCountsMissing for a 3.4+ check missing a record: no fallback."""
+    from qc6 import fix_counts
+    ids = [r["fix_id"] for r in await pool.fetch("SELECT DISTINCT fix_id FROM findings WHERE run_id = $1", run_id)]
+    got = await fix_counts.lookup(pool, [(run_id, i) for i in ids])
+    return {i: got[(run_id, i)] for i in ids}
+
+
+async def severity_totals(pool, run_id: int, recs: Dict[int, Any]) -> Dict[str, Tuple[int, int, str]]:
+    """severity -> (problems, pages, what the pages number is). 3.4+: the sum of pages counted for the score (from
+    this check's records). Before 3.4: the distinct example pages, as before, labelled 'Count method not recorded'."""
+    from qc6 import fix_counts
+    if recs and all(v is None for v in recs.values()):
+        return {r["severity"]: (r["n"], r["pages"], f"on {r['pages']:,} pages · {fix_counts.NOT_RECORDED}") for r in await pool.fetch(
+            """SELECT f.severity, count(DISTINCT f.id) AS n, count(DISTINCT fd.page_url) AS pages FROM findings fd
+               JOIN fixes f ON f.id = fd.fix_id WHERE fd.run_id = $1 GROUP BY f.severity""", run_id)}
+    sev = {r["id"]: r["severity"] for r in await pool.fetch("SELECT id, severity FROM fixes WHERE id = ANY($1::bigint[])", list(recs))}
+    out: Dict[str, List[Any]] = {}
+    for fid, rec in recs.items():
+        o = out.setdefault(sev[fid], [0, 0, False])
+        o[0] += 1
+        o[1] += rec["pages_counted"]
+        o[2] = o[2] or rec["count_method"] == "projected"
+    return {k: (n, p, f"{p:,} pages counted for the score" + (" (includes projected counts)" if pr else ""))
+            for k, (n, p, pr) in out.items()}
 
 
 def cell(v: Any) -> Any:
@@ -41,9 +71,7 @@ async def summary_rows(pool, site: Dict[str, Any], run_id: int) -> List[List[Any
     run = await pool.fetchrow("SELECT * FROM runs WHERE id = $1", run_id)
     summ = run["summary"] or {}
     sc = await pool.fetchrow("SELECT score, dimensions FROM score_snapshots WHERE run_id = $1", run_id)
-    sev = {r["severity"]: (r["n"], r["pages"]) for r in await pool.fetch(
-        """SELECT f.severity, count(DISTINCT f.id) AS n, count(DISTINCT fd.page_url) AS pages FROM findings fd JOIN fixes f ON f.id = fd.fix_id
-           WHERE fd.run_id = $1 GROUP BY f.severity""", run_id)}
+    sev = await severity_totals(pool, run_id, await run_counts(pool, run_id))
     prev = await previous_check(pool, site["id"], run_id)
     ch = await changes_since(pool, run_id, prev)
     ev = {r["kind"]: r["n"] for r in await pool.fetch(
@@ -64,8 +92,8 @@ async def summary_rows(pool, site: Dict[str, Any], run_id: int) -> List[List[Any
     for k, v in ((sc["dimensions"] or {}).items() if sc else []):
         rows.append([f"  {k.title()}", v])
     for s in ("critical", "high", "medium", "low"):
-        n, p = sev.get(s, (0, 0))
-        rows.append([f"{s.title()} problems", n, f"on {p} pages"])
+        n, p, what = sev.get(s, (0, 0, "on 0 pages"))
+        rows.append([f"{s.title()} problems", n, what])
     if prev:
         rows += [["Compared with", f"check #{prev}"], ["New pages", ch.get("new")], ["Pages gone", ch.get("gone")],
                  ["Pages that changed answer", ch.get("status_changed")]]
@@ -85,6 +113,10 @@ async def summary_rows(pool, site: Dict[str, Any], run_id: int) -> List[List[Any
 
 
 async def problem_rows(pool, run_id: int) -> List[List[Any]]:
+    """One row per problem of this check. Phase 3.4: Pages = pages counted for the score, from this check's record;
+    before 3.4 the example-row count as before, with 'Count method not recorded'."""
+    from qc6 import fix_counts
+    recs = await run_counts(pool, run_id)
     rows = await pool.fetch(f"""
         SELECT f.id, f.severity, f.title, f.status, m.name AS owner, f.texts, count(DISTINCT fd.page_url) AS pages,
                (SELECT min(coalesce(r.finished_at, r.started_at)) FROM fix_events e JOIN runs r ON r.id = e.run_id
@@ -98,8 +130,18 @@ async def problem_rows(pool, run_id: int) -> List[List[Any]]:
     out = []
     for r in rows:
         t = r["texts"] or {}
-        out.append([r["id"], r["severity"].title(), r["title"], r["pages"], r["status"].replace("_", " "), r["owner"] or "",
+        rec = recs.get(r["id"])
+        if rec is None:
+            pages, chk, found = r["pages"], fix_counts.NOT_RECORDED, fix_counts.NOT_RECORDED
+        else:
+            pages, found = rec["pages_counted"], rec["pages_found"]
+            chk = rec["pages_checked"] if rec["pages_checked"] is not None else "not applicable"
+        out.append([r["id"], r["severity"].title(), r["title"], pages, chk, found, fix_counts.method(rec),
+                    r["status"].replace("_", " "), r["owner"] or "",
                     r["first_found"], t.get("why", ""), t.get("fix", ""), t.get("verify", ""), ev.get(r["id"], "")])
+    if any(v is not None for v in recs.values()):           # order by the number counted, as the list always was
+        sev_rank = {"Critical": 0, "High": 1, "Medium": 2, "Low": 3}
+        out.sort(key=lambda x: (sev_rank.get(x[1], 4), -x[3], x[0]))
     return out
 
 
@@ -196,10 +238,88 @@ SEV_COLOURS = {"Critical": ("#F8D7D0", "#8A1F11"), "High": ("#FBE1CF", "#8A3A0C"
 INK, MIST, LINE = "#14202A", "#E6ECEF", "#D3DCE1"
 
 
+# ------------------------------------------------------------------ R2/R3: read live rows once, write off the event loop
+def _unlink(path: str) -> None:
+    try:
+        os.unlink(path)
+    except OSError:
+        pass
+
+
+def _no_stamp(raw: List[Any]) -> List[Any]:
+    """The row as it counts for the cache key: the build-time stamp is not an input."""
+    return ["Report made"] if len(raw) == 2 and raw[0] == "Report made" else raw
+
+
+async def _spill_rows(pool, site: Dict[str, Any], run_id: int) -> Tuple[str, str]:
+    """Every row of the single sheet (as rows() gives them, types kept) into a private temporary file, one pickle per
+    row, and the sha256 of those rows. The file is ours (mkstemp, read back only by _spilled) and deleted after use."""
+    import hashlib
+    import pickle
+    fd, path = tempfile.mkstemp(suffix=".rows")
+    h = hashlib.sha256()
+    try:
+        with os.fdopen(fd, "wb") as f:
+            async for raw in rows(pool, site, run_id, max_rows=EXCEL_MAX_ROWS):
+                b = pickle.dumps(raw, protocol=4)
+                f.write(b)
+                h.update(b if raw is _no_stamp(raw) else pickle.dumps(_no_stamp(raw), protocol=4))
+    except BaseException:
+        _unlink(path)
+        raise
+    return path, h.hexdigest()
+
+
+def _spilled(path: str) -> Iterable[List[Any]]:
+    import pickle
+    with open(path, "rb") as f:
+        while True:
+            try:
+                yield pickle.load(f)
+            except EOFError:
+                return
+
+
+def _read_and_remove(path: str) -> bytes:
+    try:
+        with open(path, "rb") as f:
+            return f.read()
+    finally:
+        _unlink(path)
+
+
 async def xlsx_file(pool, site: Dict[str, Any], run_id: int) -> str:
+    """The one-sheet Excel report as a temporary file (deleted by the caller after sending). Rows are read from the
+    database first, then the file is written in a worker thread, so the event loop stays free (R3)."""
+    import asyncio
+    spill, _ = await _spill_rows(pool, site, run_id)
+
+    def make() -> str:
+        try:
+            return _write_xlsx(_spilled(spill), site, run_id)
+        finally:
+            _unlink(spill)
+    return await asyncio.to_thread(make)
+
+
+async def xlsx_bytes(pool, site: Dict[str, Any], run_id: int) -> bytes:
+    """The one-sheet Excel report, reused from an earlier request when every row it shows is the same (R2). The rows
+    are always read fresh; only writing the file is saved. Concurrent identical requests share one build."""
+    from qc6 import report_cache
+    spill, digest = await _spill_rows(pool, site, run_id)
+
+    def make() -> bytes:
+        try:
+            return _read_and_remove(_write_xlsx(_spilled(spill), site, run_id))
+        finally:
+            _unlink(spill)
+    return await report_cache.cached("export_xlsx", [], [run_id, site.get("name"), digest], make, discard=lambda: _unlink(spill))
+
+
+def _write_xlsx(source: Iterable[List[Any]], site: Dict[str, Any], run_id: int) -> str:
     """One worksheet, styled like a report: a title band, a summary card with a severity chart beside it, section bands,
     table headers with filters, severity colours and wrapped long texts. Written row by row in XlsxWriter's
-    constant-memory mode to a temporary file (deleted by the caller after sending), so 3,00,000 page rows stay cheap."""
+    constant-memory mode to a temporary file, so 3,00,000 page rows stay cheap. Blocking: run in a thread."""
     import xlsxwriter
     fd, path = tempfile.mkstemp(suffix=".xlsx")
     os.close(fd)
@@ -244,7 +364,7 @@ async def xlsx_file(pool, site: Dict[str, Any], run_id: int) -> str:
     tables: Dict[str, List[int]] = {}               # name -> [header row, last row]
     section = "summary"
     r = 0
-    async for raw in rows(pool, site, run_id, max_rows=EXCEL_MAX_ROWS):
+    for raw in source:
         vals = [cell(v) for v in raw]
         vals = [v[:32000] if isinstance(v, str) else v for v in vals]
         one = len(raw) == 1 and isinstance(raw[0], str)
@@ -282,7 +402,7 @@ async def xlsx_file(pool, site: Dict[str, Any], run_id: int) -> str:
                 ws.merge_range(r, 0, r, ncol - 1, vals[0], f_more)
             else:
                 for i, v in enumerate(vals):
-                    ws.write(r, i, v, f_num if i and isinstance(v, (int, float)) else (f_wrap if i in (2, 7, 8, 9) else f_row))
+                    ws.write(r, i, v, f_num if i and isinstance(v, (int, float)) else (f_wrap if i in WRAP_COLS else f_row))
                 tables["problems"][1] = r
         else:
             for i, v in enumerate(vals):
@@ -333,24 +453,21 @@ async def zip_file(pool, site: Dict[str, Any], run_id: int, csv_name: str) -> st
     return path
 
 
-async def workbook_file(pool, site: Dict[str, Any], run_id: int) -> str:
-    """The full multi-sheet workbook (qc6/workbook.py), laid out like the QC V5 audit workbook, plus QC's problems and
-    every page x problem row with its 'seen before' remark. Page rows go through a temporary file so the workbook is
-    written in a worker thread without holding a database cursor open across threads."""
-    import asyncio
+async def _workbook_inputs(pool, site: Dict[str, Any], run_id: int):
+    """Everything the workbook shows that lives in the database, read fresh: (run, extra, page-row CSV path, key parts).
+    Page rows go through a temporary CSV so the workbook is written in a worker thread without holding a database
+    cursor open across threads; whoever builds the workbook deletes it."""
     import csv
-    from qc6 import workbook
+    import hashlib
+    from qc6 import internal_tickets, workbook
     run = dict(await pool.fetchrow("SELECT * FROM runs WHERE id = $1", run_id))
     templates = {r["url"]: r["name"] for r in await pool.fetch(
         "SELECT p.url, t.name FROM pages p JOIN templates t ON t.id = p.template_id WHERE p.run_id = $1", run_id)}
-    sev = {r["severity"]: (r["n"], r["pages"]) for r in await pool.fetch(
-        "SELECT f.severity, count(DISTINCT f.id) AS n, count(DISTINCT fd.page_url) AS pages FROM findings fd "
-        "JOIN fixes f ON f.id = fd.fix_id WHERE fd.run_id = $1 GROUP BY 1", run_id)}
+    sev = await severity_totals(pool, run_id, await run_counts(pool, run_id))
     fd, tmp = tempfile.mkstemp(suffix=".csv")
-    os.close(fd)
     try:
         n = 0
-        with open(tmp, "w", encoding="utf-8", newline="") as f:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="") as f:
             w = csv.writer(f)
             async with pool.acquire() as conn:
                 async with conn.transaction():
@@ -359,6 +476,10 @@ async def workbook_file(pool, site: Dict[str, Any], run_id: int) -> str:
                         n += 1
                         if n >= workbook.EXCEL_MAX_ROWS - 2:
                             break
+        h = hashlib.sha256()
+        with open(tmp, "rb") as f:
+            for chunk in iter(lambda: f.read(1 << 20), b""):
+                h.update(chunk)
 
         def page_rows():
             with open(tmp, encoding="utf-8", newline="") as f:
@@ -366,11 +487,42 @@ async def workbook_file(pool, site: Dict[str, Any], run_id: int) -> str:
                     if len(row) > 3 and row[3].isdigit():
                         row[3] = int(row[3])
                     yield row
-        from qc6 import internal_tickets
         tickets = (await internal_tickets.list_for_site(pool, site, "all", "", "", run_id=run_id))["tickets"]
         extra = {"tickets": tickets, "problems": await problem_rows(pool, run_id), "problem_header": PROBLEM_HEADER, "templates": templates,
                  "severity": sev, "score": (run.get("summary") or {}).get("score"),
                  "page_rows": page_rows, "page_header": DETAIL_HEADER}
-        return await asyncio.to_thread(workbook.build, run, site, extra)
-    finally:
-        os.unlink(tmp)
+    except BaseException:
+        _unlink(tmp)
+        raise
+    # The key: every input above (the whole run and site rows, the site's access token left out) and the page rows' hash.
+    key = [run, {k: v for k, v in site.items() if k != "access_token"}, tickets, extra["problems"], templates, sev, h.hexdigest()]
+    return run, extra, tmp, key
+
+
+async def workbook_file(pool, site: Dict[str, Any], run_id: int) -> str:
+    """The full multi-sheet workbook (qc6/workbook.py), laid out like the QC V5 audit workbook, plus QC's problems and
+    every page x problem row with its 'seen before' remark, as a temporary file (deleted by the caller)."""
+    import asyncio
+    from qc6 import workbook
+    run, extra, tmp, _ = await _workbook_inputs(pool, site, run_id)
+
+    def make() -> str:
+        try:
+            return workbook.build(run, site, extra)
+        finally:
+            _unlink(tmp)
+    return await asyncio.to_thread(make)
+
+
+async def workbook_bytes(pool, site: Dict[str, Any], run_id: int) -> bytes:
+    """The full workbook, reused from an earlier request when the check's crawl file and every database input it shows
+    are the same (R2). Inputs are always read fresh; only the build is saved. Concurrent identical requests share one."""
+    from qc6 import report_cache, workbook
+    run, extra, tmp, key = await _workbook_inputs(pool, site, run_id)
+
+    def make() -> bytes:
+        try:
+            return _read_and_remove(workbook.build(run, site, extra))
+        finally:
+            _unlink(tmp)
+    return await report_cache.cached("workbook_xlsx", [workbook.db_path(run_id)], key, make, discard=lambda: _unlink(tmp))

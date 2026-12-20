@@ -19,6 +19,9 @@ const FILTERS: { key: string; label: string; options: [string, string][] }[] = [
   { key: "fixes", label: "Open fixes", options: [["", "Any"], ["yes", "Has open fixes"], ["no", "None"]] },
 ];
 const CHANGE: Record<string, string> = { new: "New", gone: "Gone", status: "Status changed" };
+const PAGE_SORTS: [string, string][] = [["url", "Page"], ["status", "Answer"], ["type", "Page type"], ["indexability", "Indexability"],
+  ["crawlability", "Crawlability"], ["crawl_depth", "Crawl depth"], ["source", "Found via"], ["depth", "Clicks from home"],
+  ["authority", "Link strength"], ["fixes", "Open fixes"], ["co2", "CO₂ per view"], ["ref_domains", "Linking domains"]];
 const SOURCE: Record<string, string> = { homepage: "Home page", sitemap: "Sitemap", link: "Internal link", supplied: "Supplied URL" };
 /* Crawlability is separate from indexability: robots.txt stops crawling, not indexing. */
 const CRAWL: Record<string, [string, string]> = { crawled: ["Crawled", "good"], robots_blocked: ["Blocked by robots.txt", "warn"],
@@ -53,7 +56,7 @@ export function PagesView({ site, params }: { site: Site; params: URLSearchParam
   useEffect(() => { setTab(pick(params.get("tab"))); }, [params.toString()]);
   const ref = useViewMotion<HTMLDivElement>([tab]);
   return (
-    <div className="view" ref={ref}>
+    <div className="view wide" ref={ref}>
       <div className="head">
         <div>
           <h1>All pages</h1>
@@ -91,7 +94,7 @@ function Explorer({ site, segment, topic, find }: { site: Site; segment: string;
   const [showFilters, setShowFilters] = useState(false);
   const active = Object.entries(f).filter(([k, v]) => v && k !== "q").length;
   const head = (key: string, label: string, num = false) => (
-    <th className={num ? "num" : ""} aria-sort={sort[0] === key ? (sort[1] ? "descending" : "ascending") : "none"}>
+    <th role="columnheader" className={num ? "num" : ""} aria-sort={sort[0] === key ? (sort[1] ? "descending" : "ascending") : "none"}>
       <button className="th-sort" onClick={() => setSort([key, sort[0] === key ? !sort[1] : num])}>{label}{sort[0] === key ? (sort[1] ? " ↓" : " ↑") : ""}</button>
     </th>
   );
@@ -144,31 +147,37 @@ function Explorer({ site, segment, topic, find }: { site: Site; segment: string;
           {x && <a className="btn quiet" href={api.sitemapUrl(site.id, x.run_id)} download title="Pages that answered 200, are indexable and canonical to themselves">XML sitemap</a>}
           {x && <DownloadMenu siteId={site.id} run={x.run_id} />}</span>
       </div>
-      <div className="table-wrap" tabIndex={0} role="region" aria-label="Pages">
-        <table>
-          <thead><tr>{head("url", "Page")}{head("status", "Answer", true)}{head("type", "Page type")}{head("indexability", "Indexability")}{head("crawlability", "Crawlability")}
+      <div className="rt-sort"><label htmlFor="pages-sort">Sort by</label>
+        <select id="pages-sort" className="input" value={`${sort[0]}:${sort[1] ? "d" : "a"}`}
+          onChange={(e) => { const [k, dir] = e.target.value.split(":"); setSort([k, dir === "d"]); }}>
+          {PAGE_SORTS.filter(([k]) => k !== "ref_domains" || hasBl).flatMap(([k, label]) => [
+            <option key={`${k}:a`} value={`${k}:a`}>{label} ↑</option>, <option key={`${k}:d`} value={`${k}:d`}>{label} ↓</option>])}
+        </select></div>
+      <div className="table-wrap rt" tabIndex={0} role="region" aria-label="Pages">
+        <table role="table">
+          <thead role="rowgroup"><tr role="row">{head("url", "Page")}{head("status", "Answer", true)}{head("type", "Page type")}{head("indexability", "Indexability")}{head("crawlability", "Crawlability")}
             {head("crawl_depth", "Crawl depth", true)}{head("source", "Found via")}{head("depth", "Clicks from home", true)}{head("authority", "Link strength", true)}{head("fixes", "Open fixes", true)}{head("co2", "CO₂ per view", true)}
-            {hasBl && head("ref_domains", "Linking domains", true)}<th>Change</th></tr></thead>
-          <tbody>
-            {x && x.pages.length === 0 && <tr><td colSpan={hasBl ? 13 : 12} className="empty">No pages match these filters.</td></tr>}
+            {hasBl && head("ref_domains", "Linking domains", true)}<th role="columnheader">Change</th></tr></thead>
+          <tbody role="rowgroup">
+            {x && x.pages.length === 0 && <tr role="row"><td role="cell" colSpan={hasBl ? 13 : 12} className="empty">No pages match these filters.</td></tr>}
             {x?.pages.map((p) => (
-              <tr key={p.url} className="click" tabIndex={0} onClick={() => go("page", { url: p.url })} onKeyDown={(e) => e.key === "Enter" && go("page", { url: p.url })}>
-                <td className="title"><span className="mono">{path(p.url)}</span>{p.title && <span className="sub">{p.title}</span>}</td>
-                <td className="num">{p.http_status ?? (p.change === "gone" ? "—" : "no answer")}</td>
-                <td>{p.template_name ? <span className="chip">{p.template_name}</span> : <span className="faint">—</span>}
+              <tr key={p.url} role="row" className="click" tabIndex={0} onClick={() => go("page", { url: p.url })} onKeyDown={(e) => e.key === "Enter" && go("page", { url: p.url })}>
+                <td role="cell" className="title"><span className="mono">{path(p.url)}</span>{p.title && <span className="sub">{p.title}</span>}</td>
+                <td role="cell" data-label="Answer" className="num">{p.http_status ?? (p.change === "gone" ? "—" : "no answer")}</td>
+                <td role="cell" data-label="Page type">{p.template_name ? <span className="chip">{p.template_name}</span> : <span className="faint">—</span>}
                   {p.segment && <span className="chip seg-chip">{p.segment}</span>}
                   {p.topic && <span className="chip seg-chip" title="Topic of the page's text">{p.topic}</span>}</td>
-                <td><Indexability p={p} /></td>
-                <td><Crawlability p={p} /></td>
-                <td className="num">{p.crawl_depth ?? "—"}</td>
-                <td className="nowrap" title={p.discovered_from ? `Found on ${p.discovered_from}` : undefined}>{p.discovery_source ? SOURCE[p.discovery_source] || p.discovery_source : <span className="faint">—</span>}</td>
-                <td className="num">{p.depth ?? "—"}</td>
-                <td className="num">{p.authority != null ? p.authority.toFixed(1) : "—"}</td>
-                <td className="num">{p.open_fixes ?? "—"}</td>
-                <td className="num">{p.co2_g != null ? <span title={`Rating ${p.co2_rating} (Sustainable Web Design model)`}>{p.co2_g.toFixed(2)} g
+                <td role="cell" data-label="Indexability"><Indexability p={p} /></td>
+                <td role="cell" data-label="Crawlability"><Crawlability p={p} /></td>
+                <td role="cell" data-label="Crawl depth" className="num">{p.crawl_depth ?? "—"}</td>
+                <td role="cell" data-label="Found via" className="nowrap" title={p.discovered_from ? `Found on ${p.discovered_from}` : undefined}>{p.discovery_source ? SOURCE[p.discovery_source] || p.discovery_source : <span className="faint">—</span>}</td>
+                <td role="cell" data-label="Clicks from home" className="num">{p.depth ?? "—"}</td>
+                <td role="cell" data-label="Link strength" className="num">{p.authority != null ? p.authority.toFixed(1) : "—"}</td>
+                <td role="cell" data-label="Open fixes" className="num">{p.open_fixes ?? "—"}</td>
+                <td role="cell" data-label="CO₂ per view" className="num">{p.co2_g != null ? <span title={`Rating ${p.co2_rating} (Sustainable Web Design model)`}>{p.co2_g.toFixed(2)} g
                   <span className={`chip co2-${(p.co2_rating || "").replace("+", "p")}`}>{p.co2_rating}</span></span> : "—"}</td>
-                {hasBl && <td className="num" title={p.backlinks ? `${count(p.backlinks.backlinks)} backlinks · ${p.backlinks.provider}` : ""}>{p.ref_domains != null ? count(p.ref_domains) : "—"}</td>}
-                <td>{p.change ? <span className={`pill ${p.change === "gone" ? "bad" : "new"}`}>{CHANGE[p.change]}{p.change === "status" ? ` ${p.previous_status ?? "?"} → ${p.http_status ?? "?"}` : ""}</span> : null}</td>
+                {hasBl && <td role="cell" data-label="Linking domains" className="num" title={p.backlinks ? `${count(p.backlinks.backlinks)} backlinks · ${p.backlinks.provider}` : ""}>{p.ref_domains != null ? count(p.ref_domains) : "—"}</td>}
+                <td role="cell" data-label="Change">{p.change ? <span className={`pill ${p.change === "gone" ? "bad" : "new"}`}>{CHANGE[p.change]}{p.change === "status" ? ` ${p.previous_status ?? "?"} → ${p.http_status ?? "?"}` : ""}</span> : null}</td>
               </tr>
             ))}
           </tbody>

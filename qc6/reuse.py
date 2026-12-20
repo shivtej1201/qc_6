@@ -34,8 +34,11 @@ def hours() -> float:
 
 
 async def previous_run(pool, site_id: int, run_id: int, window_h: float) -> Optional[int]:
+    """The site's latest completed crawl within the window. Checks imported from QC V5 never count: their link
+    results carry no check time (QC5's validation cache has no checked_at) and weren't fetched by this QC."""
     return await pool.fetchval(
         """SELECT id FROM runs WHERE site_id = $1 AND id < $2 AND status = 'completed' AND kind IN ('coverage', 'full')
+           AND NOT (options ? 'v5_job')
            AND finished_at > now() - make_interval(secs => $3) ORDER BY finished_at DESC LIMIT 1""",
         site_id, run_id, window_h * 3600.0)
 

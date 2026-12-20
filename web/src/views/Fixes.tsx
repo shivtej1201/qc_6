@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import { api, type AIDraft, type AIText, type Fix, type FixImpact, type FixStatus, type Member, type Site } from "../api";
+import { api, type AIDraft, type AIText, type Fix, type FixImpact, type FixStatus, type Member, type SeoState, type Site } from "../api";
+import { NotScored, SEO_STATE_LABEL, SeoChip } from "./PageSeo";
 import { go } from "../main";
 import { flash, slideIn, useViewMotion } from "../motion";
-import { Avatar, ErrorBox, Sev, count, day, statusPill, useLoad, useToast, EvidenceBadge } from "../ui";
+import { Avatar, ErrorBox, Sev, count, countMethod, countShort, countText, day, statusPill, useLoad, useToast, EvidenceBadge } from "../ui";
 
 const VIEWS: [string, string][] = [["needs", "Needs you"], ["verify", "Waiting for check"], ["verified", "Verified"], ["all", "All"]];
 
@@ -11,8 +12,15 @@ export function FixesView({ site, params }: { site: Site; params: URLSearchParam
   const [layout, setLayout] = useState<"list" | "board">(() => (params.get("layout") === "board" ? "board" : "list"));
   const [q, setQ] = useState("");
   const [query, setQuery] = useState("");
-  const list = useLoad(() => api.fixes(site.id, layout === "board" ? "all" : view, query, layout === "board" ? 500 : 100),
-    [site.id, view, query, layout]);
+  const linkedCategory = params.get("category") || "";
+  const linkedStatus = params.get("seo_status") || "";
+  const [category, setCategory] = useState(linkedCategory);
+  const [seoStatus, setSeoStatus] = useState(linkedStatus);
+  useEffect(() => { if (linkedCategory) setCategory(linkedCategory); }, [linkedCategory]);
+  useEffect(() => { if (linkedStatus) setSeoStatus(linkedStatus); }, [linkedStatus]);
+  const list = useLoad(() => api.fixes(site.id, layout === "board" ? "all" : view, query, layout === "board" ? 500 : 100, category, seoStatus),
+    [site.id, view, query, layout, category, seoStatus]);
+  const filtered = !!(category || seoStatus);
   const members = useLoad(() => api.members(), []);
   const openId = Number(params.get("fix")) || null;
   const ref = useViewMotion<HTMLDivElement>([]);
@@ -40,26 +48,43 @@ export function FixesView({ site, params }: { site: Site; params: URLSearchParam
         </div>}
         <label className="sr-only" htmlFor="fix-q">Find a fix</label>
         <input id="fix-q" className="search" type="search" placeholder="Find a fix or page type" value={q} onChange={(e) => setQ(e.target.value)} />
+        <label className="sr-only" htmlFor="fix-cat">SEO element</label>
+        <select id="fix-cat" className="input fix-filter" value={category} onChange={(e) => setCategory(e.target.value)}>
+          <option value="">Every SEO element</option>
+          {(list.data?.categories || []).map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}
+        </select>
+        <label className="sr-only" htmlFor="fix-seo">SEO status</label>
+        <select id="fix-seo" className="input fix-filter" value={seoStatus} onChange={(e) => setSeoStatus(e.target.value)}
+          title="The problem's status in the latest finished whole-site check">
+          <option value="">Every SEO status</option>
+          {(list.data?.seo_states || ["FAIL", "WARNING", "NOT_TESTED", "PASS", "NOT_APPLICABLE"]).map((s) =>
+            <option key={s} value={s}>{SEO_STATE_LABEL[s as SeoState]}</option>)}
+        </select>
+        {filtered && <button className="btn quiet" onClick={() => { setCategory(""); setSeoStatus(""); }}>Clear filters</button>}
       </div>
+      {seoStatus && list.data && <p className="faint fix-filter-note">SEO status in check #{list.data.seo_check ?? "—"}, the latest finished whole-site check. Problems outside the SEO elements have no SEO status.</p>}
       {layout === "board" ? (list.error ? <ErrorBox text={list.error} onRetry={list.reload} />
         : <Board fixes={list.data?.fixes || null} onMoved={list.reload} />) : list.error ? <ErrorBox text={list.error} onRetry={list.reload} /> : (
-        <div className="table-wrap" data-reveal>
-          <table>
-            <thead><tr><th>Severity</th><th>What's wrong</th><th>Page type</th><th className="num">Pages</th><th>Owner</th><th>Status</th></tr></thead>
-            <tbody>
-              {!list.data && <tr><td colSpan={6} className="faint">Loading…</td></tr>}
+        <div className="table-wrap rt rt-fixes" data-reveal>
+          <table role="table">
+            <thead role="rowgroup"><tr role="row"><th role="columnheader">Severity</th><th role="columnheader">What's wrong</th><th role="columnheader">Page type</th>
+              <th role="columnheader" className="num">Pages</th><th role="columnheader">Owner</th><th role="columnheader">Status</th></tr></thead>
+            <tbody role="rowgroup">
+              {!list.data && <tr role="row"><td role="cell" colSpan={6} className="faint">Loading…</td></tr>}
               {list.data && list.data.fixes.length === 0 && (
-                <tr><td colSpan={6} className="empty">{view === "needs" ? "Nothing needs you here. We'll keep checking." : "Nothing in this list."}</td></tr>
+                <tr role="row"><td role="cell" colSpan={6} className="empty">{filtered ? `No problems in this list match ${[category && `“${list.data.categories?.find((c) => c.key === category)?.label || category}”`, seoStatus && `“${SEO_STATE_LABEL[seoStatus as SeoState] || seoStatus}”`].filter(Boolean).join(" and ")}.`
+                  : view === "needs" ? "Nothing needs you here. We'll keep checking." : "Nothing in this list."}</td></tr>
               )}
               {list.data?.fixes.map((f) => (
-                <tr key={f.id} className="click" tabIndex={0} data-fix={f.id}
+                <tr key={f.id} role="row" className="click" tabIndex={0} data-fix={f.id}
                   onClick={() => go("fixes", { fix: f.id })} onKeyDown={(e) => { if (e.key === "Enter") go("fixes", { fix: f.id }); }}>
-                  <td><Sev s={f.severity} /></td>
-                  <td className="title">{f.title}<span className="sub">{f.texts.why}</span></td>
-                  <td>{f.template_name ? <span className="chip">{f.template_name}</span> : <span className="faint">Site-wide</span>}</td>
-                  <td className="num">{count(f.pages_affected)}</td>
-                  <td><Avatar name={f.owner_name} /></td>
-                  <td>{statusPill(f)}</td>
+                  <td role="cell"><Sev s={f.severity} /></td>
+                  <td role="cell" className="title">{f.title}{f.scored === false && <> <NotScored /></>}<span className="sub">{f.texts.why}</span></td>
+                  <td role="cell" data-label="Page type">{f.template_name ? <span className="chip">{f.template_name}</span> : <span className="faint">Site-wide</span>}</td>
+                  <td role="cell" data-label="Pages" className="num" data-count={countMethod(f.counts, f.counts_status)}>{count(f.pages_affected)}
+                    <span className="sub">{f.counts?.count_method === "projected" ? countShort(f.counts, f.pages_affected).split(" · ")[1] : countMethod(f.counts, f.counts_status)}</span></td>
+                  <td role="cell" data-label="Owner"><Avatar name={f.owner_name} /></td>
+                  <td role="cell">{statusPill(f)}{f.seo_status && <span className="sub"><SeoChip s={f.seo_status} /></span>}</td>
                 </tr>
               ))}
             </tbody>
@@ -124,7 +149,7 @@ function FixDrawer({ id, members, onChanged, tickets }: { id: number; members: M
               {statusPill(f)}
             </div>
             <div className="qa">
-              <div><h3>What's wrong</h3><p>{f.texts.title}. {count(f.pages_affected)} page{f.pages_affected === 1 ? "" : "s"} affected.</p></div>
+              <div><h3>What's wrong</h3><p>{f.texts.title}.</p><p className="count-text" data-count={countMethod(f.counts, f.counts_status)}>{countText(f.counts, f.pages_affected, f.counts_status)}</p></div>
               <div><h3>Why it matters</h3><p>{f.texts.why}</p></div>
               <div><h3>How to fix</h3><p>{f.texts.fix}</p></div>
               <div><h3>How we'll know</h3><p>{f.texts.verify}</p></div>
@@ -171,7 +196,7 @@ function FixDrawer({ id, members, onChanged, tickets }: { id: number; members: M
                 </ul>
               </>
             )}
-            <p className="section-label" style={{ marginTop: 20 }}>Pages ({count(f.pages_affected)})</p>
+            <p className="section-label" style={{ marginTop: 20 }}>Example pages ({count(d.data.pages.length)} listed)</p>
             <ul style={{ margin: 0, paddingLeft: 18, fontSize: 13 }}>
               {d.data.pages.slice(0, 8).map((u) => <li key={u}><a href={`#/page?url=${encodeURIComponent(u)}`} className="mono">{u}</a>
                 {d.data!.page_history?.[u] && <span className="seen-before">{d.data!.page_history[u]}</span>}</li>)}
@@ -333,7 +358,7 @@ function Board({ fixes, onMoved }: { fixes: Fix[] | null; onMoved: () => void })
                 <li key={f.id} className="board-card" draggable onDragStart={(e) => e.dataTransfer.setData("text/plain", String(f.id))}>
                   <Sev s={f.severity} />
                   <a href={`#/fixes?fix=${f.id}&layout=board`} className="board-title">{f.title}</a>
-                  <span className="faint">{count(f.pages_affected)} page{f.pages_affected === 1 ? "" : "s"}{f.owner_name ? ` · ${f.owner_name}` : ""}</span>
+                  <span className="faint">{countShort(f.counts, f.pages_affected, f.counts_status)}{f.owner_name ? ` · ${f.owner_name}` : ""}</span>
                   <label className="sr-only" htmlFor={`mv-${f.id}`}>Move fix {f.id} to</label>
                   <select id={`mv-${f.id}`} className="board-move" value={f.status} onChange={(e) => move(f, e.target.value as FixStatus)}>
                     {COLUMNS.map(([k, l]) => <option key={k} value={k} disabled={k === "verified" && f.status !== "verified"}>{l}</option>)}

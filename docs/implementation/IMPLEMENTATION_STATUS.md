@@ -3,14 +3,13 @@
 | Phase | Status |
 |---|---|
 | 0 — Repository audit and baseline | Done (this file, `FEATURE_GAP_MATRIX.md`, `SEO_SPIDER_ROADMAP.md`, `REPORT_OPTIMISATION_PLAN.md`) |
-| 1 — Native spider gaps | Implemented and validated on `feature/qc6-native-spider-phase1`; **awaiting review** (not merged) |
-| 2 — Technical checks | Not started |
-| 3 — Issue engine and scoring | Not started |
-| 4 — Report data and accuracy | Not started |
-| 5 — Formats | Not started |
-| 6 — History | Not started |
-| 7 — UX | Not started |
-| 8 — Scale and production | Not started |
+| 1 — Native spider gaps | Merged (PR #58, `65c6355`) |
+| 2 — Technical checks | Merged (PR #59, `0c6cc4c`) |
+| 3.1 — Trustworthy fix verification | Merged (PR #60, `2d176bd`) |
+| 3.2 — Report accuracy and score explanation | Merged (PR #61, `47aad90`) |
+| 3.3 — Superseded fix hygiene | Merged (PR #62, `9e7c1a9`) |
+| 3.4 — Per-check fix counts: measured vs projected, report reconciliation | Merged to `main` (PR #63, merge `659e94a`, 16 Dec 2026); post-merge review in `PHASE_3_4_POST_MERGE_REVIEW.md`; departure 5 approved as is, departure 2 approved for a follow-up change (scope: `PHASE_3_4_FIX_COUNTS_SCOPE.md`, revision 3, approved) |
+| Later stages (roadmap Phase 3 items 2–3; report plan Phases 4–8) | Not started; each needs separate owner approval |
 
 ## Phase 0 — 12 Dec 2026
 
@@ -549,15 +548,20 @@ The final audit added 5 tests:
 * generic forms of five restricted rules stay open with their specific fixes while the rule is restricted, and
   verify once judged; a generic form of an unrestricted rule still verifies;
 * the image-audit code set;
-* images off keeps image rules, image targets of shared link rules and generic image forms, while non-image fixes
-  verify, a removed page still verifies its image fix, and images on is unchanged;
+* images off keeps image rules, image targets of shared link rules (redirect, redirect chain, malformed URL, mixed
+  content, large image) and generic image forms with no verified event, while the same non-image link rules and a
+  generic non-image link fix verify, a removed page still verifies its image fix (`page_removed`), and images on is
+  unchanged;
 * end to end through the worker and the V5 engine: a still-broken image, its missing alt and a redirected image,
-  found with images on, are unchanged by a check with images off (they used to verify).
+  found with images on, are unchanged by a check with images off, with no verified event (they used to verify).
 
 Its 8 mutations (generic keep dropped, the judged set ignored, the images flag not wired, image keep dropped, image
 codes in evidence ignored, generic image forms ignored, removed pages kept, the `IMAGE_` prefix dropped) each made a
 test fail, as did the 22 earlier mutations rerun on the same tree. The earlier F2 generic orphan mutation was
 replaced: generic orphan fixes now go through the general generic-form rule.
+The owner's follow-up brief added 4 mutations, each caught: dropping the generic `NOT_IN_SITEMAP`,
+`TRAILING_SLASH_DUPLICATE` or `HREFLANG_NOT_RECIPROCAL` mapping, and an image guard that holds every fix (non-image
+link fixes included). With the 30 above, 34 mutations, all caught.
 
 Its 4 mutations (legacy subjects not kept, a one-page orphan threshold, the specific and the generic orphan wiring)
 each made a test fail, as did the 19 below, rerun on the same tree.
@@ -640,3 +644,278 @@ breakdown wasn't stored; history is never recomputed.
 * A report for an older check lists the problems seen in it; fixes that were open but not seen in that check (kept
   because their pages weren't judged) count in its score and explanation but aren't listed among its problems.
 * Explanations exist only for checks scored after migration 031.
+feature/qc6-phase3-2-report-score
+
+
+## Phase 3.3 — 16 Dec 2026 (superseded fix hygiene)
+
+Branch `feature/qc6-phase3-3-superseded-fix-hygiene`, from `main` at `47aad90`. Gap G4 in the Phase 3 proposal; closes
+the Phase 2 limitation "Comments, owner and ticket link can still be set on a superseded fix through the API"
+(`PHASE_2_VALIDATION_REPORT.md`, which is left as written). Scope and owner decisions:
+`PHASE_3_3_SUPERSEDED_FIX_HYGIENE_SCOPE.md`.
+
+**What changed.** A superseded fix is history only. Every user-facing change to one is refused with HTTP 409 before
+anything is written, and before any page fetch, model call, ticket-service call or request to the site:
+
+| Path | Guard |
+|---|---|
+| `PATCH /api/v2/fixes/{id}` (status, owner, unassign, comment, ticket link) | `services.update_fix_in`, right after the existing `SELECT … FOR UPDATE`; a request changing several fields is refused as a whole |
+| `POST /api/v2/fixes/{id}/ticket` | refused before the claim; the claim (`repo.update_fixes_for_create_ticket`) also requires `status <> 'superseded'`, so a fix superseded after the first read is still refused and the ticket service is never called |
+| `PATCH /api/v2/ai/{sid}` approve | `services.lock_fix_unless_superseded` locks and checks the fix before the draft row is updated; the draft decision and the fix's note are now written in one transaction |
+| `PATCH /api/v2/ai/{sid}` reject | **allowed** (only the draft row changes) |
+| `POST /api/v2/fixes/{id}/ai` | refused before the page fetch and the model call |
+| `POST /api/v2/fixes/{id}/recheck` | refused before a check is created |
+| `automation.update_problem` (command line `problem`, MCP `update_problem`) | the same service guard; `AutomationError.detail` carries `code`, `fix_id`, `successor_ids` |
+
+The 409 uses the existing problem format: `title` "This fix was replaced", `detail`, `status`, `code` =
+`FIX_SUPERSEDED`, `request_id`, `fix_id`, `successor_ids`. Successors: `fixes.superseded_by` when set, else the
+latest not-rolled-back superseding row in `fix_remaps`; an empty list (with a sentence saying no successor was
+recorded) when neither exists.
+
+**Unchanged.** Existing owners, ticket links and keys, comments, `superseded_by`, `fix_remaps` and `fix_events`.
+Ticket sync (selects only open / in-progress fixes), remap apply and rollback, `close_run` and the workers, the
+`pages_affected` refresh, activity deletion, every non-superseded fix, the UI (it already hides the actions). No
+migration; no change to the crawler, sampling, scoring, fix identity or network protections.
+
+**Tests.** `tests/test_superseded_hygiene.py` (9: service, successors, lock helper, other fixes, ticket claim, ticket
+sync selection, automation, MCP, command line) and `tests/test_superseded_api.py` (13: every endpoint above, the
+ticket-claim race, the control cases, AI-draft rejection, ticket sync, history still readable), sharing
+`tests/superseded_seed.py`. Each refusal compares the fix rows, events, audit log count, AI drafts, remap rows and
+run count before and after. Stubs assert that the ticket service, the claim, the page fetcher, the model and the spot
+check are never called.
+
+**Mutation testing.** 25 mutations (the 17 planned, plus guards moved after a write or an external call, the AI-draft
+generation and recheck guards, over-blocking, and the error mapping): all 25 caught.
+
+**Limitations.**
+* The read-only counts in the scope (section 6) come from throwaway development databases. They show the cases the
+  contract must handle; they say nothing about how many real users or fixes are affected. Before rollout, the
+  appendix queries can be run read-only on a production copy chosen by the owner.
+* Owners and tickets set on superseded fixes before this change stay as they are (by decision); they can no longer be
+  changed.
+* Fixes in other non-actionable statuses (`verified`, `wont_fix`) keep today's behaviour.
+
+## Phase 3.4 — 16 Dec 2026 (per-check fix counts: measured vs projected, report reconciliation)
+
+**Status:** merged to `main` by PR #63 (merge commit `659e94a`, tree `89ff6e8`, identical to the tested tree).
+Owner decisions (17 Dec 2026): departure 5 (past-check ordering by the number shown) approved as implemented;
+departure 2 (deleted-check label) approved as option (d), a distinct label plus an API reason field, to be scoped
+and implemented separately. See `PHASE_3_4_POST_MERGE_REVIEW.md`.
+
+Branch `feature/qc6-phase3-4-fix-counts`, from `main` at `9e7c1a9`. Gaps C5 (projected counts shown as measured) and
+C4 (one check, different counts in different outputs). Governing specification: `PHASE_3_4_FIX_COUNTS_SCOPE.md`
+(revision 3, approved, including the final review in section 13).
+
+**What changed.**
+
+* **Migration 032 `fix_counts`** (additive: one new table and one index, no existing column changed, no data deleted,
+  no backfill, no retention or cleanup). One row per fix per check: `run_id`, `fix_id`, `fix_key` (the key at that
+  check), `pages_checked`, `pages_found`, `pages_counted`, `count_method` (`measured` / `projected`), the projection
+  basis (`projection_template_id`, `_name`, `_pages`, copied at that check), `examples_stored`, `recorded_at`.
+  Rollback (header of the file): `DROP TABLE IF EXISTS fix_counts;` then
+  `DELETE FROM schema_migrations WHERE version = '032_fix_counts.sql';`.
+* **Write paths.** `analysis.apply` writes the records with one `INSERT … SELECT FROM unnest … ON CONFLICT` statement per call, in the same transaction as the
+  fix upsert, just before `remap.finish`. `pages_found` is taken before projection; `pages_counted` is exactly the
+  `pages_affected` value the same call writes (the score input is unchanged); `projected` if and only if projection
+  raised the count. Pages checked per producer: crawl rules = pages of the check (`coverage`, saved crawl file);
+  visits = distinct pages with a successful visit in the fix's templates (a page visited on desktop and mobile counts
+  once, `visit_stage.visited_pages`); integrations = distinct pages judged per template
+  (`extras._checked_per_template`); JavaScript checks = pages the script ran on; journeys = not applicable (NULL).
+  `crawl_file.open_file` writes measured records after its `pages_affected` update. No other write path for fixes or
+  findings exists (checked: `INSERT INTO fixes|findings` and `pages_affected =` across `qc6/`).
+* **One read rule** (`qc6/fix_counts.py`). A check is pre-3.4 when `runs.started_at < schema_migrations.applied_at`
+  of `032_fix_counts.sql`, compared in SQL on the stored timestamps (no rounding); otherwise it is 3.4 onwards.
+  Pre-3.4: no record is read (a partial record from a check that was running during the upgrade is ignored), the
+  existing number is kept and labelled "Count method not recorded", the API's `counts` is `null`. 3.4 onwards: only
+  that check's record is read; a missing record raises `FixCountsMissing`, mapped to HTTP 500 `FIX_COUNTS_MISSING`
+  (problem format, with `run_id`, `fix_ids`, `request_id`; logged at error level) and no output. There is no fallback
+  to `fixes.pages_affected` or to the example-row count. A check with no fixes, or that never started, needs no
+  record and is not an error.
+* **The six outputs**, all reading that record:
+
+| Output | 3.4 onwards | Pre-3.4 (unchanged number, labelled) |
+|---|---|---|
+| O1 Problems screen | list: the number counted plus "projected from 3 of 4" / "measured"; detail: the full approved wording; board card: the short form; "Pages (N)" is now "Example pages (N listed)" | `pages_affected`, "Count method not recorded" |
+| O2 Insights | backlog pages = sum of `pages_counted` per severity, with `pages_projected`; score explanation entries name the evidence ("projected from 3 of 4 checked" / "measured") | `pages_affected`, `pages_not_recorded` |
+| O3 current-check PDF | each listed fix carries its last check's record; the table shows the full wording and the method in words; a note says what "Pages" means | `pages_affected`, labelled |
+| O4 past-check PDF (`?run=N`) | check N's records: pages = `pages_counted`, severity totals = their sum | the example-row count, as before, labelled |
+| O5 Excel export | `Pages` = pages counted for the score, plus `Pages Checked`, `Pages Found`, `Count Method`; summary severity rows say "N pages counted for the score (includes projected counts)" | `Pages` = example-row count, the three columns "Count method not recorded" |
+| O6 API (`GET /sites/{id}/fixes`, `GET /fixes/{id}`) | `counts`: `run_id`, `pages_checked`, `pages_found`, `pages_counted`, `count_method`, `projection` {`template_id`, `template_name`, `template_pages`} or null, `examples_stored`; `pages_affected` unchanged | `counts: null` |
+
+The full wording is the approved D3 text, e.g. "Found on 3 of 4 pages checked · counted as 5,000 pages (all pages of
+the Product template)"; "measured" and "projected" are always words, never colour alone.
+
+**Unchanged (STOP conditions held).** `score.compute`, weights, severity weights, the `pages_affected` computation and
+values, score snapshots and the 031 `explain` JSON (Insights adds the evidence to a copy when reading); crawl scope,
+sampling, the visit threshold, the projection rule; fix identity, remaps, lifecycle, the 3.1 verification rules; no
+schema change other than 032; no retention, cleanup, deletion or backfill.
+
+**Out of scope, still showing `pages_affected` without the measured / projected distinction (known limitations; not
+all QC outputs are reconciled).** The ten consumers in scope section 4.3: Looker Studio feed CSV; SMT management
+report; internal tickets workbook; GitHub / Jira ticket body; notifications, e-mails and schedule digests; command-line
+listings; MCP / automation problem listings; dashboard and inventory; the run CSV's per-example-page detail rows (not
+a count); the ZIP package (it contains the Excel above, so it inherits O5). Changing any of them needs separate
+approval.
+
+**Implementation decisions and deviations for review.**
+* `pages_checked` is nullable (the indicative DDL had it NOT NULL): journeys and other site-level findings have no
+  page set; the outputs say "not applicable".
+* The measured wording says "of N pages checked" for every source, including crawl rules (the scope's example said
+  "pages crawled" for crawl rules); the record doesn't store the producer, and one word keeps the six outputs alike.
+* The CSV, ZIP, full workbook and command-line / MCP file exports share the Excel's summary and problem rows
+  (`export.summary_rows`, `export.problem_rows`), so they carry the same columns and the same strict error
+  (`automation.export` maps it to `AutomationError` with `code` FIX_COUNTS_MISSING, `run_id`, `fix_ids`). The CSV
+  endpoint checks the records before it starts streaming, so it never sends a partial file.
+* Ordering: for 3.4+ checks the past-check PDF and the Excel problem table are ordered by severity, then the number
+  counted (that check's `pages_affected`), then id; before, they were ordered by the example-row count. Pre-3.4
+  checks keep the old order.
+* `PATCH /fixes/{id}` still returns the fix without `counts` (the screen reloads the fix).
+* A fix whose check was deleted (`fixes.last_seen_run` set to NULL by the existing foreign key; its records cascade)
+  reads as not recorded, with its `pages_affected`, rather than failing.
+* V5 imports keep the V5 job's original start time as `started_at`, so a V5 check imported after the upgrade is
+  pre-3.4 by the approved rule and shows "Count method not recorded".
+* The score explanation counts the pages of each named fix up to the check's page total (unchanged since 3.2: a
+  5,000-page projection in a 259-page check shows "259 of 259 pages"); the explanation now adds the evidence beside
+  it ("projected from 3 of 4 checked").
+* Insights reads a named fix's evidence from the latest whole-site (non-spot) check up to the snapshot's check that
+  has findings for it.
+
+**Tests.** `tests/test_fix_counts.py` (18, PostgreSQL; every expectation comes from the synthetic input or an
+independent query on the source tables, never from another output):
+* records from every producer: sampled template (5,000-page Product template, 4 distinct pages visited on desktop and
+  mobile, problem on 3: checked 4 · found 3 · counted 5,000 · projected, template name and size stored), fully visited
+  template (3 · 3 · 3 · measured), integration (1 · 1 · 300 · projected), link target (250 linking pages, sample 200:
+  found 250 · counted 250 · 200 examples · measured), crawl rule (checked = pages of the check), capped examples
+  (lowered `MAX_PAGES_PER_FIX`), spot check (own measured record; site-wide `pages_affected` and last-seen check
+  unchanged); `pages_counted` = the `pages_affected` written by the same apply, and the stored score equals
+  `score.compute` on `pages_counted`;
+* reproducibility: check 1's PDF, Excel and Insights still say 5,000 and "Product" after the template is renamed and
+  grows to 8,000 for check 2;
+* the six outputs agree for one check (API list and detail, Excel read back with openpyxl, CSV, current and `?run=N`
+  report data and HTML, Insights backlog and explanation);
+* the approved wording, word for word;
+* pre-3.4 compatibility on all six outputs (the number each showed before 3.4, labelled, `counts: null`, a partial
+  record from a check running during the upgrade ignored);
+* strict 3.4+ behaviour: a missing record gives 500 `FIX_COUNTS_MISSING` naming the check and fix on the fixes list
+  and detail, Insights, the current report (HTML and PDF), the past-check report and every export format (no BOM or
+  ZIP bytes sent), and an `AutomationError` from the command-line / MCP export; the same at the function level; and
+  for a closed fix that only the past-check PDF and Excel list;
+* the boundary at −1 µs (pre-3.4), equal and +1 µs (3.4 onwards), with the stored difference checked exactly; a
+  never-started check and a 3.4+ check without fixes give normal empty outputs; a deleted check reads as not recorded;
+* resumed visit stage: one row, updated; counts written in the apply transaction (a failure rolls back the fixes and
+  findings too);
+* remap after a check: check 1's records and keys stay as recorded; the superseded fix keeps its check-1 record;
+* migration 032: additive and transactional (two `CREATE … IF NOT EXISTS` statements only), rollback SQL taken from
+  the header, fresh / at 031 with data / rollback / re-apply, constraint checks, existing checks pre-3.4 after the
+  upgrade.
+
+`tests/test_e2e_fix_counts.py` (Chromium, light and dark): the list cell says "5,000 projected from 3 of 4" and
+"3 measured", the detail shows the approved wording and "Example pages (3 listed)", board cards use the short form,
+Insights names the evidence; axe finds nothing serious or critical on any of them. `tests/test_spider_extras.py` now
+also checks the records of a check opened from a saved crawl file. Existing tests adapted, not weakened:
+`test_report_score.py` (031 is applied in order; later migrations may follow) and `test_export.py` (columns found by
+header name, since three columns were added).
+
+**Mutation testing.** The 16 mutations of scope section 8, with a second variant where the scope names two failure
+modes (M6, M11, M14, M15, M16): 21 variants, all caught (`test_fix_counts.py`). M14b (past-check PDF falling back to
+the example rows) was first masked by Insights failing earlier in the same request; a test for a closed fix that only
+the past-check outputs list now catches it on its own.
+
+**Performance** (`scripts/bench_remap.py 5000 10000`; `main` at `9e7c1a9` and the branch alternated on the same machine
+and PostgreSQL, fresh database each run, 3 runs each, medians):
+
+| Steady fix update | main | branch | change |
+|---|---|---|---|
+| 5K, set 1 (per-row `executemany`) | 6.34 s (5.54–6.69) | 6.85 s (5.62–7.59) | +8.0% |
+| 10K, set 1 | 14.99 s (10.21–15.33) | 14.24 s (11.22–15.48) | −5.0% |
+| 5K, set 2 (final code: one `INSERT … SELECT FROM unnest` per call) | 5.85 s (5.64–7.09) | 6.72 s (5.97–6.97) | **+14.9%** |
+| 10K, set 2 | 12.45 s (11.39–12.48) | 13.12 s (12.55–14.84) | +5.4% |
+
+The run-to-run spread on this machine (main alone: 5.64–7.09 s at 5K) is as large as the effect, so the medians swing.
+Measured directly inside the same benchmark, the new work (`record_counts`) takes 0.255 s of a 7.03 s steady apply at
+5K (3.6%) and 0.659 s of 15.36 s at 10K (4.3%). **The ≤ 10% criterion is met at 10K in both sets; at 5K it is met in
+set 1 and not in set 2 by the agreed method.** This is reported as measured for the owner's decision.
+
+**Paired performance review (after the owner rejected the 5K result above).** Pre-registered protocol: 6 interleaved
+ABBA blocks per size, unmodified `bench_remap.py`, fresh database per run, verdict rule fixed in advance.
+* **5K: PASS.** Median block degradation −2.4% (90% bootstrap CI −9.5% to +5.1%).
+* **10K: INCONCLUSIVE.** +7.9% (CI +2.7% to +11.5%).
+* Diagnostics: `record_counts` costs 5.2% of `main`'s apply at 5K and 3.9% at 10K, about 85% of it the single
+  upsert, with nothing wasteful left in it. The rest of the transaction is unchanged within noise. The same apply
+  repeated on a settled database varies by about 10%.
+* **The owner accepted the 10K result as a measured overhead of about 4% (17 Dec 2026).** No optimisation was made.
+  Details: `PHASE_3_4_POST_MERGE_REVIEW.md`.
+
+**Migration evidence** (throwaway database): a fresh `migrate` applies 32 files ending `030`, `031`, `032`, and a
+second `migrate` applies nothing; the table has the columns, primary key `(run_id, fix_id)`, the five checks and both
+cascading foreign keys; the header's rollback SQL (in one transaction) removes the table and the `schema_migrations`
+row and keeps every other row; re-apply gives `['032_fix_counts.sql']`, then nothing; a check that existed before the
+upgrade is pre-3.4 (`started_at < applied_at`).
+
+## Phase 3.4.1 — 17 Dec 2026 (count label for fixes whose check was deleted)
+
+Branch `feature/qc6-phase3-4-1-deleted-check-label`, from `main` at `659e94a`. The owner decided on Phase 3.4
+departure 2, option (d). Governing specification: `PHASE_3_4_1_DELETED_CHECK_LABEL_SCOPE.md`, approved with the
+label in its section 2. The phase-table row is left to the docs PR (#64), which edits the neighbouring row, so the
+two PRs don't conflict.
+
+**What changed.**
+* **Read rule (`qc6/fix_counts.py`):**
+  * `lookup` returns a new `DELETED` value for a pair whose check id is NULL, instead of the pre-3.4 `LEGACY`;
+  * new helpers: `status` ("recorded" / "not_recorded" / "check_deleted"), `public` (the record or null), `of` and
+    `unrecorded_label`;
+  * `text`, `short` and `method` print **"Count method unavailable (check deleted)"** for it.
+  * A NULL `fixes.last_seen_run` happens only when the check is deleted: both fix inserts always set it.
+* **API** (fixes list and fix detail): `counts` stays `null`. A new `counts_status` field says which case applies.
+* **Insights:**
+  * new per-severity `pages_check_deleted`; these pages are no longer counted in `pages_not_recorded`;
+  * `pages` is the same total as before;
+  * explanation entries carry `counts_status`. "check_deleted" there means no remaining whole-site check up to the
+    snapshot has findings for that fix.
+* **Current-check report:** rows carry `counts` and `counts_status`. The method word and the "Pages =" note use the
+  new label where it applies.
+* **Web app:**
+  * `CountsStatus` type;
+  * `countText`, `countShort` and `countMethod` take the status;
+  * the Problems list, detail and board, and the Insights explanation and backlog tooltip, show the label in words.
+* **Not changed:**
+  * the past-check report and the Excel / CSV / ZIP exports: they always name an existing check;
+  * the ten section 4.3 surfaces;
+  * `score.compute`, `pages_affected`, the strict 3.4+ rule (500 `FIX_COUNTS_MISSING`) and the pre-3.4 rule and its
+    label;
+  * deletion, the foreign keys, fix identity, remaps and lifecycle;
+  * the schema: no migration.
+
+**Tests.** `tests/test_fix_counts.py`:
+* `test_deleted_check_reads_as_not_recorded` is replaced by `test_deleted_check_is_labelled_check_deleted_everywhere`.
+  It runs for a deleted 3.4+ check and for a deleted pre-3.4 check. Two whole-site checks are made, check 2 is deleted
+  through `deletion.delete_check`, and every fix survives with `last_seen_run` NULL. The test checks:
+  * `pages_affected` is unchanged;
+  * the API list and detail return `counts: null` and `counts_status: "check_deleted"`;
+  * the Insights backlog has `pages` = `pages_check_deleted` = the open fixes' `pages_affected`;
+  * the current-check report rows and HTML use the new label and never the pre-3.4 one;
+  * check 1's own past-check report is unaffected.
+* `test_deleted_check_rule_functions` covers:
+  * DELETED versus LEGACY versus record;
+  * an existing 3.4+ check missing a record still raises in the same call;
+  * the status, public and label helpers;
+  * an explanation naming a fix that no remaining check counted.
+* The pre-3.4 and six-outputs tests also assert `counts_status` ("not_recorded" / "recorded") and
+  `pages_check_deleted` = 0.
+
+`tests/test_e2e_fix_counts.py` (Chromium, light and dark) adds `test_deleted_check_is_labelled_in_words`: after a
+second check is deleted, the list cell, the detail, the board cards and the Insights backlog tooltip say "Count method
+unavailable (check deleted)", and axe finds nothing serious or critical.
+
+**Mutation testing.** The scope's 3.4.1 mutations, with the Insights one in two variants:
+* N1: a NULL check id mapped back to LEGACY;
+* N2: `counts_status` hard-coded to "not_recorded";
+* N3a: deleted-check pages reported as not recorded;
+* N3b: deleted-check pages lost from the total;
+* N4: a missing record on an existing 3.4+ check read as deleted;
+* N5: the web app ignoring `counts_status`;
+* N6: the report ignoring `counts_status`.
+
+All 7 are caught. The 21 Phase 3.4 variants were rerun on this tree, with their label patterns updated to the new
+helper, and all 21 are still caught. Total: 28 of 28.
+ main

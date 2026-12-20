@@ -1,13 +1,49 @@
 import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { keyPart } from "./query";
-import type { Fix, FixStatus, Severity } from "./api";
+import type { CountsStatus, Fix, FixCounts, FixStatus, Severity } from "./api";
 
 // ------------------------------------------------------------------ formatting (design spec §2)
 export function count(n: number | null | undefined, system: "in" | "intl" = "in"): string {
   if (n === null || n === undefined || Number.isNaN(n)) return "—";
   return Math.round(n).toLocaleString(system === "in" ? "en-IN" : "en-US");
 }
+// ------------------------------------------------------------------ Phase 3.4: how a fix's pages were counted
+export const NOT_RECORDED = "Count method not recorded";
+export const CHECK_DELETED = "Count method unavailable (check deleted)";
+/** The label for a number without a record: counted before 3.4, or its check was deleted (Phase 3.4.1). */
+export function unrecordedLabel(status?: CountsStatus | null): string {
+  return status === "check_deleted" ? CHECK_DELETED : NOT_RECORDED;
+}
+const pl = (n: number, w = "page") => `${w}${n === 1 ? "" : "s"}`;
+/** Full wording (D3): "Found on 3 of 4 pages checked · counted as 5,000 pages (all pages of the Product template)".
+ * c null/undefined = counted before 3.4: the legacy number, labelled. */
+export function countText(c: FixCounts | null | undefined, legacy: number, status?: CountsStatus | null): string {
+  if (!c) return `${count(legacy)} ${pl(legacy)} · ${unrecordedLabel(status)}`;
+  const of = c.pages_checked !== null && c.pages_found <= c.pages_checked
+    ? ` of ${count(c.pages_checked)} ${pl(c.pages_checked)} checked` : ` ${pl(c.pages_found)}`;
+  let out = `Found on ${count(c.pages_found)}${of}`;
+  if (c.count_method === "projected") {
+    out += ` · counted as ${count(c.pages_counted)} pages (all pages of the ${c.projection?.template_name || "matching"} template)`;
+  } else if (c.pages_counted !== c.pages_found) {
+    out += ` · counted as ${count(c.pages_counted)} ${pl(c.pages_counted)}`;
+  }
+  if (c.examples_stored < c.pages_found) out += ` · ${count(c.examples_stored)} example ${pl(c.examples_stored)} listed`;
+  return out;
+}
+/** Table form: "5,000 · projected from 3 of 4" / "1,240 · measured" / "1,240 · Count method not recorded". */
+export function countShort(c: FixCounts | null | undefined, legacy: number, status?: CountsStatus | null): string {
+  if (!c) return `${count(legacy)} · ${unrecordedLabel(status)}`;
+  if (c.count_method === "projected") {
+    return `${count(c.pages_counted)} · projected from ${count(c.pages_found)}${c.pages_checked !== null ? ` of ${count(c.pages_checked)}` : ""}`;
+  }
+  return `${count(c.pages_counted)} · measured`;
+}
+/** The method word shown under a number (never colour alone). */
+export function countMethod(c: FixCounts | null | undefined, status?: CountsStatus | null): string {
+  return !c ? unrecordedLabel(status) : c.count_method;
+}
+
 export function ago(iso?: string | null): string {
   if (!iso) return "";
   const t = new Date(iso).getTime();
@@ -97,7 +133,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <ToastCtx.Provider value={show}>
       {children}
-      {msg && <div className="toast" role="status">{msg}</div>}
+      {/* the live region stays in the page so screen readers announce each new message (revamp R1) */}
+      <div className="toast-region" role="status" aria-live="polite">{msg && <div className="toast">{msg}</div>}</div>
     </ToastCtx.Provider>
   );
 }
@@ -174,6 +211,8 @@ export function DownloadMenu({ siteId, run }: { siteId: number; run?: number | n
     [`/api/v2/sites/${siteId}/export.xlsx${q}`, "Excel, one sheet", "summary, problems, every page row: small"],
     [`/api/v2/sites/${siteId}/export.csv${q}`, "CSV", "the same, as plain text"],
     [`/api/v2/sites/${siteId}/export.zip${q}`, "ZIP", "the CSV compressed: smallest"],
+    ...(run ? [[`/api/v2/runs/${run}/seo/report.pdf`, "SEO report (PDF)", "the 12 SEO elements over every page, top problems, what to do first"] as [string, string, string]] : []),
+    ...(run ? [[`/api/v2/runs/${run}/seo/report.xlsx`, "SEO workbook (Excel)", "every SEO rule, problem and page, canonical / mobile / hreflang records"] as [string, string, string]] : []),
     ...(run ? [[`/api/v2/runs/${run}/non-domain.xlsx`, "Non-domain URL audit (Excel)", "URLs on other hosts: QA / UAT / dev / staging, other subdomains, external, with template and component"] as [string, string, string]] : []),
     ...(run ? [[`/api/v2/runs/${run}/report.zip`, "Complete report (ZIP)", "summary Excel files and every link, unique URL, image, SEO fact and issue as CSV"] as [string, string, string]] : []),
     ...(run ? [[`/api/v2/sites/${siteId}/runs/${run}/crawl-file`, "Crawl file (.qccrawl)", "the whole check in one file, to keep or open again in QC (All pages › Structure)"] as [string, string, string]] : []),

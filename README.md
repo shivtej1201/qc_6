@@ -93,8 +93,8 @@ Or set the full address. PowerShell: `$env:QC6_DATABASE_URL = "postgresql://post
 the `.venv` and install the packages (every package has a ready-made build for Windows, macOS Apple Silicon and Intel,
 and Linux on Python 3.11 to 3.13: `python scripts/check_wheels.py requirements.txt`). Everything after that is
 `qc6/launcher.py`, shared by both: find PostgreSQL (and ask for its password if needed), the data folder
-(`QC6_DATA_DIR`, default `var`), the encryption key, the database tables, the worker and the web app, opening the
-browser, and a clean stop. Another port on either: `PORT=8004 ./start.sh` / `set PORT=8004` then `start.bat`.
+(`QC6_DATA_DIR`, default `var`), the encryption key, the database tables, the worker (started again by itself if it stops unexpectedly; a check it
+was running goes back to the queue and carries on) and the web app, opening the browser, and a clean stop. Another port on either: `PORT=8004 ./start.sh` / `set PORT=8004` then `start.bat`.
 
 **Encryption key:** saved passwords (SMTP, staging logins) are encrypted with `QC6_SECRET_KEY`. If you don't set one,
 the first start makes one and keeps it in `var/secret.key`. Back it up with the `var` folder; with another key the
@@ -177,7 +177,32 @@ export QC6_TEST_DATABASE_URL=postgresql://postgres:YOUR_PASSWORD@127.0.0.1:5432/
 python -m pytest -q
 ```
 
+Component tests for the web app's design-system pieces (fast, no browser; Node only, as for a rebuild):
+
+```bash
+cd web && npm ci && npm test
+```
+
+## Design system and navigation (revamp R1)
+
+Every screen is built from one set of design tokens (`web/src/styles/tokens.css`) and components (`web/src/components/ui`):
+- buttons;
+- status badges, which always carry a word and a shape, never colour alone;
+- stat tiles, where a missing value shows a dash, never 0;
+- tables, with sortable headers and a card layout on phones;
+- drawers, tabs, form fields, and loading, empty and partial states.
+
+`docs/revamp/DESIGN_SYSTEM.md` lists what each one guarantees. **#/design** (quick jump → "Design system") shows them all working.
+
+**Side menu.** It is grouped by what you're doing: Overview, Crawl, Analyze, Act & share, Tools, Settings. Every screen and every saved `#/…` link is where it was.
+
+**App bar.** Above 900 px it shows where you are (site / area / screen) and opens Search (Ctrl K).
+
+**Theme.** The bottom of the side menu offers **System / Light / Dark**. The choice is remembered on this computer.
+
 ## Configuration (environment)
+
+`.env.example` lists the ones you need on your own machine, with their defaults (database: `postgresql://postgres@127.0.0.1:5432/qc6`). Copy it to `.env` (git-ignored) and fill in what you need: `start.sh` / `start.bat`, the web app, the worker and scripts read it by themselves. Only `QC6_*` names (and `PORT`) are taken, a variable already set in your shell wins, and empty values are skipped. `QC6_ENV_FILE` points at another file, or `none` to read none (the tests do this).
 
 | Variable | Purpose |
 |---|---|
@@ -575,6 +600,130 @@ problems per segment (`GET /api/v2/sites/{id}/segments`).
 indexable and canonical to themselves, with the check date as lastmod; `?images=true` adds the images found on each
 page (image sitemap). Over 50,000 addresses it downloads a ZIP of sitemap files with a `sitemap_index.xml`
 (`GET /api/v2/sites/{id}/sitemap.xml`).
+
+## SEO checks per page and the Problems SEO filters (SEO-1a)
+
+The **Page** screen has an **SEO checks** panel: one card per SEO element (response, indexing and robots, title, meta
+description, canonical, address and sitemap, headings, links, images, language and hreflang, structured data,
+content). Each card shows the element's status, what QC expects, what the page has, how many problems were found and
+the worst severity, what to do (the existing rule texts of those problems; nothing new is invented) and, under
+*Evidence*, every check behind it with what happened to it.
+
+| Status | When |
+|---|---|
+| **Fail** | a critical or high problem of this element was found on the page |
+| **Warning** | a medium or low problem was found |
+| **Not tested** | a checker could not judge the page: it didn't answer, the checker didn't run, raised an error, or couldn't verify (link targets not fetched, too many pages to list, part of the site unanswered, a spot check for site-wide comparisons) |
+| **Pass** | the checker ran on this page in this check and found nothing |
+| **Not applicable** | nothing to judge (no images, no hreflang, no pagination, a removed page, not HTML) |
+
+A **Pass** is never inferred from a missing finding: it needs the check's record of what each checker actually
+judged. The coverage worker writes that record into the check's own `runs/<id>/coverage.db` (tables
+`qc_seo_judged_*`), from the same sets fix verification uses, plus any checker that raised. It is written after the
+crawl, so a paused check has none until it resumes and finishes. Checks made before this record existed, and V5 or
+crawl-file imports (whose database is never written to), show their problems and **Not tested** otherwise. The page
+view picks any earlier check of the page; old checks keep their own answer.
+
+On **Problems**, *SEO element* and *SEO status* filters work alone or together with the views, search and paging.
+A problem's SEO status is its status in the latest finished whole-site check (spot checks don't count). The counts
+on the view buttons follow both filters. Nothing here changes rules, scores, fix verification or the crawl.
+
+### What was found on the page (SEO-1b)
+
+Each card also shows, under **Found on the page**, the element as QC read it from the page's server HTML in that
+check: the title and description text (an empty tag is told apart from a missing one), every robots meta tag and,
+separately, the X-Robots-Tag header, **every** canonical link in order with where it was found (head or body, line),
+the address's parts, the H1–H6 outline in page order with empty headings marked, image alt counts (no alt attribute
+vs. decorative `alt=""` vs. file-name-like alt), hreflang links with `media`, and JSON-LD / microdata / RDFa types
+and property names, each kind reported separately (this lists what's there; it is not a full structured-data
+validation). Long lists are capped and say so. Extraction runs in the coverage worker's parse step on the HTML it
+already holds (nothing is fetched again) and is stored in the check's own `coverage.db` (`qc_seo_elements`); it
+decides nothing, so findings, fixes, verification and the score are unchanged, and a page where it fails still gets
+all its checks. Checks made before this, and V5 imports, say "not extracted". Canonicals or hreflang sent only in an
+HTTP `Link` header are not read (the crawl doesn't keep that header).
+
+### Related pages: canonical targets compared (SEO-1c)
+
+After the crawl, QC compares each page with the canonical it names, using only what the check already holds (each
+page's status, final address, noindex, title, H1, main-text fingerprint, page type and JSON-LD product identifier; no
+extra requests). Three rules come from it, all in the **Canonical** card:
+
+| Rule | Severity | When |
+|---|---|---|
+| `CANONICAL_TARGET_MISMATCH` | high | the target is a working, indexable page with clearly other content: different product identifiers, or at least two of title / H1 / main text clearly different with nothing alike, or another page type with one clear difference |
+| `CANONICAL_LOOP` | medium | the canonicals go round in a circle (each page in it is reported; `CANONICAL_CHAIN` still reports them too) |
+| `CANONICAL_SHARED` | low | at least 10 pages (site setting `canonical_shared_min`) name one canonical and some of them clearly have other content |
+
+Parameter, trailing-slash and letter-case variants of the target, and a mobile page whose desktop target names it as
+its mobile alternate, are never flagged; similar-looking addresses alone never make two pages related. A broken,
+redirected or noindex target is left to the existing `CANONICAL_TO_*` rules. Mixed signals ("review"), a target the
+check didn't fetch with HTML, a spot check (for the shared rule) and pages without extracted elements decide nothing:
+the rule reads **Not tested**, never Pass. Checks made before SEO-1c show these rules as not tested.
+
+Every finding carries the source page, the target, both pages' values (status, indexable, title, H1, canonical,
+product id), the signals, what was expected and why it was flagged. The page screen's **Related pages** section shows
+this page's canonical relationship and the pages that name it as their canonical (up to 50, clearly different ones
+first). The record is stored in the check's own `coverage.db` (`qc_seo_relations`), never in a V5 source database.
+
+These rules are **not scored**: they are shown with a "Not scored" chip and excluded from the health score
+(`qc6/domain/score_scope.py`), whose formula and weights are unchanged.
+
+**Mobile and language versions (SEO-1c.2).** Three more relationship rules use the same stored data:
+
+| Rule | Card | Severity | When |
+|---|---|---|---|
+| `MOBILE_ALTERNATE_NOT_RECIPROCAL` | Canonical | medium | a page names a mobile version (`rel=alternate` with `media`), the check fetched it, and its canonical does not point back |
+| `MOBILE_PAIR_MISMATCH` | Canonical | low | a confirmed desktop/mobile pair shows different products, different title *and* H1, or unrelated JSON-LD types |
+| `HREFLANG_LANG_MISMATCH` | Language | low | the page's hreflang annotations name pages whose own `<html lang>` is another language (primary subtag compared; `x-default` skipped). One finding per page, listing up to 20 such targets and counting all |
+
+A pair is confirmed only by both sides: the desktop page names the mobile page, and the mobile page's canonical names
+the desktop page. It is never inferred from an `m.` host name. On a confirmed pair, differences are reported once, as
+`MOBILE_PAIR_MISMATCH`, and never also as `CANONICAL_TARGET_MISMATCH`. A mobile or language page the check didn't fetch,
+or one extracted before this version (no `lang` recorded), reads **Not tested**. A page that names no mobile version
+reads **Not applicable**. Return links between hreflang pages stay with the existing `HREFLANG_NO_RETURN_LINK`.
+**Related pages** shows both sides of each mobile pair and the language versions with their verdicts (every one that
+doesn't match or wasn't checked, up to 50, plus 10 matching ones; the total is always shown). These rules are not
+scored either.
+
+`CANONICAL_CROSS_DOMAIN` is unchanged: on a mobile page on another host it still fires even when the pair is confirmed.
+A proposed change, with evidence, is in `docs/implementation/CANONICAL_CROSS_DOMAIN_PROPOSAL.md`; it is not applied.
+
+### SEO report (SEO-1d)
+
+**More tools › SEO report** shows, for a finished check, how many pages are in each of the five states (Fail, Warning,
+Not tested, Pass, Not applicable) for each of the 12 SEO elements. It also shows the top SEO problems with their own
+advice, the check's history, and a comparison with another check. The figures are the page screen's per-page states,
+counted over every page of the check. Nothing is estimated, and a rule without evidence counts as Not tested, never
+Pass. Downloads (also in a check's **Download report** menu):
+
+| File | Endpoint | Contents |
+|---|---|---|
+| SEO report (PDF / HTML) | `GET /api/v2/runs/{id}/seo/report.pdf` (`.html`) | coverage, elements by state, top problems, what to do first |
+| Technical SEO report | `…/seo/report.pdf?audience=technical` | also every rule's states with the main Not tested reasons; canonical, mobile and hreflang patterns; example pages with their stored evidence |
+| SEO workbook | `…/seo/report.xlsx` | Summary, Elements, Rules, SEO problems, Pages (12 element states per page), Canonical, Mobile, Hreflang |
+| Page SEO report | `…/seo/page-report.pdf?url=` (`.html`) | one page's elements, the rules that didn't pass with evidence and advice, and its related pages |
+
+JSON: `GET /api/v2/runs/{id}/seo/summary`, `GET /api/v2/sites/{id}/seo/history`, `GET /api/v2/sites/{id}/seo/compare?a=&b=`.
+The summary leaves out the per-page states and the full list of SEO problems unless asked for (`?pages=true`,
+`?issues=true`); `top_issues` and `issue_count` are always there. At 10K pages those two lists are about 6 MB.
+
+- **Unfinished checks:** a queued or running check has no report (409).
+- **Failed, cancelled, partial or older checks:** the report is made and says which kind of check it is. A check from
+  before SEO status has no record, so its rules read Not tested. Comparing with an older check shows rules it didn't
+  judge yet as Not tested.
+- **Dates:** each file names its check, the check's times and when the file was made.
+- **Formulas:** spreadsheet cells that could run as a formula start with an apostrophe.
+- **Off the event loop:** files are built in a worker thread, and PDFs share the existing limit of two at a time.
+  - The workbook goes through the existing report cache: one build per check, concurrent requests wait for it, and
+    at most one SEO workbook is built at a time.
+  - XlsxWriter is pure Python and holds the interpreter lock while it writes. Several builds at once delayed other
+    requests by up to about a second at 10K pages.
+- **Caching:** a finished check's summary is computed once and kept next to its crawl file. `seo_summary.json` holds
+  the core and `seo_summary_detail.json` the per-page states and problems, so the screen and the PDFs don't read the
+  detail.
+  - The key holds the crawl file's identity, so reprocessing the check recomputes it.
+  - The key also holds a digest of the site's fix rows: a later check rewrites a fix's texts and severity, and the
+    report follows.
 
 ## Pages behind a login form, log files, backlinks
 

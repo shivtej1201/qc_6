@@ -32,16 +32,21 @@ def _host(url: str) -> str:
 
 async def site_for_host(pool, workspace_id: int, url: str, actor_id: Optional[int]) -> Dict[str, Any]:
     """The workspace's site for this address (www. or not), or a new one with the standard settings."""
-    u = urllib.parse.urlsplit(url)
-    host = (u.hostname or "").lower()
-    if u.scheme not in ("http", "https") or not host or ("." not in host and host != "localhost"):
-        raise ListError("Enter a full address starting with https://, for example https://www.example.com/sitemap.xml")
-    bare = host[4:] if host.startswith("www.") else host
-    for s in await pool.fetch("SELECT * FROM sites WHERE workspace_id = $1 ORDER BY id", workspace_id):
-        ph = s["primary_host"].lower()
-        if ph == host or (ph[4:] if ph.startswith("www.") else ph) == bare:
-            return dict(s)
-    sid = await services.create_site(pool, workspace_id, host, f"{u.scheme}://{u.netloc}", {}, actor_id)
+    from qc6 import site_identity as ident
+    full = "Enter a full address starting with https://, for example https://www.example.com/sitemap.xml"
+    if urllib.parse.urlsplit(url.strip()).scheme not in ("http", "https"):
+        raise ListError(full)
+    try:
+        base, host = ident.normalise_address(url, allow_dotless=False)
+    except ident.AddressError:
+        raise ListError(full)
+    found = await ident.find_site(pool, workspace_id, host)          # WP-3: the same rule as POST /api/v2/sites
+    if found:
+        return found
+    try:
+        sid = await services.create_site(pool, workspace_id, host, base, {}, actor_id)
+    except services.Duplicate as d:                                  # created a moment ago by another request
+        sid = d.site_id
     return dict(await pool.fetchrow("SELECT * FROM sites WHERE id = $1", sid))
 
 

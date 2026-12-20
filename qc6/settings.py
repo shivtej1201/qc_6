@@ -40,7 +40,7 @@ def clean_dsn(dsn: str) -> str:
 
 @dataclass
 class Settings:
-    database_url: str = field(default_factory=lambda: clean_dsn(_env("DATABASE_URL", "postgresql://postgres@127.0.0.1:5433/qc6")))
+    database_url: str = field(default_factory=lambda: clean_dsn(_env("DATABASE_URL", "postgresql://postgres@127.0.0.1:5432/qc6")))
     data_dir: str = field(default_factory=lambda: _env("DATA_DIR", os.path.abspath("./var")))
     # honest identification (blueprint §1.1): real Chromium UA + this suffix, plus the per-site X-QC-Audit header
     ua_suffix: str = field(default_factory=lambda: _env("UA_SUFFIX", "QC-Audit/6.0 (+site quality check)"))

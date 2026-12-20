@@ -11,6 +11,7 @@ from typing import Any, Dict, Iterable, List, Optional
 from qc6.domain import fixes as fx
 from qc6.domain import rules as R
 from qc6.domain import score as S
+from qc6.domain.score_scope import scored
 from qc6 import remap
 
 
@@ -157,13 +158,45 @@ def _group_of(rows, scope: str, template_names: Dict[int, str]) -> tuple:
     return comp, f"Several templates ({len(tpls)})"
 
 
+async def record_counts(conn, run_id: int, ids: Dict[str, int], counts: Dict[str, list]) -> None:
+    """Phase 3.4: upsert this check's count evidence for these fixes (key -> fix id; key -> [checked, found, counted,
+    method, template id, template name, template pages]). examples_stored is read back from findings (capped rows)."""
+    if not counts:
+        return
+    fids = [ids[k] for k in counts]
+    stored = {r["fix_id"]: r["n"] for r in await conn.fetch(
+        "SELECT fix_id, count(DISTINCT page_url) AS n FROM findings WHERE run_id = $1 AND fix_id = ANY($2::bigint[]) "
+        "GROUP BY fix_id", run_id, fids)}
+    rows = {ids[k]: (ids[k], k, *c, stored.get(ids[k], 0)) for k, c in counts.items()}   # one row per fix
+    cols = list(zip(*rows.values()))
+    await conn.execute(                              # one statement for every fix of this call (not one per row)
+        """INSERT INTO fix_counts (run_id, fix_id, fix_key, pages_checked, pages_found, pages_counted, count_method,
+                                   projection_template_id, projection_template_name, projection_template_pages,
+                                   examples_stored)
+           SELECT $1, x.* FROM unnest($2::bigint[], $3::text[], $4::int[], $5::int[], $6::int[], $7::text[],
+                                     $8::bigint[], $9::text[], $10::int[], $11::int[]) AS x
+           ON CONFLICT (run_id, fix_id) DO UPDATE SET fix_key = EXCLUDED.fix_key, pages_checked = EXCLUDED.pages_checked,
+             pages_found = EXCLUDED.pages_found, pages_counted = EXCLUDED.pages_counted,
+             count_method = EXCLUDED.count_method, projection_template_id = EXCLUDED.projection_template_id,
+             projection_template_name = EXCLUDED.projection_template_name,
+             projection_template_pages = EXCLUDED.projection_template_pages,
+             examples_stored = EXCLUDED.examples_stored, recorded_at = now()""",
+        run_id, *[list(c) for c in cols])
+
+
 async def apply(pool, run_id: int, site_id: int, items: Iterable[Item],
                 template_pages: Optional[Dict[int, int]] = None, template_names: Optional[Dict[int, str]] = None,
-                project_templates: bool = False, spot: bool = False) -> Dict[str, int]:
+                project_templates: bool = False, spot: bool = False, checked: Optional[int] = None,
+                checked_by_template: Optional[Dict[Optional[int], int]] = None) -> Dict[str, int]:
     """spot=True (a check of a few chosen URLs): findings are recorded, but existing fixes keep their site-wide
     title, page count and last-seen check; only genuinely new problems create a fix."""
     """Upsert fixes for these findings. With project_templates=True (sampled visits), a template-scoped fix that was
-    seen on at least half of a template's sampled visits counts every page of that template as affected."""
+    seen on at least half of a template's sampled visits counts every page of that template as affected.
+
+    Phase 3.4: every fix also gets its count evidence for this check in fix_counts, in the same transaction (one
+    statement per call): pages checked (`checked` for every fix, or `checked_by_template` summed over the templates
+    of the fix's pages; NULL when neither is given), pages found (before any projection), pages counted (exactly the
+    pages_affected value written here; the score input is unchanged) and how it was counted."""
     template_pages = template_pages or {}
     template_names = template_names or {}
     if spot:                                     # on a few pages, "nothing links here" or "duplicate of" means nothing
@@ -178,6 +211,7 @@ async def apply(pool, run_id: int, site_id: int, items: Iterable[Item],
         g["rows"].append(it)
     new = updated = 0
     ids: Dict[str, int] = {}
+    counts: Dict[str, list] = {}
     async with pool.acquire() as conn:
         async with conn.transaction():
             await remap.lock_site(conn, site_id)          # one apply() per site at a time (remaps, collisions)
@@ -186,9 +220,18 @@ async def apply(pool, run_id: int, site_id: int, items: Iterable[Item],
                 it: Item = g["item"]
                 rule = R.RULES[it.rule]
                 n = max(len(g["pages"]), int(it.fields.get("pages_total") or 0))   # a sampled finding knows its full count
+                found = n                                        # observed in this check (link targets: true count)
                 if project_templates and rule.scope == "template" and it.template_id in template_pages:
                     n = max(n, template_pages[it.template_id])   # caller passes only findings seen on >= half the sample
                 tname = template_names.get(it.template_id, "") if it.template_id is not None else ""
+                if checked_by_template is not None:
+                    chk: Optional[int] = sum(checked_by_template.get(t, 0) for t in {r.template_id for r in g["rows"]})
+                else:
+                    chk = checked
+                proj = n > found                                 # only a projection can raise the count above found
+                counts[key] = [chk, found, n, "projected" if proj else "measured",
+                               it.template_id if proj else None, (tname or "Unclassified pages") if proj else None,
+                               n if proj else None]
                 comp, ttpl = _group_of(g["rows"], rule.scope, template_names)
                 texts = R.render(it.rule, n_pages=n, template=tname or "matching", example=it.page_url,
                                  **{"subject": it.subject, **it.fields})
@@ -218,6 +261,7 @@ async def apply(pool, run_id: int, site_id: int, items: Iterable[Item],
                     "INSERT INTO findings (run_id, fix_id, page_url, subject, evidence, source) VALUES ($1,$2,$3,$4,$5,$6) "
                     "ON CONFLICT DO NOTHING",
                     [(run_id, row["id"], r.page_url, r.subject, r.evidence, r.source) for r in g["rows"][:MAX_PAGES_PER_FIX]])
+            await record_counts(conn, run_id, ids, counts)
             remapped = await remap.finish(conn, site_id, run_id, plan, ids)
     return {"fixes_new": new, "fixes_updated": updated, "findings": sum(len(g["rows"]) for g in groups.values()),
             **({f"fixes_{k}": v for k, v in remapped.items()} if remapped else {})}
@@ -231,7 +275,8 @@ CROSS_PAGE_RULES = {"NEAR_DUPLICATE", "DEEP_PAGE", "NOT_REACHABLE_FROM_HOME", "T
                     # Phase 2 rules for the V5 cross-page / sitemap checks (their generic form is in CROSS_PAGE_SUBJECTS)
                     "ORPHAN_PAGE", "NOT_IN_SITEMAP", "CONTENT_DUPLICATE", "SITEMAP_SLASH_DUPLICATE", "HREFLANG_NO_RETURN_LINK",
                     "SITEMAP_URL_REDIRECTS", "SITEMAP_URL_PARAMETERS", "SITEMAP_LASTMOD_INVALID", "SITEMAP_LASTMOD_FUTURE",
-                    "SITEMAP_LASTMOD_MISSING", "SITEMAP_UNAVAILABLE", "SITEMAP_TOO_LARGE", "SITEMAP_DUPLICATE_URLS"}
+                    "SITEMAP_LASTMOD_MISSING", "SITEMAP_UNAVAILABLE", "SITEMAP_TOO_LARGE", "SITEMAP_DUPLICATE_URLS",
+                    "CANONICAL_LOOP", "CANONICAL_SHARED"}     # SEO-1c (qc6.seo_relations)
 CROSS_PAGE_SUBJECTS = {"ORPHAN_PAGE", "NOT_IN_SITEMAP", "DUPLICATE_TITLE", "DUPLICATE_META_DESCRIPTION", "DUPLICATE_H1",
                        "DUPLICATE_CONTENT", "TRAILING_SLASH_DUPLICATE", "NOINDEX_IN_SITEMAP", "SITEMAP_URL_NOT_CANONICAL"}
 
@@ -247,7 +292,8 @@ def cross_page(rule: str, subject: str) -> bool:
 SITE_DEPENDENT_RULES = {"CANONICAL_TO_BROKEN", "CANONICAL_TO_NOINDEX", "CANONICAL_TO_REDIRECT",
                         "HREFLANG_TO_BROKEN", "HREFLANG_TO_REDIRECT", "HREFLANG_TO_NOINDEX", "HREFLANG_TO_NON_CANONICAL",
                         "LINK_TO_NOINDEX", "LINK_TO_NON_CANONICAL", "SEMANTIC_SIMILAR", "LOW_RELEVANCE",
-                        "ROBOTS_TXT_BLOCKS_ASSETS",
+                        "ROBOTS_TXT_BLOCKS_ASSETS", "CANONICAL_TARGET_MISMATCH",
+                        "MOBILE_ALTERNATE_NOT_RECIPROCAL", "MOBILE_PAIR_MISMATCH", "HREFLANG_LANG_MISMATCH",
                         # about the host, not the page: only a whole-site check in which every page answered says
                         # the challenge is gone (acceptance audit)
                         "ACCESS_CHALLENGED"}
@@ -396,7 +442,11 @@ async def snapshot_score(pool, run_id: int, site_id: int, pages_total: int) -> D
         open_fixes = await conn.fetch("SELECT id, rule, title, severity, dimension, pages_affected FROM fixes WHERE site_id = $1 "
                                       "AND status IN ('open', 'in_progress', 'fixed_pending_check') "
                                       "AND rule NOT LIKE 'ENV\\_URL\\_%'", site_id)   # the environment-URL audit is additive
+ feature/qc6-phase3-2-report-score
         fixes = [dict(r) for r in open_fixes]
+
+        fixes = [dict(r) for r in open_fixes if scored(r["rule"])]    # SEO-1c: new rules shown, not scored (score_scope)
+ main
         sc = S.compute(pages_total, fixes)
         if sc["score"] is not None:                    # explain: the same inputs, broken down per fix (Phase 3.2)
             await conn.execute("INSERT INTO score_snapshots (site_id, run_id, formula, score, dimensions, explain) "

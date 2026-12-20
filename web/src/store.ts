@@ -13,6 +13,7 @@ export type AppState = {
   menu: boolean;
   pickSite: (id: number) => void;
   toggleTheme: () => void;
+  setTheme: (t: Theme) => void;   // null = follow the system (remembered as "system")
   setPalette: (open: boolean) => void;
   setMenu: (open: boolean) => void;
 };
@@ -34,6 +35,7 @@ export const useApp = create<AppState>((set, get) => ({
     localStorageSet("qc6-theme", next);
     set({ theme: next });
   },
+  setTheme: (t) => { localStorageSet("qc6-theme", t || "system"); set({ theme: t }); },
   setPalette: (open) => set({ palette: open }),
   setMenu: (open) => set({ menu: open }),
 }));

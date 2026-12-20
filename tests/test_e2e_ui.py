@@ -69,7 +69,8 @@ async def _until_hash(page, prefix: str, tries: int = 100):
 
 
 SETTLE_JS = """async () => {
-    const finite = document.getAnimations().filter(a => a.effect && a.effect.getComputedTiming().endTime !== Infinity);
+    // time-based only: a scroll-driven animation (the table edge cue) finishes only when scrolled to its end
+    const finite = document.getAnimations().filter(a => a.effect && a.timeline === document.timeline && a.effect.getComputedTiming().endTime !== Infinity);
     await Promise.all(finite.map(a => a.finished.catch(() => null)));
     // GSAP tweens (motion.ts) run on requestAnimationFrame with inline styles, so getAnimations() never sees them:
     // also wait until no element is still part-faded, or a staggered reveal is measured as a blended colour

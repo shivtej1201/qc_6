@@ -37,9 +37,9 @@ function duration(s: number | null): string {
   return m < 60 ? `about ${m} min` : `about ${Math.floor(m / 60)} h ${m % 60} min`;
 }
 
-export function StartView({ params, onSite, onSitesChanged }: { params: URLSearchParams; onSite: (siteId: number) => void; onSitesChanged: () => void }) {
+export function StartView({ params, onSite }: { params: URLSearchParams; onSite: (siteId: number) => void; onSitesChanged?: () => void }) {
   const [source, setSource] = useState<Source>("sitemap");
-  const [value, setValue] = useState("");
+  const [value, setValue] = useState(() => params.get("sitemap") || "");     // WP-3: "Start a check" on a site page fills this
   const [files, setFiles] = useState<File[]>([]);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -138,8 +138,7 @@ export function StartView({ params, onSite, onSitesChanged }: { params: URLSearc
           {busy ? "Working…" : source === "sitemap" ? "Get the URLs" : source === "single" ? "Add this page" : source === "list" ? "Add these pages" : files.length > 1 ? "Read the files" : "Read the file"}</button></div>
       </form>
 
-      {jobId > 0 && (job ? <JobCard job={job} onChange={() => { setNonce((n) => n + 1); jobs.reload(); worker.reload(); }} toast={toast}
-        onSiteDeleted={() => { onSitesChanged(); jobs.reload(); go("start"); }} />
+      {jobId > 0 && (job ? <JobCard job={job} onChange={() => { setNonce((n) => n + 1); jobs.reload(); worker.reload(); }} toast={toast} />
         : err ? <ErrorBox text={err} /> : <p className="faint" style={{ marginTop: 16 }}>Loading…</p>)}
 
       <section className="panel" data-reveal style={{ marginTop: 16 }} aria-labelledby="jobs-h">
@@ -191,8 +190,7 @@ function Steps({ ph }: { ph: string }) {
   );
 }
 
-function JobCard({ job: j, onChange, toast, onSiteDeleted }: { job: Job; onChange: () => void; toast: (m: string) => void; onSiteDeleted: () => void }) {
-  const [delSite, setDelSite] = useState(false);
+function JobCard({ job: j, onChange, toast }: { job: Job; onChange: () => void; toast: (m: string) => void }) {
   const ph = phase(j);
   const [browser, setBrowser] = useState(false);
   const [pace, setPace] = useState<string | null>(null);
@@ -338,20 +336,8 @@ function JobCard({ job: j, onChange, toast, onSiteDeleted }: { job: Job; onChang
       {!LIVE.includes(ph) && (
         <div className="row" style={{ marginTop: 14, justifyContent: "flex-end" }}>
           <button className="btn quiet small" onClick={() => setDel(true)}>Remove from this list</button>
-          <button className="btn quiet small" onClick={() => setDelSite(true)}>Delete {j.primary_host} and all its checks…</button>
+          <a className="btn quiet small" href={`#/site?id=${j.site_id}&tab=danger`}>Manage or delete {j.primary_host}…</a>
         </div>
-      )}
-      {delSite && (
-        <Confirm title={`Delete ${j.primary_host}?`} confirmText="Delete the site" typeToConfirm={j.primary_host} onClose={() => setDelSite(false)}
-          onConfirm={async () => {
-            const site = await api.site(j.site_id);
-            const out = await api.deleteSite(j.site_id, site.name);
-            toast(`${j.primary_host} deleted, with ${out.checks} check${out.checks === 1 ? "" : "s"}.`);
-            setDelSite(false); onSiteDeleted();
-          }}>
-          <p style={{ margin: 0 }}>Removes everything QC stored about {j.primary_host}: every check, page, problem, journey, screenshot and report.
-            This can't be undone.</p>
-        </Confirm>
       )}
       {del && (
         <Confirm title="Remove this from your checks?" confirmText="Remove" onClose={() => setDel(false)}
