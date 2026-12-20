@@ -1,7 +1,7 @@
 """Who is calling (blueprint §12). QC6_AUTH chooses the mode:
 
   dev     (default) the member named in the X-QC-User header, else the workspace owner. Refused when
-          QC6_ENV=production.
+          QC6_ENV=production, and for callers not on this machine (loopback) unless listed in QC6_DEV_CLIENTS.
   proxy   behind an authenticating proxy such as oauth2-proxy (free) in front of Keycloak, Google Workspace or
           Azure AD: the proxy signs people in and passes their e-mail in a header (QC6_AUTH_HEADER, default
           X-Forwarded-Email). The header is trusted only from QC6_TRUSTED_PROXIES (default 127.0.0.1,::1).
@@ -108,6 +108,11 @@ async def caller_email(headers: Dict[str, str], client_host: Optional[str], quer
     m = mode()
     h = {k.lower(): v for k, v in headers.items()}
     if m == "dev":
+        from qc6.host_guard import dev_client_allowed
+        if not dev_client_allowed(client_host):
+            raise AuthError(403, "Sign-in is required here",
+                            "QC6_AUTH=dev (no sign-in) only answers this machine. Use QC6_AUTH=local, or list trusted "
+                            "caller addresses in QC6_DEV_CLIENTS.")
         return m, h.get("x-qc-user")
     if m == "proxy":
         trusted = [x.strip() for x in os.environ.get("QC6_TRUSTED_PROXIES", "127.0.0.1,::1").split(",") if x.strip()]
