@@ -309,11 +309,41 @@ class SiteIn(BaseModel):
     settings: Dict[str, Any] = {}
 
 
+SITE_SORTS = ("name", "host", "last_check", "created")
+
+
 @app.get("/api/v2/sites")
-async def sites(me=Depends(current_member)):
+async def sites(q: str = Query("", max_length=200), sort: str = Query("name"), me=Depends(current_member)):
+    """Every site of the workspace with its latest score, last check, open problems and (WP-3) next scheduled check.
+    q filters by host or name; sort is name (default, as before), host, last_check (newest first) or created."""
+    if sort not in SITE_SORTS:
+        raise problem(400, "Unknown sort", f"Use one of: {', '.join(SITE_SORTS)}.")
     pool = await get_pool()
-    rows = await repo.list_sites_for_sites(pool, me["workspace_id"])
-    return {"sites": [public_site(dict(r)) for r in rows]}
+    rows = await repo.list_sites_for_sites(pool, me["workspace_id"], q.strip(), sort)
+    from qc6 import schedules as sched
+    nexts: Dict[int, Any] = {}
+    for r in await repo.list_schedules_for_sites(pool, me["workspace_id"]):
+        at = sched.next_at(dict(r))
+        if at is not None and (r["site_id"] not in nexts or at < nexts[r["site_id"]]):
+            nexts[r["site_id"]] = at
+    out = []
+    for r in rows:
+        d = public_site(dict(r))
+        at = nexts.get(d["id"])
+        d["next_check_at"] = at.isoformat() if at else None
+        out.append(d)
+    return {"sites": out}
+
+
+@app.get("/api/v2/sites/duplicates")
+async def site_duplicates(me=Depends(current_member)):
+    """WP-3 (W3-3): sites that are one site by the www rule, created before it applied everywhere. Owners only; read
+    only: QC never merges them by itself."""
+    if me["role"] != "owner":
+        raise problem(403, "Only owners can see this", "Ask an owner of this workspace.")
+    from qc6 import site_identity as ident
+    pool = await get_pool()
+    return {"groups": await ident.duplicates(pool, me["workspace_id"])}
 
 
 @app.post("/api/v2/sites", status_code=201)
@@ -324,10 +354,9 @@ async def create_site(body: SiteIn, me=Depends(current_member)):
         sid = await services.create_site(pool, me["workspace_id"], body.name, body.base_url, body.settings, me["id"])
     except services.NotAllowed as e:
         raise problem(400, "Check the address", str(e))
-    except Exception as e:
-        if "unique" in str(e).lower():
-            raise problem(409, "This site is already set up")
-        raise
+    except services.Duplicate as e:              # WP-3: www. and the bare host are one site; say which one exists
+        raise HTTPException(409, {"title": "This site is already set up", "detail": str(e),
+                                  "existing_site_id": e.site_id, "existing_host": e.host})
     return public_site(await site_for(sid, me))
 
 

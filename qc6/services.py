@@ -20,6 +20,13 @@ class Busy(NotAllowed):
         self.run_id, self.status = run_id, status
 
 
+class Duplicate(ValueError):
+    """WP-3: the workspace already has this site (same host, www. or not). Carries the existing site for the 409."""
+    def __init__(self, site: Dict[str, Any]):
+        self.site_id, self.host = int(site["id"]), str(site["primary_host"])
+        super().__init__(f"{site['primary_host']} is already set up as a site. Open it instead of adding it again.")
+
+
 class Superseded(NotAllowed):
     """A change to a fix that was replaced by more specific fixes (Phase 2 remap). A superseded fix is history only:
     its owner, ticket, comments and status stay as they were. Carries the fix and its successors for the 409."""
@@ -76,16 +83,24 @@ async def add_member(pool, workspace_id: int, email: str, name: str, role: str =
 
 async def create_site(pool, workspace_id: int, name: str, base_url: str, settings: Optional[Dict[str, Any]] = None,
                       actor_id: Optional[int] = None) -> int:
-    u = urllib.parse.urlsplit(base_url if "://" in base_url else "https://" + base_url)
-    if u.scheme not in ("http", "https") or not u.hostname:
-        raise NotAllowed("Enter the site's address, for example https://www.example.com")
-    base = f"{u.scheme}://{u.netloc}"
-    host = (u.hostname or "").lower() + (f":{u.port}" if u.port else "")
+    """A new site. WP-3: the same-site rule (qc6.site_identity) applies on every path, so `example.com` beside
+    `www.example.com` raises Duplicate naming the site that exists, instead of making a second one."""
+    from qc6 import site_identity as ident
+    try:
+        base, host = ident.normalise_address(base_url)
+    except ident.AddressError as e:
+        raise NotAllowed(str(e))
     defaults = {"preset": "target", "rate_rps": 12, "visitors": 6, "mobile_share": 0.6, "consent": "accept", "locale": "en-IN",
                 "timezone": "Asia/Kolkata"}
-    sid = await pool.fetchval("INSERT INTO sites (workspace_id, name, base_url, primary_host, settings, access_token) "
-                              "VALUES ($1,$2,$3,$4,$5,$6) RETURNING id", workspace_id, name, base, u.hostname.lower(),
-                              {**defaults, **(settings or {})}, secrets.token_urlsafe(24))
+    async with pool.acquire() as conn:
+        async with conn.transaction():
+            await ident.lock(conn, workspace_id)
+            twin = await ident.find_site(conn, workspace_id, host)
+            if twin:
+                raise Duplicate(twin)
+            sid = await conn.fetchval("INSERT INTO sites (workspace_id, name, base_url, primary_host, settings, access_token) "
+                                      "VALUES ($1,$2,$3,$4,$5,$6) RETURNING id", workspace_id, name, base, host,
+                                      {**defaults, **(settings or {})}, secrets.token_urlsafe(24))
     await log(pool, workspace_id, actor_id, "site.create", f"site:{sid}", {"base_url": base})
     return sid
 
