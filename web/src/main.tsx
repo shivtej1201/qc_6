@@ -14,6 +14,7 @@ import { WAKE_TEXT, useScreenAwake } from "./wakeLock";
 import { Confirm, ErrorBox, Icon, ToastProvider, useLoad } from "./ui";
 import { Palette, type Screen } from "./palette";
 import { InsightsView } from "./views/Insights";
+import { SeoReportView } from "./views/SeoReport";
 import { GrowthView } from "./views/Growth";
 import { TodayView } from "./views/Today";
 import { PagesView } from "./views/Pages";
@@ -60,6 +61,7 @@ const NAV_GROUPS: { label: string; more?: boolean; items: [string, string, strin
     ["schedules", "calendar", "Schedules", "schedule repeat daily weekly every hours alert email recurring automatic"],
     ["email", "mail", "Email summary", "smtp mail email summary report send settings"]] },
   { label: "More tools", more: true, items: [["today", "today", "Today", "home dashboard needs"], ["insights", "up", "Insights", "trends charts"],
+    ["seo", "page", "SEO report", "seo report elements canonical hreflang mobile pdf excel workbook history compare"],
     ["growth", "growth", "Growth", "opportunities search console queries gsc url report"], ["pages", "layers", "All pages", "inventory urls compare"],
     ["journeys", "journey", "Journeys", "flows paths"], ["live", "live", "Live run", "check running progress"],
     ["logs", "database", "Log files", "server access logs googlebot bingbot crawl budget bots apache nginx iis"],
@@ -122,7 +124,7 @@ function App({ local }: { local: boolean }) {
   else {
     const p = { site, params: route.params };
     body = {
-      today: <TodayView {...p} />, insights: <InsightsView {...p} />, growth: <GrowthView {...p} />, live: <LiveView {...p} />, fixes: <FixesView {...p} />, pages: <PagesView {...p} />, tickets: <TicketsView {...p} />, page: <PageView {...p} />,
+      today: <TodayView {...p} />, insights: <InsightsView {...p} />, seo: <SeoReportView {...p} />, growth: <GrowthView {...p} />, live: <LiveView {...p} />, fixes: <FixesView {...p} />, pages: <PagesView {...p} />, tickets: <TicketsView {...p} />, page: <PageView {...p} />,
       journeys: <JourneysView {...p} />, links: <LinksView {...p} />, data: <DataView {...p} />, email: <MailView {...p} />, connections: <ConnectionsView {...p} />, settings: <SettingsView {...p} onSaved={sites.reload} />, schedules: <SchedulesView {...p} />, custom: <CustomSearchView {...p} onSaved={sites.reload} />, queue: <QueueView {...p} />, logs: <LogsView {...p} />,
     }[route.view] || <TodayView {...p} />;
   }

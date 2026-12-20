@@ -285,6 +285,29 @@ export interface Measurement { page_url: string; metric: string; value: number |
   source: string; measured_at?: string; device?: string; sample?: number; scope?: string; percentile?: number; limitations?: string }
 export interface SpotStarted { run_id: number; urls: number; other_hosts: number; other_examples: string[]; duplicates: number; spot: boolean; label: string }
 
+
+/* SEO-1d: the SEO report of a check (counted from the page screen's per-page states). */
+export type SeoCounts = Record<SeoState, number>;
+export interface SeoCheckMeta { id: number; kind: string; status: string; created_at: string | null; started_at: string | null;
+  finished_at: string | null; spot: boolean; score: number | null; finished: boolean;
+  record: { whole: boolean; spot: boolean; cut: string; relations: number; checker_errors: string[] } | null }
+export interface SeoIssue { fix_id: number; rule: string; title: string; severity: Severity; category: string; pages: number;
+  scored: boolean; recommendation: string; why: string; examples?: { page_url: string; detail: string }[] }
+export interface SeoSummary { version: number; check: SeoCheckMeta; totals: SeoCounts; issue_count: number;
+  coverage: { pages: number; recorded: boolean; pages_with_answer: number; pages_extracted: number; extraction_failed: number;
+    outcomes: Record<string, number> };
+  categories: { key: string; label: string; counts: SeoCounts; rules: { rule: string; counts: SeoCounts; scored: boolean;
+    not_tested_reasons: Record<string, number> }[] }[];
+  canonical: { pages: Record<string, number>; relations: Record<string, number>; loop_pages: number; shared_groups: number };
+  mobile: Record<string, number>; hreflang: { pages: number; annotations: number; mismatched: number; not_tested: number };
+  top_issues: SeoIssue[]; recommendations: { fix_id: number; severity: Severity; text: string; why: string }[] }
+export interface SeoHistoryItem { check: SeoCheckMeta; totals: SeoCounts; issue_count: number;
+  categories: { key: string; label: string; counts: SeoCounts }[] }
+export interface SeoCompare { a: SeoCheckMeta; b: SeoCheckMeta; totals: { a: SeoCounts; b: SeoCounts };
+  categories: { key: string; label: string; a: SeoCounts | null; b: SeoCounts }[];
+  rules: { rule: string; category: string; scored: boolean; a: SeoCounts | null; b: SeoCounts; problem_pages_a: number | null;
+    problem_pages_b: number; change: number | null }[] }
+
 export const api = {
   me: () => req<{ member: Member; workspace: { id: number; name: string } }>("GET", "/api/v2/me"),
   members: () => req<{ members: Member[] }>("GET", "/api/v2/members"),
@@ -296,6 +319,9 @@ export const api = {
     req<{ fixes: Fix[]; counts: Record<string, number>; categories?: { key: string; label: string }[]; seo_states?: SeoState[];
       seo_check?: number | null }>("GET", `/api/v2/sites/${sid}/fixes?${new URLSearchParams({ view, q, limit: String(limit),
         ...(category ? { category } : {}), ...(seoStatus ? { seo_status: seoStatus } : {}) })}`),
+  seoSummary: (run: number) => req<SeoSummary>("GET", `/api/v2/runs/${run}/seo/summary`),
+  seoHistory: (sid: number) => req<{ checks: SeoHistoryItem[] }>("GET", `/api/v2/sites/${sid}/seo/history`),
+  seoCompare: (sid: number, a: number, b: number) => req<SeoCompare>("GET", `/api/v2/sites/${sid}/seo/compare?a=${a}&b=${b}`),
   pageSeo: (sid: number, url: string, run?: number | null) =>
     req<PageSeo>("GET", `/api/v2/sites/${sid}/page/seo?${new URLSearchParams({ url, ...(run ? { run: String(run) } : {}) })}`),
   recheckFix: (id: number) => req<{ run_id: number; pages: number; kind: string }>("POST", `/api/v2/fixes/${id}/recheck`),

@@ -14,6 +14,7 @@ import re
 import uuid
 import traceback
 import logging
+import threading
 import time
 import urllib.parse
 from contextlib import asynccontextmanager
@@ -3503,6 +3504,155 @@ async def report(site_id: int, fmt: str, run: Optional[int] = Query(None, ge=1),
     await services.log(pool, me["workspace_id"], me["id"], "report.pdf", f"site:{site_id}", {})
     return Response(pdf, media_type="application/pdf",
                     headers={"Content-Disposition": f'attachment; filename="qc-report-{name}.pdf"'})
+
+
+# ------------------------------------------------------------------ SEO-1d: SEO reports (qc6.seo_report)
+async def _seo_run(run_id: int, me) -> tuple:
+    """(run, site) of a check in the member's workspace; 404 otherwise."""
+    pool = await get_pool()
+    run = await repo.get_run_for_seo_report(pool, run_id, me["workspace_id"])
+    if run is None:
+        raise problem(404, "Check not found")
+    return dict(run), await site_for(run["site_id"], me)
+
+
+async def _seo_summary(run: Dict[str, Any], detail: bool = False) -> Dict[str, Any]:
+    from qc6 import seo_report as SR
+    try:
+        return await SR.summary(await get_pool(), run, detail)
+    except SR.NotFinished:
+        raise problem(409, "The check hasn't finished", "The SEO report is made when the check ends (it is "
+                      f"{run['status']} now). Reports of earlier checks are under the site's SEO report history.")
+
+
+_SEO_WORKBOOK_BUILDS = threading.BoundedSemaphore(1)
+
+
+def _seo_workbook(site: Dict[str, Any], summ: Dict[str, Any], run_id: int) -> bytes:
+    """The SEO workbook's bytes (blocking; run by report_cache in its thread pool). XlsxWriter is pure Python and holds
+    the GIL while it writes: several builds at once starve the event loop (measured: 4 at once at 10K pages delayed other
+    requests by up to 1.2 s), so one is built at a time, and report_cache makes each check's workbook once."""
+    import tempfile
+    from qc6 import seo_report as SR, seo_report_render as RR
+    with _SEO_WORKBOOK_BUILDS:
+        fd, tmp = tempfile.mkstemp(suffix=".xlsx")
+        os.close(fd)
+        try:
+            RR.write_xlsx(tmp, site, summ, SR.db_path(run_id))
+            with open(tmp, "rb") as f:
+                return f.read()
+        finally:
+            os.unlink(tmp)
+
+
+def _seo_name(site: Dict[str, Any], run_id: int, what: str, ext: str) -> str:
+    return f"qc-{what}-{re.sub(r'[^a-z0-9.-]+', '-', site['primary_host'].lower())}-check-{run_id}.{ext}"
+
+
+@app.get("/api/v2/runs/{run_id}/seo/summary")
+async def seo_summary(run_id: int, pages: bool = False, issues: bool = False, me=Depends(current_member)):
+    """SEO-1d: the check's SEO summary: coverage, pages per state per element and rule, canonical / mobile / hreflang
+    patterns, top problems and their own advice. Counted from the same per-page states as the page screen.
+    The per-page states (`pages=true`) and every SEO problem (`issues=true`; `top_issues` and `issue_count` are always
+    there) are left out unless asked for: at 10K pages they are most of the summary's size (they feed the workbook)."""
+    run, _ = await _seo_run(run_id, me)
+    out = await _seo_summary(run, detail=pages or issues)
+    drop = {k for k, keep in (("pages", pages), ("issues", issues)) if not keep}
+    return {k: v for k, v in out.items() if k not in drop}
+
+
+@app.get("/api/v2/runs/{run_id}/seo/report.{fmt}")
+async def seo_report_file(run_id: int, fmt: str, audience: str = Query("executive", pattern="^(executive|technical)$"),
+                          me=Depends(current_member)):
+    """SEO-1d: the executive or technical SEO report as a self-contained page or PDF, or the SEO workbook (xlsx)."""
+    from fastapi.responses import HTMLResponse
+    from qc6 import report as rep, seo_report as SR, seo_report_render as RR
+    if fmt not in ("html", "pdf", "xlsx"):
+        raise problem(404, "Not found")
+    run, site = await _seo_run(run_id, me)
+    summ = await _seo_summary(run)
+    pool = await get_pool()
+    if fmt == "xlsx":
+        from qc6 import report_cache
+        loop = asyncio.get_running_loop()
+
+        def make() -> bytes:                 # only on a cache miss: the summary's detail is read for the build alone
+            full = asyncio.run_coroutine_threadsafe(SR.summary(pool, run, detail=True), loop).result()
+            return _seo_workbook(site, full, run_id)
+        body = await report_cache.cached("seo_xlsx", [SR.db_path(run_id)],
+                                         [SR.VERSION, run_id, run["status"], summ["inputs"], site["name"], site.get("base_url")],
+                                         make)
+        await services.log(pool, me["workspace_id"], me["id"], "seo_report.xlsx", f"run:{run_id}", {})
+        return Response(body, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        headers={"Content-Disposition": f'attachment; filename="{_seo_name(site, run_id, "seo-workbook", "xlsx")}"'})
+    doc = await asyncio.to_thread(RR.render_site_html, site, summ, audience)
+    if fmt == "html":
+        return HTMLResponse(doc, headers={"Content-Security-Policy": REPORT_CSP})
+    try:
+        pdf = await rep.to_pdf(doc)
+    except Exception as e:
+        raise problem(503, "The PDF couldn't be made", f"Chromium isn't available on the server ({type(e).__name__}). "
+                      "The same report is at report.html; your browser can print it to PDF.")
+    await services.log(pool, me["workspace_id"], me["id"], f"seo_report.{audience}.pdf", f"run:{run_id}", {})
+    return Response(pdf, media_type="application/pdf",
+                    headers={"Content-Disposition": f'attachment; filename="{_seo_name(site, run_id, "seo-" + audience, "pdf")}"'})
+
+
+@app.get("/api/v2/runs/{run_id}/seo/page-report.{fmt}")
+async def seo_page_report(run_id: int, fmt: str, url: str = Query(..., min_length=1, max_length=4000), me=Depends(current_member)):
+    """SEO-1d: one page's SEO report (its elements, rules, evidence and related pages) in one check."""
+    from fastapi.responses import HTMLResponse
+    from qc6 import report as rep, seo_report as SR, seo_report_render as RR, seo_status as SS
+    if fmt not in ("html", "pdf"):
+        raise problem(404, "Not found")
+    run, site = await _seo_run(run_id, me)
+    if run["status"] in SR.NOT_FINISHED:
+        raise problem(409, "The check hasn't finished", "The page's SEO report is made when the check ends.")
+    ps = await SS.page_status(await get_pool(), run_id, url, SR.db_path(run_id))
+    if ps is None:
+        raise problem(404, "That check doesn't have this page")
+    doc = RR.render_page_html(site, ps, {"id": run_id, "status": run["status"], "finished_at": SR._iso(run.get("finished_at"))})
+    if fmt == "html":
+        return HTMLResponse(doc, headers={"Content-Security-Policy": REPORT_CSP})
+    try:
+        pdf = await rep.to_pdf(doc)
+    except Exception as e:
+        raise problem(503, "The PDF couldn't be made", f"Chromium isn't available on the server ({type(e).__name__}).")
+    return Response(pdf, media_type="application/pdf",
+                    headers={"Content-Disposition": f'attachment; filename="{_seo_name(site, run_id, "page-seo", "pdf")}"'})
+
+
+@app.get("/api/v2/sites/{site_id}/seo/history")
+async def seo_history(site_id: int, limit: int = Query(10, ge=1, le=30), me=Depends(current_member)):
+    """SEO-1d: the site's finished page checks, newest first, each with its SEO state totals per element (computed
+    once per check and kept next to its crawl file)."""
+    from qc6 import seo_report as SR
+    await site_for(site_id, me)
+    pool = await get_pool()
+    out = []
+    for r in await repo.list_runs_for_seo_history(pool, site_id, limit):
+        s = await SR.summary(pool, dict(r))
+        out.append({"check": s["check"], "totals": s["totals"], "issue_count": s["issue_count"],
+                    "categories": [{"key": c["key"], "label": c["label"], "counts": c["counts"]} for c in s["categories"]]})
+    return {"checks": out}
+
+
+@app.get("/api/v2/sites/{site_id}/seo/compare")
+async def seo_compare(site_id: int, a: int = Query(..., ge=1), b: int = Query(..., ge=1), me=Depends(current_member)):
+    """SEO-1d: two finished checks of the site side by side: pages in each state per element and rule, and the change in
+    problem pages. The older check is A whichever order they are given in."""
+    from qc6 import seo_report as SR
+    await site_for(site_id, me)
+    if a == b:
+        raise problem(400, "Pick two different checks")
+    runs = []
+    for rid in sorted((a, b)):
+        run, site = await _seo_run(rid, me)
+        if run["site_id"] != site_id:
+            raise problem(404, "Check not found")
+        runs.append(run)
+    sa, sb = await _seo_summary(runs[0]), await _seo_summary(runs[1])
+    return SR.compare(sa, sb)
 
 
 @app.get("/api/v2/runs/{run_id}/facts/{dataset}")
