@@ -10,6 +10,14 @@ a missing alt, HTML meta robots stays apart from the X-Robots-Tag header (parsed
 header), and JSON-LD, microdata and RDFa are reported separately. Structured data: types, @id and property names
 only, not a validation.
 
+Version 2 (SEO-1c) adds `alternates`: rel=alternate links without hreflang (a desktop page's mobile version with its
+media query, feeds, AMP), for the mobile/desktop pair checks, and a JSON-LD Product node's own identifier
+(`product_id`: sku / gtin / mpn value) for the canonical target comparison. Version-1 rows have neither: the checks
+that need them are NOT_TESTED / leave that signal unknown.
+
+Version 3 (SEO-1c.2) adds `html_lang`: the first <html> tag's lang attribute (None when absent or empty), for the hreflang
+language check. Older rows have none: that check is NOT_TESTED.
+
 Not extracted: canonicals / hreflang sent in HTTP Link headers (the crawl doesn't keep that header).
 """
 from __future__ import annotations
@@ -20,10 +28,12 @@ import urllib.parse
 from html.parser import HTMLParser
 from typing import Any, Dict, List, Optional, Tuple
 
-VERSION = 1
+VERSION = 3                                            # 2: rel=alternate links, Product identifier (SEO-1c)
+                                                       # 3: <html lang> (SEO-1c.2)
 LIMIT_BYTES = 3_000_000                                # same cap as page_checks.scan
+PRODUCT_KEYS = ("sku", "gtin", "gtin13", "gtin14", "gtin12", "gtin8", "mpn")
 CAPS = {"canonicals": 20, "headings": 200, "hreflang": 200, "jsonld": 50, "jsonld_props": 40, "microdata": 50,
-        "rdfa": 50, "props": 100, "alt_examples": 5, "robots": 20}
+        "rdfa": 50, "props": 100, "alt_examples": 5, "robots": 20, "alternates": 20}
 TEXT = {"title": 300, "description": 500, "heading": 200, "href": 500}
 HEADINGS = {"h1": 1, "h2": 2, "h3": 3, "h4": 4, "h5": 5, "h6": 6}
 _WS = re.compile(r"\s+")
@@ -120,8 +130,12 @@ def _jsonld_nodes(data: Any, out: List[Dict[str, Any]], truncated: set, depth: i
             props = [k[:100] for k in data if not k.startswith("@")]
             if len(props) > CAPS["jsonld_props"]:
                 truncated.add("jsonld_props")
-            out.append({"types": types, "id": str(data["@id"])[:300] if data.get("@id") is not None else None,
-                        "props": props[:CAPS["jsonld_props"]]})
+            node = {"types": types, "id": str(data["@id"])[:300] if data.get("@id") is not None else None,
+                    "props": props[:CAPS["jsonld_props"]]}
+            if "Product" in types:                     # v2: the product's own identifier (SEO-1c page relations)
+                pid = next((data.get(k) for k in PRODUCT_KEYS if isinstance(data.get(k), (str, int)) and str(data.get(k)).strip()), None)
+                node["product_id"] = str(pid).strip()[:100] if pid is not None else None
+            out.append(node)
     for k, v in data.items():
         if k != "@context" and isinstance(v, (dict, list)):
             _jsonld_nodes(v, out, truncated, depth + 1)
@@ -140,6 +154,8 @@ class _Parser(HTMLParser):
         self.robots: List[Dict[str, Any]] = []
         self.canonicals: List[Dict[str, Any]] = []
         self.hreflang: List[Dict[str, Any]] = []
+        self.html_lang: Optional[str] = None
+        self.alternates: List[Dict[str, Any]] = []
         self.headings: List[Dict[str, Any]] = []
         self.h_open: Optional[Dict[str, Any]] = None
         self.h_parts: List[str] = []
@@ -163,6 +179,8 @@ class _Parser(HTMLParser):
         a = {k.lower(): (v or "") for k, v in attrs}
         if tag == "svg":
             self.svg += 1
+        if tag == "html" and self.html_lang is None:     # v3: the page's own language (SEO-1c.2 hreflang check)
+            self.html_lang = a.get("lang", "").strip()[:35] if "lang" in a else ""
         if tag == "body" or (self.in_head_zone and tag in ("div", "p", "main", "article", "section", "h1", "img", "a")):
             self.in_head_zone = False
         where = "head" if self.in_head_zone else "body"
@@ -189,6 +207,12 @@ class _Parser(HTMLParser):
                 resolved, _ = _resolve(self.base, href)
                 self._add(self.hreflang, {"lang": a["hreflang"].strip()[:35], "href": href.strip()[:TEXT["href"]],
                                           "resolved": resolved, "media": a.get("media") or None}, "hreflang")
+            elif "alternate" in rels and a.get("href", "").strip():    # mobile version, feed, AMP … (SEO-1c pairs)
+                href = a["href"]
+                resolved, host = _resolve(self.base, href)
+                self._add(self.alternates, {"href": href.strip()[:TEXT["href"]], "resolved": resolved, "host": host,
+                                            "media": a.get("media") or None, "type": a.get("type") or None,
+                                            "where": where, "line": self.getpos()[0]}, "alternates")
         elif tag in HEADINGS and not self.svg:
             self._close_heading()
             self.h_open = {"level": HEADINGS[tag], "line": self.getpos()[0]}
@@ -293,6 +317,8 @@ def extract(html: str, page_url: str) -> Dict[str, Any]:
         "canonicals": p.canonicals,
         "headings": p.headings,
         "hreflang": p.hreflang,
+        "html_lang": p.html_lang or None,
+        "alternates": p.alternates,
         "structured": {"jsonld": jsonld, "jsonld_blocks": len(p.jsonld_raw), "jsonld_invalid": invalid,
                        "microdata": p.md_items, "microdata_props": p.md_props,
                        "rdfa": p.rdfa_items, "rdfa_props": p.rdfa_props},

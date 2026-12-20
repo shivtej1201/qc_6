@@ -24,7 +24,7 @@ URL = "https://www.example.com/p"
 def test_twelve_elements_cover_known_rules_once():
     assert len(S.CATEGORIES) == 12 and len(set(S.CATEGORY_KEYS)) == 12
     every = [r for c in S.CATEGORIES for r in c.rules]
-    assert len(every) == len(set(every)) == len(S.SEO_RULES) == 134
+    assert len(every) == len(set(every)) == len(S.SEO_RULES) == 140
     assert set(every) <= set(RULES) and set(every) <= set(RC.RULE_CHECKER)      # no invented rules
     assert {"TITLE_MISSING", "CANONICAL_MULTIPLE", "IMAGE_ALT_MISSING", "HREFLANG_NO_RETURN_LINK"} <= set(every)
     assert not {"SECURITY_NO_HSTS", "PAGE_WEIGHT_HEAVY", "LAYOUT_SHIFT"} & set(every)   # not SEO elements

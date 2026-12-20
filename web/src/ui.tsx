@@ -211,6 +211,8 @@ export function DownloadMenu({ siteId, run }: { siteId: number; run?: number | n
     [`/api/v2/sites/${siteId}/export.xlsx${q}`, "Excel, one sheet", "summary, problems, every page row: small"],
     [`/api/v2/sites/${siteId}/export.csv${q}`, "CSV", "the same, as plain text"],
     [`/api/v2/sites/${siteId}/export.zip${q}`, "ZIP", "the CSV compressed: smallest"],
+    ...(run ? [[`/api/v2/runs/${run}/seo/report.pdf`, "SEO report (PDF)", "the 12 SEO elements over every page, top problems, what to do first"] as [string, string, string]] : []),
+    ...(run ? [[`/api/v2/runs/${run}/seo/report.xlsx`, "SEO workbook (Excel)", "every SEO rule, problem and page, canonical / mobile / hreflang records"] as [string, string, string]] : []),
     ...(run ? [[`/api/v2/runs/${run}/non-domain.xlsx`, "Non-domain URL audit (Excel)", "URLs on other hosts: QA / UAT / dev / staging, other subdomains, external, with template and component"] as [string, string, string]] : []),
     ...(run ? [[`/api/v2/runs/${run}/report.zip`, "Complete report (ZIP)", "summary Excel files and every link, unique URL, image, SEO fact and issue as CSV"] as [string, string, string]] : []),
     ...(run ? [[`/api/v2/sites/${siteId}/runs/${run}/crawl-file`, "Crawl file (.qccrawl)", "the whole check in one file, to keep or open again in QC (All pages › Structure)"] as [string, string, string]] : []),

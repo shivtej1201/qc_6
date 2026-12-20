@@ -642,6 +642,89 @@ decides nothing, so findings, fixes, verification and the score are unchanged, a
 all its checks. Checks made before this, and V5 imports, say "not extracted". Canonicals or hreflang sent only in an
 HTTP `Link` header are not read (the crawl doesn't keep that header).
 
+### Related pages: canonical targets compared (SEO-1c)
+
+After the crawl, QC compares each page with the canonical it names, using only what the check already holds (each
+page's status, final address, noindex, title, H1, main-text fingerprint, page type and JSON-LD product identifier; no
+extra requests). Three rules come from it, all in the **Canonical** card:
+
+| Rule | Severity | When |
+|---|---|---|
+| `CANONICAL_TARGET_MISMATCH` | high | the target is a working, indexable page with clearly other content: different product identifiers, or at least two of title / H1 / main text clearly different with nothing alike, or another page type with one clear difference |
+| `CANONICAL_LOOP` | medium | the canonicals go round in a circle (each page in it is reported; `CANONICAL_CHAIN` still reports them too) |
+| `CANONICAL_SHARED` | low | at least 10 pages (site setting `canonical_shared_min`) name one canonical and some of them clearly have other content |
+
+Parameter, trailing-slash and letter-case variants of the target, and a mobile page whose desktop target names it as
+its mobile alternate, are never flagged; similar-looking addresses alone never make two pages related. A broken,
+redirected or noindex target is left to the existing `CANONICAL_TO_*` rules. Mixed signals ("review"), a target the
+check didn't fetch with HTML, a spot check (for the shared rule) and pages without extracted elements decide nothing:
+the rule reads **Not tested**, never Pass. Checks made before SEO-1c show these rules as not tested.
+
+Every finding carries the source page, the target, both pages' values (status, indexable, title, H1, canonical,
+product id), the signals, what was expected and why it was flagged. The page screen's **Related pages** section shows
+this page's canonical relationship and the pages that name it as their canonical (up to 50, clearly different ones
+first). The record is stored in the check's own `coverage.db` (`qc_seo_relations`), never in a V5 source database.
+
+These rules are **not scored**: they are shown with a "Not scored" chip and excluded from the health score
+(`qc6/domain/score_scope.py`), whose formula and weights are unchanged.
+
+**Mobile and language versions (SEO-1c.2).** Three more relationship rules use the same stored data:
+
+| Rule | Card | Severity | When |
+|---|---|---|---|
+| `MOBILE_ALTERNATE_NOT_RECIPROCAL` | Canonical | medium | a page names a mobile version (`rel=alternate` with `media`), the check fetched it, and its canonical does not point back |
+| `MOBILE_PAIR_MISMATCH` | Canonical | low | a confirmed desktop/mobile pair shows different products, different title *and* H1, or unrelated JSON-LD types |
+| `HREFLANG_LANG_MISMATCH` | Language | low | the page's hreflang annotations name pages whose own `<html lang>` is another language (primary subtag compared; `x-default` skipped). One finding per page, listing up to 20 such targets and counting all |
+
+A pair is confirmed only by both sides: the desktop page names the mobile page, and the mobile page's canonical names
+the desktop page. It is never inferred from an `m.` host name. On a confirmed pair, differences are reported once, as
+`MOBILE_PAIR_MISMATCH`, and never also as `CANONICAL_TARGET_MISMATCH`. A mobile or language page the check didn't fetch,
+or one extracted before this version (no `lang` recorded), reads **Not tested**. A page that names no mobile version
+reads **Not applicable**. Return links between hreflang pages stay with the existing `HREFLANG_NO_RETURN_LINK`.
+**Related pages** shows both sides of each mobile pair and the language versions with their verdicts (every one that
+doesn't match or wasn't checked, up to 50, plus 10 matching ones; the total is always shown). These rules are not
+scored either.
+
+`CANONICAL_CROSS_DOMAIN` is unchanged: on a mobile page on another host it still fires even when the pair is confirmed.
+A proposed change, with evidence, is in `docs/implementation/CANONICAL_CROSS_DOMAIN_PROPOSAL.md`; it is not applied.
+
+### SEO report (SEO-1d)
+
+**More tools › SEO report** shows, for a finished check, how many pages are in each of the five states (Fail, Warning,
+Not tested, Pass, Not applicable) for each of the 12 SEO elements. It also shows the top SEO problems with their own
+advice, the check's history, and a comparison with another check. The figures are the page screen's per-page states,
+counted over every page of the check. Nothing is estimated, and a rule without evidence counts as Not tested, never
+Pass. Downloads (also in a check's **Download report** menu):
+
+| File | Endpoint | Contents |
+|---|---|---|
+| SEO report (PDF / HTML) | `GET /api/v2/runs/{id}/seo/report.pdf` (`.html`) | coverage, elements by state, top problems, what to do first |
+| Technical SEO report | `…/seo/report.pdf?audience=technical` | also every rule's states with the main Not tested reasons; canonical, mobile and hreflang patterns; example pages with their stored evidence |
+| SEO workbook | `…/seo/report.xlsx` | Summary, Elements, Rules, SEO problems, Pages (12 element states per page), Canonical, Mobile, Hreflang |
+| Page SEO report | `…/seo/page-report.pdf?url=` (`.html`) | one page's elements, the rules that didn't pass with evidence and advice, and its related pages |
+
+JSON: `GET /api/v2/runs/{id}/seo/summary`, `GET /api/v2/sites/{id}/seo/history`, `GET /api/v2/sites/{id}/seo/compare?a=&b=`.
+The summary leaves out the per-page states and the full list of SEO problems unless asked for (`?pages=true`,
+`?issues=true`); `top_issues` and `issue_count` are always there. At 10K pages those two lists are about 6 MB.
+
+- **Unfinished checks:** a queued or running check has no report (409).
+- **Failed, cancelled, partial or older checks:** the report is made and says which kind of check it is. A check from
+  before SEO status has no record, so its rules read Not tested. Comparing with an older check shows rules it didn't
+  judge yet as Not tested.
+- **Dates:** each file names its check, the check's times and when the file was made.
+- **Formulas:** spreadsheet cells that could run as a formula start with an apostrophe.
+- **Off the event loop:** files are built in a worker thread, and PDFs share the existing limit of two at a time.
+  - The workbook goes through the existing report cache: one build per check, concurrent requests wait for it, and
+    at most one SEO workbook is built at a time.
+  - XlsxWriter is pure Python and holds the interpreter lock while it writes. Several builds at once delayed other
+    requests by up to about a second at 10K pages.
+- **Caching:** a finished check's summary is computed once and kept next to its crawl file. `seo_summary.json` holds
+  the core and `seo_summary_detail.json` the per-page states and problems, so the screen and the PDFs don't read the
+  detail.
+  - The key holds the crawl file's identity, so reprocessing the check recomputes it.
+  - The key also holds a digest of the site's fix rows: a later check rewrites a fix's texts and severity, and the
+    report follows.
+
 ## Pages behind a login form, log files, backlinks
 
 * **Login form** (Connections › Pages behind a login form). Give the login page (an address on the site), a test

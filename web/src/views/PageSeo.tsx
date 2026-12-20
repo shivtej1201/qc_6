@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useState } from "react";
-import { api, type PageSeo, type SeoCard, type SeoElements, type SeoState, type Site } from "../api";
+import { api, type LangVerdict, type MobileVerdict, type PageSeo, type RelSide, type RelVerdict, type SeoCard, type SeoElements, type SeoRelations, type SeoState, type Site } from "../api";
 import { ErrorBox, Sev, day, useLoad } from "../ui";
 
 /* SEO-1a: one status per SEO element of this page in one check. Every state comes from the check's own findings and the
@@ -22,6 +22,11 @@ const OUTCOME: Record<string, string> = {
 
 export function SeoChip({ s }: { s: SeoState }) {
   return <span className={`pill seo-chip ${PILL[s]}`} data-state={s} title={SEO_STATE_HELP[s]}>{SEO_STATE_LABEL[s]}</span>;
+}
+
+/* SEO-1c: new rules are shown but not counted in the health score (qc6/domain/score_scope.py). */
+export function NotScored() {
+  return <span className="pill not-scored" title="Shown for review; not counted in the health score">Not scored</span>;
 }
 
 function show(v: unknown): string {
@@ -118,7 +123,7 @@ function Card({ c, el }: { c: SeoCard; el?: SeoElements }) {
         <ul>
           {c.rules.map((r) => (
             <li key={r.rule} data-rule={r.rule} data-state={r.state}>
-              <SeoChip s={r.state} /> <span className="mono">{r.rule}</span>
+              <SeoChip s={r.state} /> <span className="mono">{r.rule}</span>{r.scored === false && <> <NotScored /></>}
               <span className="sub">{OUTCOME[r.outcome] || r.outcome}{r.reason_text ? ` · ${r.reason_text}` : ""}</span>
               {r.findings.map((f) => (
                 <span className="sub" key={f.fix_id}><a href={`#/fixes?fix=${f.fix_id}`}>{f.title}</a>{f.detail ? ` · ${f.detail}` : ""}</span>
@@ -129,6 +134,125 @@ function Card({ c, el }: { c: SeoCard; el?: SeoElements }) {
       </details>
       {c.finding_count > 0 && <a className="seo-more" href={`#/fixes?view=all&category=${c.key}`}>All {c.label.toLowerCase()} problems on the site</a>}
     </li>
+  );
+}
+
+const VERDICT: Record<RelVerdict, string> = {
+  same: "Same content", variant: "Variant of the target", mismatch: "Different page", review: "Unclear: review",
+  not_tested: "Target not checked", target_unusable: "Target broken, redirected or noindex", mobile_pair: "Mobile page of the target",
+};
+const VERDICT_PILL: Record<RelVerdict, string> = { same: "good", variant: "good", mismatch: "bad", review: "warn", not_tested: "", target_unusable: "bad", mobile_pair: "" };
+
+function pct(v: number | null | undefined) {
+  return v === null || v === undefined ? "—" : `${Math.round(v * 100)} %`;
+}
+
+function Side({ label, s }: { label: string; s: RelSide | { url: string } }) {
+  const full = "title" in s;
+  return (
+    <div className="rel-side">
+      <p className="section-label">{label}</p>
+      <p className="rel-url"><a className="mono" href={`#/page?url=${encodeURIComponent(s.url)}`}>{s.url}</a></p>
+      {full ? (
+        <dl className="kv">
+          <dt>Status</dt><dd>{show(s.status)}{s.indexable ? "" : " · noindex"}</dd>
+          <dt>Title</dt><dd>{show(s.title)}</dd>
+          <dt>H1</dt><dd>{show(s.h1)}</dd>
+          <dt>Canonical</dt><dd className="mono">{show(s.canonical)}</dd>
+          {s.product_id && <><dt>Product id</dt><dd className="mono">{s.product_id}</dd></>}
+        </dl>
+      ) : <p className="faint">Not fetched with HTML in this check.</p>}
+    </div>
+  );
+}
+
+/* SEO-1c: related pages are explicit relationships only — the canonical this page names, the pages that name this
+   page as theirs and (SEO-1c.2) the mobile and language versions it names. Similar-looking addresses are never treated
+   as related. */
+const MOBILE: Record<MobileVerdict, string> = {
+  pair_ok: "Pair confirmed", pair_mismatch: "Pair differs", not_reciprocal: "Canonical doesn't point back", not_tested: "Mobile page not checked",
+};
+const MOBILE_PILL: Record<MobileVerdict, string> = { pair_ok: "good", pair_mismatch: "warn", not_reciprocal: "warn", not_tested: "" };
+const LANG: Record<LangVerdict, string> = { lang_ok: "Language matches", lang_mismatch: "Other language", not_tested: "Not checked" };
+const LANG_PILL: Record<LangVerdict, string> = { lang_ok: "good", lang_mismatch: "warn", not_tested: "" };
+
+/* SEO-1c.2: a desktop page and the separate mobile page it names (rel=alternate media), both sides shown. */
+function MobilePairs({ rel }: { rel: SeoRelations }) {
+  if (!rel.mobile?.length) return null;
+  return (
+    <div className="rel-mobile">
+      {rel.mobile.map((m) => (
+        <div className="rel-own" key={m.desktop_url + m.mobile_url} data-verdict={m.verdict} data-kind="mobile">
+          <p><strong>Mobile version</strong> <span className={`pill ${MOBILE_PILL[m.verdict]}`} data-verdict={m.verdict}>{MOBILE[m.verdict]}</span></p>
+          <p className="sub">{m.explanation}</p>
+          <div className="rel-sides"><Side label="Desktop page" s={m.source} /><Side label="Mobile page" s={m.target} /></div>
+          <p className="seo-ev-note">Named with media “{m.media}”{m.cross_host ? " · on another host" : ""}.</p>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/* SEO-1c.2: each hreflang annotation against the target page's own lang attribute. */
+function LangVersions({ rel }: { rel: SeoRelations }) {
+  if (!rel.hreflang?.length) return null;
+  return (
+    <div className="rel-in" data-kind="hreflang">
+      <p><strong>{rel.hreflang_count} language version{rel.hreflang_count === 1 ? "" : "s"} named by this page</strong></p>
+      <ul>{rel.hreflang.map((h) => (
+        <li key={h.target_url + h.lang} data-verdict={h.verdict}>
+          <span className={`pill ${LANG_PILL[h.verdict]}`}>{LANG[h.verdict]}</span>{" "}
+          <span className="mono">{h.lang}</span> → <a className="mono" href={`#/page?url=${encodeURIComponent(h.target_url)}`}>{h.target_url}</a>
+          <span className="sub">Page says lang={h.target_lang || "—"} · {h.explanation}</span>
+        </li>))}
+      </ul>
+      {rel.hreflang_capped && <p className="seo-ev-note">Showing {rel.hreflang.length} of {rel.hreflang_count}: all that don't match or weren't checked first, then up to 10 that match.</p>}
+    </div>
+  );
+}
+
+function RelatedPages({ rel }: { rel: SeoRelations }) {
+  const c = rel.canonical;
+  const extra = (rel.mobile?.length || 0) + (rel.hreflang?.length || 0);
+  if (!c && rel.named_by_count === 0 && !extra) return <p className="empty">This page names itself (or nothing) as canonical, no other page names it, and it names no mobile or language versions.</p>;
+  return (
+    <div className="rel">
+      <MobilePairs rel={rel} />
+      <LangVersions rel={rel} />
+      {c && (
+        <div className="rel-own" data-verdict={c.verdict}>
+          <p><strong>Canonical target</strong> <span className={`pill ${VERDICT_PILL[c.verdict]}`} data-verdict={c.verdict}>{VERDICT[c.verdict]}</span></p>
+          <p className="sub">{c.explanation}</p>
+          <div className="rel-sides"><Side label="This page" s={c.source} /><Side label="Canonical target" s={c.target} /></div>
+          {c.verdict !== "not_tested" && c.verdict !== "target_unusable" && (
+            <dl className="kv rel-signals">
+              <dt>Title alike</dt><dd>{pct(c.title_similarity)}</dd>
+              <dt>H1 alike</dt><dd>{pct(c.h1_similarity)}</dd>
+              <dt>Text difference</dt><dd>{c.text_distance_bits === null || c.text_distance_bits === undefined ? "—" : `${c.text_distance_bits} of 64 bits`}</dd>
+              <dt>Same page type</dt><dd>{c.same_template === null || c.same_template === undefined ? "—" : c.same_template ? "yes" : "no"}</dd>
+              {c.url_variant && <><dt>Address</dt><dd>parameter, slash or letter-case variant</dd></>}
+              {c.mobile_pair && <><dt>Mobile</dt><dd>the target names this page as its mobile version</dd></>}
+            </dl>
+          )}
+          {c.loop && <p className="sub" data-loop>Canonicals go round: <span className="mono">{[...c.loop, c.loop[0]].join(" → ")}</span></p>}
+          {c.group_size && c.group_size > 1 && <p className="sub">{c.group_size} pages name the same canonical.</p>}
+          <p className="seo-ev-note">How: {c.method}.</p>
+        </div>
+      )}
+      {rel.named_by_count > 0 && (
+        <div className="rel-in">
+          <p><strong>{rel.named_by_count} page{rel.named_by_count === 1 ? "" : "s"} name this page as canonical</strong></p>
+          <ul>{rel.named_by.map((x) => (
+            <li key={x.source_url} data-verdict={x.verdict}>
+              <span className={`pill ${VERDICT_PILL[x.verdict]}`}>{VERDICT[x.verdict]}</span>{" "}
+              <a className="mono" href={`#/page?url=${encodeURIComponent(x.source_url)}`}>{x.source_url}</a>
+              {x.title && <span className="sub">{x.title}</span>}
+            </li>))}
+          </ul>
+          {rel.named_by_capped && <p className="seo-ev-note">Showing {rel.named_by.length} of {rel.named_by_count}; pages with a different page first.</p>}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -168,6 +292,11 @@ export function PageSeoPanel({ site, url }: { site: Site; url: string }) {
           {d.data.elements?.status === "not_extracted" && <p className="seo-note">This check was made before QC kept the page's elements (all canonicals, the heading outline, structured data): only the stored facts are shown.</p>}
           {d.data.elements?.status === "failed" && <p className="seo-note">QC couldn't read this page's elements in this check; the checks themselves ran as usual.</p>}
           <ul className="seo-grid">{d.data.categories.map((c) => <Card key={c.key} c={c} el={d.data!.elements} />)}</ul>
+          <section className="seo-related" aria-labelledby="rel-h">
+            <h3 id="rel-h">Related pages</h3>
+            {d.data.relations ? <RelatedPages rel={d.data.relations} />
+              : <p className="seo-note">This check was made before QC compared pages with their canonicals: run a new check to see related pages.</p>}
+          </section>
         </>
       )}
     </section>

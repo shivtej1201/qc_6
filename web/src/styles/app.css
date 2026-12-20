@@ -932,3 +932,42 @@ td.num .chip[class*="co2-"] { margin-left: 6px; font-size: 12px; }
 .seo-outline { max-height: 240px; overflow-y: auto; }
 .seo-ev-line { margin: 0; font-size: 13px; overflow-wrap: anywhere; }
 .seo-ev-note { margin: 4px 0 0; font-size: 12.5px; color: var(--ink-3); }
+/* SEO-1c: related pages and the "Not scored" chip (views/PageSeo.tsx, views/Fixes.tsx) */
+.not-scored { white-space: nowrap; border-style: dashed; color: var(--ink-2); font-size: 12px; }
+.seo-related { margin-top: 16px; border-top: 1px solid var(--line); padding-top: 12px; }
+.seo-related h3 { margin: 0 0 8px; font-size: 15px; }
+.rel { display: grid; gap: 12px; font-size: 13.5px; min-width: 0; }
+.rel p { margin: 0 0 6px; }
+.rel .sub { display: block; font-size: 12.5px; color: var(--ink-3); }
+.rel-own { border: 1px solid var(--line); border-radius: 10px; padding: 12px; background: var(--surface); min-width: 0; }
+.rel-own[data-verdict="mismatch"] { border-color: color-mix(in srgb, var(--critical) 40%, var(--line)); }
+.rel-sides { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); margin: 8px 0; }
+.rel-side { min-width: 0; }
+.rel-side .kv, .rel-signals { grid-template-columns: 100px minmax(0, 1fr); font-size: 13px; }
+.rel-url, .rel-side dd, .rel-in li { overflow-wrap: anywhere; }
+.rel-url a, .rel-in a { display: inline-block; min-height: 24px; line-height: 24px; }
+.rel-in ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+
+/* SEO-1d: the SEO report screen */
+.seo-report .notice { margin: 16px 0 0; border-color: color-mix(in srgb, var(--medium) 45%, var(--line)); font-size: 14px; }
+.seo-bar { display: flex; gap: 2px; height: 8px; min-width: 96px; }
+.seo-bar i { display: block; height: 8px; border-radius: 2px; }
+.seo-dist th[scope="row"] { font-weight: 500; text-align: left; white-space: nowrap; }
+.seo-dist td.num, .seo-dist th.num { white-space: nowrap; }
+.seo-files { margin: 0; padding: 0; list-style: none; display: grid; gap: 10px; }
+.seo-files li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: 13px; }
+.seo-top { margin: 0; padding: 0; list-style: none; display: grid; gap: 10px; }
+.seo-top li { min-width: 0; overflow-wrap: anywhere; }
+.seo-top .sub { margin: 2px 0 0; font-size: 13px; color: var(--ink-2); }
+@media (max-width: 640px) {
+  .seo-dist .seo-bar-cell { display: none; }
+  .seo-dist th, .seo-dist td { padding-left: 6px; padding-right: 6px; }
+}
+@media (max-width: 640px) {   /* one card per element, every count labelled: nothing scrolls sideways */
+  .table-wrap:not(.flat) table.seo-cards, .seo-cards tbody { display: block; width: 100%; min-width: 0; }
+  .seo-cards thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .seo-cards tbody tr { display: flex; flex-wrap: wrap; gap: 2px 12px; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+  .seo-cards tbody th[scope="row"] { flex: 1 0 100%; padding: 0; border: 0; }
+  .seo-cards tbody td { padding: 0; border: 0; font-size: 13px; }
+  .seo-cards tbody td[data-label]::before { content: attr(data-label) " "; color: var(--ink-2); }
+}

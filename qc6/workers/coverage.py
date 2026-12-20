@@ -714,6 +714,34 @@ def _store_seo_elements(run_id: int, db_path: str, job: str, scans: Dict[str, An
         c.close()
 
 
+def seo_relations_rules():
+    from qc6 import seo_relations
+    return seo_relations.RULES
+
+
+def _store_seo_relations(run_id: int, db_path: str, job: str, relations: List[Dict[str, Any]]) -> None:
+    """SEO-1c: each page's canonical relationship (qc6.seo_relations) into the check's own coverage.db, table
+    qc_seo_relations, with both sides' values and the verdict. Evidence for the page view; the findings themselves go
+    through the usual fixes. Never written into another database (the V5 importer passes its source database here)."""
+    own = os.path.join(settings.data_dir, "runs", str(run_id), "coverage.db")
+    if os.path.realpath(db_path) != os.path.realpath(own):
+        return
+    from qc6 import seo_relations
+    c = sqlite3.connect(db_path, timeout=30)
+    try:
+        # a derived record, rewritten whole on every run of the step: recreated, so an older layout (SEO-1c.1 keyed one
+        # relation per page and kind; hreflang and mobile need one per target) never blocks the write
+        c.execute("DROP TABLE IF EXISTS qc_seo_relations")
+        c.execute("""CREATE TABLE qc_seo_relations (job_id TEXT, source_url TEXT, target_url TEXT, kind TEXT,
+                     verdict TEXT, data TEXT, PRIMARY KEY (job_id, source_url, kind, target_url))""")
+        c.execute("CREATE INDEX qc_seo_relations_target ON qc_seo_relations (target_url)")
+        c.execute("CREATE INDEX qc_seo_relations_source ON qc_seo_relations (source_url, kind)")   # page reads
+        c.executemany("INSERT OR REPLACE INTO qc_seo_relations VALUES (?, ?, ?, ?, ?, ?)", seo_relations.iter_rows(job, relations))
+        c.commit()
+    finally:
+        c.close()
+
+
 def _store_page_checks(db_path: str, job: str, scans: Dict[str, Any]) -> None:
     c = sqlite3.connect(db_path, timeout=30)
     try:
@@ -1157,8 +1185,15 @@ async def import_coverage(pool, run_id: int, site: Dict[str, Any], db_path: str,
                                      scanned=scanned,
                                      signals={u: r["sig"] for u, r in (page_scans or {}).items() if isinstance(r, dict) and r.get("sig")},
                                      sem={u: r["sem"] for u, r in (page_scans or {}).items() if isinstance(r, dict) and r.get("sem")},
-                                     texts={u: r["text"] for u, r in (page_scans or {}).items() if isinstance(r, dict) and r.get("text")})
+                                     texts={u: r["text"] for u, r in (page_scans or {}).items() if isinstance(r, dict) and r.get("text")},
+                                     els={u: r["el"] for u, r in (page_scans or {}).items() if isinstance(r, dict) and r.get("el") is not None})
     steps.done("link_intelligence")
+    relations = graph.pop("_relations", None)
+    if relations is not None:                          # SEO-1c: the relationship record (own coverage.db only)
+        try:
+            await asyncio.to_thread(_store_seo_relations, run_id, db_path, job, relations)
+        except Exception:
+            log.warning("storing page relations failed (the check goes on): %s", traceback.format_exc())
     rule_pages.update(graph.pop("_unjudged", None) or {})
     fetched = graph.pop("_fetched", None)
     checker_errors.update(graph.pop("_errors", None) or {})
@@ -1287,7 +1322,8 @@ def _compare_facts(r, wpages: Dict[str, Any]) -> Dict[str, Any]:
 async def _link_intelligence(pool, run_id: int, site: Dict[str, Any], pages, page_tpl: Dict[str, int], db_tpl: Dict[int, int],
                              text_fps: Dict[str, int], items: List[Item], spot: bool = False,
                              signals: Optional[Dict[str, Any]] = None, sem: Optional[Dict[str, str]] = None,
-                             texts: Optional[Dict[str, str]] = None, scanned: Optional[set] = None) -> Dict[str, Any]:
+                             texts: Optional[Dict[str, str]] = None, scanned: Optional[set] = None,
+                             els: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """Click depth, link strength and inlinks into each page's facts; deep / unreachable pages, canonical targets and
     near-duplicates become fixes like any other finding. Uses the links already exported to Parquet."""
     from qc6 import facts, linkgraph
@@ -1303,9 +1339,23 @@ async def _link_intelligence(pool, run_id: int, site: Dict[str, Any], pages, pag
         log.warning("link analysis failed for run %s", run_id, exc_info=True)
         return {"error": "link analysis failed; see the worker log",
                 "_unjudged": {r: set() for r in (*LINKGRAPH_RULES, *SEARCH_RULES, *INSPECTION_RULES,
-                                                 *HREFLANG_TARGET_RULES, *SEMANTIC_RULES)},
+                                                 *HREFLANG_TARGET_RULES, *SEMANTIC_RULES, *seo_relations_rules())},
                 "_errors": {c: "exception" for c in ("link_graph", "search_console", "url_inspection",
                                                      "hreflang_targets", "semantic")}}
+    relations = None
+    try:                                               # SEO-1c: canonical relationships across pages (qc6.seo_relations)
+        from qc6 import seo_relations
+        smin = int(((site.get("settings") or {}).get("canonical_shared_min")) or seo_relations.SHARED_MIN)
+        rel = await asyncio.to_thread(seo_relations.analyse, rows, els or {}, text_fps, page_tpl, spot, max(2, smin))
+        unjudged.update(rel["judged"])
+        for url, rule, subject, fields, ev in rel["problems"]:
+            items.append(Item(rule, url, "coverage", db_tpl.get(page_tpl.get(url, -1)), subject, fields, ev))
+        relations = rel["relations"]
+        res["relations"] = rel["counts"]
+    except Exception:                                  # noqa: BLE001
+        log.warning("page relations failed for run %s", run_id, exc_info=True)
+        unjudged.update({r: set() for r in seo_relations_rules()})
+        errors["seo_relations"] = "exception"
     m = res["metrics"]
     unjudged.update(res.get("judged") or {})          # canonical targets, depth / reach: only what was decided
     if spot:                                           # a few pages are not the site's link graph
@@ -1403,9 +1453,9 @@ async def _link_intelligence(pool, run_id: int, site: Dict[str, Any], pages, pag
     if not signals:                                    # no page has hreflang: decided wherever a page was scanned
         unjudged.update({r: set(scanned or ()) for r in HREFLANG_TARGET_RULES})
     return {k: res[k] for k in ("home_found", "edges", "near_duplicate_groups", "hreflang_pages", "topics", "semantic_similar",
-                                "low_relevance", "semantic_method", "search_problems", "search_sync")
+                                "low_relevance", "semantic_method", "search_problems", "search_sync", "relations")
             if k in res} \
-        | {"problems": len(res["problems"]), "_unjudged": unjudged, "_errors": errors,
+        | {"problems": len(res["problems"]), "_unjudged": unjudged, "_errors": errors, "_relations": relations,
            "_fetched": {r["url"] for r in rows if r["http_status"] is not None}}
 
 

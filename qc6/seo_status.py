@@ -54,7 +54,9 @@ CATEGORIES: Tuple[Category, ...] = (
              ("CANONICAL_CHAIN", "CANONICAL_CROSS_DOMAIN", "CANONICAL_ELSEWHERE", "CANONICAL_HAS_FRAGMENT",
               "CANONICAL_INVALID", "CANONICAL_MISSING", "CANONICAL_MULTIPLE", "CANONICAL_OUTSIDE_HEAD",
               "CANONICAL_RELATIVE", "CANONICAL_TO_BROKEN", "CANONICAL_TO_NOINDEX", "CANONICAL_TO_REDIRECT",
-              "GOOGLE_OTHER_CANONICAL", "PAGINATION_CANONICAL_TO_FIRST")),
+              "GOOGLE_OTHER_CANONICAL", "PAGINATION_CANONICAL_TO_FIRST",
+              "CANONICAL_TARGET_MISMATCH", "CANONICAL_LOOP", "CANONICAL_SHARED",   # SEO-1c
+              "MOBILE_ALTERNATE_NOT_RECIPROCAL", "MOBILE_PAIR_MISMATCH")),          # SEO-1c.2
     Category("url", "Address and sitemap", "A short, clean address that the sitemap lists as it is",
              ("DEEP_PAGE", "NOT_IN_SITEMAP", "SITEMAP_SLASH_DUPLICATE", "SITEMAP_URL_NOT_HTML", "SITEMAP_URL_PARAMETERS",
               "SITEMAP_URL_PRIVATE", "SITEMAP_URL_REDIRECTS", "URL_DOUBLE_SLASH", "URL_HAS_SPACE", "URL_NON_ASCII",
@@ -74,7 +76,8 @@ CATEGORIES: Tuple[Category, ...] = (
     Category("language", "Language and hreflang", "A valid lang attribute; hreflang complete, valid and returned",
              ("HREFLANG_CONFLICT", "HREFLANG_INVALID_CODE", "HREFLANG_NO_RETURN_LINK", "HREFLANG_NO_SELF",
               "HREFLANG_NO_X_DEFAULT", "HREFLANG_RELATIVE", "HREFLANG_TO_BROKEN", "HREFLANG_TO_NOINDEX",
-              "HREFLANG_TO_NON_CANONICAL", "HREFLANG_TO_REDIRECT", "HTML_LANG_MISSING")),
+              "HREFLANG_TO_NON_CANONICAL", "HREFLANG_TO_REDIRECT", "HTML_LANG_MISSING",
+              "HREFLANG_LANG_MISMATCH")),                                          # SEO-1c.2
     Category("schema", "Structured data", "Valid JSON-LD with the required fields for its type",
              ("EMI_INVALID", "EMI_MISSING", "PRODUCT_AVAILABILITY_MISSING", "PRODUCT_CURRENCY_MISSING", "PRODUCT_DATA_MISSING",
               "PRODUCT_IDENTIFIER_MISSING", "PRODUCT_IMAGE_MISSING", "PRODUCT_NAME_MISSING", "PRODUCT_PRICE_MISSING",
@@ -115,7 +118,25 @@ LINK_TARGET_RULES = frozenset({"BROKEN_LINK", "REDIRECTED_LINK", "REDIRECT_CHAIN
 FETCHED_TARGET_RULES = ("LINK_TO_NOINDEX", "LINK_TO_NON_CANONICAL")
 UNCOVERED_REASON = {r: "link_targets_not_fetched" for r in FETCHED_TARGET_RULES}
 
+from qc6.domain.score_scope import scored  # noqa: E402
+
+RELATION_RULES = frozenset(RC.CHECKERS["seo_relations"].rules)     # SEO-1c
+def _since(rule: str) -> int:
+    from qc6.seo_relations import RULE_SINCE
+    return RULE_SINCE[rule]
+
+
+def _record_version() -> int:
+    from qc6.seo_relations import RECORD_VERSION
+    return RECORD_VERSION
+
+
+CANONICAL_RELATION_RULES = frozenset({"CANONICAL_TARGET_MISMATCH", "CANONICAL_LOOP", "CANONICAL_SHARED"})
+MOBILE_RELATION_RULES = frozenset({"MOBILE_ALTERNATE_NOT_RECIPROCAL", "MOBILE_PAIR_MISMATCH"})
+
 REASONS = {
+    "rule_newer": "This check ran before this rule existed. Run a new check.",
+    "no_mobile_alternate": "The page names no separate mobile version.",
     "not_recorded": "This check was made before QC recorded which pages each check covered. Run a new check.",
     "removed": "The page answered 404 / 410: it was removed.",
     "not_html": "The page isn't HTML.",
@@ -159,9 +180,9 @@ REASONS = {
 OUTCOMES = ("evaluated", "unverified", "skipped", "error", "incomplete", "not_applicable", "not_recorded")
 REASON_OUTCOME = {
     None: "evaluated", "no_images": "evaluated", "no_hreflang": "evaluated", "no_pagination": "evaluated",
-    "no_canonical_target": "evaluated", "no_product": "evaluated",
+    "no_canonical_target": "evaluated", "no_product": "evaluated", "no_mobile_alternate": "evaluated",
     "removed": "not_applicable", "not_html": "not_applicable",
-    "not_recorded": "not_recorded",
+    "not_recorded": "not_recorded", "rule_newer": "not_recorded",
     "checker_error": "error",
     "checks_incomplete": "incomplete", "not_parsed": "incomplete",
     "link_targets_unverified": "unverified", "link_targets_not_fetched": "unverified", "too_many_pages": "unverified",
@@ -187,7 +208,8 @@ def store_judged(db_path: str, *, pages: Iterable[str], rule_pages: Dict[str, se
     blocked = sum(1 for o in outcomes.values() if o == "robots_blocked")
     meta = {"version": JUDGED_VERSION, "whole": bool(whole), "spot": bool(spot), "cut": cut or "",
             "pages_without_answer": len(bad), "robots_blocked_pages": blocked, "images": bool(images),
-            "checker_errors": dict(checker_errors or {})}
+            "checker_errors": dict(checker_errors or {}),
+            "relations": _record_version()}            # which SEO-1c rules this record judged (seo_relations.RULE_SINCE)
     rows: List[Tuple[str, str, str]] = []
     for rule, judged in rule_pages.items():
         inside = set(judged) & universe
@@ -256,7 +278,8 @@ def pages_linking_unfetched(links_parquet: str, fetched: set) -> Optional[set]:
 def _read_local(db_path: str, url: str) -> Dict[str, Any]:
     """The check's record and stored facts for one page (read-only)."""
     from qc6.sqlite_ro import ro_uri
-    out: Dict[str, Any] = {"record": None, "facts": {}, "scan": None, "content_type": None, "elements": None}
+    out: Dict[str, Any] = {"record": None, "facts": {}, "scan": None, "content_type": None, "elements": None,
+                           "relations": None}
     if not db_path or not os.path.exists(db_path):
         return out
     c = sqlite3.connect(ro_uri(db_path), uri=True, timeout=5)
@@ -288,11 +311,51 @@ def _read_local(db_path: str, url: str) -> Dict[str, Any]:
             row = c.execute("SELECT data FROM qc_seo_elements WHERE page_url = ? LIMIT 1", (url,)).fetchone()
             if row:
                 out["elements"] = json.loads(row[0]) if row[0] is not None else "failed"
+        if "qc_seo_relations" in have:                 # SEO-1c relationships (qc6.seo_relations)
+            out["relations"] = _relations_of(c, url)
     except sqlite3.Error:
         pass
     finally:
         c.close()
     return out
+
+
+RELATED_CAP = 50                                       # pages shown that name this page as their canonical
+
+
+_LANG_NOT_TESTED = {"not_fetched": "the target was not fetched with HTML in this check",
+                    "no_lang": "the target page declares no language",
+                    "before_v3": "the target was read before QC kept the page language"}
+
+
+def _lang_why(h: Dict[str, Any]) -> str:
+    if h.get("verdict") == "lang_ok":
+        return "the target's language matches"
+    if h.get("verdict") == "lang_mismatch":
+        return f"hreflang says {h.get('lang')}, the target page says lang={h.get('target_lang')}"
+    return _LANG_NOT_TESTED.get(h.get("why") or "", "not checked")
+
+
+def _relations_of(c: sqlite3.Connection, url: str) -> Dict[str, Any]:
+    """This page's own canonical relationship and the pages that name it as their canonical (capped)."""
+    row = c.execute("SELECT target_url, verdict, data FROM qc_seo_relations WHERE source_url = ? AND kind = 'canonical' LIMIT 1",
+                    (url,)).fetchone()
+    own = {"target_url": row[0], "verdict": row[1], **json.loads(row[2] or "{}")} if row else None
+    n = c.execute("SELECT count(*) FROM qc_seo_relations WHERE target_url = ? AND kind = 'canonical' AND source_url <> ?",
+                  (url, url)).fetchone()[0]
+    inc = [{"source_url": u, "verdict": v, "title": (json.loads(d or "{}").get("source") or {}).get("title") or ""}
+           for u, v, d in c.execute("""SELECT source_url, verdict, data FROM qc_seo_relations
+                                       WHERE target_url = ? AND kind = 'canonical' AND source_url <> ?
+                                       ORDER BY verdict = 'mismatch' DESC, source_url LIMIT ?""", (url, url, RELATED_CAP))]
+    mob = [{"desktop_url": s_, "mobile_url": t, "verdict": v, **json.loads(d or "{}")}
+           for s_, t, v, d in c.execute("""SELECT source_url, target_url, verdict, data FROM qc_seo_relations
+                                           WHERE kind = 'mobile' AND (source_url = ? OR target_url = ?) LIMIT 20""", (url, url))]
+    row = c.execute("SELECT data FROM qc_seo_relations WHERE source_url = ? AND kind = 'hreflang' LIMIT 1", (url,)).fetchone()
+    hd = json.loads(row[0] or "{}") if row else {}
+    hl = [{**h, "explanation": _lang_why(h)} for h in (hd.get("items") or [])[:RELATED_CAP]]
+    hn = int(hd.get("total") or 0)
+    return {"canonical": own, "named_by": inc, "named_by_count": n, "named_by_capped": n > len(inc),
+            "mobile": mob, "hreflang": hl, "hreflang_count": hn, "hreflang_capped": hn > len(hl)}
 
 
 # ------------------------------------------------------------------ derivation (pure: tested without a database)
@@ -318,7 +381,11 @@ def _not_applicable(rule: str, local: Dict[str, Any], url: str) -> Optional[str]
         return "no_hreflang"
     if rule in PAGINATION_RULES and scan is not None and not (scan.get("rel_prev") or scan.get("rel_next")):
         return "no_pagination"
-    if rule in CANONICAL_TARGET_RULES and facts:
+    if rule in MOBILE_RELATION_RULES and isinstance(local.get("elements"), dict) and "alternates" in local["elements"]:
+        from qc6.seo_relations import media_alternates
+        if not media_alternates(local["elements"]):
+            return "no_mobile_alternate"
+    if (rule in CANONICAL_TARGET_RULES or rule in CANONICAL_RELATION_RULES) and facts:
         target = (facts.get("canonical_href") or (scan or {}).get("canonical") or "").strip()
         if not target or target.rstrip("/") == url.rstrip("/"):
             return "no_canonical_target"
@@ -340,6 +407,8 @@ def rule_state(rule: str, url: str, found: Optional[Dict[str, Any]], record: Opt
         return NOT_TESTED, page_outcome if page_outcome in REASONS else "unknown"
     if record is None:
         return NOT_TESTED, "not_recorded"
+    if rule in RELATION_RULES and int(record.get("relations") or 0) < _since(rule):
+        return NOT_TESTED, "rule_newer"                # the check ran before this SEO-1c rule existed
     if RC.RULE_CHECKER.get(rule) in (record.get("checker_errors") or {}):
         return NOT_TESTED, "checker_error"
     if record.get("outcome") and record["outcome"] != "removed":
@@ -456,7 +525,7 @@ def derive(url: str, page: Dict[str, Any], findings: List[Dict[str, Any]], local
             worst = min(fs, key=lambda x: SEVERITIES.index(x["severity"])) if fs else None
             state, reason = rule_state(rule, url, worst, record, local, page_outcome, capped, inconclusive)
             rows.append({"rule": rule, "state": state, "reason": reason, "reason_text": REASONS.get(reason or "", ""),
-                         "outcome": outcome_of(reason) if not fs else "evaluated",
+                         "outcome": outcome_of(reason) if not fs else "evaluated", "scored": scored(rule),
                          "findings": [{"fix_id": x["fix_id"], "title": x["title"], "severity": x["severity"],
                                        "status": x["status"], "subject": x.get("subject") or "",
                                        "detail": str((x.get("evidence") or {}).get("detail") or "")[:300],
@@ -496,6 +565,7 @@ async def page_status(pool, run_id: int, url: str, db_path: str) -> Optional[Dic
     rec = local.get("record")
     return {"run_id": run_id, "url": url, "recorded": rec is not None, "totals": totals, "categories": cards,
             "elements": elements_view(url, local),
+            "relations": local.get("relations"),     # SEO-1c; None: the check has no relationship record
             "check": {"spot": bool(rec and rec.get("spot")), "whole": bool(rec and rec.get("whole")),
                       "images": bool(rec.get("images", True)) if rec else None,
                       "checker_errors": sorted((rec or {}).get("checker_errors") or {})}}
