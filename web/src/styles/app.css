@@ -971,3 +971,25 @@ td.num .chip[class*="co2-"] { margin-left: 6px; font-size: 12px; }
   .seo-cards tbody td { padding: 0; border: 0; font-size: 13px; }
   .seo-cards tbody td[data-label]::before { content: attr(data-label) " "; color: var(--ink-2); }
 }
+
+/* WP-3: Sites list and a site's page */
+.site-kpis .stat-value { font-size: 20px; overflow-wrap: anywhere; }
+.sites-tools { flex-wrap: wrap; gap: 8px; }
+.sites-tools > .row { flex: 0 1 560px; flex-wrap: nowrap; justify-content: flex-end; }
+.sites-tools .input { flex: 1 1 auto; min-width: 0; width: auto; }
+.sites-tools select.input { flex: 0 0 auto; }
+td a.site-cell[href] { display: inline-grid; justify-items: start; align-content: center; gap: 2px; text-decoration: none; color: inherit; }
+.site-cell b { color: var(--ink); overflow-wrap: anywhere; }
+.add-site-fields { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 12px; }
+.add-site .notice { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r-md); }
+.site-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 16px; margin: 0; }
+.site-facts dt { color: var(--ink-3); }
+.site-facts dd { margin: 0; overflow-wrap: anywhere; }
+.site-page .tabpanel { padding-top: 16px; }
+.danger-zone { border-color: color-mix(in srgb, var(--critical) 45%, var(--line)); }
+@media (max-width: 640px) {
+  .add-site-fields, .site-facts { grid-template-columns: minmax(0, 1fr); }
+  .sites-tools > .row { flex: 1 1 100%; flex-wrap: wrap; }
+  .sites-tools .input, .sites-tools select.input { flex: 1 1 100%; }
+}
+.site-now a { color: inherit; text-decoration: none; } .site-now a:hover b { text-decoration: underline; }

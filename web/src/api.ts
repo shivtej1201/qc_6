@@ -87,7 +87,10 @@ export interface InternalTickets { tickets: InternalTicket[]; counts: Record<str
 export type Severity = "critical" | "high" | "medium" | "low";
 export type FixStatus = "open" | "in_progress" | "fixed_pending_check" | "verified" | "wont_fix" | "superseded";
 export interface Site { id: number; name: string; base_url: string; primary_host: string; settings: Record<string, any>;
-  score?: number | null; open_fixes?: number; last_run?: Run | null }
+  score?: number | null; open_fixes?: number; last_run?: Run | null; created_at?: string; next_check_at?: string | null }
+/* WP-3: sites that are one site by the www rule, made before it applied everywhere (owners only, read only). */
+export interface SiteTwins { host: string; sites: { id: number; name: string; primary_host: string; base_url: string; created_at: string }[] }
+export type SiteSort = "name" | "host" | "last_check" | "created";
 /* Phase 3.4: count evidence of the check that last counted a fix; null = counted before 3.4 ("Count method not recorded")
  * or its check was deleted ("Count method unavailable (check deleted)"): counts_status says which (Phase 3.4.1). */
 export type CountsStatus = "recorded" | "not_recorded" | "check_deleted";
@@ -311,7 +314,9 @@ export interface SeoCompare { a: SeoCheckMeta; b: SeoCheckMeta; totals: { a: Seo
 export const api = {
   me: () => req<{ member: Member; workspace: { id: number; name: string } }>("GET", "/api/v2/me"),
   members: () => req<{ members: Member[] }>("GET", "/api/v2/members"),
-  sites: () => req<{ sites: Site[] }>("GET", "/api/v2/sites"),
+  sites: (q = "", sort: SiteSort = "name") =>
+    req<{ sites: Site[] }>("GET", `/api/v2/sites${q || sort !== "name" ? `?${new URLSearchParams({ ...(q ? { q } : {}), ...(sort !== "name" ? { sort } : {}) })}` : ""}`),
+  siteDuplicates: () => req<{ groups: SiteTwins[] }>("GET", "/api/v2/sites/duplicates"),
   createSite: (b: { name: string; base_url: string }) => req<Site>("POST", "/api/v2/sites", b),
   today: (sid: number) => req<Today>("GET", `/api/v2/sites/${sid}/today`),
   insights: (sid: number, runs = 12) => req<Insights>("GET", `/api/v2/sites/${sid}/insights?runs=${runs}`),

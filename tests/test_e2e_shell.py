@@ -12,6 +12,7 @@ And once:
 - the design system page: the drawer is a modal dialog that takes focus, keeps it, closes on Escape and returns focus;
   the tabs work with the keyboard; axe is clean with the drawer open."""
 import asyncio
+import re
 import os
 
 import pytest
@@ -75,7 +76,8 @@ def test_shell_and_design_page_at_every_width_light_and_dark(app_url):  # noqa: 
             assert bar["appbar"] and not bar["topbar"], (k, bar)
             want = ["Analyze", "Problems"] if screen == "fixes" else ["Settings", "Design system"]
             assert bar["crumbs"][1:] == want and bar["current"] == want[-1], (k, bar)
-            assert bar["links"] == ["#/today"], (k, bar)                    # the site links home; the current page isn't a link
+            assert len(bar["links"]) == 1 and re.fullmatch(r"#/site\?id=\d+", bar["links"][0]), (k, bar)   # WP-3: the site links
+            # to its page; the current page isn't a link
         else:
             assert bar["topbar"] and not bar["appbar"], (k, bar)
         assert bar["title"] == ("Problems" if screen == "fixes" else "Design system") + " · CrawlPulse QC V6", (k, bar)
@@ -105,7 +107,7 @@ def test_menu_keeps_every_screen_and_hides_none(app_url):  # noqa: F811
 
     r, errors = asyncio.run(go())
     assert not errors, errors
-    assert set(r["hrefs"]) == OLD_SCREENS and len(r["hrefs"]) == len(OLD_SCREENS), r
+    assert set(r["hrefs"]) == OLD_SCREENS | {"sites"} and len(r["hrefs"]) == len(OLD_SCREENS) + 1, r   # WP-3 adds Sites
     assert r["collapsed"] == 0 and r["hidden"] == 0, r
     assert [g for g, _ in r["groups"]] == ["Overview", "Crawl", "Analyze", "Act & share", "Tools", "Settings"], r
 

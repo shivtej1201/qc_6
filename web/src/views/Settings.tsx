@@ -72,7 +72,8 @@ function initial(site: Site, f: Field): string | boolean {
   return v === undefined || v === null ? "" : String(v);
 }
 
-function SiteSettings({ site, onSaved }: { site: Site; onSaved: () => void }) {
+/* Also the Settings tab of a site's page (WP-3): one component, the same fields and the same PATCH. */
+export function SiteSettings({ site, onSaved }: { site: Site; onSaved: () => void }) {
   const fields = useMemo(() => SITE_GROUPS.flatMap((g) => g.fields), []);
   const start = useMemo(() => Object.fromEntries(fields.map((f) => [f.key, initial(site, f)])), [site, fields]);
   const [vals, setVals] = useState<Record<string, string | boolean>>(start);
