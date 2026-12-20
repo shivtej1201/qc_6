@@ -34,6 +34,8 @@ import { JourneysView } from "./views/Journeys";
 import { LinksView } from "./views/Links";
 import { AccountView, ResetPassword, SignIn, VerifySignup } from "./views/Account";
 import { StartView } from "./views/Start";
+import { SitesView } from "./views/Sites";
+import { SiteView } from "./views/Site";
 import { DesignSystemView } from "./views/DesignSystem";
 import { Breadcrumbs, type Crumb } from "./components/ui";
 
@@ -55,9 +57,10 @@ export function go(view: string, params: Record<string, string | number> = {}) {
 
 /* Navigation (revamp R1): the product areas from the revamp brief, built from the screens that exist today. Every
    address (#/view) is unchanged, so saved links keep working; nothing is hidden behind "More tools" any more. Later
-   phases add Projects (R2), SEO Intelligence (R4) and Reports (R6) to these groups. */
+   phases add SEO Intelligence (R4) and Reports (R6) to these groups. WP-3: Sites, first, lists every site. */
 const NAV_GROUPS: { label: string; items: [string, string, string, string][] }[] = [
-  { label: "Overview", items: [["today", "today", "Command Center", "home dashboard command center health score today needs"],
+  { label: "Overview", items: [["sites", "desktop", "Sites", "sites projects websites domains add site manage delete history switch"],
+    ["today", "today", "Command Center", "home dashboard command center health score today needs"],
     ["insights", "up", "Health & trends", "insights trends charts score explain dimensions"]] },
   { label: "Crawl", items: [["start", "play", "New check", "start crawl sitemap upload sheet url jobs results ticket"],
     ["live", "live", "Live crawl", "check running progress live run pause resume"],
@@ -78,17 +81,19 @@ const NAV_GROUPS: { label: string; items: [string, string, string, string][] }[]
     ["settings", "settings", "Settings", "settings options configuration config preferences speed rate search console brand terms sync days server environment"]] },
 ];
 const NAV = NAV_GROUPS.flatMap((g) => g.items);
-const SCREEN_VIEWS: Record<string, true> = Object.fromEntries([...NAV.map((n) => n[0]), "page", "design"].map((v) => [v, true]));
+const SCREEN_VIEWS: Record<string, true> = Object.fromEntries([...NAV.map((n) => n[0]), "page", "design", "site"].map((v) => [v, true]));
 const SCREENS: Screen[] = [...NAV.map(([view, icon, label, words]) => ({ view, icon, label, words })),
   { view: "design", icon: "settings", label: "Design system", words: "design system components tokens colours typography status ui kit" }];
 const GROUP_OF: Record<string, string> = Object.fromEntries(NAV_GROUPS.flatMap((g) => g.items.map(([v]) => [v, g.label])));
 const TABS: [string, string, string][] = [["start", "play", "Check"], ["fixes", "fix", "Problems"], ["tickets", "page", "Tickets"]];
-const TITLES: Record<string, string> = { ...Object.fromEntries(NAV.map((n) => [n[0], n[2]])), page: "Page", account: "Your account", design: "Design system" };
+const TITLES: Record<string, string> = { ...Object.fromEntries(NAV.map((n) => [n[0], n[2]])), page: "Page", site: "Site", account: "Your account", design: "Design system" };
 
 /* Where you are: site, product area, screen. A page detail sits under Pages. */
 function crumbsFor(view: string, site?: Site): Crumb[] {
   const out: Crumb[] = [];
-  if (site && view !== "account") out.push({ label: site.primary_host, href: "#/today" });
+  if (view === "sites") return [{ label: "Sites" }];
+  if (view === "site") return [{ label: "Sites", href: "#/sites" }, { label: site?.primary_host || "Site" }];
+  if (site && view !== "account") out.push({ label: site.primary_host, href: `#/site?id=${site.id}` });
   if (view === "page") return [...out, { label: "Analyze" }, { label: "All pages", href: "#/pages" }, { label: "Page" }];
   if (view === "design") return [...out, { label: "Settings" }, { label: "Design system" }];
   const v = view in SCREEN_VIEWS || view === "account" ? view : "start";
@@ -154,6 +159,8 @@ function App({ local }: { local: boolean }) {
   if (sites.error) body = <ErrorBox text={sites.error} onRetry={sites.reload} />;
   else if (!sites.data) body = <p className="faint">Loading…</p>;
   else if (route.view === "account" && local) body = <AccountView />;
+  else if (route.view === "sites") body = <SitesView params={route.params} onChanged={sites.reload} />;
+  else if (route.view === "site") body = <SiteView params={route.params} onChanged={sites.reload} />;
   else if (route.view === "start" || !site || !(route.view in SCREEN_VIEWS))   // no setup screens: anything else lands on New check
     body = <StartView params={route.params} onSite={(id) => { if (id !== site?.id) { sites.reload(); pickSite(id); } }}
       onSitesChanged={() => sites.reload()} />;
@@ -165,7 +172,7 @@ function App({ local }: { local: boolean }) {
     }[route.view] || <TodayView {...p} />;
   }
 
-  const current = route.view === "page" ? "pages" : route.view;
+  const current = route.view === "page" ? "pages" : route.view === "site" ? "sites" : route.view;
   return (
     <div className={`app ${menu ? "menu-open" : ""}`}>
       <a className="skip" href="#main">Skip to content</a>
@@ -178,7 +185,7 @@ function App({ local }: { local: boolean }) {
       <aside className="rail" id="rail" aria-label="Main">
         <div className="logo"><div className="logo-mark">QC</div><div><b>QC V6</b><span>Site quality</span></div>
           <button className="icon-btn rail-close" aria-label="Close the menu" onClick={() => setMenu(false)}><Icon name="close" /></button></div>
-        {site && <p className="site-now" title="Shown for the check you opened last. Start a new check from a sitemap, a sheet or one URL.">Showing <b>{site.primary_host}</b></p>}
+        {site && <p className="site-now" title="The site the screens below show: the one you opened last. Pick another under Sites.">Showing <a href={`#/site?id=${site.id}`}><b>{site.primary_host}</b></a></p>}
         <button className="jump" onClick={() => setPalette(true)}><Icon name="search" /><span>Jump to…</span><kbd>Ctrl K</kbd></button>
         <nav aria-label="Sections">
           {NAV_GROUPS.map((g) => {
