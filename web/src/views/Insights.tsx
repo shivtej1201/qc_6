@@ -164,13 +164,9 @@ function ScoreWhy({ x }: { x: Insights }) {
                 <td>{d.fixes === 0 ? <span className="faint">nothing open counts here</span> : (
                   <ul className="plain">
                     {d.top.map((t, i) => <li key={t.fix_id ?? i}><Sev s={t.severity} /> {t.title || t.rule} <span className="faint">
- feature/qc6-phase3-2-report-score
-                      {count(t.pages_affected)} of {count(ex.pages_total)} pages, −{t.points.toFixed(1)}</span></li>)}
-
                       {count(t.pages_affected)} of {count(ex.pages_total)} pages{t.fix_id ? ` (${t.counts ? (t.counts.count_method === "projected"
                         ? `projected from ${count(t.counts.pages_found)}${t.counts.pages_checked !== null ? ` of ${count(t.counts.pages_checked)} checked` : ""}`
                         : "measured") : unrecordedLabel(t.counts_status)})` : ""}, −{t.points.toFixed(1)}</span></li>)}
- main
                     {d.other.fixes > 0 && <li className="faint">{d.other.fixes} more, −{d.other.points.toFixed(1)}</li>}
                   </ul>)}</td>
               </tr>))}</tbody>
