@@ -418,6 +418,7 @@ async def _main(argv: List[str]) -> int:
     from qc6.db.pool import close_pool, get_pool
     await migrate()
     pool = await get_pool()
+    refused = 0
     try:
         for r in await import_all(pool, a.db, a.site, a.job, a.v5_data, decisions=not a.no_decisions):
             if "decisions" in r:
@@ -426,12 +427,16 @@ async def _main(argv: List[str]) -> int:
             elif r.get("skipped"):
                 print(f"{r['job']}: skipped, {r['skipped']}")
             elif r.get("refused"):
-                print(f"{r['job']}: not imported, {r['refused']}")
+                refused += 1
+                print(f"{r['job']}: NOT IMPORTED (unsupported QC5 version): {r['refused']}", file=sys.stderr)
             else:
                 print(f"{r['job']}: check #{r['run_id']}, {r['pages']:,} pages, {r['issues_v5']:,} V5 issues -> "
                       f"{r['fixes']} new fixes, trust gate {r['trust_gate']}, QC5 score {r['v5_score']}, QC6 score {r['score']}")
     finally:
         await close_pool()
+    if refused:
+        print(f"{refused} audit(s) were refused and not imported.", file=sys.stderr)
+        return 3                              # never reads as a successful import to a script
     return 0
 
 

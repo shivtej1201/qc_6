@@ -226,8 +226,23 @@ def test_audits_without_an_issues_table_are_refused_not_half_imported(tmp_path, 
         res = await import_all(pool, db, sid)
         return res, await pool.fetchval("SELECT count(*) FROM runs WHERE site_id = $1", sid)
     res, n = _run(pg_pool, go)
-    assert "12_issues.csv" in res[0]["refused"] and n == 0
+    assert "12_issues.csv" in res[0]["refused"] and "run_id" not in res[0] and n == 0
     assert not os.path.exists(os.path.join(str(tmp_path / "data"), "runs"))
+
+
+def test_the_import_command_reports_a_refused_audit_as_a_failure(tmp_path, monkeypatch, pg_pool):
+    """Exit code 3 and a NOT IMPORTED line on stderr: never silent, never looks like a successful import."""
+    _data(monkeypatch, tmp_path)
+    db = load(tmp_path, "ga")
+    before = V.fingerprint(db)
+    sid = _run(pg_pool, lambda pool: _site(pool, "cli refuse"))[0]
+    code, out, err = cli("import", db, "--site", str(sid))
+    assert code == 3 and "onpage_ga_1: NOT IMPORTED (unsupported QC5 version)" in err and "refused and not imported" in err
+    assert "check #" not in out
+
+    async def count(pool):
+        return await pool.fetchval("SELECT count(*) FROM runs WHERE site_id = $1", sid)
+    assert _run(pg_pool, count) == 0 and V.fingerprint(db) == before
 
 
 def test_a_qc6_persons_decision_is_never_overwritten(tmp_path, monkeypatch, pg_pool):
