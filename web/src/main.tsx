@@ -98,7 +98,7 @@ const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
   { label: "Settings", items: [
     { id: "settings", view: "settings", icon: "settings", label: "Settings", words: "settings options configuration config preferences speed rate search console brand terms sync days server environment danger clear" },
     { id: "connections", view: "connections", icon: "plug", label: "Connections", words: "integrations ai openai gemini anthropic ollama pagespeed lighthouse looker data studio feed sheets cli command line mcp api" },
-    { id: "account", view: "account", local: true, icon: "user", label: "Your account", words: "account password two-factor 2fa recovery codes sign out profile" },
+    { id: "account", view: "account", local: true, icon: "user", label: "Account", words: "account password two-factor 2fa recovery codes sign out profile" },
     { id: "design", view: "design", icon: "swatch", label: "Design system", words: "design system components tokens colours typography status ui kit" }] },
 ];
 const NAV = NAV_GROUPS.flatMap((g) => g.items);

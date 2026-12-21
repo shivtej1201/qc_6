@@ -15,3 +15,4 @@ export { SegmentedControl, type Segment } from "./SegmentedControl";
 export { SiteSwitcher } from "./SiteSwitcher";
 export { HealthMeter } from "./HealthMeter";
 export { FilterBar, type FilterDef } from "./FilterBar";
+export { SectionNav, jumpTo } from "./SectionNav";

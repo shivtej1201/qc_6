@@ -5,7 +5,7 @@ import { go } from "../main";
 import { useViewMotion } from "../motion";
 import { DownloadMenu, ErrorBox, Icon, Sev, count, day, useLoad, useToast } from "../ui";
 import { SpotCheckButton } from "./SpotCheck";
-import { DataTable, FilterBar, PageHeader, Pager, SegmentedControl, Skeleton, type Column, type FilterDef, type SortState } from "../components/ui";
+import { DataTable, EmptyState, FilterBar, PageHeader, Pager, SegmentedControl, Skeleton, type Column, type FilterDef, type SortState } from "../components/ui";
 
 /* All pages of a check, filterable, with what changed since the check before; and two checks side by side. */
 
@@ -249,7 +249,9 @@ function CompareChecks({ site }: { site: Site }) {
   const cmp = useLoad<Compare | null>(() => (a && b && a !== b ? api.compare(site.id, a, b) : Promise.resolve(null)), [site.id, a, b]);
   if (checks.error) return <ErrorBox text={checks.error} onRetry={checks.reload} />;
   const c = checks.data || [];
-  if (checks.data && c.length < 2) return <div className="panel empty">Compare needs two finished checks. Run another check and come back.</div>;
+  if (checks.data && c.length < 2)
+    return <EmptyState title="Compare needs two finished checks" action={<a className="btn" href="#/start">Start a check</a>}>
+      Run another check of {site.primary_host} and come back. Every check is listed under History.</EmptyState>;
   const pick = (v: number | null, setter: (n: number) => void, id: string, label: string) => (
     <label htmlFor={id}><span>{label}</span>
       <select id={id} className="input" value={v ?? ""} onChange={(e) => setter(Number(e.target.value))}>

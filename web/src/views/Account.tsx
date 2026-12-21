@@ -6,6 +6,7 @@ import { signUpSchema, allErrors, codeSchema, firstError, passwordChangeSchema, 
 import { api } from "../api";
 import { useViewMotion } from "../motion";
 import { ErrorBox, useLoad, useToast } from "../ui";
+import { PageHeader, Panel, Skeleton } from "../components/ui";
 
 /* QC's own sign-in (QC6_AUTH=local): the sign-in screen, and "Your account" (password, two-factor, sign out). */
 
@@ -96,15 +97,15 @@ export function AccountView() {
   const [codes, setCodes] = useState<string[] | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const run = async (f: () => Promise<void>) => { setErr(null); try { await f(); } catch (x: any) { setErr(problem(x)); } };
-  if (acc.error) return <ErrorBox text={acc.error} onRetry={acc.reload} />;
-  if (!acc.data) return <p className="faint">Loading…</p>;
+  if (acc.error) return <div className="view"><PageHeader title="Your account" /><ErrorBox text={acc.error} onRetry={acc.reload} /></div>;
+  if (!acc.data) return <div className="view"><PageHeader title="Your account" /><Skeleton lines={5} label="Loading your account…" /></div>;
   return (
-    <div className="view max-w-[760px]!" ref={ref}>
-      <div className="head"><div><h1>Your account</h1><p className="lede">Signed in as {acc.data.email}.</p></div>
-        <button className="btn" onClick={() => run(async () => { await api.logout(); window.location.hash = "/today"; window.location.reload(); })}>Sign out</button></div>
-      {err && <div className="error-box mb-3.5!" role="alert">{err}</div>}
-      <section className="panel grid" data-reveal>
-        <h2>Password</h2>
+    <div className="view" ref={ref}>
+      <PageHeader title="Your account" lede={`Signed in as ${acc.data.email}.`}
+        actions={<button type="button" className="btn" onClick={() => run(async () => { await api.logout(); window.location.hash = "/today"; window.location.reload(); })}>Sign out</button>} />
+      <div className="form-layout"><div className="form-col grid gap-4!">
+      {err && <div className="error-box" role="alert">{err}</div>}
+      <Panel title="Password">
         <form className="grid gap-2.5!" onSubmit={pw.handleSubmit((v) => run(async () => {
           await api.changePassword(v.current, v.next); pw.reset(); toast("Password changed. Your other sessions were signed out."); }))}>
           <label className="grid gap-1!">Current password<input className="input" type="password" autoComplete="current-password"
@@ -113,9 +114,8 @@ export function AccountView() {
             <input className="input" type="password" autoComplete="new-password" {...pw.register("next")} /></label>
           <div><button className="btn primary" type="submit" disabled={!pw.formState.isValid}>Change password</button></div>
         </form>
-      </section>
-      <section className="panel grid mt-4!" data-reveal>
-        <h2>Two-factor sign-in</h2>
+      </Panel>
+      <Panel title="Two-factor sign-in" className="grid gap-3!">
         {codes ? (
           <>
             <p className="m-0!"><b>Two-factor is on.</b> Save these recovery codes somewhere safe. Each works once if you lose your phone. They won't be shown again.</p>
@@ -152,7 +152,8 @@ export function AccountView() {
             <div><button className="btn primary" onClick={() => run(async () => setSetup(await api.twoFactorSetup()))}>Set up two-factor</button></div>
           </>
         )}
-      </section>
+      </Panel>
+      </div></div>
     </div>
   );
 }

@@ -750,7 +750,7 @@ ul.plain li { overflow-wrap: anywhere; }
 .ex-cell { max-width: 320px; overflow-wrap: anywhere; font-size: 13px; }
 
 /* Connections */
-.panel.conn { margin-bottom: 16px; }
+.panel.conn { margin: 0; }
 .panel.conn h2 { margin: 0 0 10px; }
 .panel.conn p { margin: 0 0 10px; }
 .conn-code { display: flex; gap: 8px; align-items: center; margin: 6px 0 10px; min-width: 0; }
@@ -893,7 +893,23 @@ td.num .chip[class*="co2-"] { margin-left: 6px; font-size: 12px; }
 .settings-server-row { display: flex; gap: 8px; align-items: flex-end; min-width: 0; }
 .settings-server-row > label { flex: 1; min-width: 0; }
 .settings-title { margin: 28px 0 4px; }
-.settings-save { position: sticky; bottom: 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; box-shadow: var(--shadow); width: fit-content; }
+/* UI-4 (U7): the save bar sits at the end of its form; only with unsaved changes does it stay in sight, as a full-width
+   footer of the form column with a solid background, and fields keep clear of it when they take the focus. */
+.settings-save { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 10px 14px; }
+.settings-save.dirty { position: sticky; bottom: 0; z-index: 2; border-radius: var(--r-lg) var(--r-lg) 0 0; box-shadow: var(--shadow); }
+.settings-form :is(input, select, textarea) { scroll-margin-bottom: 96px; }
+/* Form screens (Settings, Connections, Email, Your account): an 880 px column with "On this page" beside it */
+.form-layout { display: grid; grid-template-columns: minmax(0, 880px); gap: var(--sp-5); align-items: start; }
+.form-toc ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-4); }
+.form-toc .section-label { margin: 0 0 var(--sp-2); }
+.form-toc .link-btn { min-height: 24px; font-size: var(--fs-sm); }
+.form-col { min-width: 0; }
+.form-col :is(h2[id], legend h2) { scroll-margin-top: 72px; }
+@media (min-width: 1201px) {
+  .form-layout { grid-template-columns: 180px minmax(0, 880px); }
+  .form-toc { position: sticky; top: 72px; }
+  .form-toc ul { flex-direction: column; }
+}
 /* Live run: crawl progress (Phase 1 spider) */
 .crawl-kpis { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 .crawl-kpis .kpi { cursor: default; }

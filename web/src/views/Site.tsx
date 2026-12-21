@@ -86,9 +86,15 @@ function History({ site }: { site: Site }) {
     { key: "started", header: "Started", cell: (r) => r.started_at ? new Date(r.started_at).toLocaleString() : <span className="faint">Waiting</span>,
       sortValue: (r) => r.started_at || "" },
     { key: "finished", header: "Finished", cell: (r) => r.finished_at ? ago(r.finished_at) : <span className="faint">–</span> },
+    { key: "reports", header: "Reports", cell: (r) => <a href={`#/reports?run=${r.id}`} aria-label={`Reports of check ${r.id}`}>Reports</a> },
   ];
+  const finished = (runs.data?.runs ?? []).filter((r) => r.status === "completed").length;
   return (
     <>
+      <div className="row flex-wrap! justify-between! mb-3!">
+        <p className="faint m-0!">Every check of {site.primary_host}, newest first. Open one to see it run, or its reports.</p>
+        {finished >= 2 && <a className="btn" href="#/pages?tab=compare"><Icon name="layers" />Compare two checks</a>}
+      </div>
       <DataTable caption={`Checks of ${site.primary_host}`} columns={cols} rows={runs.data?.runs ?? null} rowKey={(r) => r.id}
         loading={runs.loading} error={runs.error} onRetry={runs.reload} className="rt"
         empty={{ title: "No checks yet", body: "Start a check to see this site's pages, problems and health score." }} />

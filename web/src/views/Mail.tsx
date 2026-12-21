@@ -5,6 +5,7 @@ import { api, type MailForm, type MailSettings, type Site } from "../api";
 import { allErrors, mailSchema, splitAddresses, type MailValues } from "../lib/forms";
 import { useViewMotion } from "../motion";
 import { ErrorBox, Icon, useLoad, useToast } from "../ui";
+import { PageHeader, Skeleton } from "../components/ui";
 
 /* Email summary: SMTP settings for the workspace and the crawl summary e-mail sent after every check, with the
    Management report attached. The password is encrypted on the server and never comes back to the browser. */
@@ -31,8 +32,9 @@ export function MailView({ site }: { site: Site; params: URLSearchParams }) {
       username: d.username || "", sender: d.sender || "", recipients: (d.recipients || []).join(", "), attach_report: d.attach_report ?? true });
   }, [d, reset]);
 
-  if (cur.error) return <ErrorBox text={cur.error} onRetry={cur.reload} />;
-  if (!d) return <p className="faint">Loading…</p>;
+  const header = <PageHeader title="Email summary" lede="When a check finishes, QC e-mails a crawl summary (pages, status codes, DNS / network / timeout failures, duplicates skipped, timings, report and ticket status) with the Management report (Excel) attached." />;
+  if (cur.error) return <div className="view">{header}<ErrorBox text={cur.error} onRetry={cur.reload} /></div>;
+  if (!d) return <div className="view">{header}<Skeleton lines={6} label="Loading the e-mail settings…" /></div>;
   const last = (runs.data?.runs || []).find((r) => r.status === "completed" && (r.kind === "coverage" || r.kind === "full"));
   const form = (v: MailValues): MailForm => ({ enabled: v.enabled, host: v.host, port: v.port, security: v.security, username: v.username,
     sender: v.sender, attach_report: v.attach_report, recipients: splitAddresses(v.recipients),
@@ -55,13 +57,8 @@ export function MailView({ site }: { site: Site; params: URLSearchParams }) {
 
   return (
     <div className="view" ref={ref}>
-      <div className="head">
-        <div>
-          <h1>Email summary</h1>
-          <p className="lede">When a check finishes, QC e-mails a crawl summary (pages, status codes, DNS / network / timeout
-            failures, duplicates skipped, timings, report and ticket status) with the Management report (Excel) attached.</p>
-        </div>
-      </div>
+      {header}
+      <div className="form-layout"><div className="form-col">
 
       {lr.at && <p className={lr.ok ? "good-note" : "error-box"} role="status" data-reveal>
         Last e-mail: check {lr.run_id}, {new Date(lr.at).toLocaleString()} — {lr.ok ? `sent to ${lr.to} recipient(s)` : `not sent: ${lr.error}`}</p>}
@@ -123,6 +120,7 @@ export function MailView({ site }: { site: Site; params: URLSearchParams }) {
           </div>
         </form>
       )}
+      </div></div>
     </div>
   );
 }
