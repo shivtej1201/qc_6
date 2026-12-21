@@ -40,3 +40,10 @@ export function RunStatusBadge({ status }: { status: string }) {
   const s = RUN_STATUS[status as RunStatus] || { label: status, tone: "info" as Tone };
   return <StatusBadge tone={s.tone} label={s.label} />;
 }
+
+/** An HTTP answer as a badge: 2xx pass, 3xx warn, 4xx/5xx fail, none "No answer". The code itself is the label. */
+export function HttpStatus({ code }: { code: number | null | undefined }) {
+  if (code === null || code === undefined || code === 0) return <StatusBadge tone="nt" label="No answer" />;
+  const tone: Tone = code >= 400 ? "fail" : code >= 300 ? "warn" : code >= 200 ? "pass" : "info";
+  return <StatusBadge tone={tone} label={String(code)} className="num" />;
+}

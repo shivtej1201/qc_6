@@ -22,7 +22,7 @@ VIEWPORTS = ((1366, 900), (390, 844))
 EXTRA = ("account", "design")   # site?id= and page?url= are added at run time from the switcher and the page list
 # menu label -> the h1 a screen deliberately shows instead of the menu label (None: it varies). Empty since UI-2.
 H1_GAPS: dict = {}
-MIGRATED = {"Command Center", "Sites", "New check", "Live crawl", "Crawl queue", "Schedules", "Health & trends", "SEO report", "All pages", "Links", "Images",
+MIGRATED = {"Command Center", "Sites", "New check", "Live crawl", "Crawl queue", "Schedules", "Health & trends", "Performance", "SEO report", "All pages", "Links", "Images",
             "Problems", "Tickets", "Email summary", "Search growth", "Log files", "Journeys", "Data explorer", "Custom search",
             "Settings", "Connections"}     # h1 == menu label
 

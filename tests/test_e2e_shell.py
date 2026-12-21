@@ -25,7 +25,7 @@ pytestmark = pytest.mark.skipif(not os.path.isdir(WEB_DIST), reason="web app not
 WIDTHS = (320, 375, 768, 1024, 1366)
 OLD_SCREENS = {"start", "fixes", "tickets", "links", "data", "custom", "queue", "schedules", "email", "today", "insights", "seo",
                "growth", "pages", "journeys", "live", "logs", "connections", "settings"}     # the menu before R1
-NEW_SCREENS = {"sites", "links?d=images"}        # WP-3 adds Sites; UI-1 lists Images (a Links view) on its own
+NEW_SCREENS = {"sites", "links?d=images", "performance"}   # WP-3 adds Sites; UI-1 lists Images (a Links view); UI-3 adds Performance
 
 
 def _errors(page, errors, key):

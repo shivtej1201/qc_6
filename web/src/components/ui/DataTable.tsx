@@ -18,6 +18,7 @@ export type Column<T> = {
   sortValue?: (row: T) => string | number | null;   // makes the column sortable
   numeric?: boolean;
   className?: string;
+  tdProps?: (row: T) => Record<`data-${string}`, string | number | undefined>;   // e.g. data-count on the cell itself
   bare?: boolean;            // no data-label: the cell names itself (e.g. the page address on a phone card)
 };
 
@@ -89,7 +90,7 @@ export function DataTable<T>({ caption, columns, rows, rowKey, loading, error, o
           </thead>
           <tbody>{(shown || []).map((r) => (
             <tr key={rowKey(r)} {...rowProps?.(r)} className={cn(onRowClick && "click", rowProps?.(r)?.className)} onClick={onRowClick ? () => onRowClick(r) : undefined}>
-              {columns.map((c) => <td key={c.key} data-label={c.bare ? undefined : c.header} className={cn(c.numeric && "num", c.className)}>{c.cell(r)}</td>)}
+              {columns.map((c) => <td key={c.key} {...c.tdProps?.(r)} data-label={c.bare ? undefined : c.header} className={cn(c.numeric && "num", c.className)}>{c.cell(r)}</td>)}
             </tr>))}
           </tbody>
         </table>

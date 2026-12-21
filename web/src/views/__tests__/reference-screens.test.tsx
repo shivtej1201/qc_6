@@ -75,13 +75,13 @@ describe("Problems", () => {
     expect(screen.queryByRole("navigation", { name: "Pages of results" })).toBeNull();
     expect(screen.queryByText(/Showing the worst/)).toBeNull();
   });
-  it("names the owner or says Unassigned, and keeps status and SEO status on one line", async () => {
+  it("names the owner or says Unassigned, and shows status and SEO status in one badge", async () => {
     wrap(<FixesView site={site} params={new URLSearchParams()} />);
     const first = (await screen.findByText("Problem 1")).closest("tr")!;
     expect(within(first).getByText("Asha Rao")).toBeTruthy();
     const line = first.querySelector(".status-line")!;
-    expect(line.textContent).toMatch(/Open/);
-    expect(line.children.length).toBe(2);
+    expect(line.children.length).toBe(1);                   // UI-3: one badge carries both facts
+    expect(line.textContent).toMatch(/^Open·SEO fail$/);
     expect(within(screen.getByText("Problem 2").closest("tr")!).getByText("Unassigned")).toBeTruthy();
   });
   it("keeps the List / Board and view buttons as pressed toggles", async () => {

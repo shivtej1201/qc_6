@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { api, type AIDraft, type AIText, type Fix, type FixImpact, type FixStatus, type Member, type SeoState, type Site } from "../api";
-import { NotScored, SEO_STATE_LABEL, SeoChip } from "./PageSeo";
+import { NotScored, SEO_STATE_HELP, SEO_STATE_LABEL } from "./PageSeo";
 import { go } from "../main";
 import { flash, slideIn, useViewMotion } from "../motion";
-import { PageHeader, Pager, SegmentedControl } from "../components/ui";
-import { Avatar, ErrorBox, Sev, count, countMethod, countShort, countText, day, statusPill, useLoad, useToast, EvidenceBadge } from "../ui";
+import { DataTable, PageHeader, Pager, SegmentedControl, type Column, type Tone } from "../components/ui";
+import { Avatar, ErrorBox, STATUS_TEXT, Sev, count, countMethod, countShort, countText, day, statusPill, useLoad, useToast, EvidenceBadge } from "../ui";
 
 /* The list endpoint returns at most this many rows (worst first); the screen pages through them 50 at a time. */
 export const LIST_CAP = 100;
@@ -64,31 +64,13 @@ export function FixesView({ site, params }: { site: Site; params: URLSearchParam
       {layout === "board" ? (list.error ? <ErrorBox text={list.error} onRetry={list.reload} />
         : <Board fixes={list.data?.fixes || null} onMoved={list.reload} />) : list.error ? <ErrorBox text={list.error} onRetry={list.reload} /> : (
         <>
-        <div className="table-wrap rt rt-fixes" data-reveal>
-          <table role="table">
-            <thead role="rowgroup"><tr role="row"><th role="columnheader">Severity</th><th role="columnheader">What's wrong</th><th role="columnheader">Page type</th>
-              <th role="columnheader" className="num">Pages</th><th role="columnheader">Owner</th><th role="columnheader">Status</th></tr></thead>
-            <tbody role="rowgroup">
-              {!list.data && <tr role="row"><td role="cell" colSpan={6} className="faint">Loading…</td></tr>}
-              {list.data && list.data.fixes.length === 0 && (
-                <tr role="row"><td role="cell" colSpan={6} className="empty">{filtered ? `No problems in this list match ${[category && `“${list.data.categories?.find((c) => c.key === category)?.label || category}”`, seoStatus && `“${SEO_STATE_LABEL[seoStatus as SeoState] || seoStatus}”`].filter(Boolean).join(" and ")}.`
-                  : view === "needs" ? "Nothing needs you here. We'll keep checking." : "Nothing in this list."}</td></tr>
-              )}
-              {shown.map((f) => (
-                <tr key={f.id} role="row" className="click" tabIndex={0} data-fix={f.id}
-                  onClick={() => go("fixes", { fix: f.id })} onKeyDown={(e) => { if (e.key === "Enter") go("fixes", { fix: f.id }); }}>
-                  <td role="cell"><Sev s={f.severity} /></td>
-                  <td role="cell" className="title">{f.title}{f.scored === false && <> <NotScored /></>}<span className="sub">{f.texts.why}</span></td>
-                  <td role="cell" data-label="Page type">{f.template_name ? <span className="chip">{f.template_name}</span> : <span className="faint">Site-wide</span>}</td>
-                  <td role="cell" data-label="Pages" className="num" data-count={countMethod(f.counts, f.counts_status)}>{count(f.pages_affected)}
-                    <span className="sub">{f.counts?.count_method === "projected" ? countShort(f.counts, f.pages_affected).split(" · ")[1] : countMethod(f.counts, f.counts_status)}</span></td>
-                  <td role="cell" data-label="Owner"><span className="owner"><Avatar name={f.owner_name} /><span className={f.owner_name ? "" : "faint"}>{f.owner_name || "Unassigned"}</span></span></td>
-                  <td role="cell"><span className="status-line">{statusPill(f)}{f.seo_status && <SeoChip s={f.seo_status} />}</span></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <DataTable<Fix> caption="Problems" wrapClassName="rt rt-fixes" columns={FIX_COLS} rows={list.data ? shown : null} rowKey={(f) => f.id}
+          loading={list.loading} onRowClick={(f) => go("fixes", { fix: f.id })}
+          rowProps={(f) => ({ tabIndex: 0, "data-fix": f.id, onKeyDown: (e) => { if (e.key === "Enter") go("fixes", { fix: f.id }); } })}
+          empty={{ title: filtered ? `No problems in this list match ${[category && `“${list.data?.categories?.find((c) => c.key === category)?.label || category}”`,
+            seoStatus && `“${SEO_STATE_LABEL[seoStatus as SeoState] || seoStatus}”`].filter(Boolean).join(" and ")}`
+            : view === "needs" ? "Nothing needs you here" : "Nothing in this list",
+            body: filtered ? "Change or clear the filters above to see more." : view === "needs" ? "We'll keep checking." : undefined }} />
           {rows.length > PAGE_SIZE && <Pager offset={offset} limit={PAGE_SIZE} count={shown.length} total={rows.length} onPage={setOffset} />}
           {capped && <p className="faint cap-note" role="note">Showing the worst {count(LIST_CAP)}{list.data && list.data.counts[view] > LIST_CAP && !query && !filtered
             ? ` of ${count(list.data.counts[view])}` : ""}. Search or filter to reach the rest.</p>}
@@ -98,6 +80,33 @@ export function FixesView({ site, params }: { site: Site; params: URLSearchParam
     </div>
   );
 }
+
+/* One badge per problem (UI-3): where it is in the fix workflow, and, for problems inside the 12 SEO elements, its SEO
+   status in the latest whole-site check after a dot. Two facts, one shape; each is a word, never colour alone. */
+const FIX_TONE: Record<FixStatus, Tone> = { open: "info", in_progress: "warn", fixed_pending_check: "run", verified: "pass", wont_fix: "na", superseded: "na" };
+
+export function FixStatusBadge({ f }: { f: Pick<Fix, "status" | "regressed" | "seo_status"> }) {
+  const regressed = f.regressed && f.status === "open";
+  const tone: Tone = regressed ? "fail" : FIX_TONE[f.status] || "info";
+  return (
+    <span className={`status status-${tone} fix-status`} data-tone={tone} data-status={f.status}>
+      <span className="status-mark" aria-hidden="true" />
+      {regressed ? "Regressed" : STATUS_TEXT[f.status]}
+      {f.seo_status && <><span aria-hidden="true" className="fix-status-dot">·</span>
+        <span className="seo-chip fix-seo" data-state={f.seo_status} title={SEO_STATE_HELP[f.seo_status]}>SEO {SEO_STATE_LABEL[f.seo_status].toLowerCase()}</span></>}
+    </span>
+  );
+}
+
+const FIX_COLS: Column<Fix>[] = [
+  { key: "sev", header: "Severity", bare: true, cell: (f) => <Sev s={f.severity} /> },
+  { key: "title", header: "What's wrong", className: "title", bare: true, cell: (f) => <>{f.title}{f.scored === false && <> <NotScored /></>}<span className="sub">{f.texts.why}</span></> },
+  { key: "type", header: "Page type", cell: (f) => (f.template_name ? <span className="chip">{f.template_name}</span> : <span className="faint">Site-wide</span>) },
+  { key: "pages", header: "Pages", numeric: true, tdProps: (f) => ({ "data-count": countMethod(f.counts, f.counts_status) }), cell: (f) => <>{count(f.pages_affected)}
+    <span className="sub">{f.counts?.count_method === "projected" ? countShort(f.counts, f.pages_affected).split(" · ")[1] : countMethod(f.counts, f.counts_status)}</span></> },
+  { key: "owner", header: "Owner", cell: (f) => <span className="owner"><Avatar name={f.owner_name} /><span className={f.owner_name ? "" : "faint"}>{f.owner_name || "Unassigned"}</span></span> },
+  { key: "status", header: "Status", bare: true, cell: (f) => <span className="status-line"><FixStatusBadge f={f} /></span> },
+];
 
 function FixDrawer({ id, members, onChanged, tickets }: { id: number; members: Member[]; onChanged: () => void; tickets: boolean }) {
   const d = useLoad(() => api.fix(id), [id]);

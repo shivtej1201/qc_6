@@ -23,6 +23,7 @@ import { Breadcrumbs, MenuButton, SiteSwitcher, Skeleton, type Crumb } from "./c
 const named = <M extends Record<K, ComponentType<any>>, K extends keyof M>(load: () => Promise<M>, name: K) =>
   lazy(() => load().then((m) => ({ default: m[name] })));
 const InsightsView = named(() => import("./views/Insights"), "InsightsView");
+const PerformanceView = named(() => import("./views/Performance"), "PerformanceView");
 const SeoReportView = named(() => import("./views/SeoReport"), "SeoReportView");
 const GrowthView = named(() => import("./views/Growth"), "GrowthView");
 const PagesView = named(() => import("./views/Pages"), "PagesView");
@@ -74,6 +75,7 @@ const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
     { id: "schedules", view: "schedules", icon: "calendar", label: "Schedules", words: "schedule repeat daily weekly every hours alert email recurring automatic" }] },
   { label: "Intelligence", items: [
     { id: "insights", view: "insights", icon: "up", label: "Health & trends", words: "insights trends charts score explain dimensions seo health performance vitals" },
+    { id: "performance", view: "performance", icon: "gauge", label: "Performance", words: "performance speed vitals lcp cls inp ttfb page load time crawl minutes" },
     { id: "seo", view: "seo", icon: "page", label: "SEO report", words: "seo report elements canonical hreflang mobile pdf excel workbook history compare" },
     { id: "pages", view: "pages", icon: "page", label: "All pages", words: "all pages inventory urls compare page explorer crawl explorer" },
     { id: "links", view: "links", icon: "link", label: "Links", words: "links broken redirects anchors link intelligence" },
@@ -253,7 +255,7 @@ function App({ local }: { local: boolean }) {
   else {
     const p = { site, params: route.params };
     body = route.view === "design" ? <DesignSystemView /> : {
-      today: <TodayView {...p} />, insights: <InsightsView {...p} />, seo: <SeoReportView {...p} />, growth: <GrowthView {...p} />, live: <LiveView {...p} />, fixes: <FixesView {...p} />, pages: <PagesView {...p} />, tickets: <TicketsView {...p} />, page: <PageView {...p} />,
+      today: <TodayView {...p} />, insights: <InsightsView {...p} />, performance: <PerformanceView {...p} />, seo: <SeoReportView {...p} />, growth: <GrowthView {...p} />, live: <LiveView {...p} />, fixes: <FixesView {...p} />, pages: <PagesView {...p} />, tickets: <TicketsView {...p} />, page: <PageView {...p} />,
       journeys: <JourneysView {...p} />, links: <LinksView {...p} />, data: <DataView {...p} />, email: <MailView {...p} />, connections: <ConnectionsView {...p} />, settings: <SettingsView {...p} onSaved={sites.reload} />, schedules: <SchedulesView {...p} />, custom: <CustomSearchView {...p} onSaved={sites.reload} />, queue: <QueueView {...p} />, logs: <LogsView {...p} />,
     }[route.view] || <TodayView {...p} />;
   }

@@ -167,14 +167,14 @@ def test_problems_filter_by_seo_status(app_url):  # noqa: F811
                     await page.select_option("#fix-seo", st)
                     await page.wait_for_timeout(700)
                     chips = await page.locator(".table-wrap tbody tr .seo-chip").evaluate_all("els => els.map(e => e.dataset.state)")
-                    empty = await page.locator(".table-wrap tbody td.empty").all_inner_texts()
+                    empty = await page.locator("main .empty-state .empty-title").all_inner_texts()   # UI-3: the list's empty state
                     rows[st] = {"chips": chips, "empty": empty,
                                 "count": await page.locator(".table-wrap tbody tr:not(:has(td.empty))").count()}
                 await page.select_option("#fix-seo", "FAIL")
                 await page.select_option("#fix-cat", "schema")
                 await page.wait_for_timeout(700)
                 both = await page.locator(".table-wrap tbody tr .seo-chip").evaluate_all("els => els.map(e => e.dataset.state)")
-                both_empty = await page.locator(".table-wrap tbody td.empty").all_inner_texts()
+                both_empty = await page.locator("main .empty-state .empty-title").all_inner_texts()   # UI-3: the list's empty state
                 m = await page.evaluate(METRICS_JS)
                 axe = await _axe(page)
                 await page.locator("text=Clear filters").click()

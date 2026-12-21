@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { api, type InternalTicket, type InternalTickets, type Site } from "../api";
 import { useViewMotion } from "../motion";
-import { ErrorBox, Icon, Sev, count, day, useLoad, useToast } from "../ui";
+import { Icon, Sev, count, day, useLoad, useToast } from "../ui";
+import { DataTable, Drawer, PageHeader, SegmentedControl, StatusBadge, type Column, type Tone } from "../components/ui";
 
 /* Tickets: one ticket per issue type (all redirecting links, all broken links, each kind of page problem), written from
    the site's ticket template. Every affected URL is in the ticket's attachment (Excel). Mark it raised with the number
@@ -15,71 +16,79 @@ async function copyText(text: string, what: string, toast: (m: string) => void) 
   catch { toast("Couldn't copy: select the text and press Ctrl+C."); }
 }
 
+const STATE_TONE: Record<InternalTicket["state"], Tone> = { to_raise: "warn", raised: "info", closed: "pass" };
+
+const COLS: Column<InternalTicket>[] = [
+  { key: "id", header: "Ticket", className: "mono nowrap", sortValue: (t) => t.ticket_id, cell: (t) => t.ticket_id },
+  { key: "sev", header: "Severity", sortValue: (t) => SEV_RANK[t.severity] ?? 9, cell: (t) => <Sev s={t.severity} /> },
+  { key: "issue", header: "Issue", className: "title", bare: true, cell: (t) => <>{t.template_name || t.component ? t.issue.split(" · ")[0] : t.issue}
+    <span className="sub">{t.component ? `${t.component} · ${t.template_name} · ` : ""}{t.affected}</span></> },
+  { key: "type", header: "Type", cell: (t) => <span className="faint">{t.type}</span> },
+  { key: "state", header: "State", cell: (t) => <StatusBadge tone={STATE_TONE[t.state]} label={`${STATE_TEXT[t.state]}${t.raised_ref ? `: ${t.raised_ref}` : ""}`} /> },
+];
+const SEV_RANK: Record<string, number> = { critical: 0, high: 1, medium: 2, low: 3 };
+
 export function TicketsView({ site, params }: { site: Site; params: URLSearchParams }) {
   const [view, setView] = useState(() => (VIEWS.some(([k]) => k === params.get("view")) ? params.get("view")! : "to_raise"));
   const [q, setQ] = useState("");
   const [query, setQuery] = useState("");
   const [openId, setOpenId] = useState<number | null>(() => Number(params.get("t")) || null);
   const [editing, setEditing] = useState(false);
+  const [grouping, setGrouping] = useState(false);
+  const toast = useToast();
   const list = useLoad(() => api.internalTickets(site.id, view, query), [site.id, view, query]);
   const ref = useViewMotion<HTMLDivElement>([]);
   useEffect(() => { const t = window.setTimeout(() => setQuery(q.trim()), 300); return () => window.clearTimeout(t); }, [q]);
   const d = list.data;
+  const open = d?.tickets.find((t) => t.id === openId) || null;
+  const group = async (g: "template_component" | "issue_type") => {
+    setGrouping(true);
+    try { await api.setTicketGrouping(site.id, g); list.reload(); }
+    catch (e: any) { toast(e.detail || e.title || e.message); }
+    finally { setGrouping(false); }
+  };
 
   return (
     <div className="view" ref={ref}>
-      <div className="head">
-        <div>
-          <h1>Tickets</h1>
-          <p className="lede">One ticket per template, page component and issue, for example "links that redirect · Header · site-wide"
-            or "missing price · Product schema · PDP", with every affected page and URL in its attachment.
-            Copy the ticket into the Ops team's tool, attach the sheet, then mark it raised with the number it got.
-            QC closes it when a check finds the issue fixed.</p>
-        </div>
-        <div className="row">
+      <PageHeader title="Tickets"
+        lede={<>One ticket per template, page component and issue, for example "links that redirect · Header · site-wide"
+          or "missing price · Product schema · PDP", with every affected page and URL in its attachment.
+          Copy the ticket into the Ops team's tool, attach the sheet, then mark it raised with the number it got.
+          QC closes it when a check finds the issue fixed.</>}
+        actions={<>
           <a className="btn" href={`/api/v2/sites/${site.id}/internal-tickets.csv?view=${view}`} download><Icon name="page" />Download as sheet</a>
-          <button className="btn" aria-expanded={editing} onClick={() => setEditing(!editing)}><Icon name="settings" />Ticket template</button>
-        </div>
-      </div>
+          <button type="button" className="btn" aria-expanded={editing} onClick={() => setEditing(!editing)}><Icon name="settings" />Ticket template</button>
+        </>} />
 
       {editing && d && <TemplateEditor siteId={site.id} data={d} onSaved={() => { list.reload(); }} onClose={() => setEditing(false)} />}
 
       <div className="toolbar" data-reveal>
-        <div className="seg" role="group" aria-label="Show">
-          {VIEWS.map(([k, label]) => (
-            <button key={k} aria-pressed={view === k} onClick={() => { setView(k); setOpenId(null); }}>
-              {label}{d ? ` · ${count(d.counts[k] || 0)}` : ""}
-            </button>
-          ))}
-        </div>
-        {d && <div className="seg" role="group" aria-label="Group tickets by">
-          <button aria-pressed={d.grouping !== "issue_type"} onClick={async () => { await api.setTicketGrouping(site.id, "template_component"); list.reload(); }}>
-            Template + component</button>
-          <button aria-pressed={d.grouping === "issue_type"} onClick={async () => { await api.setTicketGrouping(site.id, "issue_type"); list.reload(); }}>
-            One per issue</button>
-        </div>}
+        <SegmentedControl label="Show" value={view} onChange={(v) => { setView(v); setOpenId(null); }}
+          options={VIEWS.map(([k, label]) => ({ value: k, label, count: d ? count(d.counts[k] || 0) : null }))} />
+        {d && <SegmentedControl label="Group tickets by" value={d.grouping === "issue_type" ? "issue_type" : "template_component"}
+          onChange={(g) => { if (!grouping) group(g); }}
+          options={[{ value: "template_component", label: "Template + component" }, { value: "issue_type", label: "One per issue" }]} />}
         <label className="sr-only" htmlFor="ticket-q">Find a ticket</label>
-        <input id="ticket-q" className="search" placeholder="Find a ticket: QC-0042, a word, an Ops number" value={q} onChange={(e) => setQ(e.target.value)} />
+        <input id="ticket-q" className="search" type="search" placeholder="Find a ticket: QC-0042, a word, an Ops number" value={q} onChange={(e) => setQ(e.target.value)} />
       </div>
 
-      {list.error ? <ErrorBox text={list.error} onRetry={list.reload} />
-        : !d ? <p className="faint">Loading…</p>
-        : d.tickets.length === 0 ? <p className="good-note">{view === "to_raise" ? "Nothing waiting to be raised." : "No tickets here."}</p>
-        : (
-          <ul className="ticket-list">
-            {d.tickets.map((t) => (
-              <TicketRow key={t.id} siteId={site.id} t={t} open={openId === t.id} onToggle={() => setOpenId(openId === t.id ? null : t.id)} onChanged={list.reload} />
-            ))}
-          </ul>
-        )}
+      <DataTable<InternalTicket> caption="Tickets" columns={COLS} rows={d?.tickets ?? null} rowKey={(t) => t.id}
+        loading={list.loading} error={list.error} onRetry={list.reload} onRowClick={(t) => setOpenId(t.id)}
+        rowProps={(t) => ({ tabIndex: 0, "aria-current": t.id === openId ? "true" : undefined, onKeyDown: (e) => { if (e.key === "Enter") setOpenId(t.id); } })}
+        empty={{ title: view === "to_raise" ? "Nothing waiting to be raised" : "No tickets here", body: query ? "Try another search." : undefined }} />
+
+      <Drawer title={open ? `${open.ticket_id} · ${open.issue}` : "Ticket"} open={!!open} onClose={() => setOpenId(null)} wide>
+        {open && <TicketBody siteId={site.id} t={open} onChanged={list.reload} />}
+      </Drawer>
     </div>
   );
 }
 
-function TicketRow({ siteId, t, open, onToggle, onChanged }: { siteId: number; t: InternalTicket; open: boolean; onToggle: () => void; onChanged: () => void }) {
+function TicketBody({ siteId, t, onChanged }: { siteId: number; t: InternalTicket; onChanged: () => void }) {
   const toast = useToast();
   const [refText, setRefText] = useState(t.raised_ref || "");
   const [busy, setBusy] = useState(false);
+  useEffect(() => setRefText(t.raised_ref || ""), [t.id, t.raised_ref]);
   const save = async (value: string) => {
     setBusy(true);
     try { await api.markRaised(siteId, t.id, value); toast(value ? `${t.ticket_id} marked raised as ${value}.` : `${t.ticket_id} is back in To raise.`); onChanged(); }
@@ -88,41 +97,29 @@ function TicketRow({ siteId, t, open, onToggle, onChanged }: { siteId: number; t
   };
   const panel = `tk-${t.id}`;
   return (
-    <li className={`ticket-row ${open ? "open" : ""}`}>
-      <button className="ticket-head" aria-expanded={open} aria-controls={panel} onClick={onToggle}>
-        <span className="mono ticket-id">{t.ticket_id}</span>
-        <Sev s={t.severity} />
-        <span className="ticket-title">{t.template_name || t.component
-          ? (t.issue.split(" · ")[0]) : t.issue}<small>{t.component ? `${t.component} · ${t.template_name} · ` : ""}{t.affected}</small></span>
-        <span className="faint hide-phone">{t.type}</span>
-        <span className={`pill ${t.state === "closed" ? "good" : t.state === "raised" ? "new" : "warn"}`}>
-          {STATE_TEXT[t.state]}{t.raised_ref ? `: ${t.raised_ref}` : ""}</span>
-      </button>
-      {open && (
-        <div className="ticket-body ticket" id={panel}>
-          <p className="faint m-0!">{t.priority} · {t.type} · {t.affected}
-            {t.regressed ? " · came back after a fix" : ""}{t.raised_at ? ` · raised ${day(t.raised_at)}` : ""}</p>
-          <label className="ticket-label" htmlFor={`${panel}-title`}>Title</label>
-          <div className="ticket-title"><input id={`${panel}-title`} readOnly value={t.title} onFocus={(e) => e.target.select()} />
-            <button className="btn" onClick={() => copyText(t.title, "Title", toast)}>Copy title</button></div>
-          <label className="ticket-label" htmlFor={`${panel}-text`}>Ticket</label>
-          <textarea id={`${panel}-text`} readOnly rows={16} value={t.text} onFocus={(e) => e.target.select()} />
-          <div className="row flex-wrap!">
-            <button className="btn primary" onClick={() => copyText(`${t.title}\n\n${t.text}`, "Ticket", toast)}><Icon name="page" />Copy the whole ticket</button>
-            <a className="btn" href={`/api/v2/sites/${siteId}/internal-tickets/${t.id}/attachment.xlsx`} download={t.attachment}>
-              <Icon name="page" />Download attachment (Excel)</a>
-            {t.state !== "closed" && (
-              <form className="raise-form" onSubmit={(e) => { e.preventDefault(); save(refText.trim()); }}>
-                <label htmlFor={`${panel}-ref`}>Ops ticket number</label>
-                <input id={`${panel}-ref`} value={refText} maxLength={120} placeholder="e.g. OPS-1234" onChange={(e) => setRefText(e.target.value)} />
-                <button className="btn" disabled={busy || !refText.trim() || refText.trim() === (t.raised_ref || "")}>Mark raised</button>
-                {t.raised_ref && <button type="button" className="btn quiet" disabled={busy} onClick={() => { setRefText(""); save(""); }}>Not raised</button>}
-              </form>
-            )}
-          </div>
-        </div>
+    <div className="ticket-body ticket" id={panel}>
+      <p className="m-0!"><Sev s={t.severity} /> <StatusBadge tone={STATE_TONE[t.state]} label={`${STATE_TEXT[t.state]}${t.raised_ref ? `: ${t.raised_ref}` : ""}`} /></p>
+      <p className="faint m-0!">{t.priority} · {t.type} · {t.affected}
+        {t.regressed ? " · came back after a fix" : ""}{t.raised_at ? ` · raised ${day(t.raised_at)}` : ""}</p>
+      <label className="ticket-label" htmlFor={`${panel}-title`}>Title</label>
+      <div className="ticket-title"><input id={`${panel}-title`} readOnly value={t.title} onFocus={(e) => e.target.select()} />
+        <button type="button" className="btn" onClick={() => copyText(t.title, "Title", toast)}>Copy title</button></div>
+      <label className="ticket-label" htmlFor={`${panel}-text`}>Ticket</label>
+      <textarea id={`${panel}-text`} readOnly rows={16} value={t.text} onFocus={(e) => e.target.select()} />
+      <div className="row flex-wrap!">
+        <button type="button" className="btn primary" onClick={() => copyText(`${t.title}\n\n${t.text}`, "Ticket", toast)}><Icon name="page" />Copy the whole ticket</button>
+        <a className="btn" href={`/api/v2/sites/${siteId}/internal-tickets/${t.id}/attachment.xlsx`} download={t.attachment}>
+          <Icon name="page" />Download attachment (Excel)</a>
+      </div>
+      {t.state !== "closed" && (
+        <form className="raise-form" onSubmit={(e) => { e.preventDefault(); save(refText.trim()); }}>
+          <label htmlFor={`${panel}-ref`}>Ops ticket number</label>
+          <input id={`${panel}-ref`} value={refText} maxLength={120} placeholder="e.g. OPS-1234" onChange={(e) => setRefText(e.target.value)} />
+          <button className="btn" disabled={busy || !refText.trim() || refText.trim() === (t.raised_ref || "")}>Mark raised</button>
+          {t.raised_ref && <button type="button" className="btn quiet" disabled={busy} onClick={() => { setRefText(""); save(""); }}>Not raised</button>}
+        </form>
       )}
-    </li>
+    </div>
   );
 }
 

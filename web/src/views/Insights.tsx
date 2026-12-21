@@ -324,7 +324,7 @@ function SeverityBars({ items }: { items: Insights["backlog"]["by_severity"] }) 
   );
 }
 
-function Visits({ v }: { v: Insights["visits"] }) {
+export function Visits({ v }: { v: Insights["visits"] }) {
   const ok = v.by_status.ok || 0, total = v.total || 0;
   if (!total) return <p className="empty py-4! px-0!">No visits in the latest check.</p>;
   return (
@@ -363,7 +363,7 @@ function PageTypes({ items }: { items: PageTypeRow[] }) {
     rowProps={() => ({ tabIndex: 0, onKeyDown: (e) => { if (e.key === "Enter") go("fixes"); } })} />;
 }
 
-function Vitals({ items }: { items: VitalRow[] }) {
+export function Vitals({ items }: { items: VitalRow[] }) {
   if (!items.length) return <p className="empty">No real-browser visits in the latest check.</p>;
   const cell = (v: number | null, rating: string | null | undefined, unit: string) => v == null ? <span className="faint">—</span> : (
     <span className={`pill vital ${rating ? RATING[rating]?.[0] || "" : ""}`}>
