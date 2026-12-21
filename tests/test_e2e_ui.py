@@ -435,7 +435,7 @@ AUDIT_JS = r"""(phone) => {
   return out;
 }"""
 WIDTHS = (320, 360, 390, 768, 1024, 1440)
-EXTRA = ["logs", "fixes?layout=board", "links?d=anchors", "pages?tab=compare", "data", "queue", "email", "schedules", "custom", "custom?tab=extract", "pages?tab=segments", "connections", "pages?tab=structure", "custom?tab=js"]
+EXTRA = ["performance", "logs", "fixes?layout=board", "links?d=anchors", "pages?tab=compare", "data", "queue", "email", "schedules", "custom", "custom?tab=extract", "pages?tab=segments", "connections", "pages?tab=structure", "custom?tab=js"]
 
 
 def test_custom_search_screen(app_url):
@@ -692,6 +692,12 @@ def test_every_screen_is_responsive(app_url):
                         await page.screenshot(path=os.path.join(shots, f"resp-{w}-{v.split('?')[0].replace('/', '_')}-{EXTRA.index(v) if v in EXTRA else ''}.png"), full_page=True)
                 # the fix drawer
                 await page.goto(f"{app_url}/#/fixes")
+                await page.wait_for_selector("tr[data-fix]")
+                if w >= 768:      # UI-3: the Problems table fits its box from 768 px (cards below), no sideways scroll inside it
+                    spill = await page.evaluate("""() => { const t = document.querySelector('main .rt-fixes table');
+                      return Math.ceil(t.getBoundingClientRect().width - t.closest('.table-wrap').clientWidth); }""")
+                    if spill > 0:
+                        found[f"{w}:problems table"] = [f"table wider than its box by {spill}px"]
                 await page.locator("tr[data-fix]").first.click()
                 await page.wait_for_selector("#fix-title")
                 await page.wait_for_timeout(400)
@@ -722,6 +728,13 @@ def test_every_screen_is_responsive(app_url):
                 if bad:
                     found[f"{w}:quick jump"] = bad
                 await page.keyboard.press("Escape")
+                if w == 1440:     # UI-3: Performance shows the stored pages and minutes per check and nothing derived from them
+                    await page.goto(f"{app_url}/#/performance")
+                    await page.wait_for_selector("[aria-label='Pages and minutes per check'] thead th")
+                    heads = await page.evaluate("""() => [...document.querySelectorAll("[aria-label='Pages and minutes per check'] thead th")]
+                      .map((h) => h.textContent.replace(/[^A-Za-z ]/g, '').trim())""")
+                    if heads != ["Check", "Date", "Pages", "Minutes"] or await page.locator("main", has_text="a minute").count():
+                        found["performance table"] = [f"columns {heads}"]
             await b.close()
         return found
     found = asyncio.run(go())

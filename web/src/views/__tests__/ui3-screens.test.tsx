@@ -36,7 +36,8 @@ vi.mock("../../api", async (orig) => {
           items: [{ template_id: 1, name: "Product pages", device: "mobile", visits: 2, lcp: 1800, cls: 0.02, inp: null, ttfb: 300,
             rating: { lcp: "good", cls: "good", inp: null, ttfb: "good" } }] },
         visits: { total: 3, by_status: { ok: 3 }, reasons: [], basis: "3 visits" },
-        crawl: { basis: "finished checks", status_mix: {}, pages_by_run: [{ run_id: 3, at: "2026-12-01T00:00:00Z", pages: 400, minutes: 0 },
+        crawl: { basis: "finished checks", status_mix: {}, pages_by_run: [{ run_id: 2, at: "2026-11-24T00:00:00Z", pages: null, minutes: null },
+          { run_id: 3, at: "2026-12-01T00:00:00Z", pages: 400, minutes: 0 },
           { run_id: 4, at: "2026-12-08T00:00:00Z", pages: 420, minutes: 20 }] } }),
     },
   };
@@ -126,11 +127,15 @@ describe("Performance", () => {
     expect(note.textContent).toContain("doesn't record server resource use or each page's speed over time");
     expect(screen.getByText("Real browser")).toBeTruthy();
   });
-  it("lists pages and minutes per check, newest first, with a rate only where it means something", async () => {
+  it("lists the stored pages and minutes per check, newest first, and nothing derived from them", async () => {
     wrap(<PerformanceView site={site} params={new URLSearchParams()} />);
     const table = await screen.findByRole("region", { name: "Pages and minutes per check" });
+    expect(within(table).getAllByRole("columnheader").map((h) => h.textContent?.replace(/[^A-Za-z ]/g, "").trim()))
+      .toEqual(["Check", "Date", "Pages", "Minutes"]);                               // sort arrows stripped
     const rows = within(table).getAllByRole("row").slice(1).map((r) => within(r).getAllByRole("cell").map((c) => c.textContent));
-    expect(rows[0]).toEqual(["#4", expect.any(String), "420", "20", "21"]);
-    expect(rows[1]).toEqual(["#3", expect.any(String), "400", "0", "—"]);          // under a minute: no rate
+    expect(rows[0]).toEqual(["#4", expect.any(String), "420", "20"]);
+    expect(rows[1]).toEqual(["#3", expect.any(String), "400", "0"]);              // a stored 0 shows as 0
+    expect(rows[2]).toEqual(["#2", expect.any(String), "—", "—"]);                // nothing stored: a dash, not a guess
+    expect(screen.queryByText(/a minute/i)).toBeNull();                              // no pages-per-minute rate anywhere
   });
 });

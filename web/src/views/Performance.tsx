@@ -18,13 +18,7 @@ const CRAWL_COLS: Column<CrawlRow>[] = [
   { key: "at", header: "Date", sortValue: (r) => r.at, cell: (r) => day(r.at) },
   { key: "pages", header: "Pages", numeric: true, sortValue: (r) => r.pages, cell: (r) => (r.pages == null ? "—" : count(r.pages)) },
   { key: "minutes", header: "Minutes", numeric: true, sortValue: (r) => r.minutes, cell: (r) => (r.minutes == null ? "—" : count(r.minutes)) },
-  { key: "rate", header: "Pages a minute", numeric: true, sortValue: (r) => rate(r),
-    cell: (r) => { const v = rate(r); return v == null ? <span className="faint">—</span> : v.toFixed(v < 10 ? 1 : 0); } },
 ];
-/** Pages divided by minutes, only when both were recorded and the check took at least a minute. */
-function rate(r: CrawlRow): number | null {
-  return r.pages != null && r.minutes != null && r.minutes >= 1 ? r.pages / r.minutes : null;
-}
 
 export function PerformanceView({ site }: { site: Site; params: URLSearchParams }) {
   const [runs, setRuns] = useState("12");
@@ -59,7 +53,7 @@ export function PerformanceView({ site }: { site: Site; params: URLSearchParams 
             <Panel title="Pages and time per check">
               <DataTable<CrawlRow> caption="Pages and minutes per check" flat columns={CRAWL_COLS} rows={[...x.crawl.pages_by_run].reverse()}
                 rowKey={(r) => r.run_id} empty={{ title: "No finished checks in this range" }} />
-              <p className="basis">Based on {x.crawl.basis}. Pages a minute is pages divided by minutes, shown for checks that took a minute or more.</p>
+              <p className="basis">Based on {x.crawl.basis}.</p>
             </Panel>
           </div>
         </>}

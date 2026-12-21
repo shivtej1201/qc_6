@@ -304,3 +304,13 @@ ul.seo-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12.5px
 .fix-status { white-space: nowrap; }
 .fix-status .fix-seo { border: 0; background: none; padding: 0; margin: 0; color: var(--ink-2); font: inherit; min-height: 0; }
 .fix-status-dot { color: var(--ink-3); }
+/* From 768 px (cards below) the six columns must fit without a sideways scroll, with room for wider font rendering:
+   the title column gives up some of its minimum width, and where space is short the badge may take a second line.
+   These only lower minimums, so where there is room the table lays out as before. */
+@media (min-width: 768px) {
+  .rt-fixes td.title { min-width: 160px; overflow-wrap: anywhere; }
+}
+@media (min-width: 768px) and (max-width: 1200px) {
+  .rt-fixes .status-line { white-space: normal; }
+  .rt-fixes .fix-status { white-space: normal; flex-wrap: wrap; row-gap: 0; border-radius: var(--r-md); }
+}

@@ -1,4 +1,4 @@
-import{u as $,a as l,b as L,r as i,l as M,j as e,E as R,n as y,C as B,m as V}from"./index-DQgaWgZD.js";const q=`name: Check loan eligibility
+import{u as $,a as l,b as L,r as i,l as M,j as e,E as R,n as y,C as B,m as V}from"./index-DpVnxx2H.js";const q=`name: Check loan eligibility
 device: mobile
 steps:
   - open: /personal-loan
