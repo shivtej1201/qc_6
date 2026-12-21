@@ -325,7 +325,7 @@ def test_keyboard_focus_after_changing_screens_without_reload(app_url):
     target, active, tabbed = out["content_link"]
     assert active == "#main in-main" and tabbed, out
     assert out["menu_link"] == ("#main in-main", True), out
-    assert out["main_label"] == "All pages", out                # the focused region is named after the screen
+    assert out["main_label"] is None, out      # no name of its own: "Site" would clash with the site switcher's label
     assert out["scrolled_top"] == 0, out
     assert out["first_load"] == "body", out
     skip, hash_, active, h1 = out["skip"]

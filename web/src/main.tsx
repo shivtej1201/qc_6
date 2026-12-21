@@ -353,7 +353,7 @@ function App({ local }: { local: boolean }) {
             {local && <AccountMenu />}
           </div>
         </header>
-        <main id="main" key={screenKey} tabIndex={-1} aria-label={title}><Suspense fallback={<Skeleton />}>{body}</Suspense></main>
+        <main id="main" key={screenKey} tabIndex={-1}><Suspense fallback={<Skeleton />}>{body}</Suspense></main>
       </div>
       <nav className="tabbar" aria-label="Main sections">
         {TABS.map(([v, icon, label]) => (
