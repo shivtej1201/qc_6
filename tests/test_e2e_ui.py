@@ -240,6 +240,102 @@ def test_ui_end_to_end(app_url):
     assert overflow <= 0, f"page scrolls sideways by {overflow}px at phone width"
 
 
+def test_keyboard_focus_after_changing_screens_without_reload(app_url):
+    """After a client-side screen change (no page reload) the focus is on the new screen's <main>, so the next Tab goes
+    to the new screen's first control rather than continuing from where the previous screen's content was. Covers an
+    in-content link, a menu link, the skip link (which must not be taken for a route) and the phone menu."""
+    from playwright.async_api import async_playwright
+    ACTIVE = """() => { const a = document.activeElement; if (!a || a === document.body) return 'body';
+        return (a.id ? '#' + a.id : a.tagName) + (a.closest('main') ? ' in-main' : '') + (a.closest('.rail') ? ' in-rail' : ''); }"""
+
+    async def tab_lands_in_main(page):
+        await page.keyboard.press("Tab")
+        return await page.evaluate("document.activeElement && document.activeElement.closest('main#main') !== null")
+
+    async def go():
+        async with async_playwright() as p:
+            b = await p.chromium.launch()
+            page = await (await b.new_context(viewport={"width": 1440, "height": 900})).new_page()
+            await page.goto(f"{app_url}/#/today")
+            await page.wait_for_selector(".kpi")
+            out = {}
+
+            # 1. a link inside the screen's content, followed with Enter: the old <main> (and the link) is gone
+            link = page.locator("main#main a[href^='#/page?']").first
+            await link.wait_for()
+            target = (await link.get_attribute("href")).split("?")[0]
+            await link.focus()
+            out["focused_before"] = await page.evaluate(ACTIVE)
+            await page.keyboard.press("Enter")
+            await _until_hash(page, target)
+            await page.wait_for_selector("main#main h1")
+            await page.wait_for_timeout(150)
+            out["content_link"] = (target, await page.evaluate(ACTIVE), await tab_lands_in_main(page))
+
+            # 2. a menu link, with the keyboard
+            await page.locator(".rail a[href='#/pages']").focus()
+            await page.keyboard.press("Enter")
+            await _until_hash(page, "#/pages")
+            await page.wait_for_selector("main#main h1")
+            await page.wait_for_timeout(150)
+            out["main_label"] = await page.locator("main#main").get_attribute("aria-label")
+            out["menu_link"] = (await page.evaluate(ACTIVE), await tab_lands_in_main(page))
+            out["scrolled_top"] = await page.evaluate("window.scrollY")
+
+            # 3. the skip link moves the focus to <main> and leaves the address alone
+            await page.goto(f"{app_url}/#/links")
+            await page.reload()
+            await page.wait_for_selector("main#main h1")
+            out["first_load"] = await page.evaluate(ACTIVE)      # a fresh load leaves the focus alone
+            await page.keyboard.press("Tab")
+            skip = await page.evaluate("document.activeElement && document.activeElement.className")
+            await page.keyboard.press("Enter")
+            await page.wait_for_timeout(150)
+            out["skip"] = (skip, await page.evaluate("location.hash"), await page.evaluate(ACTIVE),
+                           await page.locator("main#main h1").inner_text())
+
+            # 4. the same screen with other filters keeps the focus where it is (no jump back to <main>)
+            await page.goto(f"{app_url}/#/fixes")
+            await page.wait_for_selector("tr[data-fix]")
+            seg = page.locator("main#main a[href^='#/fixes?'], main#main button[aria-pressed]").first
+            if await seg.count():
+                await seg.focus()
+                before = await page.evaluate(ACTIVE)
+                await page.keyboard.press("Enter")
+                await page.wait_for_timeout(300)
+                out["same_screen"] = (before, await page.evaluate(ACTIVE))
+
+            # 5. phone: picking a screen in the slide-in menu leaves the focus on the new screen, not the menu button
+            await page.set_viewport_size({"width": 390, "height": 844})
+            await page.goto(f"{app_url}/#/today")
+            await page.wait_for_selector(".kpi")
+            await page.click("button[aria-label='Open the menu']")
+            await page.wait_for_timeout(350)
+            await page.locator(".rail a[href='#/pages']").focus()
+            await page.keyboard.press("Enter")
+            await _until_hash(page, "#/pages")
+            await page.wait_for_selector("main#main h1")
+            await page.wait_for_timeout(400)
+            out["phone"] = (await page.evaluate(ACTIVE), await page.locator("main#main").get_attribute("inert"))
+            out["axe"] = await _axe(page)
+            await b.close()
+            return out
+
+    out = asyncio.run(go())
+    target, active, tabbed = out["content_link"]
+    assert active == "#main in-main" and tabbed, out
+    assert out["menu_link"] == ("#main in-main", True), out
+    assert out["main_label"] == "All pages", out                # the focused region is named after the screen
+    assert out["scrolled_top"] == 0, out
+    assert out["first_load"] == "body", out
+    skip, hash_, active, h1 = out["skip"]
+    assert skip == "skip" and hash_ == "#/links" and active == "#main in-main" and h1, out
+    if "same_screen" in out:
+        assert out["same_screen"][1] != "#main in-main", out
+    assert out["phone"] == ("#main in-main", None), out
+    assert out["axe"] == [], out["axe"]
+
+
 def test_keep_screen_awake_toggle(app_url):
     """The toggle takes a screen wake lock, takes it again after the tab comes back, remembers the choice, and lets go."""
     from playwright.async_api import async_playwright

@@ -241,10 +241,13 @@ function App({ local }: { local: boolean }) {
     behind.forEach((sel) => document.querySelector(sel)?.setAttribute("inert", ""));
   }, [palette, menu, route.view]);
   const wasOpen = useRef(false);
+  const focusMainOnClose = useRef(false);                 // a screen was picked in the phone menu (see below)
   useEffect(() => {                                       // phone menu: focus goes in when it opens, back when it closes
     if (!window.matchMedia("(max-width: 900px)").matches) return;
     if (menu) (document.querySelector(".rail-close") as HTMLElement | null)?.focus();
+    else if (wasOpen.current && focusMainOnClose.current) document.getElementById("main")?.focus({ preventScroll: true });
     else if (wasOpen.current) (document.querySelector('.topbar .icon-btn[aria-controls="rail"]') as HTMLElement | null)?.focus({ preventScroll: true });
+    focusMainOnClose.current = false;
     wasOpen.current = menu;
   }, [menu]);
   useEffect(() => {
@@ -257,6 +260,29 @@ function App({ local }: { local: boolean }) {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [palette, menu, setPalette, setMenu]);
+
+  /* Focus after changing screens (WCAG 2.4.3): <main> is re-mounted for every screen, so whatever had the focus inside
+     it is gone and the browser's Tab start point would stay where the old screen's content was. Move the focus to the
+     new <main> (not on the first load, not while the quick jump dialog owns it, and not for filter or tab changes
+     within one screen, which keep the same <main>), so the next Tab starts at the top of the new screen. */
+  const screenKey = `${route.view}-${site?.id}`;
+  const lastScreen = useRef<string | null>(null);
+  const loaded = !!sites.data;
+  useEffect(() => {
+    if (!loaded) return;                                  // first load: the key changes when the sites arrive
+    if (lastScreen.current === null) { lastScreen.current = screenKey; return; }
+    if (lastScreen.current === screenKey) return;
+    lastScreen.current = screenKey;
+    const el = document.getElementById("main");
+    if (!el || palette || el.contains(document.activeElement)) return;
+    if (el.hasAttribute("inert")) focusMainOnClose.current = true;   // phone menu still open: focus once it closes
+    else el.focus({ preventScroll: true });
+    window.scrollTo(0, 0);
+  }, [screenKey, palette, loaded]);
+  const skipToMain = (e: React.MouseEvent) => {           // "#main" would be read as a route by the hash router
+    e.preventDefault();
+    document.getElementById("main")?.focus();
+  };
 
   const pick = (id: number) => { if (id !== site?.id) pickSite(id); };
   let body;
@@ -280,7 +306,7 @@ function App({ local }: { local: boolean }) {
   const group = GROUP_OF[current];
   return (
     <div className={`app ${menu ? "menu-open" : ""} ${compact ? "rail-compact" : ""}`}>
-      <a className="skip" href="#main">Skip to content</a>
+      <a className="skip" href="#main" onClick={skipToMain}>Skip to content</a>
       <header className="topbar">
         <button className="icon-btn" aria-label="Open the menu" aria-expanded={menu} aria-controls="rail" onClick={() => setMenu(true)}><Icon name="menu" /></button>
         <div className="topbar-title"><b>{title}</b>{site && <span>{site.primary_host}{group ? ` · ${group}` : ""}</span>}</div>
@@ -327,7 +353,7 @@ function App({ local }: { local: boolean }) {
             {local && <AccountMenu />}
           </div>
         </header>
-        <main id="main" key={`${route.view}-${site?.id}`} tabIndex={-1}><Suspense fallback={<Skeleton />}>{body}</Suspense></main>
+        <main id="main" key={screenKey} tabIndex={-1} aria-label={title}><Suspense fallback={<Skeleton />}>{body}</Suspense></main>
       </div>
       <nav className="tabbar" aria-label="Main sections">
         {TABS.map(([v, icon, label]) => (
