@@ -120,6 +120,9 @@ const PATHS: Record<string, string> = {
   calendar: "M4 6h16v14H4zM4 10h16M8 3v5M16 3v5M8 14h3v3H8z",
   pulse: "M3 12h4l2.5-6 5 12 2.5-6H21",
   gauge: "M4 18a8 8 0 1 1 16 0M12 18l4-6M12 18h.01",
+  history: "M3 12a9 9 0 1 0 2.6-6.4M3 4v4h4M12 7v5l3 2",
+  report: "M6 3h9l4 4v14H6zM15 3v4h4M9 12h7M9 16h7",
+  swatch: "M4 4h6v16H4zM10 9l5-5 5 5-10 10M10 20h10v-6",
   image: "M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15 9h.01",
   sun: "M12 17a5 5 0 1 0 0-10 5 5 0 0 0 0 10zM12 1v2M12 21v2M4.2 4.2l1.4 1.4M18.4 18.4l1.4 1.4M1 12h2M21 12h2M4.2 19.8l1.4-1.4M18.4 5.6l1.4-1.4",
   user: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0",
@@ -245,6 +248,7 @@ export function DownloadMenu({ siteId, run }: { siteId: number; run?: number | n
         {items.map(([u, l, d]) => (
           <li key={u}><a href={u} download><b>{l}</b><span>{d}</span></a></li>
         ))}
+        <li><a href={`#/reports${run ? `?run=${run}` : ""}`}><b>All reports</b><span>every report of every check, with previews and history</span></a></li>
       </ul>
     </details>
   );

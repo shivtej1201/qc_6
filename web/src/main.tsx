@@ -24,6 +24,7 @@ const named = <M extends Record<K, ComponentType<any>>, K extends keyof M>(load:
   lazy(() => load().then((m) => ({ default: m[name] })));
 const InsightsView = named(() => import("./views/Insights"), "InsightsView");
 const PerformanceView = named(() => import("./views/Performance"), "PerformanceView");
+const ReportsView = named(() => import("./views/Reports"), "ReportsView");
 const SeoReportView = named(() => import("./views/SeoReport"), "SeoReportView");
 const GrowthView = named(() => import("./views/Growth"), "GrowthView");
 const PagesView = named(() => import("./views/Pages"), "PagesView");
@@ -63,7 +64,8 @@ export function go(view: string, params: Record<string, string | number> = {}) {
 
 /* Navigation (UI-1, DESIGN.md §4): the product areas, built from the screens that exist. Every address (#/view) is
    unchanged; labels and groups are new. Images is its own entry for the Images view of Links (#/links?d=images). */
-type NavItem = { id: string; view: string; query?: string; icon: string; label: string; words: string };
+type NavItem = { id: string; view: string; query?: string; siteQuery?: string; local?: true; icon: string; label: string; words: string };
+/* siteQuery: the entry is a tab of the current site's own page (#/site?id=<site>&<siteQuery>); local: only with local sign-in. */
 const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
   { label: "Overview", items: [
     { id: "today", view: "today", icon: "today", label: "Command Center", words: "home dashboard command center health score today needs" },
@@ -72,7 +74,8 @@ const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
     { id: "start", view: "start", icon: "play", label: "New check", words: "start crawl sitemap upload sheet url jobs results ticket" },
     { id: "live", view: "live", icon: "live", label: "Live crawl", words: "check running progress live run pause resume" },
     { id: "queue", view: "queue", icon: "layers", label: "Crawl queue", words: "queue jobs status queued running completed failed retry progress" },
-    { id: "schedules", view: "schedules", icon: "calendar", label: "Schedules", words: "schedule repeat daily weekly every hours alert email recurring automatic" }] },
+    { id: "schedules", view: "schedules", icon: "calendar", label: "Schedules", words: "schedule repeat daily weekly every hours alert email recurring automatic" },
+    { id: "history", view: "site", siteQuery: "tab=history", icon: "history", label: "History", words: "history checks past previous runs compare earlier" }] },
   { label: "Intelligence", items: [
     { id: "insights", view: "insights", icon: "up", label: "Health & trends", words: "insights trends charts score explain dimensions seo health performance vitals" },
     { id: "performance", view: "performance", icon: "gauge", label: "Performance", words: "performance speed vitals lcp cls inp ttfb page load time crawl minutes" },
@@ -82,7 +85,9 @@ const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
     { id: "images", view: "links", query: "d=images", icon: "image", label: "Images", words: "images alt text image audit" }] },
   { label: "Work", items: [
     { id: "fixes", view: "fixes", icon: "fix", label: "Problems", words: "issues problems fixes inbox" },
-    { id: "tickets", view: "tickets", icon: "page", label: "Tickets", words: "ticket raise ops jira template internal" },
+    { id: "tickets", view: "tickets", icon: "page", label: "Tickets", words: "ticket raise ops jira template internal" }] },
+  { label: "Reports", items: [
+    { id: "reports", view: "reports", icon: "report", label: "Reports", words: "reports download excel pdf zip workbook management package history export summary preview" },
     { id: "email", view: "email", icon: "mail", label: "Email summary", words: "smtp mail email summary report send settings" }] },
   { label: "Data", items: [
     { id: "growth", view: "growth", icon: "growth", label: "Search growth", words: "growth opportunities search console queries gsc url report" },
@@ -92,12 +97,20 @@ const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
     { id: "custom", view: "custom", icon: "search", label: "Custom search", words: "custom search find text regex contains extraction phone number tag" }] },
   { label: "Settings", items: [
     { id: "settings", view: "settings", icon: "settings", label: "Settings", words: "settings options configuration config preferences speed rate search console brand terms sync days server environment danger clear" },
-    { id: "connections", view: "connections", icon: "plug", label: "Connections", words: "integrations ai openai gemini anthropic ollama pagespeed lighthouse looker data studio feed sheets cli command line mcp api" }] },
+    { id: "connections", view: "connections", icon: "plug", label: "Connections", words: "integrations ai openai gemini anthropic ollama pagespeed lighthouse looker data studio feed sheets cli command line mcp api" },
+    { id: "account", view: "account", local: true, icon: "user", label: "Your account", words: "account password two-factor 2fa recovery codes sign out profile" },
+    { id: "design", view: "design", icon: "swatch", label: "Design system", words: "design system components tokens colours typography status ui kit" }] },
 ];
 const NAV = NAV_GROUPS.flatMap((g) => g.items);
-const SCREEN_VIEWS: Record<string, true> = Object.fromEntries([...NAV.map((n) => n.view), "page", "design", "site"].map((v) => [v, true]));
-const SCREENS: Screen[] = [...NAV.map((n) => ({ view: n.query ? `${n.view}?${n.query}` : n.view, icon: n.icon, label: n.label, words: n.words })),
-  { view: "design", icon: "settings", label: "Design system", words: "design system components tokens colours typography status ui kit" }];
+const SCREEN_VIEWS: Record<string, true> = Object.fromEntries([...NAV.filter((n) => !n.local).map((n) => n.view), "page", "site"].map((v) => [v, true]));
+/* An entry's address: its own view, or a tab of the current site's page. */
+function hrefOf(n: NavItem, site?: Site): string {
+  if (n.siteQuery) return site ? `site?id=${site.id}&${n.siteQuery}` : "sites";
+  return n.query ? `${n.view}?${n.query}` : n.view;
+}
+function screensFor(site: Site | undefined, local: boolean): Screen[] {
+  return NAV.filter((n) => local || !n.local).map((n) => ({ view: hrefOf(n, site), icon: n.icon, label: n.label, words: n.words }));
+}
 const GROUP_OF: Record<string, string> = Object.fromEntries(NAV_GROUPS.flatMap((g) => g.items.map((i) => [i.id, g.label])));
 const LABEL_OF: Record<string, string> = Object.fromEntries(NAV.map((n) => [n.id, n.label]));
 const TABS: [string, string, string][] = [["start", "play", "Check"], ["fixes", "fix", "Problems"], ["tickets", "page", "Tickets"]];
@@ -107,10 +120,11 @@ const EXTRA_TITLES: Record<string, string> = { page: "Page", site: "Site", accou
 function navIdOf(r: Route): string {
   if (r.view === "links" && r.params.get("d") === "images") return "images";
   if (r.view === "page") return "pages";
-  if (r.view === "site") return "sites";
+  if (r.view === "site") return r.params.get("tab") === "history" ? "history" : "sites";
   return r.view in SCREEN_VIEWS || r.view === "account" ? r.view : "start";
 }
 function titleOf(r: Route): string {
+  if (navIdOf(r) === "history") return "History";
   if (r.view in EXTRA_TITLES) return EXTRA_TITLES[r.view];
   return LABEL_OF[navIdOf(r)] || "New check";
 }
@@ -120,7 +134,9 @@ function crumbsFor(r: Route, site?: Site): Crumb[] {
   const view = r.view;
   const out: Crumb[] = [];
   if (view === "sites") return [{ label: "Sites" }];
-  if (view === "site") return [{ label: "Sites", href: "#/sites" }, { label: site?.primary_host || "Site" }];
+  if (view === "site") return navIdOf(r) === "history" && site
+    ? [{ label: "Sites", href: "#/sites" }, { label: site.primary_host, href: `#/site?id=${site.id}` }, { label: "History" }]
+    : [{ label: "Sites", href: "#/sites" }, { label: site?.primary_host || "Site" }];
   if (site && view !== "account") out.push({ label: site.primary_host, href: `#/site?id=${site.id}` });
   if (view === "page") return [...out, { label: "Intelligence" }, { label: "All pages", href: "#/pages" }, { label: "Page" }];
   if (view === "design") return [...out, { label: "Settings" }, { label: "Design system" }];
@@ -255,7 +271,7 @@ function App({ local }: { local: boolean }) {
   else {
     const p = { site, params: route.params };
     body = route.view === "design" ? <DesignSystemView /> : {
-      today: <TodayView {...p} />, insights: <InsightsView {...p} />, performance: <PerformanceView {...p} />, seo: <SeoReportView {...p} />, growth: <GrowthView {...p} />, live: <LiveView {...p} />, fixes: <FixesView {...p} />, pages: <PagesView {...p} />, tickets: <TicketsView {...p} />, page: <PageView {...p} />,
+      today: <TodayView {...p} />, insights: <InsightsView {...p} />, performance: <PerformanceView {...p} />, reports: <ReportsView {...p} />, seo: <SeoReportView {...p} />, growth: <GrowthView {...p} />, live: <LiveView {...p} />, fixes: <FixesView {...p} />, pages: <PagesView {...p} />, tickets: <TicketsView {...p} />, page: <PageView {...p} />,
       journeys: <JourneysView {...p} />, links: <LinksView {...p} />, data: <DataView {...p} />, email: <MailView {...p} />, connections: <ConnectionsView {...p} />, settings: <SettingsView {...p} onSaved={sites.reload} />, schedules: <SchedulesView {...p} />, custom: <CustomSearchView {...p} onSaved={sites.reload} />, queue: <QueueView {...p} />, logs: <LogsView {...p} />,
     }[route.view] || <TodayView {...p} />;
   }
@@ -283,8 +299,8 @@ function App({ local }: { local: boolean }) {
             return (
               <div className="nav-group" key={g.label} role="group" aria-labelledby={id}>
                 <p className="nav-label" id={id}>{g.label}</p>
-                {g.items.map((it) => (
-                  <a key={it.id} className="nav" href={`#/${it.view}${it.query ? `?${it.query}` : ""}`} data-tip={it.label}
+                {g.items.filter((it) => local || !it.local).map((it) => (
+                  <a key={it.id} className="nav" href={`#/${hrefOf(it, site)}`} data-tip={it.label}
                     aria-current={current === it.id ? "page" : undefined}>
                     <Icon name={it.icon} /><span className="nav-text">{it.label}</span>
                     {it.id === "fixes" && site?.open_fixes ? <span className="count" aria-label={`${site.open_fixes} open`}>{site.open_fixes}</span> : null}
@@ -319,7 +335,7 @@ function App({ local }: { local: boolean }) {
         ))}
         <button aria-expanded={menu} aria-controls="rail" onClick={() => setMenu(true)}><Icon name="more" /><span>More</span></button>
       </nav>
-      {palette && <Palette site={site} screens={SCREENS} onClose={() => setPalette(false)} />}
+      {palette && <Palette site={site} screens={screensFor(site, local)} onClose={() => setPalette(false)} />}
       <RailTips on={compact} />
     </div>
   );

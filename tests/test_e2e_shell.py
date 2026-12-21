@@ -25,7 +25,8 @@ pytestmark = pytest.mark.skipif(not os.path.isdir(WEB_DIST), reason="web app not
 WIDTHS = (320, 375, 768, 1024, 1366)
 OLD_SCREENS = {"start", "fixes", "tickets", "links", "data", "custom", "queue", "schedules", "email", "today", "insights", "seo",
                "growth", "pages", "journeys", "live", "logs", "connections", "settings"}     # the menu before R1
-NEW_SCREENS = {"sites", "links?d=images", "performance"}   # WP-3 adds Sites; UI-1 lists Images (a Links view); UI-3 adds Performance
+NEW_SCREENS = {"sites", "links?d=images", "performance",   # WP-3 adds Sites; UI-1 lists Images (a Links view); UI-3 adds Performance
+               "reports", "site?tab=history", "design"}      # UI-4: Reports, History (the site page's tab; id removed below), Design system
 
 
 def _errors(page, errors, key):
@@ -109,9 +110,11 @@ def test_menu_keeps_every_screen_and_hides_none(app_url):  # noqa: F811
 
     r, errors = asyncio.run(go())
     assert not errors, errors
-    assert set(r["hrefs"]) == OLD_SCREENS | NEW_SCREENS and len(r["hrefs"]) == len(OLD_SCREENS) + len(NEW_SCREENS), r
+    hrefs = [re.sub(r"^site\?id=\d+&", "site?", h) for h in r["hrefs"]]       # History links to the current site's page
+    assert any(re.match(r"^site\?id=\d+&tab=history$", h) for h in r["hrefs"]), r
+    assert set(hrefs) == OLD_SCREENS | NEW_SCREENS and len(hrefs) == len(OLD_SCREENS) + len(NEW_SCREENS), r
     assert r["collapsed"] == 0 and r["hidden"] == 0, r
-    assert [g for g, _ in r["groups"]] == ["Overview", "Crawl", "Intelligence", "Work", "Data", "Settings"], r   # UI-1 (D-UI-5)
+    assert [g for g, _ in r["groups"]] == ["Overview", "Crawl", "Intelligence", "Work", "Reports", "Data", "Settings"], r   # UI-1 (D-UI-5); UI-4 Reports
 
 
 def test_theme_picker_remembers_light_dark_and_system(app_url):  # noqa: F811

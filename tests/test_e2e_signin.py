@@ -62,7 +62,9 @@ def app_url(migrated):
 SETTLE_JS = """async () => {
     // time-based only: a scroll-driven animation (the table edge cue) finishes only when scrolled to its end
     const finite = document.getAnimations().filter(a => a.effect && a.timeline === document.timeline && a.effect.getComputedTiming().endTime !== Infinity);
-    await Promise.all(finite.map(a => a.finished.catch(() => null)));
+    // each one, or its own remaining time: Chromium can leave a finished transition's promise pending for ever (PR #72)
+    await Promise.all(finite.map(a => Promise.race([a.finished.catch(() => null), new Promise(r => setTimeout(r,
+        Math.max(0, a.effect.getComputedTiming().endTime - (a.currentTime || 0)) / Math.max(Math.abs(a.playbackRate || 1), 0.01) + 100))])));
 }"""
 
 

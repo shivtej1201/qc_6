@@ -504,7 +504,7 @@ function AddMore({ listId, onAdded, toast }: { listId: number; onAdded: () => vo
 function mb(n: number | null | undefined) { return n == null ? "" : n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`; }
 
 /* The complete report of a check as one ZIP, stored locally (built when the check finishes; can be rebuilt). */
-function ReportPackage({ runId, toast }: { runId: number; toast: (m: string) => void }) {
+export function ReportPackage({ runId, toast }: { runId: number; toast: (m: string) => void }) {
   const [nonce, setNonce] = useState(0);
   const reps = useLoad(() => api.runReports(runId), [runId, nonce]);
   const list = reps.data?.reports || [];

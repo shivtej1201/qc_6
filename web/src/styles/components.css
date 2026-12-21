@@ -314,3 +314,36 @@ ul.seo-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12.5px
   .rt-fixes .status-line { white-space: normal; }
   .rt-fixes .fix-status { white-space: normal; flex-wrap: wrap; row-gap: 0; border-radius: var(--r-md); }
 }
+
+/* ---- Reports (UI-4, from PR #72): the check history on the left, what the chosen check gives on the right;
+   stacked under 900 px. The history pages ten at a time, so it never needs its own scroll bar. ---- */
+.rep-layout { display: grid; grid-template-columns: minmax(240px, 320px) minmax(0, 1fr); gap: var(--sp-4); align-items: start; }
+.rep-history ul { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-1); }
+.rep-history .pager { margin-top: var(--sp-3); }
+.rep-check { display: grid; gap: 2px; width: 100%; text-align: left; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md);
+  border: 1px solid transparent; border-left: 3px solid transparent; background: none; color: var(--ink); font: inherit;
+  font-size: var(--fs-sm); cursor: pointer; min-height: 44px; }
+.rep-check:hover { background: color-mix(in srgb, var(--ink) 5%, transparent); }
+.rep-check[aria-current="true"] { border-color: var(--line); border-left-color: var(--measure); background: var(--measure-soft); }
+.rep-check .faint { font-size: var(--fs-xs); display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); }
+.rep-detail { display: grid; gap: var(--sp-4); min-width: 0; }
+.rep-head h2 { margin: 0 0 var(--sp-2); font-size: var(--fs-lg); }
+.rep-meta { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.rep-list { list-style: none; margin: 0; padding: 0; }
+.rep-list li { display: flex; justify-content: space-between; align-items: center; gap: var(--sp-4); padding: var(--sp-3) 0; border-top: 1px solid var(--line); }
+.rep-list li:first-child { border-top: 0; }
+.rep-list li > div { display: grid; gap: 2px; min-width: 0; }
+.rep-list li .faint { font-size: var(--fs-sm); }
+.rep-get { display: inline-grid; justify-items: end; gap: var(--sp-1); flex: none; }
+.rep-get .btn .spinner { margin-right: 6px; }
+.rep-err { color: var(--critical); font-size: var(--fs-xs); max-width: 260px; text-align: right; }
+.rep-detail .report-pkg, .rep-detail .empty-state { margin: 0; }
+@media (max-width: 900px) {
+  .rep-layout { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 600px) {
+  .rep-list li { flex-direction: column; align-items: stretch; }
+  .rep-get { justify-items: start; }
+  .rep-list li > a.btn { align-self: flex-start; }
+  .rep-err { text-align: left; }
+}
