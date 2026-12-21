@@ -70,7 +70,7 @@ export function LiveView({ site, params }: { site: Site; params: URLSearchParams
   if (!runId || !run) return (
     <div className="view"><h1>Live run</h1>
       <p className="lede">No check has run yet. Start one from Today.</p>
-      <button className="btn primary" style={{ marginTop: 16 }} onClick={() => go("today")}>Go to Today</button></div>
+      <button className="btn primary mt-4!" onClick={() => go("today")}>Go to Today</button></div>
   );
 
   const p = run.progress || {};
@@ -111,12 +111,12 @@ export function LiveView({ site, params }: { site: Site; params: URLSearchParams
             {STATUS[run.status] || run.status}</span>
         </div>
       </div>
-      {spot && <p className="pill new" style={{ marginBottom: 14 }}>Spot check: {spot.label}{spot.file ? ` (from ${spot.file})` : ""}.
+      {spot && <p className="pill new mb-3.5!">Spot check: {spot.label}{spot.file ? ` (from ${spot.file})` : ""}.
         Its results are its own; the site's health score and fixes list aren't changed by it.</p>}
-      {imported && <p className="pill new" style={{ marginBottom: 14 }}>Imported from QC V5 ({run.options?.v5_name || run.options?.v5_job}).
+      {imported && <p className="pill new mb-3.5!">Imported from QC V5 ({run.options?.v5_name || run.options?.v5_job}).
         V5 kept no page HTML, so page types come from URL patterns; there were no real-browser visits.</p>}
       {live && <div className="progress-line" aria-hidden="true"><i style={{ width: `${(frac * 100).toFixed(1)}%` }} /></div>}
-      <p className="faint" style={{ fontSize: 13, margin: "0 0 20px" }}>
+      <p className="faint text-[13px]! mt-0! mx-0! mb-5!">
         Stage: {run.status === "paused" ? `paused after ${(p.stages_done || []).length ? (p.stages_done || []).join(", ") : "part of the page check"}` : p.stage === "visits" ? "real-visitor checks" : p.stage === "coverage" ? "every page and link" : live ? "starting" : "finished"} ·
         Each visitor reads one page at a time and pauses like a person.
       </p>
@@ -134,7 +134,7 @@ export function LiveView({ site, params }: { site: Site; params: URLSearchParams
       )}
       <div className="grid g-main">
         <div className="panel" data-reveal>
-          <div className="panel-head"><h2>Visitors</h2><span className="faint" style={{ fontSize: 13 }}>{live ? "right now" : "last pages visited"}</span></div>
+          <div className="panel-head"><h2>Visitors</h2><span className="faint text-[13px]!">{live ? "right now" : "last pages visited"}</span></div>
           {lanes.length === 0 ? <p className="empty">Visitors start after the pages are listed.</p> : (
             <div className="lanes">
               {lanes.filter(Boolean).map((l, i) => (
@@ -149,19 +149,19 @@ export function LiveView({ site, params }: { site: Site; params: URLSearchParams
           )}
         </div>
         <div className="panel" data-reveal>
-          <div className="panel-head"><h2>Found in this check</h2><span className="faint" style={{ fontSize: 13 }}>grouped into fixes</span></div>
+          <div className="panel-head"><h2>Found in this check</h2><span className="faint text-[13px]!">grouped into fixes</span></div>
           {found.length === 0 ? <p className="empty">Nothing yet.</p> : (
             <ul className="found">
               {found.map((f) => (
-                <li key={f.id}><Sev s={f.severity} /><a href={`#/fixes?fix=${f.id}`} style={{ color: "inherit" }}>{f.title}</a></li>
+                <li key={f.id}><Sev s={f.severity} /><a href={`#/fixes?fix=${f.id}`} className="text-inherit!">{f.title}</a></li>
               ))}
             </ul>
           )}
         </div>
       </div>
       <Timeline runId={run.id} live={live} />
-      <div className="panel" data-reveal style={{ marginTop: 16 }}>
-        <div className="panel-head"><h2>Past checks</h2><span className="faint" style={{ fontSize: 13 }}>the last 50</span></div>
+      <div className="panel mt-4!" data-reveal>
+        <div className="panel-head"><h2>Past checks</h2><span className="faint text-[13px]!">the last 50</span></div>
         <div className="table-wrap flat" tabIndex={0} role="region" aria-label="Past checks">
           <table>
             <thead><tr><th>Check</th><th>What</th><th>Status</th><th>Finished</th><th className="num">Pages</th><th><span className="sr-only">Actions</span></th></tr></thead>
@@ -188,7 +188,7 @@ export function LiveView({ site, params }: { site: Site; params: URLSearchParams
             toast(`Check #${toDelete.id} deleted: ${count(out.pages)} pages` + (out.fixes_removed ? `, ${out.fixes_removed} fixes only it had found` : "") + ".");
             setToDelete(null); runs.reload(); go("live");
           }}>
-          <p style={{ margin: 0 }}>Its pages, findings, visits, screenshots and report files are removed. Fixes that no other check found go too,
+          <p className="m-0!">Its pages, findings, visits, screenshots and report files are removed. Fixes that no other check found go too,
             unless someone commented on them or opened a ticket. This can't be undone; the audit log keeps a note of it.</p>
         </Confirm>
       )}
@@ -214,9 +214,9 @@ function Timeline({ runId, live }: { runId: number; live: boolean }) {
   const mins = t.data.minutes.slice(-30);
   const peak = Math.max(1, ...mins.map((m) => m.pages));
   return (
-    <div className="grid g-2" style={{ marginTop: 16 }}>
+    <div className="grid g-2 mt-4!">
       <div className="panel" data-reveal>
-        <div className="panel-head"><h2>Timeline</h2><span className="faint" style={{ fontSize: 13 }}>newest first</span></div>
+        <div className="panel-head"><h2>Timeline</h2><span className="faint text-[13px]!">newest first</span></div>
         <ol className="run-timeline" tabIndex={0} aria-label="Timeline of this check">
           {t.data.events.slice(0, 30).map((e, i) => (
             <li key={i} className={`ev-${e.kind}`}><time dateTime={e.created_at}>{new Date(e.created_at).toLocaleTimeString()}</time><span>{e.message}</span></li>
@@ -224,7 +224,7 @@ function Timeline({ runId, live }: { runId: number; live: boolean }) {
         </ol>
       </div>
       <div className="panel" data-reveal>
-        <div className="panel-head"><h2>Pages per minute</h2><span className="faint" style={{ fontSize: 13 }}>last {mins.length} min</span></div>
+        <div className="panel-head"><h2>Pages per minute</h2><span className="faint text-[13px]!">last {mins.length} min</span></div>
         {mins.length === 0 ? <p className="empty">Figures appear after the first minute of crawling.</p> : (<>
           <div className="minute-bars" role="img" aria-label={`Pages per minute, latest ${mins[mins.length - 1].pages}`}>
             {mins.map((m) => <i key={m.minute} style={{ height: `${Math.max(4, (m.pages / peak) * 100)}%` }} className={m.errors ? "err" : ""}

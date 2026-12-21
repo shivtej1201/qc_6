@@ -121,7 +121,7 @@ export function SiteSettings({ site, onSaved }: { site: Site; onSaved: () => voi
           </div>
         </fieldset>
       ))}
-      <div className="row settings-save" style={{ gap: 12, flexWrap: "wrap" }}>
+      <div className="row settings-save gap-3! flex-wrap!">
         <button className="btn primary" type="submit" disabled={busy || changed.length === 0}>{busy ? "Saving…" : changed.length ? `Save ${changed.length} change${changed.length > 1 ? "s" : ""}` : "No changes"}</button>
         {changed.length > 0 && <button className="btn" type="button" onClick={() => { setVals(start); setMsg(null); }}>Undo changes</button>}
         {msg && <span role="status" className="dim">{msg}</span>}
@@ -140,7 +140,7 @@ function Input({ f, value, onChange, disabled }: { f: Field; value: string | boo
     </label>
   );
   return (
-    <label className="grid settings-field" htmlFor={id} style={{ gap: 4 }}>
+    <label className="grid settings-field gap-1!" htmlFor={id}>
       <span>{f.label}</span>
       {f.kind === "choice"
         ? <select id={id} className="input" value={String(value || f.def || "")} disabled={disabled} onChange={(e) => onChange(e.target.value)}>
@@ -196,7 +196,7 @@ function ServerSettings() {
         </fieldset>
       ))}
       {x.can_edit && (
-        <div className="row settings-save" style={{ gap: 12, flexWrap: "wrap" }}>
+        <div className="row settings-save gap-3! flex-wrap!">
           <button className="btn primary" type="submit" disabled={busy || changed.length === 0}>{busy ? "Saving…" : changed.length ? `Save ${changed.length} server change${changed.length > 1 ? "s" : ""}` : "No changes"}</button>
           {changed.length > 0 && <button className="btn" type="button" onClick={() => { setVals({}); setMsg(null); }}>Undo changes</button>}
           {msg && <span role="status" className="dim">{msg}</span>}

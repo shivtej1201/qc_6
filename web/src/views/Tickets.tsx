@@ -100,14 +100,14 @@ function TicketRow({ siteId, t, open, onToggle, onChanged }: { siteId: number; t
       </button>
       {open && (
         <div className="ticket-body ticket" id={panel}>
-          <p className="faint" style={{ margin: 0 }}>{t.priority} · {t.type} · {t.affected}
+          <p className="faint m-0!">{t.priority} · {t.type} · {t.affected}
             {t.regressed ? " · came back after a fix" : ""}{t.raised_at ? ` · raised ${day(t.raised_at)}` : ""}</p>
           <label className="ticket-label" htmlFor={`${panel}-title`}>Title</label>
           <div className="ticket-title"><input id={`${panel}-title`} readOnly value={t.title} onFocus={(e) => e.target.select()} />
             <button className="btn" onClick={() => copyText(t.title, "Title", toast)}>Copy title</button></div>
           <label className="ticket-label" htmlFor={`${panel}-text`}>Ticket</label>
           <textarea id={`${panel}-text`} readOnly rows={16} value={t.text} onFocus={(e) => e.target.select()} />
-          <div className="row" style={{ flexWrap: "wrap" }}>
+          <div className="row flex-wrap!">
             <button className="btn primary" onClick={() => copyText(`${t.title}\n\n${t.text}`, "Ticket", toast)}><Icon name="page" />Copy the whole ticket</button>
             <a className="btn" href={`/api/v2/sites/${siteId}/internal-tickets/${t.id}/attachment.xlsx`} download={t.attachment}>
               <Icon name="page" />Download attachment (Excel)</a>
@@ -138,7 +138,7 @@ function TemplateEditor({ siteId, data, onSaved, onClose }: { siteId: number; da
     finally { setBusy(false); }
   };
   return (
-    <section className="panel ticket template-editor" aria-labelledby="tpl-h" style={{ marginBottom: 16 }}>
+    <section className="panel ticket template-editor mb-4!" aria-labelledby="tpl-h">
       <div className="panel-head"><h2 id="tpl-h">Ticket template</h2>
         <span className="faint">{data.template.is_default ? "QC's template" : "Your template"} · used for every ticket of this site</span></div>
       <label className="ticket-label" htmlFor="tpl-title">Title</label>
@@ -148,7 +148,7 @@ function TemplateEditor({ siteId, data, onSaved, onClose }: { siteId: number; da
       <details className="placeholders"><summary>What you can put in {"{braces}"}</summary>
         <dl>{data.placeholders.map((p) => <div key={p.name}><dt className="mono">{`{${p.name}}`}</dt><dd>{p.means}</dd></div>)}</dl>
       </details>
-      <div className="row" style={{ flexWrap: "wrap" }}>
+      <div className="row flex-wrap!">
         <button className="btn primary" disabled={busy} onClick={() => save(title, body, "Template saved. Every ticket now uses it.")}>Save template</button>
         {!data.template.is_default && <button className="btn" disabled={busy} onClick={() => save("", "", "Back to QC's template.")}>Use QC's template</button>}
         <button className="btn quiet" onClick={onClose}>Close</button>

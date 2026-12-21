@@ -53,7 +53,7 @@ export function CustomSearchView({ site, params, onSaved }: { site: Site; params
             snippets in a real browser.</p>
         </div>
       </div>
-      <div className="seg" role="tablist" aria-label="Custom search" style={{ marginBottom: 14 }}>
+      <div className="seg mb-3.5!" role="tablist" aria-label="Custom search">
         <button role="tab" id="cs-t-search" aria-controls="cs-panel" aria-selected={tab === "search"} onClick={() => go("custom")}>Search</button>
         <button role="tab" id="cs-t-extract" aria-controls="cs-panel" aria-selected={tab === "extract"} onClick={() => go("custom", { tab: "extract" })}>Extract</button>
         <button role="tab" id="cs-t-js" aria-controls="cs-panel" aria-selected={tab === "js"} onClick={() => go("custom", { tab: "js" })}>JavaScript</button>
@@ -90,7 +90,7 @@ export function CustomSearchView({ site, params, onSaved }: { site: Site; params
           {rules.length === 0 && <button type="button" className="btn quiet" onClick={() => setRules(EXAMPLES)}>Start from examples</button>}
           <button className="btn primary" disabled={busy || !changed}>{busy ? "Saving…" : "Save"}</button>
         </div>
-        <p className="faint" style={{ fontSize: 13 }}>Up to {MAX} searches for {site.primary_host}. They run on the HTML the crawl already
+        <p className="faint text-[13px]!">Up to {MAX} searches for {site.primary_host}. They run on the HTML the crawl already
           fetches, so they add no requests to the site.</p>
       </form>
       </>}

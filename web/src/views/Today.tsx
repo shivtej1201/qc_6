@@ -99,7 +99,7 @@ export function TodayView({ site }: { site: Site; params: URLSearchParams }) {
           <TopOpportunities site={site} />
           <div className="panel" data-reveal>
             <p className="section-label">What we checked</p>
-            <p style={{ margin: 0 }}>{d.checked}</p>
+            <p className="m-0!">{d.checked}</p>
           </div>
         </div>
       </div>
@@ -156,7 +156,7 @@ function TopOpportunities({ site }: { site: Site }) {
   if (!top.length) return null;
   return (
     <div className="panel" data-reveal>
-      <div className="panel-head"><p className="section-label" style={{ margin: 0 }}>Worth doing first</p>
+      <div className="panel-head"><p className="section-label m-0!">Worth doing first</p>
         <button className="btn quiet" onClick={() => go("growth")}>All opportunities</button></div>
       <ul className="opp-list">{top.map((p) => <li key={p.url}><b className="num">{p.score.toFixed(0)}</b>
         <span><a className="mono" href={`#/page?url=${encodeURIComponent(p.url)}`}>{(() => { try { return new URL(p.url).pathname; } catch { return p.url; } })()}</a>

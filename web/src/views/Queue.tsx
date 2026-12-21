@@ -60,8 +60,8 @@ export function QueueView({ site, params }: { site: Site; params: URLSearchParam
           <div><dt>Completed</dt><dd>{count(c!.COMPLETED)}</dd></div>
           <div className={c!.FAILED ? "bad" : ""}><dt>Failed / blocked / timed out</dt><dd>{count(c!.FAILED)}</dd></div>
         </dl>
-        <div className="progress-line" role="progressbar" aria-label="Pages done" aria-valuemin={0} aria-valuemax={c!.TOTAL} aria-valuenow={done}
-          style={{ margin: "10px 0" }}><i style={{ width: `${c!.TOTAL ? (100 * done / c!.TOTAL).toFixed(1) : 0}%` }} /></div>
+        <div className="progress-line my-2.5! mx-0!" role="progressbar" aria-label="Pages done" aria-valuemin={0} aria-valuemax={c!.TOTAL} aria-valuenow={done}
+         ><i style={{ width: `${c!.TOTAL ? (100 * done / c!.TOTAL).toFixed(1) : 0}%` }} /></div>
         <div className="toolbar" data-reveal>
           <div className="seg" role="group" aria-label="State">
             {STATES.map(([k, l]) => <button key={k} aria-pressed={state === k} onClick={() => { setState(k); setOffset(0); }}>{l}</button>)}
@@ -91,7 +91,7 @@ export function QueueView({ site, params }: { site: Site; params: URLSearchParam
             </tbody>
           </table>
         </div>
-        <div className="row" style={{ marginTop: 8 }}>
+        <div className="row mt-2!">
           <span className="faint">{count(d.total ? offset + 1 : 0)}–{count(offset + d.rows.length)} of {count(d.total)}</span>
           <button className="btn" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - PAGE))}>Previous</button>
           <button className="btn" disabled={offset + PAGE >= d.total} onClick={() => setOffset(offset + PAGE)}>Next</button>

@@ -99,7 +99,7 @@ export function StartView({ params, onSite }: { params: URLSearchParams; onSite:
         <p className="lede">Give QC a sitemap, one page, or a sheet of pages. It lists the pages, checks every one, and gives you the report.</p>
       </div></div>
       {worker.data && !worker.data.alive && (
-        <div className="error-box" role="status" style={{ marginBottom: 16 }}>
+        <div className="error-box mb-4!" role="status">
           <b>The QC worker isn't running</b>, so checks wait in the queue. Start QC with <span className="mono">start.bat</span> (Windows)
           or <span className="mono">./start.sh</span>; it opens the worker too. If you closed the "QC V6 worker" window, start it again.
         </div>
@@ -111,7 +111,7 @@ export function StartView({ params, onSite }: { params: URLSearchParams; onSite:
             <button key={k} type="button" aria-pressed={source === k} onClick={() => { setSource(k); setErr(null); }}>{label}</button>
           ))}
         </div>
-        <p className="faint" style={{ margin: 0, fontSize: 14 }}>{SOURCES.find((s) => s[0] === source)![2]}</p>
+        <p className="faint m-0! text-[14px]!">{SOURCES.find((s) => s[0] === source)![2]}</p>
         {source === "sheet" ? (
           <label className="drop">
             <input ref={fileRef} type="file" multiple accept=".csv,.tsv,.txt,.xlsx,.xlsm,.xml,.gz" onChange={(e) => setFiles([...(e.target.files || [])])} />
@@ -139,10 +139,10 @@ export function StartView({ params, onSite }: { params: URLSearchParams; onSite:
       </form>
 
       {jobId > 0 && (job ? <JobCard job={job} onChange={() => { setNonce((n) => n + 1); jobs.reload(); worker.reload(); }} toast={toast} />
-        : err ? <ErrorBox text={err} /> : <p className="faint" style={{ marginTop: 16 }}>Loading…</p>)}
+        : err ? <ErrorBox text={err} /> : <p className="faint mt-4!">Loading…</p>)}
 
-      <section className="panel" data-reveal style={{ marginTop: 16 }} aria-labelledby="jobs-h">
-        <div className="panel-head"><h2 id="jobs-h">Your checks</h2><span className="faint" style={{ fontSize: 13 }}>newest first</span></div>
+      <section className="panel mt-4!" data-reveal aria-labelledby="jobs-h">
+        <div className="panel-head"><h2 id="jobs-h">Your checks</h2><span className="faint text-[13px]!">newest first</span></div>
         {jobs.error ? <ErrorBox text={jobs.error} onRetry={jobs.reload} /> : !jobs.data ? <p className="faint">Loading…</p> :
           jobs.data.jobs.length === 0 ? <p className="empty">Nothing yet. Paste a sitemap address above to start.</p> : (
             <div className="table-wrap flat" tabIndex={0} role="region" aria-label="Your checks">
@@ -155,8 +155,8 @@ export function StartView({ params, onSite }: { params: URLSearchParams; onSite:
                       <tr key={j.id} aria-current={j.id === jobId ? "true" : undefined}>
                         <td className="what"><a href={`#/start?job=${j.id}`}><b>{j.primary_host}</b></a><span title={j.label}>{SOURCE_TEXT[j.source]}: {j.label}</span></td>
                         <td className="num hide-phone">{count(j.url_count)}</td>
-                        <td><StatusPill ph={ph} />{ph === "running" && <span className="faint" style={{ fontSize: 12, marginLeft: 6 }}>{Math.round(sp.frac * 100)}%</span>}</td>
-                        <td className="faint hide-phone" style={{ whiteSpace: "nowrap" }}>{ago(j.created_at)}</td>
+                        <td><StatusPill ph={ph} />{ph === "running" && <span className="faint text-[12px]! ml-1.5!">{Math.round(sp.frac * 100)}%</span>}</td>
+                        <td className="faint hide-phone whitespace-nowrap!">{ago(j.created_at)}</td>
                         <td className="hide-phone"><button className="btn small" onClick={() => open(j.id)}>Open</button></td>
                       </tr>
                     );
@@ -216,7 +216,7 @@ function JobCard({ job: j, onChange, toast }: { job: Job; onChange: () => void; 
   const stage = j.run_progress?.stage;
 
   return (
-    <section className="panel job" data-reveal aria-labelledby="job-h" aria-live="polite" style={{ marginTop: 16 }}>
+    <section className="panel job mt-4!" data-reveal aria-labelledby="job-h" aria-live="polite">
       <div className="panel-head">
         <h2 id="job-h">{j.primary_host}</h2>
         <StatusPill ph={ph} />
@@ -232,9 +232,9 @@ function JobCard({ job: j, onChange, toast }: { job: Job; onChange: () => void; 
         <div className="row"><button className="btn" disabled={busy} onClick={() => act(() => api.cancelList(j.id), "Stopped reading.")}>Cancel</button></div>
       </>)}
       {j.pipeline && <PipelineView p={j.pipeline} listId={j.id} />}
-      {j.status === "ready" && !j.run_id && j.error && <div className="error-box" role="alert" style={{ whiteSpace: "pre-line" }}>{j.error}</div>}
+      {j.status === "ready" && !j.run_id && j.error && <div className="error-box whitespace-pre-line!" role="alert">{j.error}</div>}
 
-      {j.status === "failed" && <div className="error-box" role="alert" style={{ whiteSpace: "pre-line" }}>{j.error}</div>}
+      {j.status === "failed" && <div className="error-box whitespace-pre-line!" role="alert">{j.error}</div>}
       {j.status === "failed" && /403|bot check|refused|CDN/i.test(j.error || "") && <AllowRule siteId={j.site_id} toast={toast} />}
       {j.status === "cancelled" && <p>Reading the sitemap was cancelled. Paste it again above to start over.</p>}
 
@@ -242,7 +242,7 @@ function JobCard({ job: j, onChange, toast }: { job: Job; onChange: () => void; 
         <div className="big-num"><b>{count(j.url_count)}</b> page{j.url_count === 1 ? "" : "s"} to check
           <span>{[j.note?.duplicates ? `${count(j.note.duplicates)} repeats removed` : "", j.note?.other_hosts ? `${count(j.note.other_hosts)} on other sites left out` : "",
             j.note?.capped ? "the most in one check" : ""].filter(Boolean).join(" · ")}</span></div>
-        <div className="row" style={{ flexWrap: "wrap" }}>
+        <div className="row flex-wrap!">
           <a className="btn" href={`/api/v2/lists/${j.id}/urls.xlsx`} download><Icon name="page" />Download URLs (Excel)</a>
           <a className="btn" href={`/api/v2/lists/${j.id}/urls.csv`} download><Icon name="page" />Download URLs (CSV)</a>
         </div>
@@ -283,7 +283,7 @@ function JobCard({ job: j, onChange, toast }: { job: Job; onChange: () => void; 
 
       {blocker && (
         <div className="error-box" role="alert">
-          <p style={{ margin: "0 0 8px" }}>{blocker.text}</p>
+          <p className="mt-0! mx-0! mb-2!">{blocker.text}</p>
           <div className="row">
             {blocker.status === "paused" && <button className="btn" onClick={() => runCtl("resume", blocker.run)}>Resume check {blocker.run}</button>}
             {["running", "queued"].includes(blocker.status) && <button className="btn" onClick={() => runCtl("pause", blocker.run)}>Pause check {blocker.run}</button>}
@@ -313,7 +313,7 @@ function JobCard({ job: j, onChange, toast }: { job: Job; onChange: () => void; 
           <span>finished {ago(j.run_finished)}{j.run_summary?.score != null ? ` · health score ${Math.round(j.run_summary.score)}` : ""}</span></div>
         {j.run_id && <ReportPackage runId={j.run_id} toast={toast} />}
         {j.run_id && <QcResult runId={j.run_id} toast={toast} />}
-        <div className="row" style={{ flexWrap: "wrap" }}>
+        <div className="row flex-wrap!">
           <DownloadMenu siteId={j.site_id} run={j.run_id} />
           <button className="btn quiet" onClick={() => go("fixes")}>All problems</button>
           <button className="btn quiet" onClick={start} disabled={busy}>Check again</button>
@@ -323,7 +323,7 @@ function JobCard({ job: j, onChange, toast }: { job: Job; onChange: () => void; 
       {ph === "failed" && j.run_id && (<>
         <div className="error-box" role="alert">The crawl stopped: {j.run_error}</div>
         {/403|challenge|bot|CDN|blocked/i.test(j.run_error || "") && <AllowRule siteId={j.site_id} toast={toast} />}
-        <div className="row" style={{ marginTop: 12 }}>
+        <div className="row mt-3!">
           <button className="btn primary" disabled={busy} onClick={() => act(() => api.retryRun(j.run_id!), "Back in the queue. It carries on from where it stopped.")}>
             <Icon name="play" />Retry from where it stopped</button>
           <button className="btn quiet" onClick={start} disabled={busy}>Start a new crawl</button></div>
@@ -334,7 +334,7 @@ function JobCard({ job: j, onChange, toast }: { job: Job; onChange: () => void; 
       </>)}
 
       {!LIVE.includes(ph) && (
-        <div className="row" style={{ marginTop: 14, justifyContent: "flex-end" }}>
+        <div className="row mt-3.5! justify-end!">
           <button className="btn quiet small" onClick={() => setDel(true)}>Remove from this list</button>
           <a className="btn quiet small" href={`#/site?id=${j.site_id}&tab=danger`}>Manage or delete {j.primary_host}…</a>
         </div>
@@ -361,14 +361,14 @@ function AllowRule({ siteId, toast }: { siteId: number; toast: (m: string) => vo
     catch { toast("Select the text and copy it."); }
   };
   return (
-    <div className="panel allow-rule" style={{ marginTop: 12 }}>
-      <p style={{ margin: 0 }}><b>Let QC in, openly.</b> QC identifies itself on every request and never pretends to be a person.
+    <div className="panel allow-rule mt-3!">
+      <p className="m-0!"><b>Let QC in, openly.</b> QC identifies itself on every request and never pretends to be a person.
         Ask the site's CDN or security team to allow requests that carry QC's header.</p>
       {!rule ? <div className="row"><button className="btn" onClick={show}>Show the allow rule</button></div> : (<>
-        <p className="faint" style={{ margin: "8px 0 4px", fontSize: 13 }}>Header <span className="mono">{rule.header}: {rule.token}</span></p>
+        <p className="faint mt-2! mx-0! mb-1! text-[13px]!">Header <span className="mono">{rule.header}: {rule.token}</span></p>
         {Object.entries(rule.rules).map(([cdn, text]) => (
           <details key={cdn} className="sample"><summary>{cdn === "akamai" ? "Akamai" : cdn === "cloudflare" ? "Cloudflare" : cdn}</summary>
-            <pre className="ai-ev" style={{ whiteSpace: "pre-wrap" }}>{text}</pre>
+            <pre className="ai-ev whitespace-pre-wrap!">{text}</pre>
             <button className="btn small" onClick={() => copy(text)}>Copy</button></details>
         ))}
       </>)}
@@ -412,12 +412,12 @@ function QcResult({ runId, toast }: { runId: number; toast: (m: string) => void 
             <QcList title="Broken links" block={qc.broken_links} kind="link" />
             <QcList title="Broken images" block={qc.broken_images} kind="image" />
             <QcList title="Links that redirect" block={qc.redirects} kind="redirect" />
-            <p className="faint" style={{ fontSize: 13 }}>Each list shows the 10 used on most pages. The Excel report (Download report → Full audit workbook) lists every one, with every page it is on.</p>
+            <p className="faint text-[13px]!">Each list shows the 10 used on most pages. The Excel report (Download report → Full audit workbook) lists every one, with every page it is on.</p>
           </>)}
         </div>
       ) : (
         <div role="tabpanel" id="qp-t" aria-labelledby="qt-t" className="ticket">
-          <p className="faint" style={{ margin: "0 0 8px" }}>Ready to paste into the Ops team's ticket. Suggested priority: <b>{ticket.priority || "none, nothing to fix"}</b>.</p>
+          <p className="faint mt-0! mx-0! mb-2!">Ready to paste into the Ops team's ticket. Suggested priority: <b>{ticket.priority || "none, nothing to fix"}</b>.</p>
           <label className="ticket-label" htmlFor="ticket-title">Title</label>
           <div className="ticket-title"><input id="ticket-title" readOnly value={ticket.title} onFocus={(e) => e.target.select()} />
             <button className="btn" onClick={() => copy(ticket.title, "Title")}>Copy title</button></div>
@@ -544,7 +544,7 @@ function ReportPackage({ runId, toast }: { runId: number; toast: (m: string) => 
         : r.status === "building" ? <p><span className="spinner" aria-hidden="true" /> Building the report package (Excel summaries, CSV detail, ZIP)…</p>
         : r.status === "failed" ? <p className="error-box">The package couldn't be built: {r.error} <button className="link-btn" onClick={rebuild}>Try again</button></p>
         : (<>
-          <div className="row" style={{ flexWrap: "wrap" }}>
+          <div className="row flex-wrap!">
             <a className="btn primary" href={r.download!} download><Icon name="page" />Download complete report (ZIP)</a>
             <button className="btn quiet" onClick={rebuild} disabled={!!pending}>{pending ? "Rebuilding…" : "Rebuild"}</button>
           </div>

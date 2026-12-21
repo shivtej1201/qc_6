@@ -47,12 +47,12 @@ export function GscUrls({ site, onSetup }: { site: Site; onSetup: () => void }) 
   return (
     <>
       {!x.config.ready && (
-        <div className="panel" data-reveal style={{ marginBottom: 16 }}>
-          <p style={{ margin: 0 }}>Search Console isn't connected, so every URL below shows no search data yet. </p>
-          <button className="btn" style={{ marginTop: 10 }} onClick={onSetup}>Connect Search Console</button>
+        <div className="panel mb-4!" data-reveal>
+          <p className="m-0!">Search Console isn't connected, so every URL below shows no search data yet. </p>
+          <button className="btn mt-2.5!" onClick={onSetup}>Connect Search Console</button>
         </div>
       )}
-      <div className="row gsc-sum" style={{ justifyContent: "space-between", marginBottom: 14, flexWrap: "wrap", gap: 10 }} data-reveal>
+      <div className="row gsc-sum justify-between! mb-3.5! flex-wrap! gap-2.5!" data-reveal>
         <span className="dim">
           {s && s.end_date ? `Search Console: ${s.start_date} to ${s.end_date}, synced ${ago(s.synced_at)}.` : "Search Console: not synced yet."}{" "}
           {x.run_id ? `Pages from check ${x.run_id}${x.run_at ? `, ${ago(x.run_at)}` : ""}.` : "No finished check yet."}{" "}
@@ -61,20 +61,20 @@ export function GscUrls({ site, onSetup }: { site: Site; onSetup: () => void }) 
         <a className="btn" href={api.searchUrlsCsv(site.id, p)} download>Download CSV</a>
       </div>
       {x.config.ready && (
-        <div className="row gsc-ask" style={{ justifyContent: "space-between", marginBottom: 14, flexWrap: "wrap", gap: 10 }} data-reveal>
+        <div className="row gsc-ask justify-between! mb-3.5! flex-wrap! gap-2.5!" data-reveal>
           <span className="dim">Google index status: {count(x.counts.inspected)} URLs inspected. Today {count(x.inspect.used_today)} of {count(x.inspect.per_day)} inspections used
             (Google's limit per property); pages with search impressions go first.</span>
           <button className="btn primary" disabled={asking || leftToday === 0} onClick={ask}>
             {asking ? "Asking Google…" : leftToday === 0 ? "Today's inspections used" : `Ask Google about ${count(Math.min(100, leftToday))} more URLs`}</button>
         </div>
       )}
-      <div className="row" style={{ flexWrap: "wrap", gap: 10, marginBottom: 12 }} data-reveal>
+      <div className="row flex-wrap! gap-2.5! mb-3!" data-reveal>
         <div className="seg gsc-show" role="group" aria-label="Show">
           {SHOW.map(([k, l]) => (
             <button key={k} aria-pressed={show === k} onClick={() => { setShow(k); setOffset(0); setOpen(null); }}>{l} · {count(x.counts[k])}</button>
           ))}
         </div>
-        <label className="grid" style={{ gap: 4 }}><span className="sr-only">Find a URL</span>
+        <label className="grid gap-1!"><span className="sr-only">Find a URL</span>
           <input className="search" type="search" placeholder="Address or title" value={typed} onChange={(e) => setTyped(e.target.value)} /></label>
       </div>
       <div className="table-wrap" tabIndex={0} role="region" aria-label="Search Console by URL" data-reveal>
@@ -111,8 +111,8 @@ export function GscUrls({ site, onSetup }: { site: Site; onSetup: () => void }) 
           </tbody>
         </table>
       </div>
-      <div className="row" style={{ justifyContent: "space-between", marginTop: 12, flexWrap: "wrap", gap: 10 }}>
-        <span className="basis" style={{ margin: 0 }}>{x.basis}</span>
+      <div className="row justify-between! mt-3! flex-wrap! gap-2.5!">
+        <span className="basis m-0!">{x.basis}</span>
         {total > STEP && <span className="row">
           <button className="btn" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - STEP))}>Previous</button>
           <span className="dim">{count(offset + 1)}–{count(Math.min(offset + STEP, total))} of {count(total)}</span>
@@ -144,7 +144,7 @@ function UrlQueries({ site, url }: { site: Site; url: string }) {
         </dl>
       )}
       {x.days.length > 1 && <DayBars days={x.days} />}
-      <p className="dim" style={{ margin: "0 0 8px" }}>
+      <p className="dim mt-0! mx-0! mb-2!">
         {x.total_queries > x.queries.length ? `The top ${x.queries.length} of ${count(x.total_queries)} queries` : `${count(x.total_queries)} ${x.total_queries === 1 ? "query" : "queries"}`}
         {clicks.length ? `, ${count(clicks.reduce((a, b) => a + b, 0))} clicks over ${clicks.length} days` : ""}.</p>
       <table>
@@ -177,7 +177,7 @@ function indexText(r: SearchUrlRow) {
   const ok = r.verdict === "PASS" || r.verdict === "PARTIAL";
   return (
     <span className="gsc-index">
-      {ok ? "Indexed" : <b style={{ color: "var(--critical)" }}>Not indexed</b>}
+      {ok ? "Indexed" : <b className="text-critical!">Not indexed</b>}
       {!ok && r.coverage_state && <span className="sub">{r.coverage_state}</span>}
       {other && <span className="sub">Google's canonical: <span className="mono">{path(r.google_canonical!)}</span></span>}
     </span>
@@ -187,7 +187,7 @@ function indexText(r: SearchUrlRow) {
 function statusText(r: SearchUrlRow) {
   if (!r.crawled) return <span className="faint">–</span>;
   if (r.http_status == null) return <span className="faint">no answer</span>;
-  return r.http_status === 200 ? "200" : <b style={{ color: "var(--critical)" }}>{r.http_status}</b>;
+  return r.http_status === 200 ? "200" : <b className="text-critical!">{r.http_status}</b>;
 }
 
 function path(u: string) {

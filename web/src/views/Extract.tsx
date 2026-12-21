@@ -52,7 +52,7 @@ export function ExtractPanel({ site, onSaved }: { site: Site; onSaved?: () => vo
 
   return (<>
     <form className="panel mail-form" onSubmit={(e) => { e.preventDefault(); save(); }} aria-label="Extraction rules">
-      <p className="faint" style={{ marginTop: 0 }}>Pull values out of every page: prices, authors, dates, SKUs, breadcrumbs, tag IDs.
+      <p className="faint mt-0!">Pull values out of every page: prices, authors, dates, SKUs, breadcrumbs, tag IDs.
         Each rule keeps up to 10 matches per page.</p>
       {rules.length === 0 && <p className="faint">No extraction rules yet. Add one, or start from examples.</p>}
       {rules.map((r, i) => (
@@ -83,7 +83,7 @@ export function ExtractPanel({ site, onSaved }: { site: Site; onSaved?: () => vo
         <label className="grow">Try on a page<input className="input" type="url" value={testUrl} onChange={(e) => setTestUrl(e.target.value)} /></label>
         <button type="button" className="btn" disabled={!!busy || !testUrl.trim()} onClick={tryIt}>{busy === "test" ? "Fetching…" : "Try"}</button>
       </div>}
-      {test && <p className="faint" style={{ fontSize: 13 }}>Tried on {test.url} (status {test.status ?? "—"}).</p>}
+      {test && <p className="faint text-[13px]!">Tried on {test.url} (status {test.status ?? "—"}).</p>}
       {err && <div className="error-box" role="alert"><b>{err.title}</b><p>{err.detail}</p></div>}
       <div className="row">
         <button type="button" className="btn" disabled={rules.length >= MAX}
@@ -93,17 +93,17 @@ export function ExtractPanel({ site, onSaved }: { site: Site; onSaved?: () => vo
       </div>
     </form>
 
-    <section className="panel" aria-label="Extracted data" style={{ marginTop: 18 }}>
+    <section className="panel mt-4.5!" aria-label="Extracted data">
       <div className="panel-head"><h2>Extracted data{d?.run_id ? ` · check ${d.run_id}` : ""}</h2>
         {d?.run_id && <a className="btn small" href={api.extractCsvUrl(site.id, d.run_id)} download><Icon name="layers" />Download CSV</a>}</div>
       {!d ? <p className="faint">Loading…</p> : !d.run_id ? <p className="faint">Nothing extracted yet: save rules, then run a check.</p> : <>
-        <p className="faint" style={{ fontSize: 13 }}>{names.map((n) => `${n}: ${count(d.filled[n] || 0)} of ${count(d.pages || 0)} pages`).join(" · ")}</p>
+        <p className="faint text-[13px]!">{names.map((n) => `${n}: ${count(d.filled[n] || 0)} of ${count(d.pages || 0)} pages`).join(" · ")}</p>
         <form className="row" onSubmit={(e) => { e.preventDefault(); setOffset(0); setQuery(q); }} role="search">
           <label className="sr-only" htmlFor="ex-q">Search the extracted data</label>
           <input id="ex-q" className="input grow" type="search" value={q} placeholder="Find a page or a value" onChange={(e) => setQ(e.target.value)} />
           <button className="btn">Find</button>
         </form>
-        <div className="table-wrap" tabIndex={0} role="region" aria-label="Extracted values per page" style={{ marginTop: 10 }}>
+        <div className="table-wrap mt-2.5!" tabIndex={0} role="region" aria-label="Extracted values per page">
           <table>
             <thead><tr><th>Page</th>{names.map((n) => <th key={n}>{n}</th>)}</tr></thead>
             <tbody>
@@ -113,7 +113,7 @@ export function ExtractPanel({ site, onSaved }: { site: Site; onSaved?: () => vo
             </tbody>
           </table>
         </div>
-        {d.total > d.rows.length && <div className="row" style={{ marginTop: 10 }}>
+        {d.total > d.rows.length && <div className="row mt-2.5!">
           <span className="faint">{count(offset + 1)}–{count(offset + d.rows.length)} of {count(d.total)}</span>
           <button className="btn small" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - 100))}>Previous</button>
           <button className="btn small" disabled={offset + d.rows.length >= d.total} onClick={() => setOffset(offset + 100)}>Next</button>

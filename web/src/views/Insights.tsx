@@ -35,7 +35,7 @@ export function InsightsView({ site }: { site: Site; params: URLSearchParams }) 
       </div>
       {!x ? <p className="faint">Loading…</p> : x.runs_considered === 0 ? (
         <div className="panel empty">No check has finished yet. Insights appear after the first one.
-          <div style={{ marginTop: 12 }}><button className="btn primary" onClick={() => go("today")}>Go to Today</button></div></div>
+          <div className="mt-3!"><button className="btn primary" onClick={() => go("today")}>Go to Today</button></div></div>
       ) : <Body x={x} />}
     </div>
   );
@@ -50,12 +50,12 @@ function Body({ x }: { x: Insights }) {
           <ul>{x.headlines.map((h) => <li key={h}>{h}</li>)}</ul>
         </div>
       )}
-      <div className="grid g-2" style={{ marginTop: 16 }}>
+      <div className="grid g-2 mt-4!">
         <Card title="Health over time" basis={x.score.basis}
           table={<SimpleTable head={["Check", "Date", "Score"]} rows={x.score.points.map((p) => [`#${p.run_id}`, day(p.at), Math.round(p.score)])} />}>
           <ScoreLine points={x.score.points} />
           {Object.values(x.score.dimension_change || {}).some((v) => v !== 0) && (
-            <div className="dim-change"><span className="faint" style={{ fontSize: 12 }}>Change since the first check:</span>
+            <div className="dim-change"><span className="faint text-[12px]!">Change since the first check:</span>
               {Object.entries(x.score.dimension_change!).filter(([, v]) => v !== 0).map(([k, v]) => (
                 <span key={k} className="chip">{DIM_NAMES[k] || k} <b className={v > 0 ? "up" : v < 0 ? "down" : ""}>{v > 0 ? "+" : ""}{v}</b></span>
               ))}
@@ -69,7 +69,7 @@ function Body({ x }: { x: Insights }) {
         </Card>
       </div>
       {x.score.points.length > 0 && <ScoreWhy x={x} />}
-      <div className="grid g-3" style={{ marginTop: 16 }}>
+      <div className="grid g-3 mt-4!">
         <div className="panel" data-reveal>
           <p className="section-label">Open now, by severity</p>
           <SeverityBars items={x.backlog.by_severity} />
@@ -80,14 +80,14 @@ function Body({ x }: { x: Insights }) {
           {x.time_to_verify.count ? (
             <>
               <div className="hero num">{span(x.time_to_verify.median_hours?.all ?? x.time_to_verify.median_days.all * 24)}</div>
-              <p className="dim" style={{ margin: "4px 0 10px" }}>median, from first found to confirmed by a check</p>
+              <p className="dim mt-1! mx-0! mb-2.5!">median, from first found to confirmed by a check</p>
               <div className="facts">
                 {(["critical", "high", "medium", "low"] as const).filter((s) => x.time_to_verify.median_days[s] != null).map((s) => (
                   <div className="fact" key={s}><b className="num">{span(x.time_to_verify.median_hours?.[s] ?? x.time_to_verify.median_days[s] * 24, true)}</b><span><Sev s={s} /></span></div>
                 ))}
               </div>
             </>
-          ) : <p className="empty" style={{ padding: "16px 0" }}>Nothing confirmed yet. Mark a fix as fixed and the next check confirms it.</p>}
+          ) : <p className="empty py-4! px-0!">Nothing confirmed yet. Mark a fix as fixed and the next check confirms it.</p>}
           <p className="basis">{x.time_to_verify.basis}</p>
         </div>
         <div className="panel" data-reveal>
@@ -99,10 +99,10 @@ function Body({ x }: { x: Insights }) {
         <PageTypes items={x.page_types.items} />
       </Card>
       <Card title="Speed and stability by page type" basis={x.vitals.basis} style={{ marginTop: 16 }}>
-        {x.vitals.evidence_type && <p className="basis" style={{ marginTop: 0 }}><EvidenceBadge type={x.vitals.evidence_type} /> {x.vitals.evidence_source}</p>}
+        {x.vitals.evidence_type && <p className="basis mt-0!"><EvidenceBadge type={x.vitals.evidence_type} /> {x.vitals.evidence_source}</p>}
         <Vitals items={x.vitals.items} />
       </Card>
-      <div className="grid g-2" style={{ marginTop: 16 }}>
+      <div className="grid g-2 mt-4!">
         <Card title="What the pages answered" basis={x.crawl.basis}>
           <StatusMix mix={x.crawl.status_mix} />
           {x.crawl.pages_by_run.length > 1 && (
@@ -117,7 +117,7 @@ function Body({ x }: { x: Insights }) {
           ) : <p className="empty">Nobody owns a fix yet. Give fixes an owner from the Fixes page.</p>}
         </Card>
       </div>
-      <div className="grid g-2" style={{ marginTop: 16 }}>
+      <div className="grid g-2 mt-4!">
         <Card title="Journeys" basis={x.journeys.basis}>
           {x.journeys.items.length ? (
             <SimpleTable head={["Journey", "Passed", "Typical time"]}
@@ -127,7 +127,7 @@ function Body({ x }: { x: Insights }) {
         <Card title="Came back after being fixed" basis={x.regressions.basis}>
           {x.regressions.items.length ? (
             <ul className="found">{x.regressions.items.map((r) => (
-              <li key={r.id} className="regr"><Sev s={r.severity} /><a href={`#/fixes?fix=${r.id}`} style={{ color: "inherit" }}>{r.title}</a>
+              <li key={r.id} className="regr"><Sev s={r.severity} /><a href={`#/fixes?fix=${r.id}`} className="text-inherit!">{r.title}</a>
                 <span className="faint num">{day(r.at)}</span></li>
             ))}</ul>
           ) : <p className="empty">Nothing has come back. Good.</p>}
@@ -148,7 +148,7 @@ function span(hours: number, short = false): ReactNode {
 function ScoreWhy({ x }: { x: Insights }) {
   const ex = x.score.explain, last = x.score.points[x.score.points.length - 1];
   return (
-    <div className="panel" data-reveal style={{ marginTop: 16 }}>
+    <div className="panel mt-4!" data-reveal>
       <div className="panel-head"><h2>What the score is made of</h2></div>
       {!ex || !Object.keys(ex.dimensions).length ? (
         <p className="empty">The breakdown wasn't stored for check #{last.run_id} (made before QC kept it). The next check will have it.</p>
@@ -314,7 +314,7 @@ function SeverityBars({ items }: { items: Insights["backlog"]["by_severity"] }) 
 
 function Visits({ v }: { v: Insights["visits"] }) {
   const ok = v.by_status.ok || 0, total = v.total || 0;
-  if (!total) return <p className="empty" style={{ padding: "16px 0" }}>No visits in the latest check.</p>;
+  if (!total) return <p className="empty py-4! px-0!">No visits in the latest check.</p>;
   return (
     <>
       <div className="hero num">{Math.round((ok / total) * 100)}<span>% loaded fine</span></div>
@@ -325,7 +325,7 @@ function Visits({ v }: { v: Insights["visits"] }) {
         <div className="fact"><b className="num">{v.by_status.skipped || 0}</b><span>skipped</span></div>
       </div>
       {v.reasons.length > 0 && <>
-        <p className="section-label" style={{ marginTop: 14 }}>Why visits failed</p>
+        <p className="section-label mt-3.5!">Why visits failed</p>
         <ul className="reasons">{v.reasons.map((r) => <li key={r.reason}><span>{r.reason}</span><b className="num">{r.visits}</b></li>)}</ul>
       </>}
       <p className="basis">{v.basis}</p>

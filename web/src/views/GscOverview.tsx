@@ -30,24 +30,24 @@ export function GscOverview({ site, onSetup, onQueries }: { site: Site; onSetup:
   };
   if (!x.config.ready) return (
     <div className="panel" data-reveal>
-      <p style={{ marginTop: 0 }}>Search Console isn't connected yet.</p>
+      <p className="mt-0!">Search Console isn't connected yet.</p>
       <button className="btn" onClick={onSetup}>Connect Search Console</button>
     </div>
   );
   const s = x.last_sync;
   const head = (
-    <div className="row" style={{ justifyContent: "space-between", marginBottom: 14, flexWrap: "wrap", gap: 10 }} data-reveal>
+    <div className="row justify-between! mb-3.5! flex-wrap! gap-2.5!" data-reveal>
       <span className="dim">
         {x.period ? <>{x.period.start} to {x.period.end} ({x.period.days} days){x.period.prev_start ? <> against {x.period.prev_start} to {x.period.prev_end}</> : null}. </> : null}
         {s?.synced_at ? `Synced ${ago(s.synced_at)}.` : "Not synced yet."}
-        {s?.error && <> <b style={{ color: "var(--critical)" }}>Last sync failed: {s.error}</b></>}
-        {x.detail_error && <> <b style={{ color: "var(--critical)" }}>The detail couldn't be fetched: {x.detail_error}</b></>}
+        {s?.error && <> <b className="text-critical!">Last sync failed: {s.error}</b></>}
+        {x.detail_error && <> <b className="text-critical!">The detail couldn't be fetched: {x.detail_error}</b></>}
       </span>
       <button className="btn primary" disabled={busy} onClick={sync}>{busy ? "Syncing…" : "Sync now"}</button>
     </div>
   );
   if (!x.period || !x.totals || !x.detail) return (
-    <>{head}<div className="panel" data-reveal><p className="empty" style={{ padding: 12 }}>
+    <>{head}<div className="panel" data-reveal><p className="empty p-3!">
       {x.period ? "This sync has no day-by-day totals yet. Press Sync now to fetch the detail." : "Press Sync now to fetch Search Console data."}</p></div></>
   );
   const t = x.totals;
@@ -64,7 +64,7 @@ export function GscOverview({ site, onSetup, onQueries }: { site: Site; onSetup:
         {x.churn && <Tile label="Queries" value={count(x.churn.queries)} sub={{ text: `${count(x.churn.new)} new, ${count(x.churn.lost)} gone` }} />}
       </div>
       <Trend x={x} />
-      <div className="grid g-2" style={{ gap: 16, marginTop: 16 }}>
+      <div className="grid g-2 gap-4! mt-4!">
         <DimTable title="Devices" rows={x.devices || []} names={DEVICE} />
         <DimTable title="Search type" rows={x.types || []} names={TYPE} />
         <DimTable title="Countries" rows={x.countries || []} names={COUNTRY} note="The top 15 by clicks." />
@@ -79,13 +79,13 @@ export function GscOverview({ site, onSetup, onQueries }: { site: Site; onSetup:
         </div>
       </div>
       <Brand x={x} />
-      <div className="grid g-2" style={{ gap: 16, marginTop: 16 }}>
+      <div className="grid g-2 gap-4! mt-4!">
         <Movers title="Queries gaining clicks" rows={x.movers?.queries_up || []} />
         <Movers title="Queries losing clicks" rows={x.movers?.queries_down || []} />
         <Movers title="Pages gaining clicks" rows={x.movers?.pages_up || []} page />
         <Movers title="Pages losing clicks" rows={x.movers?.pages_down || []} page />
       </div>
-      <div className="row" style={{ marginTop: 10 }}><button className="btn" onClick={onQueries}>See every query</button></div>
+      <div className="row mt-2.5!"><button className="btn" onClick={onQueries}>See every query</button></div>
       <Sitemaps x={x} />
       <p className="basis">{x.basis}</p>
     </>
@@ -221,8 +221,8 @@ function Brand({ x }: { x: SearchOverview }) {
       <td className="num">{count(c.impressions)}</td><td className="num">{count(c.queries)}</td></tr>;
   };
   return (
-    <div className="panel" data-reveal style={{ marginTop: 16 }}>
-      <div className="panel-head"><h2>Branded and other queries</h2><span className="faint" style={{ fontSize: 13 }}>Brand terms: {x.brand_terms.join(", ")}</span></div>
+    <div className="panel mt-4!" data-reveal>
+      <div className="panel-head"><h2>Branded and other queries</h2><span className="faint text-[13px]!">Brand terms: {x.brand_terms.join(", ")}</span></div>
       <div className="table-wrap flat" tabIndex={0} role="region" aria-label="Branded and other queries">
         <table><thead><tr><th>Queries</th><th className="num">Clicks</th><th className="num">Change</th><th className="num">Impressions</th><th className="num">Queries</th></tr></thead>
           <tbody>{row("branded", "Branded")}{row("other", "Other (non-branded)")}</tbody></table>
@@ -252,7 +252,7 @@ function Movers({ title, rows, page }: { title: string; rows: Mover[]; page?: bo
 function Sitemaps({ x }: { x: SearchOverview }) {
   const rows = x.sitemaps || [];
   return (
-    <div className="panel" data-reveal style={{ marginTop: 16 }}>
+    <div className="panel mt-4!" data-reveal>
       <div className="panel-head"><h2>Sitemaps in Search Console</h2></div>
       {rows.length === 0 ? <p className="empty">No sitemap submitted in Search Console (or the service account can't see them).</p> : (
         <div className="table-wrap flat" tabIndex={0} role="region" aria-label="Sitemaps in Search Console">
@@ -262,7 +262,7 @@ function Sitemaps({ x }: { x: SearchOverview }) {
               <td className="title"><span className="mono">{path(r.path)}</span>{(r.is_index || r.is_pending) &&
                 <span className="sub">{[r.is_index && "sitemap index", r.is_pending && "waiting for Google"].filter(Boolean).join(" · ")}</span>}</td>
               <td className="num">{r.submitted == null ? "–" : count(r.submitted)}</td>
-              <td className="num">{r.errors ? <b style={{ color: "var(--critical)" }}>{count(r.errors)}</b> : "0"}</td>
+              <td className="num">{r.errors ? <b className="text-critical!">{count(r.errors)}</b> : "0"}</td>
               <td className="num">{r.warnings ? <b style={{ color: "var(--medium)" }}>{count(r.warnings)}</b> : "0"}</td>
               <td>{r.last_downloaded ? ago(r.last_downloaded) : "Not yet"}</td><td>{r.last_submitted ? ago(r.last_submitted) : "–"}</td></tr>)}</tbody></table>
         </div>)}

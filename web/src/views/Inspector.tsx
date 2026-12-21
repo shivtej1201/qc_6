@@ -55,10 +55,10 @@ function Raw({ html, headers, truncated, runId, url, saved }: { html: string; he
     <>
       {Object.keys(headers).length > 0 && (
         <details className="insp-headers"><summary>Response headers ({Object.keys(headers).length})</summary>
-          <dl className="kv">{Object.entries(headers).map(([k, v]) => <div key={k} style={{ display: "contents" }}><dt className="mono">{k}</dt><dd className="mono">{v}</dd></div>)}</dl>
+          <dl className="kv">{Object.entries(headers).map(([k, v]) => <div key={k} className="contents!"><dt className="mono">{k}</dt><dd className="mono">{v}</dd></div>)}</dl>
         </details>
       )}
-      <div className="row" style={{ marginBottom: 8, flexWrap: "wrap" }}>
+      <div className="row mb-2! flex-wrap!">
         <label className="sr-only" htmlFor="insp-find">Find in the HTML</label>
         <input id="insp-find" className="search" type="search" placeholder="Find in the HTML (e.g. canonical, robots, ld+json)" value={find} onChange={(e) => setFind(e.target.value)} />
         {f && <span className="faint" role="status">{hits} line{hits === 1 ? "" : "s"}</span>}
@@ -67,7 +67,7 @@ function Raw({ html, headers, truncated, runId, url, saved }: { html: string; he
       <ol className="code" tabIndex={0} aria-label="Page HTML">
         {shown.map((l, i) => <li key={i} className={f && l.toLowerCase().includes(f) ? "hit" : ""}>{l || " "}</li>)}
       </ol>
-      {(lines.length > shown.length || truncated) && <p className="faint" style={{ fontSize: 13 }}>Showing the first {count(shown.length)} lines{truncated ? " of the first 2 MB" : ` of ${count(lines.length)}`}.</p>}
+      {(lines.length > shown.length || truncated) && <p className="faint text-[13px]!">Showing the first {count(shown.length)} lines{truncated ? " of the first 2 MB" : ` of ${count(lines.length)}`}.</p>}
     </>
   );
 }
@@ -79,7 +79,7 @@ function Weight({ w }: { w: any }) {
   const total = Math.max(1, w.total || 0);
   return (
     <div className="insp-weight">
-      <p className="section-label" style={{ marginTop: 14 }}>Page weight (last check): {kb(w.total)} in {count(w.requests)} {w.requests === 1 ? "file" : "files"}
+      <p className="section-label mt-3.5!">Page weight (last check): {kb(w.total)} in {count(w.requests)} {w.requests === 1 ? "file" : "files"}
         {w.unknown ? <span className="faint"> · {count(w.unknown)} of unknown size</span> : null}</p>
       <div className="weight-bar" role="img" aria-label={WKINDS.filter(([k]) => w[k]).map(([k, l]) => `${l} ${kb(w[k])}`).join(", ")}>
         {WKINDS.map(([k]) => w[k] ? <i key={k} className={`wk-${k}`} style={{ width: `${(100 * w[k]) / total}%` }} /> : null)}
@@ -120,10 +120,10 @@ export function Inspector({ site, url }: { site: Site; url: string }) {
           <dt>On the page</dt><dd>{count(o.counts.internal)} internal and {count(o.counts.external)} external links, {count(o.counts.images)} images,
             {" "}{count(o.counts.scripts)} scripts ({count(o.counts.third_party_hosts)} third-party hosts), {count(o.counts.stylesheets)} stylesheets,
             {" "}{count(o.counts.jsonld_blocks)} JSON-LD blocks, {count(o.counts.words)} words</dd>
-          {Object.entries(o.key_headers).map(([k, v]) => <div key={k} style={{ display: "contents" }}><dt className="mono">{k}</dt><dd className="mono insp-url">{String(v)}</dd></div>)}
+          {Object.entries(o.key_headers).map(([k, v]) => <div key={k} className="contents!"><dt className="mono">{k}</dt><dd className="mono insp-url">{String(v)}</dd></div>)}
         </dl>
         {o.weight && <Weight w={o.weight} />}
-        <p className="section-label" style={{ marginTop: 14 }}>Everything found ({o.problems.length})</p>
+        <p className="section-label mt-3.5!">Everything found ({o.problems.length})</p>
         <Problems items={o.problems} />
       </>);
       case "head": { const h = d.head; return (<>
@@ -141,7 +141,7 @@ export function Inspector({ site, url }: { site: Site; url: string }) {
           <b className={h.snippet.title_px > h.snippet.title_max_px ? "serp-title cut" : "serp-title"}>{h.snippet.title_shown || "No title"}</b>
           <span className="serp-desc">{h.snippet.description_shown || "No meta description: Google writes one from the page."}</span>
           {(h.snippet.title_px > h.snippet.title_max_px || h.snippet.description_px > h.snippet.description_max_px) &&
-            <p className="faint" style={{ fontSize: 13, margin: "6px 0 0" }}>Cut off: {[h.snippet.title_px > h.snippet.title_max_px && "title",
+            <p className="faint text-[13px]! mt-1.5! mx-0! mb-0!">Cut off: {[h.snippet.title_px > h.snippet.title_max_px && "title",
               h.snippet.description_px > h.snippet.description_max_px && "description"].filter(Boolean).join(" and ")} {""}too wide for the result.</p>}
         </div>}
         <Table cols={["Meta", "Kind", "Content", "Where", "Line"]} empty="No meta tags."
@@ -228,7 +228,7 @@ export function Inspector({ site, url }: { site: Site; url: string }) {
   };
 
   return (
-    <section className="panel inspector" data-reveal aria-labelledby="insp-h" style={{ marginTop: 16 }}>
+    <section className="panel inspector mt-4!" data-reveal aria-labelledby="insp-h">
       <div className="panel-head">
         <h2 id="insp-h">HTML inspector</h2>
         <div className="row">

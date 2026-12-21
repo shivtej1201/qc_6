@@ -63,25 +63,25 @@ export function JourneysView({ site, params }: { site: Site; params: URLSearchPa
         <button className="btn primary" onClick={() => setEditing(!editing)}>{editing ? "Close the editor" : "Add a journey"}</button>
       </div>
       {editing && (
-        <div className="panel" data-reveal style={{ marginBottom: 18 }}>
-          <div className="panel-head"><h2>New journey</h2><span className="faint" style={{ fontSize: 13 }}>Buttons like Submit or Pay are never pressed; use stop_before.</span></div>
-          <details style={{ marginBottom: 12 }}>
-            <summary style={{ cursor: "pointer" }}>Record it instead of writing it</summary>
-            <p className="faint" style={{ fontSize: 13 }}>Run <span className="mono">npx playwright codegen --target python {site.base_url}</span> on your computer,
+        <div className="panel mb-4.5!" data-reveal>
+          <div className="panel-head"><h2>New journey</h2><span className="faint text-[13px]!">Buttons like Submit or Pay are never pressed; use stop_before.</span></div>
+          <details className="mb-3!">
+            <summary className="cursor-pointer!">Record it instead of writing it</summary>
+            <p className="faint text-[13px]!">Run <span className="mono">npx playwright codegen --target python {site.base_url}</span> on your computer,
               click through the journey, then paste the generated code here.</p>
             <label className="sr-only" htmlFor="rec-name">Journey name</label>
-            <input id="rec-name" className="input" placeholder="Journey name" value={recName} onChange={(e) => setRecName(e.target.value)} style={{ marginBottom: 8, width: "100%" }} />
+            <input id="rec-name" className="input mb-2! w-full!" placeholder="Journey name" value={recName} onChange={(e) => setRecName(e.target.value)} />
             <label className="sr-only" htmlFor="rec">Recorded code</label>
             <textarea id="rec" className="input" style={{ minHeight: 120 }} placeholder="page.goto(...)" value={rec} onChange={(e) => setRec(e.target.value)} />
-            <div className="row" style={{ marginTop: 8 }}><button className="btn" type="button" disabled={rec.length < 10} onClick={convert}>Turn into steps</button></div>
+            <div className="row mt-2!"><button className="btn" type="button" disabled={rec.length < 10} onClick={convert}>Turn into steps</button></div>
           </details>
           <label className="sr-only" htmlFor="yaml">Journey steps</label>
           <textarea id="yaml" className="input" value={yaml} onChange={(e) => setYaml(e.target.value)} spellCheck={false} />
-          {err && <div style={{ marginTop: 10 }}><ErrorBox text={err} /></div>}
-          <div className="row" style={{ marginTop: 10 }}><button className="btn primary" onClick={save}>Save journey</button></div>
+          {err && <div className="mt-2.5!"><ErrorBox text={err} /></div>}
+          <div className="row mt-2.5!"><button className="btn primary" onClick={save}>Save journey</button></div>
         </div>
       )}
-      <div className="table-wrap" data-reveal style={{ marginBottom: 18 }} tabIndex={0} role="region" aria-label="Journeys and their recent runs">
+      <div className="table-wrap mb-4.5!" data-reveal tabIndex={0} role="region" aria-label="Journeys and their recent runs">
         <table>
           <thead><tr><th>Journey</th><th>Device</th><th>Recent runs</th><th>Last run</th><th><span className="sr-only">Actions</span></th></tr></thead>
           <tbody>
@@ -109,7 +109,7 @@ export function JourneysView({ site, params }: { site: Site; params: URLSearchPa
         <Confirm title={`Delete the journey "${toDelete.name}"?`} confirmText="Delete the journey" onClose={() => setToDelete(null)}
           onConfirm={async () => { const out = await api.deleteJourney(toDelete.id); toast(`Journey deleted with its ${out.runs} run${out.runs === 1 ? "" : "s"}.`);
             setToDelete(null); list.reload(); go("journeys"); }}>
-          <p style={{ margin: 0 }}>Its steps, past runs and screenshots are removed, and it won't run with future checks. This can't be undone.</p>
+          <p className="m-0!">Its steps, past runs and screenshots are removed, and it won't run with future checks. This can't be undone.</p>
         </Confirm>
       )}
       {jr.data && (

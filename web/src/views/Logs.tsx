@@ -83,7 +83,7 @@ export function LogsView({ site }: { site: Site; params: URLSearchParams }) {
       </div></div>
 
       <form className="panel mail-form" data-reveal aria-label="Upload access logs" onSubmit={(e) => { e.preventDefault(); upload(); }}>
-        <p className="faint" style={{ marginTop: 0 }}>Apache or Nginx (combined format) or IIS (W3C) logs, as plain files, .gz or a .zip of them, up to
+        <p className="faint mt-0!">Apache or Nginx (combined format) or IIS (W3C) logs, as plain files, .gz or a .zip of them, up to
           the upload limit. Only bot requests are kept: addresses, the bot's name, status codes and times. Visitors' requests and IP addresses are
           not stored.</p>
         <div className="mail-grid">

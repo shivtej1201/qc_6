@@ -60,9 +60,9 @@ export function LinksView({ site, params }: { site: Site; params: URLSearchParam
               {data.data && data.data.rows.length === 0 && <tr><td colSpan={4} className="empty">Nothing matches.</td></tr>}
               {data.data?.rows.map((r, i) => (
                 <tr key={i}>
-                  <td className="mono" style={{ maxWidth: 280, overflowWrap: "anywhere" }}><a href={`#/page?url=${encodeURIComponent(r.source_page_url)}`}>{path(r.source_page_url)}</a></td>
-                  <td className="mono" style={{ maxWidth: 340, overflowWrap: "anywhere" }}>{r.url}{r.final_url && r.final_url !== r.url ? <span className="sub">→ {r.final_url}</span> : null}</td>
-                  <td style={{ maxWidth: 220, overflowWrap: "anywhere" }}>{dataset === "links" ? r.anchor_text || <span className="faint">no text</span> : (r.alt_present ? r.alt_text || <span className="faint">empty</span> : <span className="pill warn">missing</span>)}</td>
+                  <td className="mono max-w-[280px]! wrap-anywhere!"><a href={`#/page?url=${encodeURIComponent(r.source_page_url)}`}>{path(r.source_page_url)}</a></td>
+                  <td className="mono max-w-[340px]! wrap-anywhere!">{r.url}{r.final_url && r.final_url !== r.url ? <span className="sub">→ {r.final_url}</span> : null}</td>
+                  <td className="max-w-[220px]! wrap-anywhere!">{dataset === "links" ? r.anchor_text || <span className="faint">no text</span> : (r.alt_present ? r.alt_text || <span className="faint">empty</span> : <span className="pill warn">missing</span>)}</td>
                   <td className="num"><span className={`pill ${r.http_status >= 400 ? "bad" : r.http_status >= 300 ? "warn" : r.http_status ? "good" : ""}`}>{r.http_status ?? "—"}</span></td>
                 </tr>
               ))}
@@ -71,7 +71,7 @@ export function LinksView({ site, params }: { site: Site; params: URLSearchParam
         </div>
       )}
       {!anchorsTab && data.data && data.data.total > PAGE && (
-        <div className="row" style={{ marginTop: 12, justifyContent: "space-between" }}>
+        <div className="row mt-3! justify-between!">
           <span className="faint">{count(offset + 1)}–{count(Math.min(offset + PAGE, data.data.total))} of {count(data.data.total)}</span>
           <div className="row">
             <button className="btn" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - PAGE))}>Previous</button>
@@ -91,7 +91,7 @@ function AnchorReport({ runId }: { runId: number }) {
   const x: Anchors | null = a.data;
   if (!x) return <p className="faint">Loading…</p>;
   return (
-    <div className="grid" style={{ gap: 16 }} data-reveal>
+    <div className="grid gap-4!" data-reveal>
       <div className="stat-row">
         <div className="stat"><b>{count(x.internal_links)}</b><span className="stat-label">Internal links</span></div>
         <div className="stat"><b className={x.generic_share >= 5 ? "down" : ""}>{x.generic_share}%</b><span className="stat-label">Generic text</span>
@@ -103,11 +103,11 @@ function AnchorReport({ runId }: { runId: number }) {
       </div>
       <div className="grid g-2">
         <div className="panel">
-          <div className="panel-head"><h2>Generic anchor text</h2><span className="faint" style={{ fontSize: 13 }}>says nothing about the target</span></div>
+          <div className="panel-head"><h2>Generic anchor text</h2><span className="faint text-[13px]!">says nothing about the target</span></div>
           {x.generic.length === 0 ? <p className="empty">None. Every link says where it goes.</p> : (
             <div className="table-wrap flat"><table><thead><tr><th>Text</th><th className="num">Links</th><th className="num">Pages</th><th>For example</th></tr></thead>
               <tbody>{x.generic.map((g) => <tr key={g.anchor}><td>"{g.anchor}"</td><td className="num">{count(g.links)}</td><td className="num">{count(g.pages)}</td>
-                <td className="mono" style={{ maxWidth: 260, overflowWrap: "anywhere" }}><a href={`#/page?url=${encodeURIComponent(g.example_page)}`}>{path(g.example_page)}</a> → {path(g.example_target)}</td></tr>)}</tbody></table></div>
+                <td className="mono max-w-[260px]! wrap-anywhere!"><a href={`#/page?url=${encodeURIComponent(g.example_page)}`}>{path(g.example_page)}</a> → {path(g.example_target)}</td></tr>)}</tbody></table></div>
           )}
         </div>
         <div className="panel">
@@ -119,12 +119,12 @@ function AnchorReport({ runId }: { runId: number }) {
       {(x.same_everywhere.length > 0 || x.scattered.length > 0) && (
         <div className="grid g-2">
           <div className="panel">
-            <div className="panel-head"><h2>Same text every time</h2><span className="faint" style={{ fontSize: 13 }}>95%+ of links: fine for menus, odd for content</span></div>
+            <div className="panel-head"><h2>Same text every time</h2><span className="faint text-[13px]!">95%+ of links: fine for menus, odd for content</span></div>
             {x.same_everywhere.length === 0 ? <p className="empty">None.</p> : <ul className="plain">{x.same_everywhere.slice(0, 12).map((r) =>
               <li key={r.url}><span className="mono">{path(r.url)}</span> <span className="faint">"{r.anchor}", {r.share}% of {count(r.links)} links</span></li>)}</ul>}
           </div>
           <div className="panel">
-            <div className="panel-head"><h2>Different text almost every time</h2><span className="faint" style={{ fontSize: 13 }}>no clear name for the page</span></div>
+            <div className="panel-head"><h2>Different text almost every time</h2><span className="faint text-[13px]!">no clear name for the page</span></div>
             {x.scattered.length === 0 ? <p className="empty">None.</p> : <ul className="plain">{x.scattered.slice(0, 12).map((r) =>
               <li key={r.url}><span className="mono">{path(r.url)}</span> <span className="faint">{r.variants} different texts across {count(r.links)} links</span></li>)}</ul>}
           </div>

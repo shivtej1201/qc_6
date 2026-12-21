@@ -105,13 +105,13 @@ function Explorer({ site, segment, topic, find }: { site: Site; segment: string;
   return (
     <>
       {x && x.previous_run_id && (
-        <div className="row" style={{ marginBottom: 14 }} data-reveal>
+        <div className="row mb-3.5!" data-reveal>
           {(["new", "gone", "status"] as const).map((k) => {
             const n = k === "status" ? x.changes.status_changed : x.changes[k];
             return n != null && <button key={k} className={`btn ${f.change === k ? "primary" : ""}`} onClick={() => set("change", f.change === k ? "" : k)}>
               <b className="num">{count(n)}</b> {k === "new" ? "new pages" : k === "gone" ? "pages gone" : "changed status"}</button>;
           })}
-          <span className="faint" style={{ fontSize: 13 }}>since check #{x.previous_run_id}</span>
+          <span className="faint text-[13px]!">since check #{x.previous_run_id}</span>
         </div>
       )}
       <button className="btn filters-toggle" aria-expanded={showFilters} aria-controls="page-filters" onClick={() => setShowFilters(!showFilters)}>
@@ -140,7 +140,7 @@ function Explorer({ site, segment, topic, find }: { site: Site; segment: string;
         <label className="grow"><span>Find</span>
           <input className="search" type="search" placeholder="Address or title" value={q} onChange={(e) => setQ(e.target.value)} /></label>
       </div>
-      <div className="row" style={{ justifyContent: "space-between", margin: "4px 0 10px" }}>
+      <div className="row justify-between! mt-1! mx-0! mb-2.5!">
         <span className="dim">{!x ? "Loading…" : f.change === "gone" ? `${count(x.total)} page${x.total === 1 ? "" : "s"} in check #${x.previous_run_id} but not in check #${x.run_id}`
           : `${count(x.total)} page${x.total === 1 ? "" : "s"} in check #${x.run_id}`}</span>
         <span className="row"><a className="btn quiet" href={api.inventoryCsv(site.id, csvParams)} download>This list as CSV</a>
@@ -184,7 +184,7 @@ function Explorer({ site, segment, topic, find }: { site: Site; segment: string;
         </table>
       </div>
       {x && x.total > 100 && (
-        <div className="row" style={{ marginTop: 12 }}>
+        <div className="row mt-3!">
           <button className="btn" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - 100))}>Previous</button>
           <span className="dim">{count(offset + 1)}–{count(Math.min(offset + 100, x.total))} of {count(x.total)}</span>
           <button className="btn" disabled={offset + 100 >= x.total} onClick={() => setOffset(offset + 100)}>Next</button>
@@ -219,7 +219,7 @@ function Segments({ site }: { site: Site }) {
   const d = sum.data;
   return (<>
     <form className="panel mail-form" data-reveal onSubmit={(e) => { e.preventDefault(); save(); }} aria-label="Segments">
-      <p className="faint" style={{ marginTop: 0 }}>Group pages your way, for example Blog, Products, Help. The first rule a page matches wins.</p>
+      <p className="faint mt-0!">Group pages your way, for example Blog, Products, Help. The first rule a page matches wins.</p>
       {rules.length === 0 && <p className="faint">No segments yet.</p>}
       {rules.map((r, i) => (
         <fieldset key={i} className="cs-rule">
@@ -242,7 +242,7 @@ function Segments({ site }: { site: Site }) {
         <button className="btn primary" disabled={busy || !changed}>{busy ? "Saving…" : "Save"}</button>
       </div>
     </form>
-    <section className="panel" aria-label="Pages per segment" style={{ marginTop: 18 }} data-reveal>
+    <section className="panel mt-4.5!" aria-label="Pages per segment" data-reveal>
       <div className="panel-head"><h2>Pages per segment{d?.run_id ? ` · check ${d.run_id}` : ""}</h2></div>
       {!d ? <p className="faint">Loading…</p> : !d.run_id ? <p className="faint">Segments appear here after the next check.</p> :
         <div className="table-wrap" tabIndex={0} role="region" aria-label="Segment totals">
@@ -287,7 +287,7 @@ function CompareChecks({ site }: { site: Site }) {
       {cmp.error && <ErrorBox text={cmp.error} />}
       {d && (
         <>
-          <div className="grid g-3" style={{ marginTop: 6 }}>
+          <div className="grid g-3 mt-1.5!">
             <div className="panel" data-reveal><p className="section-label">Pages</p>
               <div className="hero num">{count(d.pages.after)}<span> now, {count(d.pages.before)} before</span></div>
               <div className="facts">
@@ -309,15 +309,15 @@ function CompareChecks({ site }: { site: Site }) {
           </div>
           <SideBySide d={d} />
           <ChangedPages site={site} d={d} />
-          <div className="grid g-2" style={{ marginTop: 16 }}>
+          <div className="grid g-2 mt-4!">
             {(["new", "confirmed", "back"] as const).map((k) => d.fixes[k].count > 0 && (
               <div className="panel" data-reveal key={k}>
-                <h2 style={{ marginBottom: 10 }}>{k === "new" ? "New problems" : k === "confirmed" ? "Confirmed fixed" : "Came back"}</h2>
-                <ul className="found">{d.fixes[k].items.map((it) => <li key={it.id}><Sev s={it.severity} /><a href={`#/fixes?fix=${it.id}`} style={{ color: "inherit" }}>{it.title}</a></li>)}</ul>
+                <h2 className="mb-2.5!">{k === "new" ? "New problems" : k === "confirmed" ? "Confirmed fixed" : "Came back"}</h2>
+                <ul className="found">{d.fixes[k].items.map((it) => <li key={it.id}><Sev s={it.severity} /><a href={`#/fixes?fix=${it.id}`} className="text-inherit!">{it.title}</a></li>)}</ul>
               </div>
             ))}
             <div className="panel" data-reveal>
-              <h2 style={{ marginBottom: 10 }}>Page types</h2>
+              <h2 className="mb-2.5!">Page types</h2>
               <div className="table-wrap flat" tabIndex={0} role="region" aria-label="Page types before and after">
                 <table><thead><tr><th>Page type</th><th className="num">Before</th><th className="num">After</th></tr></thead>
                   <tbody>{d.page_types.map((t) => <tr key={t.name}><td className="title nowrap">{t.name}</td><td className="num">{count(t.before)}</td><td className="num">{count(t.after)}</td></tr>)}</tbody></table>
@@ -353,9 +353,9 @@ function Measure({ m }: { m: CompareMeasure }) {
 
 function SideBySide({ d }: { d: Compare }) {
   return (
-    <div className="panel" data-reveal style={{ marginTop: 16 }}>
-      <h2 id="cmp-side" style={{ marginBottom: 4 }}>Side by side</h2>
-      <p className="dim" style={{ marginTop: 0 }}>Green went the right way, red the wrong way. “—” means that check didn't measure it (older checks didn't record speed or page weight).</p>
+    <div className="panel mt-4!" data-reveal>
+      <h2 id="cmp-side" className="mb-1!">Side by side</h2>
+      <p className="dim mt-0!">Green went the right way, red the wrong way. “—” means that check didn't measure it (older checks didn't record speed or page weight).</p>
       <div className="table-wrap flat cmp-side" tabIndex={0} role="region" aria-labelledby="cmp-side">
         <table>
           <thead><tr><th>Measure</th><th className="num">#{d.a.id} <span className="th-sub">{day(d.a.finished_at)}</span></th><th className="num">#{d.b.id} <span className="th-sub">{day(d.b.finished_at)}</span></th><th className="num">Change</th></tr></thead>
@@ -380,9 +380,9 @@ function ChangedPages({ site, d }: { site: Site; d: Compare }) {
   const x = list.data;
   const issues = ISSUE_KINDS.has(kind);
   return (
-    <div className="panel" data-reveal style={{ marginTop: 16 }}>
-      <h2 style={{ marginBottom: 4 }}>What changed on pages</h2>
-      <p className="dim" style={{ marginTop: 0 }}>Pages in both checks, by what changed. Pick one to see the pages with the value before and after.</p>
+    <div className="panel mt-4!" data-reveal>
+      <h2 className="mb-1!">What changed on pages</h2>
+      <p className="dim mt-0!">Pages in both checks, by what changed. Pick one to see the pages with the value before and after.</p>
       <div className="cmp-kinds" role="group" aria-label="Change">
         {d.changes.map((c) => (
           <button key={c.kind} className="cmp-kind" aria-pressed={kind === c.kind} disabled={c.pages === 0}
@@ -391,14 +391,14 @@ function ChangedPages({ site, d }: { site: Site; d: Compare }) {
           </button>
         ))}
       </div>
-      <div className="filters" style={{ marginTop: 14 }}>
+      <div className="filters mt-3.5!">
         <label htmlFor="cmp-q" className="grow"><span>Find a page</span>
           <input id="cmp-q" className="input" value={q} onChange={(e) => setQ(e.target.value)} placeholder="part of the address" /></label>
         <span className="row" style={{ alignSelf: "flex-end" }}>
           <a className="btn quiet" href={api.compareCsv(site.id, d.a.id, d.b.id, kind, query)} download>These pages as CSV</a></span>
       </div>
       {list.error && <ErrorBox text={list.error} onRetry={list.reload} />}
-      <div className="table-wrap flat cmp-pages" tabIndex={0} role="region" aria-label={`Pages: ${x?.label ?? ""}`} style={{ marginTop: 10 }}>
+      <div className="table-wrap flat cmp-pages mt-2.5!" tabIndex={0} role="region" aria-label={`Pages: ${x?.label ?? ""}`}>
         <table>
           <thead><tr><th>Page</th><th>{issues ? "Issues before" : "Before"}</th><th>{issues ? "Issues after" : "After"}</th>{issues && <th>{kind === "new_issues" ? "New" : "Fixed"}</th>}</tr></thead>
           <tbody>
@@ -415,7 +415,7 @@ function ChangedPages({ site, d }: { site: Site; d: Compare }) {
         </table>
       </div>
       {x && x.total > 100 && (
-        <div className="row" style={{ marginTop: 12 }}>
+        <div className="row mt-3!">
           <button className="btn" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - 100))}>Previous</button>
           <span className="dim">{count(offset + 1)}–{count(Math.min(offset + 100, x.total))} of {count(x.total)}</span>
           <button className="btn" disabled={offset + 100 >= x.total} onClick={() => setOffset(offset + 100)}>Next</button>
@@ -430,9 +430,9 @@ function RuleChanges({ d }: { d: Compare }) {
   if (d.rules.length === 0) return null;
   const rows = all ? d.rules : d.rules.slice(0, 15);
   return (
-    <div className="panel" data-reveal style={{ marginTop: 16 }}>
-      <h2 id="cmp-rules" style={{ marginBottom: 4 }}>Issues by type</h2>
-      <p className="dim" style={{ marginTop: 0 }}>Pages with each issue in each check, biggest change first.</p>
+    <div className="panel mt-4!" data-reveal>
+      <h2 id="cmp-rules" className="mb-1!">Issues by type</h2>
+      <p className="dim mt-0!">Pages with each issue in each check, biggest change first.</p>
       <div className="table-wrap flat" tabIndex={0} role="region" aria-labelledby="cmp-rules">
         <table>
           <thead><tr><th>Issue</th><th className="num">#{d.a.id}</th><th className="num">#{d.b.id}</th><th className="num">Change</th></tr></thead>
@@ -442,7 +442,7 @@ function RuleChanges({ d }: { d: Compare }) {
           ))}</tbody>
         </table>
       </div>
-      {d.rules.length > 15 && <button className="btn quiet" style={{ marginTop: 10 }} onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show all ${d.rules.length}`}</button>}
+      {d.rules.length > 15 && <button className="btn quiet mt-2.5!" onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show all ${d.rules.length}`}</button>}
     </div>
   );
 }
@@ -510,9 +510,9 @@ function StructureView({ site }: { site: Site }) {
         </section>
       </div>
     </>}
-    <section className="panel" aria-labelledby="st-file" data-reveal style={{ marginTop: 18 }}>
+    <section className="panel mt-4.5!" aria-labelledby="st-file" data-reveal>
       <div className="panel-head"><h2 id="st-file">Open a saved crawl</h2></div>
-      <p className="faint" style={{ marginTop: 0 }}>A .qccrawl file (Download report › Crawl file) becomes a check of its site with its own results;
+      <p className="faint mt-0!">A .qccrawl file (Download report › Crawl file) becomes a check of its site with its own results;
         the health score doesn't change.</p>
       <div className="row">
         <label className="st-file">Crawl file<input className="input" type="file" accept=".qccrawl,.zip" onChange={(e) => setFile(e.target.files?.[0] || null)} /></label>

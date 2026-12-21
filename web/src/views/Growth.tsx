@@ -57,19 +57,19 @@ function Opps({ site }: { site: Site }) {
   return (
     <>
       {missing.length > 0 && (
-        <div className="panel" data-reveal style={{ marginBottom: 16 }}>
-          <p style={{ margin: 0 }}>Ranked on {Math.round(x.confidence * 100)}% of the model: {missing.join(" and ")} {missing.length > 1 ? "aren't" : "isn't"} connected,
+        <div className="panel mb-4!" data-reveal>
+          <p className="m-0!">Ranked on {Math.round(x.confidence * 100)}% of the model: {missing.join(" and ")} {missing.length > 1 ? "aren't" : "isn't"} connected,
             so search demand{x.data.ga4 ? "" : " and visits"} aren't counted yet. </p>
           <GoogleIds site={site} onSaved={() => window.location.reload()} />
         </div>
       )}
-      <div className="seg" role="group" aria-label="Decision" style={{ marginBottom: 12 }} data-reveal>
+      <div className="seg mb-3!" role="group" aria-label="Decision" data-reveal>
         {([["open", "To decide"], ["accepted", "Accepted"], ["done", "Done"], ["dismissed", "Dismissed"], ["", "All"]] as [ReviewStatus | "", string][]).map(([k, l]) => (
           <button key={k || "all"} aria-pressed={review === k} onClick={() => { setReview(k); setOffset(0); }}>
             {l}{k && x.review_counts ? ` · ${count(x.review_counts[k] || 0)}` : ""}</button>
         ))}
       </div>
-      <div className="row" style={{ marginBottom: 14 }} data-reveal>
+      <div className="row mb-3.5!" data-reveal>
         <button className={`btn ${bucket === "" ? "primary" : ""}`} onClick={() => { setBucket(""); setOffset(0); }}>All</button>
         {x.buckets.filter((b) => b.pages > 0).map((b) => (
           <button key={b.id} className={`btn ${bucket === b.id ? "primary" : ""}`} onClick={() => { setBucket(b.id); setOffset(0); }}>
@@ -109,8 +109,8 @@ function Opps({ site }: { site: Site }) {
           </tbody>
         </table>
       </div>
-      <div className="row" style={{ justifyContent: "space-between", marginTop: 12 }}>
-        <span className="basis" style={{ margin: 0 }}>{x.basis}</span>
+      <div className="row justify-between! mt-3!">
+        <span className="basis m-0!">{x.basis}</span>
         {x.total > 50 && <span className="row">
           <button className="btn" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - 50))}>Previous</button>
           <span className="dim">{count(offset + 1)}–{count(Math.min(offset + 50, x.total))} of {count(x.total)}</span>
@@ -148,14 +148,14 @@ function Search({ site }: { site: Site }) {
   const s = x.last_sync;
   return (
     <>
-      <div className="row" style={{ justifyContent: "space-between", marginBottom: 14 }} data-reveal>
+      <div className="row justify-between! mb-3.5!" data-reveal>
         <span className="dim">{s && s.synced_at ? `${s.start_date} to ${s.end_date}, synced ${ago(s.synced_at)}: ${count(s.gsc_rows)} query rows${s.truncated ? " (the first 200,000)" : ""}.` : "Not synced yet."}
-          {s?.error && <> <b style={{ color: "var(--critical)" }}>Last sync failed: {s.error}</b></>}</span>
+          {s?.error && <> <b className="text-critical!">Last sync failed: {s.error}</b></>}</span>
         <button className="btn primary" disabled={busy} onClick={sync}>{busy ? "Syncing…" : "Sync now"}</button>
       </div>
-      <div className="panel" data-reveal style={{ marginBottom: 16 }}>
+      <div className="panel mb-4!" data-reveal>
         <div className="panel-head"><h2>Close to page one</h2>
-          <span className="faint" style={{ fontSize: 13 }}>Position 4–15, at least {count(x.thresholds.striking_min_impressions)} impressions</span></div>
+          <span className="faint text-[13px]!">Position 4–15, at least {count(x.thresholds.striking_min_impressions)} impressions</span></div>
         {x.striking.length === 0 ? <p className="empty">No query qualifies yet.</p> : (
           <div className="table-wrap flat" tabIndex={0} role="region" aria-label="Queries close to page one">
             <table><thead><tr><th>Query</th><th>Page</th><th className="num">Position</th><th className="num">Impressions</th><th className="num">Clicks</th>
@@ -169,7 +169,7 @@ function Search({ site }: { site: Site }) {
       </div>
       <div className="panel" data-reveal>
         <div className="panel-head"><h2>Pages competing for the same query</h2>
-          <span className="faint" style={{ fontSize: 13 }}>Two or more pages in the top 20, at least {count(x.thresholds.cannibal_min_impressions)} impressions</span></div>
+          <span className="faint text-[13px]!">Two or more pages in the top 20, at least {count(x.thresholds.cannibal_min_impressions)} impressions</span></div>
         {x.cannibalisation.length === 0 ? <p className="empty">None found. Each query has one clear page.</p> : (
           <ul className="cannibal">{x.cannibalisation.map((q) => (
             <li key={q.query}><b>{q.query}</b> <span className="faint">{count(q.impressions)} impressions, {q.pages_top20} pages</span>
@@ -199,13 +199,13 @@ function GoogleIds({ site, onSaved }: { site: Site; onSaved: () => void }) {
     catch (x: any) { setMsg(x.detail || x.title || x.message); }
   };
   return (
-    <form className="row google-ids" onSubmit={save} style={{ flexWrap: "wrap", marginTop: 10 }}>
-      <label className="grid" style={{ gap: 4 }}>Search Console property
+    <form className="row google-ids flex-wrap! mt-2.5!" onSubmit={save}>
+      <label className="grid gap-1!">Search Console property
         <input className="input" value={gsc} onChange={(e) => setGsc(e.target.value)} placeholder={`sc-domain:${site.primary_host.replace(/^www\./, "")}`} /></label>
-      <label className="grid" style={{ gap: 4 }}>GA4 property id (optional)
+      <label className="grid gap-1!">GA4 property id (optional)
         <input className="input" inputMode="numeric" value={ga4} onChange={(e) => setGa4(e.target.value)} placeholder="123456789" /></label>
-      <button className="btn" type="submit" style={{ alignSelf: "end" }}>Save</button>
-      {msg && <span className="faint" role="status" style={{ alignSelf: "end" }}>{msg}</span>}
+      <button className="btn [align-self:end]!" type="submit">Save</button>
+      {msg && <span className="faint [align-self:end]!" role="status">{msg}</span>}
     </form>
   );
 }

@@ -55,7 +55,7 @@ export function SnippetsPanel({ site, onSaved }: { site: Site; onSaved?: () => v
   const d = res.data;
   return (<>
     <form className="panel mail-form" onSubmit={(e) => { e.preventDefault(); save(); }} aria-label="JavaScript snippets">
-      <p className="faint" style={{ marginTop: 0 }}>Runs in a real browser after the page loads. Write the body of a function and
+      <p className="faint mt-0!">Runs in a real browser after the page loads. Write the body of a function and
         <code> return</code> the answer; each snippet gets 5 seconds. With <b>Flag as a problem</b>, a true answer (or a non-empty list)
         is listed under Problems. <b>Act on the page first</b> runs before the others, for a click, a scroll or closing a banner; it
         needs no answer.</p>
@@ -94,11 +94,11 @@ export function SnippetsPanel({ site, onSaved }: { site: Site; onSaved?: () => v
         <button className="btn primary" disabled={busy || !changed}>{busy ? "Saving…" : "Save"}</button>
       </div>
     </form>
-    <section className="panel" aria-label="JavaScript results" style={{ marginTop: 18 }}>
+    <section className="panel mt-4.5!" aria-label="JavaScript results">
       <div className="panel-head"><h2>Results{d?.run_id ? ` · check ${d.run_id}` : ""}</h2>
         {d?.run_id && <a className="btn small" href={api.customJsCsv(site.id)} download><Icon name="layers" />Download CSV</a>}</div>
       {!d ? <p className="faint">Loading…</p> : !d.run_id ? <p className="faint">No results yet: save snippets, then run a check (a full check, or any check when they run on every page).</p> : <>
-        <p className="faint" style={{ fontSize: 13 }}>{d.names.map((n) => `${n}: ${count(d.flagged[n] || 0)} flagged, ${count(d.errors[n] || 0)} errors`).join(" · ")}
+        <p className="faint text-[13px]!">{d.names.map((n) => `${n}: ${count(d.flagged[n] || 0)} flagged, ${count(d.errors[n] || 0)} errors`).join(" · ")}
           {" "}· {count(d.total)} pages</p>
         <div className="table-wrap" tabIndex={0} role="region" aria-label="Snippet answers per page">
           <table>

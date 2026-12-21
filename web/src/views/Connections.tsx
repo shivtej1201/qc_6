@@ -120,7 +120,7 @@ export function ConnectionsView({ site }: { site: Site; params: URLSearchParams 
         </table></div>}
         <p className="faint">With more than one key set, QC6_BACKLINKS = moz, majestic or ahrefs picks the one to use.</p>
         {conn.data?.backlinks_provider && <div className="conn-actions">
-          <label>Pages<input type="number" min={1} max={5000} value={blPages} style={{ width: 100, marginLeft: 8 }}
+          <label>Pages<input type="number" min={1} max={5000} value={blPages} className="w-[100px]! ml-2!"
             onChange={(e) => setBlPages(Math.min(5000, Math.max(1, Number(e.target.value) || 1)))} /></label>
           <button type="button" className="btn primary" disabled={blBusy} onClick={getBacklinks}>{blBusy ? "Asking…" : "Get backlink numbers"}</button>
         </div>}

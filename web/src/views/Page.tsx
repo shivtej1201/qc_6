@@ -23,7 +23,7 @@ export function PageView({ site, params }: { site: Site; params: URLSearchParams
   if (!url) return (
     <div className="view" ref={ref}>
       <div className="head"><div><h1>Page</h1><p className="lede">Pick a page to see what the server sent and what a visitor saw.</p></div></div>
-      <input className="search" type="search" placeholder="Find a page by address" aria-label="Find a page" value={q} onChange={(e) => setQ(e.target.value)} style={{ width: "100%", marginBottom: 14 }} />
+      <input className="search w-full! mb-3.5!" type="search" placeholder="Find a page by address" aria-label="Find a page" value={q} onChange={(e) => setQ(e.target.value)} />
       {list.error ? <ErrorBox text={list.error} /> : (
         <div className="table-wrap" data-reveal>
           <table>
@@ -67,7 +67,7 @@ export function PageView({ site, params }: { site: Site; params: URLSearchParams
           {v?.screenshot ? <img className="shot" style={{ aspectRatio: "auto" }} src={api.objectUrl(v.screenshot)} alt={`Screenshot of ${p.url} as a ${v.device} visitor saw it`} />
             : <p className="empty">No screenshot yet.</p>}
           {v && (
-            <dl className="kv" style={{ marginTop: 14 }}>
+            <dl className="kv mt-3.5!">
               <dt>Main heading</dt><dd>{diff.h1_text || "none"} {diff.h1_only_after_js && <span className="pill warn">only after JavaScript</span>}</dd>
               <dt>Links</dt><dd>{count(diff.raw_links)} in the server HTML, {count(diff.rendered_links)} after JavaScript</dd>
               <dt>Images loaded</dt><dd>{count(diff.images_loaded)} of {count(diff.images)}</dd>
@@ -80,14 +80,14 @@ export function PageView({ site, params }: { site: Site; params: URLSearchParams
           {v && (
             <div className="panel" data-reveal>
               <p className="section-label">Experience <EvidenceBadge type="REAL_BROWSER" /></p>
-              <p className="faint" style={{ fontSize: 12, margin: "0 0 10px" }}>From QC's own browser visit{v.device ? ` (${v.device})` : ""}: a real browser, not field data from real users.</p>
-              <div className="grid" style={{ gap: 14 }}>
+              <p className="faint text-[12px]! mt-0! mx-0! mb-2.5!">From QC's own browser visit{v.device ? ` (${v.device})` : ""}: a real browser, not field data from real users.</p>
+              <div className="grid gap-3.5!">
                 {Object.entries(BANDS).map(([k, [good, poor, fmt]]) => {
                   const val = v.vitals?.[k];
                   const pos = val == null ? 0 : Math.min(98, val <= good ? (val / good) * 50 : val <= poor ? 50 + ((val - good) / (poor - good)) * 30 : 80 + Math.min(18, ((val - poor) / poor) * 18));
                   return (
                     <div className="metric" key={k}>
-                      <div className="row" style={{ justifyContent: "space-between" }}><span>{LABEL[k]}</span><b className="num">{val == null ? "—" : fmt(val)}</b></div>
+                      <div className="row justify-between!"><span>{LABEL[k]}</span><b className="num">{val == null ? "—" : fmt(val)}</b></div>
                       {val != null && <div className="band" aria-hidden="true"><i style={{ left: `${pos}%` }} /></div>}
                     </div>
                   );
@@ -98,18 +98,18 @@ export function PageView({ site, params }: { site: Site; params: URLSearchParams
           <div className="panel" data-reveal>
             <p className="section-label">Fixes on this page</p>
             {fixes.length === 0 ? <p className="empty">Nothing to fix here.</p> : (
-              <ul className="found">{fixes.map((f: any) => <li key={f.id}><Sev s={f.severity} /><span><a href={`#/fixes?fix=${f.id}`} style={{ color: "inherit" }}>{f.title}</a>
+              <ul className="found">{fixes.map((f: any) => <li key={f.id}><Sev s={f.severity} /><span><a href={`#/fixes?fix=${f.id}`} className="text-inherit!">{f.title}</a>
                 {f.first_seen && <span className="seen-before">{f.checks > 1 ? `Found on this page in ${f.checks} checks since ${day(f.first_seen)}` : `First found ${day(f.first_seen)}`}</span>}</span></li>)}</ul>
             )}
             {v && v.a11y?.length > 0 && (
               <>
-                <p className="section-label" style={{ marginTop: 14 }}>Accessibility</p>
+                <p className="section-label mt-3.5!">Accessibility</p>
                 <ul style={{ margin: 0, paddingLeft: 18, fontSize: 13.5 }}>
                   {v.a11y.slice(0, 6).map((a: any) => <li key={a.id}>{a.help} <span className="faint">({a.impact}, {a.count})</span></li>)}
                 </ul>
               </>
             )}
-            {v && v.console?.length > 0 && <><p className="section-label" style={{ marginTop: 14 }}>Browser errors</p><p className="mono" style={{ margin: 0, overflowWrap: "anywhere" }}>{v.console[0]}</p></>}
+            {v && v.console?.length > 0 && <><p className="section-label mt-3.5!">Browser errors</p><p className="mono m-0! wrap-anywhere!">{v.console[0]}</p></>}
           </div>
         </div>
       </div>
