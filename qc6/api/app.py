@@ -80,6 +80,20 @@ async def csrf_guard(request: Request, call_next):
 
 
 @app.middleware("http")
+async def host_origin_guard(request: Request, call_next):
+    """SEC-1E: refuse other websites' names for this server (DNS rebinding) and cross-site changes (qc6.host_guard)."""
+    from qc6 import host_guard
+    host = request.headers.get("host")
+    if not host_guard.host_allowed(host):
+        return JSONResponse({"title": "Unknown host", "detail": "This server doesn't answer to that name. Add it to QC6_ALLOWED_HOSTS."},
+                            status_code=400, media_type="application/problem+json")
+    if request.method in UNSAFE and not host_guard.origin_allowed(request.headers.get("origin"), host):
+        return JSONResponse({"title": "Refused", "detail": "Requests that change something must come from the QC app."},
+                            status_code=403, media_type="application/problem+json")
+    return await call_next(request)
+
+
+@app.middleware("http")
 async def security_headers(request: Request, call_next):
     resp = await call_next(request)
     resp.headers.setdefault("Content-Security-Policy", CSP)
