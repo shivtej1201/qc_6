@@ -347,3 +347,56 @@ ul.seo-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12.5px
   .rep-list li > a.btn { align-self: flex-start; }
   .rep-err { text-align: left; }
 }
+
+/* UI-4: a row of view controls above a table (a segmented control plus selects); wraps on narrow screens. */
+.filters-row { display: flex; flex-wrap: wrap; gap: var(--sp-3) var(--sp-4); align-items: end; }
+.filters-row > label { font-size: 12px; color: var(--ink-2); min-width: 0; }
+.filters-row .seg { flex-wrap: wrap; max-width: 100%; }
+
+/* UI-4: the design system page as a living reference (views/DesignSystem.tsx). Token samples by data attribute, no inline styles. */
+.ds-swatch i[data-token="--ground"] { background: var(--ground); }
+.ds-swatch i[data-token="--surface"] { background: var(--surface); }
+.ds-swatch i[data-token="--surface-2"] { background: var(--surface-2); }
+.ds-swatch i[data-token="--line"] { background: var(--line); }
+.ds-swatch i[data-token="--ink"] { background: var(--ink); }
+.ds-swatch i[data-token="--ink-2"] { background: var(--ink-2); }
+.ds-swatch i[data-token="--ink-3"] { background: var(--ink-3); }
+.ds-swatch i[data-token="--measure"] { background: var(--measure); }
+.ds-swatch i[data-token="--marker"] { background: var(--marker); }
+.ds-swatch i[data-token="--critical"] { background: var(--critical); }
+.ds-swatch i[data-token="--high"] { background: var(--high); }
+.ds-swatch i[data-token="--medium"] { background: var(--medium); }
+.ds-swatch i[data-token="--low"] { background: var(--low); }
+.ds-swatch i[data-token="--good"] { background: var(--good); }
+.ds-type li[data-token="--fs-xs"] span { font-size: var(--fs-xs); }
+.ds-type li[data-token="--fs-sm"] span { font-size: var(--fs-sm); }
+.ds-type li[data-token="--fs-md"] span { font-size: var(--fs-md); }
+.ds-type li[data-token="--fs-lg"] span { font-size: var(--fs-lg); }
+.ds-type li[data-token="--fs-xl"] span { font-size: var(--fs-xl); }
+.ds-type li[data-token="--fs-2xl"] span { font-size: var(--fs-2xl); }
+.ds-space span[data-token="--sp-1"] i { width: var(--sp-1); }
+.ds-space span[data-token="--sp-2"] i { width: var(--sp-2); }
+.ds-space span[data-token="--sp-3"] i { width: var(--sp-3); }
+.ds-space span[data-token="--sp-4"] i { width: var(--sp-4); }
+.ds-space span[data-token="--sp-5"] i { width: var(--sp-5); }
+.ds-space span[data-token="--sp-6"] i { width: var(--sp-6); }
+.ds-space span[data-token="--sp-7"] i { width: var(--sp-7); }
+.ds-space span[data-token="--sp-8"] i { width: var(--sp-8); }
+.ds-layout .ds-col { display: grid; gap: var(--sp-4); min-width: 0; max-width: 1080px; }
+.ds-type { list-style: none; margin: 0 0 var(--sp-4); padding: 0; display: grid; gap: var(--sp-2); }
+.ds-type li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px var(--sp-3); align-items: baseline; }
+.ds-type li span { overflow-wrap: anywhere; }
+.ds-type code, .ds-space code, .ds-name code { font: var(--fs-xs) var(--mono); color: var(--ink-3); }
+.ds-type small { grid-column: 1 / -1; color: var(--ink-3); font-size: var(--fs-xs); }
+.ds-space { display: flex; flex-wrap: wrap; gap: var(--sp-3); align-items: end; }
+.ds-space span { display: grid; gap: 4px; justify-items: start; }
+.ds-space i { display: block; height: 12px; background: var(--measure); border-radius: 2px; }
+.ds-spec { display: grid; gap: var(--sp-2); padding: var(--sp-3) 0; border-top: 1px solid var(--line); min-width: 0; }
+.ds-spec:first-child { border-top: 0; padding-top: 0; }
+.ds-name { margin: 0; display: flex; flex-wrap: wrap; gap: 2px var(--sp-3); align-items: baseline; font-size: var(--fs-sm); color: var(--ink-2); }
+.ds-name code { color: var(--ink); font-weight: 600; font-size: var(--fs-sm); }
+.ds-demo { min-width: 0; }
+.ds-menu { display: grid; gap: var(--sp-2); padding: var(--sp-2); }
+
+/* UI-4: a screen made of stacked panels with no margins of their own (Log files): one gap between them. */
+.view-stack > * + * { margin-top: var(--sp-4); }

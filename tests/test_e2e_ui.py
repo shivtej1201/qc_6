@@ -142,12 +142,18 @@ def test_ui_end_to_end(app_url):
             assert await page.locator(".rail a[href='#/access'], .rail a[href='#/integrations']").count() == 0
 
             # keyboard only: tab to the Fixes link in the rail, open it, open a fix with Enter
+            # A fresh load, so Tab starts at the top of the document. After in-app navigation Chromium continues from
+            # wherever focus was on the previous screen, and the number of stops before the menu then depends on that
+            # screen's content (20 to 30 here), which made this step fail intermittently (UI-3 macOS, UI-4 Linux).
             await page.goto(f"{app_url}/#/today")
+            await page.reload()
             await page.wait_for_selector("h1")
             for _ in range(30):
                 await page.keyboard.press("Tab")
                 if await page.evaluate("document.activeElement && document.activeElement.getAttribute('href') === '#/fixes'"):
                     break
+            else:
+                raise AssertionError("the Problems link in the menu was not reached with Tab")
             await page.keyboard.press("Enter")
             await page.wait_for_selector("tr[data-fix]")
             await page.locator("tr[data-fix]").first.focus()
@@ -1171,9 +1177,9 @@ def test_search_console_overview_queries_and_settings(app_url, migrated, tmp_pat
                 await page.locator(".gsc-kpis").wait_for()
                 kpis = await page.locator(".gsc-kpis").inner_text()
                 assert "CLICKS" in kpis.upper() and "vs before" in kpis and "1 new, 1 gone" in kpis
-                assert "Mobile" in await page.locator("text=Devices").locator("xpath=ancestor::div[contains(concat(' ', @class, ' '), ' panel ')]").inner_text()
-                assert "fixture" in (await page.locator("text=Branded and other queries").locator("xpath=ancestor::div[contains(concat(' ', @class, ' '), ' panel ')]").inner_text())
-                sm = await page.locator("text=Sitemaps in Search Console").locator("xpath=ancestor::div[contains(concat(' ', @class, ' '), ' panel ')]").inner_text()
+                assert "Mobile" in await page.locator("text=Devices").locator("xpath=ancestor::*[contains(concat(' ', @class, ' '), ' panel ')]").inner_text()
+                assert "fixture" in (await page.locator("text=Branded and other queries").locator("xpath=ancestor::*[contains(concat(' ', @class, ' '), ' panel ')]").inner_text())
+                sm = await page.locator("text=Sitemaps in Search Console").locator("xpath=ancestor::*[contains(concat(' ', @class, ' '), ' panel ')]").inner_text()
                 assert "/sitemap.xml" in sm and "1,200" in sm
                 if scheme == "light":
                     svg = page.locator(".viz svg").first
@@ -1183,7 +1189,7 @@ def test_search_console_overview_queries_and_settings(app_url, migrated, tmp_pat
                     assert "–" in await page.locator(".viz-tip").inner_text() or ":" in await page.locator(".viz-tip").inner_text()
                     await page.get_by_role("button", name="Position", exact=True).click()
                     await page.locator("text=Position day by day").wait_for()
-                    up = await page.locator("text=Queries gaining clicks").locator("xpath=ancestor::div[contains(concat(' ', @class, ' '), ' panel ')]").inner_text()
+                    up = await page.locator("text=Queries gaining clicks").locator("xpath=ancestor::*[contains(concat(' ', @class, ' '), ' panel ')]").inner_text()
                     assert "personal loan" in up and "+200" in up
                     if shots:
                         await page.screenshot(path=os.path.join(shots, "gsc-overview.png"), full_page=True)

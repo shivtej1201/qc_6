@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { go } from "../main";
 import { api, type Site } from "../api";
 import { useViewMotion } from "../motion";
+import { PageHeader, Tabs } from "../components/ui";
 import { Icon, useToast } from "../ui";
 import { ExtractPanel } from "./Extract";
 import { SnippetsPanel } from "./Snippets";
@@ -44,21 +45,12 @@ export function CustomSearchView({ site, params, onSaved }: { site: Site; params
 
   return (
     <div className="view" ref={ref}>
-      <div className="head">
-        <div>
-          <h1>Custom search</h1>
-          <p className="lede">Your own checks on every page of the next crawl. <b>Search</b> finds pages that contain (or are missing)
+      <PageHeader title="Custom search" lede={<>Your own checks on every page of the next crawl. <b>Search</b> finds pages that contain (or are missing)
             a phrase, a code snippet or a pattern; they show up in <a href="#/fixes" onClick={(e) => { e.preventDefault(); go("fixes"); }}>Problems</a>.
             {" "}<b>Extract</b> pulls values out of every page with a CSS selector, XPath or regex. <b>JavaScript</b> runs your own
-            snippets in a real browser.</p>
-        </div>
-      </div>
-      <div className="seg mb-3.5!" role="tablist" aria-label="Custom search">
-        <button role="tab" id="cs-t-search" aria-controls="cs-panel" aria-selected={tab === "search"} onClick={() => go("custom")}>Search</button>
-        <button role="tab" id="cs-t-extract" aria-controls="cs-panel" aria-selected={tab === "extract"} onClick={() => go("custom", { tab: "extract" })}>Extract</button>
-        <button role="tab" id="cs-t-js" aria-controls="cs-panel" aria-selected={tab === "js"} onClick={() => go("custom", { tab: "js" })}>JavaScript</button>
-      </div>
-      <div id="cs-panel" role="tabpanel" aria-labelledby={`cs-t-${tab}`}>
+            snippets in a real browser.</>} />
+      <Tabs label="Custom search" value={tab} onChange={(t) => go("custom", t === "search" ? {} : { tab: t })}
+        tabs={[{ id: "search", label: "Search" }, { id: "extract", label: "Extract" }, { id: "js", label: "JavaScript" }]}>
       {tab === "extract" ? <ExtractPanel site={site} onSaved={onSaved} /> : tab === "js" ? <SnippetsPanel site={site} onSaved={onSaved} /> : <>
 
       <form className="panel mail-form" data-reveal onSubmit={(e) => { e.preventDefault(); save(); }} aria-label="Custom searches">
@@ -94,7 +86,7 @@ export function CustomSearchView({ site, params, onSaved }: { site: Site; params
           fetches, so they add no requests to the site.</p>
       </form>
       </>}
-      </div>
+      </Tabs>
     </div>
   );
 }

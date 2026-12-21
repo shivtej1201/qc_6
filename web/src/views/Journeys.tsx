@@ -1,8 +1,11 @@
 import { useState } from "react";
 import { api, type Site } from "../api";
+import { DataTable, PageHeader, Panel, Skeleton, StatusBadge, type Column } from "../components/ui";
 import { go } from "../main";
 import { useViewMotion } from "../motion";
 import { Confirm, ErrorBox, ago, useLoad, useToast } from "../ui";
+
+type Journey = Awaited<ReturnType<typeof api.journeys>>["journeys"][number];
 
 const EXAMPLE = `name: Check loan eligibility
 device: mobile
@@ -49,22 +52,37 @@ export function JourneysView({ site, params }: { site: Site; params: URLSearchPa
     catch (e: any) { setErr(e.detail || e.message); }
   };
 
-  if (list.error) return <ErrorBox text={list.error} onRetry={list.reload} />;
   const js = list.data?.journeys || [];
   const passed = js.filter((j) => j.recent.length && j.recent[j.recent.length - 1].status === "passed").length;
+  const lastOf = (j: Journey) => j.recent[j.recent.length - 1];
+  const header = (
+    <PageHeader title="Journeys"
+      lede={<>Paths your customers take, walked at a person's pace with every check.
+        {js.length ? <> <b>{passed} of {js.length} passed last time.</b></> : null}</>}
+      actions={<button className="btn primary" aria-expanded={editing} onClick={() => setEditing(!editing)}>{editing ? "Close the editor" : "Add a journey"}</button>} />
+  );
+  if (list.error) return <div className="view">{header}<ErrorBox text={list.error} onRetry={list.reload} /></div>;
+  // The journey's name is the one way in by keyboard (a link to its latest run); the row click is a mouse shortcut to the same place.
+  const cols: Column<Journey>[] = [
+    { key: "name", header: "Journey", className: "title", sortValue: (j) => j.name.toLowerCase(),
+      cell: (j) => { const last = lastOf(j); return last ? <a href={`#/journeys?run=${last.id}`} onClick={(e) => e.stopPropagation()}>{j.name}</a> : j.name; } },
+    { key: "device", header: "Device", sortValue: (j) => j.device, cell: (j) => (j.device === "mobile" ? "Mobile" : "Desktop") },
+    { key: "recent", header: "Recent runs", cell: (j) => (
+      <span className="dots" role="img" aria-label={`${j.recent.filter((r) => r.status === "passed").length} passed of ${j.recent.length}`}>
+        {j.recent.map((r) => <i key={r.id} className={r.status === "passed" ? "" : "f"} />)}</span>) },
+    { key: "last", header: "Last run", cell: (j) => { const last = lastOf(j); return last
+      ? <StatusBadge tone={last.status === "passed" ? "pass" : "fail"}
+          label={last.status === "passed" ? `Passed · ${(last.duration_ms / 1000).toFixed(0)} s` : `Failed at step ${last.failed_step}`} />
+      : <span className="faint">Not run yet</span>; } },
+    { key: "act", header: "Actions", cell: (j) => (
+      <button className="btn quiet small" aria-label={`Delete journey ${j.name}`}
+        onClick={(e) => { e.stopPropagation(); setToDelete({ id: j.id, name: j.name }); }}>Delete</button>) },
+  ];
   return (
     <div className="view" ref={ref}>
-      <div className="head">
-        <div>
-          <h1>Journeys</h1>
-          <p className="lede">Paths your customers take, walked at a person's pace with every check.
-            {js.length ? <> <b>{passed} of {js.length} passed last time.</b></> : null}</p>
-        </div>
-        <button className="btn primary" onClick={() => setEditing(!editing)}>{editing ? "Close the editor" : "Add a journey"}</button>
-      </div>
+      {header}
       {editing && (
-        <div className="panel mb-4.5!" data-reveal>
-          <div className="panel-head"><h2>New journey</h2><span className="faint text-[13px]!">Buttons like Submit or Pay are never pressed; use stop_before.</span></div>
+        <Panel title="New journey" className="mb-4.5!" actions={<span className="faint text-[13px]!">Buttons like Submit or Pay are never pressed; use stop_before.</span>}>
           <details className="mb-3!">
             <summary className="cursor-pointer!">Record it instead of writing it</summary>
             <p className="faint text-[13px]!">Run <span className="mono">npx playwright codegen --target python {site.base_url}</span> on your computer,
@@ -79,31 +97,14 @@ export function JourneysView({ site, params }: { site: Site; params: URLSearchPa
           <textarea id="yaml" className="input" value={yaml} onChange={(e) => setYaml(e.target.value)} spellCheck={false} />
           {err && <div className="mt-2.5!"><ErrorBox text={err} /></div>}
           <div className="row mt-2.5!"><button className="btn primary" onClick={save}>Save journey</button></div>
-        </div>
+        </Panel>
       )}
-      <div className="table-wrap mb-4.5!" data-reveal tabIndex={0} role="region" aria-label="Journeys and their recent runs">
-        <table>
-          <thead><tr><th>Journey</th><th>Device</th><th>Recent runs</th><th>Last run</th><th><span className="sr-only">Actions</span></th></tr></thead>
-          <tbody>
-            {js.length === 0 && <tr><td colSpan={5} className="empty">No journeys yet. Add one to check a path like "apply for a loan".</td></tr>}
-            {js.map((j) => {
-              const last = j.recent[j.recent.length - 1];
-              return (
-                <tr key={j.id} className="click" tabIndex={0} onClick={() => last && go("journeys", { run: last.id })}
-                  onKeyDown={(e) => e.key === "Enter" && last && go("journeys", { run: last.id })}>
-                  <td className="title">{j.name}</td>
-                  <td>{j.device === "mobile" ? "Mobile" : "Desktop"}</td>
-                  <td><span className="dots" aria-label={`${j.recent.filter((r) => r.status === "passed").length} passed of ${j.recent.length}`}>
-                    {j.recent.map((r) => <i key={r.id} className={r.status === "passed" ? "" : "f"} />)}</span></td>
-                  <td>{last ? <span className={`pill ${last.status === "passed" ? "good" : "bad"}`}>
-                    {last.status === "passed" ? `Passed · ${(last.duration_ms / 1000).toFixed(0)} s` : `Failed at step ${last.failed_step}`}</span> : <span className="faint">Not run yet</span>}</td>
-                  <td><button className="btn quiet small" aria-label={`Delete journey ${j.name}`}
-                    onClick={(e) => { e.stopPropagation(); setToDelete({ id: j.id, name: j.name }); }}>Delete</button></td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+      <div className="mb-4.5!" data-reveal>
+        <DataTable<Journey> caption="Journeys and their recent runs" wrapClassName="rt" columns={cols} rows={list.data ? js : null} rowKey={(j) => j.id}
+          loading={list.loading}
+          onRowClick={(j) => { const last = lastOf(j); if (last) go("journeys", { run: last.id }); }}
+          rowProps={(j) => ({ "aria-current": lastOf(j) && lastOf(j).id === runId ? "true" : undefined })}
+          empty={{ title: "No journeys yet", body: <>Use Add a journey above to check a path like "apply for a loan".</> }} />
       </div>
       {toDelete && (
         <Confirm title={`Delete the journey "${toDelete.name}"?`} confirmText="Delete the journey" onClose={() => setToDelete(null)}
@@ -112,12 +113,11 @@ export function JourneysView({ site, params }: { site: Site; params: URLSearchPa
           <p className="m-0!">Its steps, past runs and screenshots are removed, and it won't run with future checks. This can't be undone.</p>
         </Confirm>
       )}
+      {runId > 0 && jr.loading && !jr.data && <Skeleton lines={3} label="Loading the journey run…" />}
+      {jr.error && <ErrorBox text={jr.error} onRetry={jr.reload} />}
       {jr.data && (
-        <div className="panel" data-reveal>
-          <div className="panel-head">
-            <h2>{jr.data.journey_run.name} · {ago(jr.data.journey_run.started_at)} · {jr.data.journey_run.device}</h2>
-            <span className={`pill ${jr.data.journey_run.status === "passed" ? "good" : "bad"}`}>{jr.data.journey_run.status === "passed" ? "Passed" : "Failed"}</span>
-          </div>
+        <Panel title={`${jr.data.journey_run.name} · ${ago(jr.data.journey_run.started_at)} · ${jr.data.journey_run.device}`}
+          actions={<StatusBadge tone={jr.data.journey_run.status === "passed" ? "pass" : "fail"} label={jr.data.journey_run.status === "passed" ? "Passed" : "Failed"} />}>
           <div className="film">
             {jr.data.steps.map((s) => (
               <div className={`frame ${s.status}`} key={s.idx}>
@@ -131,7 +131,7 @@ export function JourneysView({ site, params }: { site: Site; params: URLSearchPa
           {jr.data.journey_run.failure_text && (
             <div className="failure"><h3>Step {jr.data.journey_run.failed_step} didn't work</h3><p>{jr.data.journey_run.failure_text}</p></div>
           )}
-        </div>
+        </Panel>
       )}
     </div>
   );

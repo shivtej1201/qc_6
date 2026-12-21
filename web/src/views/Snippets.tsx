@@ -1,6 +1,9 @@
 import { useEffect, useState } from "react";
 import { api, type JsSnippet, type Site } from "../api";
+import { DataTable, EmptyState, Skeleton, StatusBadge, type Column } from "../components/ui";
 import { Icon, count, useLoad, useToast } from "../ui";
+
+type JsRow = Awaited<ReturnType<typeof api.customJs>>["rows"][number];
 
 /* Custom JavaScript: snippets run in a real browser on the pages a full check opens, or on every HTML page of a
    check. A value is kept per page; a flag turns into a problem; an action (click, scroll, accept a banner) runs first
@@ -97,16 +100,16 @@ export function SnippetsPanel({ site, onSaved }: { site: Site; onSaved?: () => v
     <section className="panel mt-4.5!" aria-label="JavaScript results">
       <div className="panel-head"><h2>Results{d?.run_id ? ` · check ${d.run_id}` : ""}</h2>
         {d?.run_id && <a className="btn small" href={api.customJsCsv(site.id)} download><Icon name="layers" />Download CSV</a>}</div>
-      {!d ? <p className="faint">Loading…</p> : !d.run_id ? <p className="faint">No results yet: save snippets, then run a check (a full check, or any check when they run on every page).</p> : <>
+      {!d ? <Skeleton lines={4} label="Loading snippet results…" /> : !d.run_id
+        ? <EmptyState title="No results yet">Save snippets, then run a check (a full check, or any check when they run on every page).</EmptyState> : <>
         <p className="faint text-[13px]!">{d.names.map((n) => `${n}: ${count(d.flagged[n] || 0)} flagged, ${count(d.errors[n] || 0)} errors`).join(" · ")}
           {" "}· {count(d.total)} pages</p>
-        <div className="table-wrap" tabIndex={0} role="region" aria-label="Snippet answers per page">
-          <table>
-            <thead><tr><th>Page</th><th>Device</th>{d.names.map((n) => <th key={n}>{n}</th>)}</tr></thead>
-            <tbody>{d.rows.map((r) => <tr key={r.url + r.device}><td className="insp-url">{r.url}</td><td>{r.device}</td>
-              {d.names.map((n) => <td key={n} className="ex-cell">{show(r.values[n])}{r.values[n]?.flag ? <span className="pill bad"> flagged</span> : null}</td>)}</tr>)}</tbody>
-          </table>
-        </div>
+        <DataTable<JsRow> caption="Snippet answers per page" flat wrapClassName="rt" rows={d.rows} rowKey={(r) => r.url + r.device}
+          empty={{ title: "No pages answered yet" }}
+          columns={[{ key: "url", header: "Page", className: "insp-url", bare: true, cell: (r) => r.url },
+            { key: "device", header: "Device", cell: (r) => r.device },
+            ...d.names.map((n): Column<JsRow> => ({ key: `v-${n}`, header: n, className: "ex-cell", cell: (r) => (
+              <>{show(r.values[n])}{r.values[n]?.flag ? <> <StatusBadge tone="fail" label="Flagged" /></> : null}</>) }))]} />
       </>}
     </section>
   </>);

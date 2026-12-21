@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { api, localStorageGet, localStorageSet, postForFile, type ExploreResult, type Site } from "../api";
 import { useViewMotion } from "../motion";
 import { ErrorBox, Icon, count, useLoad, useToast } from "../ui";
-import { NoCheckYet } from "../components/ui";
+import { DataTable, NoCheckYet, PageHeader, Skeleton, type Column } from "../components/ui";
 
 /* Data explorer: read-only SQL on one check's own crawl database (pages, links, images, URL status, issues).
    The server opens the data read-only and only allows SELECT, with a time limit, so nothing can be changed or locked. */
@@ -72,23 +72,17 @@ export function DataView({ site }: { site: Site; params: URLSearchParams }) {
 
   return (
     <div className="view" ref={ref}>
-      <div className="head">
-        <div>
-          <h1>Data explorer</h1>
-          <p className="lede">Ask the crawl data anything with SQL (SELECT only). It reads the check's own database without
-            changing or locking it, even while a check is running.</p>
-        </div>
-        <div className="row">
+      <PageHeader title="Data explorer"
+        lede="Ask the crawl data anything with SQL (SELECT only). It reads the check's own database without changing or locking it, even while a check is running."
+        actions={<>
           <label className="sr-only" htmlFor="ex-run">Check</label>
-          <select id="ex-run" value={run?.id || ""} onChange={(e) => setRunId(Number(e.target.value))}>
+          <select id="ex-run" className="input" value={run?.id || ""} onChange={(e) => setRunId(Number(e.target.value))}>
             {usable.map((r) => <option key={r.id} value={r.id}>Check {r.id} · {r.status}{r.finished_at ? ` · ${new Date(r.finished_at).toLocaleDateString()}` : ""}</option>)}
-          </select>
-        </div>
-      </div>
+          </select></>} />
 
       <div className="explore" data-reveal>
         <aside className="panel explore-side" aria-label="Tables">
-          {schema.error ? <p className="faint">{schema.error}</p> : !s ? <p className="faint">Loading…</p> : <>
+          {schema.error ? <p className="faint">{schema.error}</p> : !s ? <Skeleton lines={6} label="Loading the tables…" /> : <>
             <h2>Ready-made views</h2>
             {s.views.map((t) => <TableItem key={t.name} name={t.name} columns={t.columns} onPick={insert} open={t.name === "url_status"} />)}
             <h2>Raw crawl tables</h2>
@@ -128,24 +122,21 @@ export function DataView({ site }: { site: Site; params: URLSearchParams }) {
               <button className="btn" disabled={busy || offset === 0} onClick={() => execute(ran, Math.max(0, offset - pageSize))}>Previous</button>
               <button className="btn" disabled={busy || !res.has_more} onClick={() => execute(ran, offset + pageSize)}>Next</button>
             </div>
-            <div className="table-wrap" tabIndex={0} role="region" aria-label="Query results">
-              <table className="explore-table">
-                <thead><tr><th className="num">#</th>{res.columns.map((c, i) => <th key={i}>{c}</th>)}</tr></thead>
-                <tbody>
-                  {res.rows.length === 0 && <tr><td colSpan={res.columns.length + 1} className="empty">No rows match.</td></tr>}
-                  {res.rows.map((r, i) => (
-                    <tr key={offset + i}><td className="num faint">{offset + i + 1}</td>
-                      {r.map((v, j) => <td key={j} className={typeof v === "number" ? "num" : ""}>{v === null ? <span className="faint">null</span> : String(v)}</td>)}</tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <DataTable<Cell[]> caption="Query results" className="explore-table" rows={res.rows} rowKey={(r) => res.rows.indexOf(r) + offset}
+              loading={busy} empty={{ title: "No rows match", body: "The query ran but returned nothing. Change the WHERE clause and run it again." }}
+              columns={[
+                { key: "#", header: "#", numeric: true, className: "faint", cell: (r) => offset + res.rows.indexOf(r) + 1 },
+                ...res.columns.map((c, j): Column<Cell[]> => ({ key: `c${j}`, header: c, cell: (r) => {
+                  const v = r[j]; return v === null ? <span className="faint">null</span> : String(v); } })),
+              ]} />
           </>}
         </section>
       </div>
     </div>
   );
 }
+
+type Cell = ExploreResult["rows"][number][number];
 
 function TableItem({ name, columns, onPick, open }: { name: string; columns: string[]; onPick: (t: string) => void; open?: boolean }) {
   return (

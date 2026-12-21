@@ -1,9 +1,12 @@
 import { useEffect, useState } from "react";
 import { api, type ExtractResults, type ExtractRule, type Site } from "../api";
+import { DataTable, EmptyState, Pager, Skeleton, type Column } from "../components/ui";
 import { Icon, count, useLoad, useToast } from "../ui";
 
 /* Custom extraction: CSS selector, XPath or regex rules; every page of the next crawl gets their values. Try a rule on
    one page first; the results of the last check are listed here and download as CSV. */
+
+type ExtractRow = ExtractResults["rows"][number];
 
 const KINDS: Record<ExtractRule["kind"], string> = { css: "CSS selector", xpath: "XPath", regex: "Regular expression" };
 const VALUES: Record<ExtractRule["value"], string> = { text: "Text", html: "HTML", attr: "Attribute", count: "How many" };
@@ -96,28 +99,19 @@ export function ExtractPanel({ site, onSaved }: { site: Site; onSaved?: () => vo
     <section className="panel mt-4.5!" aria-label="Extracted data">
       <div className="panel-head"><h2>Extracted data{d?.run_id ? ` · check ${d.run_id}` : ""}</h2>
         {d?.run_id && <a className="btn small" href={api.extractCsvUrl(site.id, d.run_id)} download><Icon name="layers" />Download CSV</a>}</div>
-      {!d ? <p className="faint">Loading…</p> : !d.run_id ? <p className="faint">Nothing extracted yet: save rules, then run a check.</p> : <>
+      {!d ? <Skeleton lines={4} label="Loading extracted data…" /> : !d.run_id
+        ? <EmptyState title="Nothing extracted yet">Save rules, then run a check.</EmptyState> : <>
         <p className="faint text-[13px]!">{names.map((n) => `${n}: ${count(d.filled[n] || 0)} of ${count(d.pages || 0)} pages`).join(" · ")}</p>
-        <form className="row" onSubmit={(e) => { e.preventDefault(); setOffset(0); setQuery(q); }} role="search">
+        <form className="row mb-2.5!" onSubmit={(e) => { e.preventDefault(); setOffset(0); setQuery(q); }} role="search">
           <label className="sr-only" htmlFor="ex-q">Search the extracted data</label>
           <input id="ex-q" className="input grow" type="search" value={q} placeholder="Find a page or a value" onChange={(e) => setQ(e.target.value)} />
           <button className="btn">Find</button>
         </form>
-        <div className="table-wrap mt-2.5!" tabIndex={0} role="region" aria-label="Extracted values per page">
-          <table>
-            <thead><tr><th>Page</th>{names.map((n) => <th key={n}>{n}</th>)}</tr></thead>
-            <tbody>
-              {d.rows.length === 0 && <tr><td colSpan={names.length + 1} className="empty">No pages match.</td></tr>}
-              {d.rows.map((r) => <tr key={r.url}><td className="insp-url">{r.url}</td>
-                {names.map((n) => <td key={n} className="ex-cell">{(r.values[n] || []).join(" | ")}</td>)}</tr>)}
-            </tbody>
-          </table>
-        </div>
-        {d.total > d.rows.length && <div className="row mt-2.5!">
-          <span className="faint">{count(offset + 1)}–{count(offset + d.rows.length)} of {count(d.total)}</span>
-          <button className="btn small" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - 100))}>Previous</button>
-          <button className="btn small" disabled={offset + d.rows.length >= d.total} onClick={() => setOffset(offset + 100)}>Next</button>
-        </div>}
+        <DataTable<ExtractRow> caption="Extracted values per page" flat wrapClassName="rt" rows={d.rows} rowKey={(r) => r.url}
+          empty={{ title: "No pages match", body: "Try other words, or clear the search." }}
+          columns={[{ key: "url", header: "Page", className: "insp-url", bare: true, cell: (r) => r.url },
+            ...names.map((n): Column<ExtractRow> => ({ key: `v-${n}`, header: n, className: "ex-cell", cell: (r) => (r.values[n] || []).join(" | ") }))]}
+          footer={d.total > d.rows.length ? <Pager offset={offset} limit={100} count={d.rows.length} total={d.total} onPage={setOffset} /> : undefined} />
       </>}
     </section>
   </>);

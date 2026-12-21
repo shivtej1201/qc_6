@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useState } from "react";
 import { api, type SearchUrlRow, type SearchUrlShow, type SearchUrlSort, type Site } from "../api";
+import { Pager, SegmentedControl, Skeleton } from "../components/ui";
 import { ErrorBox, ago, count, useLoad, useToast } from "../ui";
 
 /* Growth > All URLs: the Search Console detail for every URL. Each page of the latest check and each page Search
@@ -24,7 +25,7 @@ export function GscUrls({ site, onSetup }: { site: Site; onSetup: () => void }) 
   const d = useLoad(() => api.searchUrls(site.id, { ...p, offset }), [site.id, show, q, sort[0], sort[1], offset]);
   if (d.error) return <ErrorBox text={d.error} onRetry={d.reload} />;
   const x = d.data;
-  if (!x) return <p className="faint">Loading…</p>;
+  if (!x) return <Skeleton lines={6} label="Loading Search Console by URL…" />;
   const s = x.last_sync;
   const total = x.counts[show];
   const hasPrev = x.rows.some((r) => r.change != null);
@@ -69,11 +70,9 @@ export function GscUrls({ site, onSetup }: { site: Site; onSetup: () => void }) 
         </div>
       )}
       <div className="row flex-wrap! gap-2.5! mb-3!" data-reveal>
-        <div className="seg gsc-show" role="group" aria-label="Show">
-          {SHOW.map(([k, l]) => (
-            <button key={k} aria-pressed={show === k} onClick={() => { setShow(k); setOffset(0); setOpen(null); }}>{l} · {count(x.counts[k])}</button>
-          ))}
-        </div>
+        <SegmentedControl<SearchUrlShow> label="Show" className="gsc-show" value={show}
+          onChange={(k) => { setShow(k); setOffset(0); setOpen(null); }}
+          options={SHOW.map(([value, label]) => ({ value, label, count: count(x.counts[value]) }))} />
         <label className="grid gap-1!"><span className="sr-only">Find a URL</span>
           <input className="search" type="search" placeholder="Address or title" value={typed} onChange={(e) => setTyped(e.target.value)} /></label>
       </div>
@@ -113,10 +112,7 @@ export function GscUrls({ site, onSetup }: { site: Site; onSetup: () => void }) 
       </div>
       <div className="row justify-between! mt-3! flex-wrap! gap-2.5!">
         <span className="basis m-0!">{x.basis}</span>
-        {total > STEP && <span className="row">
-          <button className="btn" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - STEP))}>Previous</button>
-          <span className="dim">{count(offset + 1)}–{count(Math.min(offset + STEP, total))} of {count(total)}</span>
-          <button className="btn" disabled={offset + STEP >= total} onClick={() => setOffset(offset + STEP)}>Next</button></span>}
+        {total > STEP && <Pager offset={offset} limit={STEP} count={x.rows.length} total={total} onPage={setOffset} />}
       </div>
     </>
   );
@@ -126,7 +122,7 @@ function UrlQueries({ site, url }: { site: Site; url: string }) {
   const d = useLoad(() => api.searchUrl(site.id, url), [site.id, url]);
   if (d.error) return <ErrorBox text={d.error} onRetry={d.reload} />;
   const x = d.data;
-  if (!x) return <p className="faint">Loading…</p>;
+  if (!x) return <Skeleton lines={3} label="Loading…" />;
   const clicks = x.days.map((v) => v.clicks);
   const i = x.inspection;
   return (

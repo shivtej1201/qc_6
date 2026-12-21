@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, type Opportunity, type ReviewStatus, type Site } from "../api";
 import { go } from "../main";
+import { DataTable, EmptyState, PageHeader, Pager, Panel, SegmentedControl, Skeleton, Tabs, type Column } from "../components/ui";
 import { useViewMotion } from "../motion";
 import { ErrorBox, ago, count, useLoad, useToast } from "../ui";
 import { GscOverview } from "./GscOverview";
@@ -17,22 +18,15 @@ export function GrowthView({ site, params }: { site: Site; params: URLSearchPara
   const ref = useViewMotion<HTMLDivElement>([tab]);
   return (
     <div className="view" ref={ref}>
-      <div className="head">
-        <div>
-          <h1>Search growth</h1>
-          <p className="lede">Which pages are worth working on first, and why, and what Search Console says about every URL. Uses the latest check, plus Search Console and GA4 when they're connected.</p>
-        </div>
-        <div className="seg" role="group" aria-label="Show">
-          <button aria-pressed={tab === "opps"} onClick={() => setTab("opps")}>Opportunities</button>
-          <button aria-pressed={tab === "overview"} onClick={() => setTab("overview")}>Overview</button>
-          <button aria-pressed={tab === "search"} onClick={() => setTab("search")}>Search queries</button>
-          <button aria-pressed={tab === "queries"} onClick={() => setTab("queries")}>All queries</button>
-          <button aria-pressed={tab === "urls"} onClick={() => setTab("urls")}>All URLs</button>
-        </div>
-      </div>
-      {tab === "opps" ? <Opps site={site} /> : tab === "search" ? <Search site={site} />
-        : tab === "overview" ? <GscOverview site={site} onSetup={() => setTab("search")} onQueries={() => setTab("queries")} />
-        : tab === "queries" ? <GscQueries site={site} onSetup={() => setTab("search")} /> : <GscUrls site={site} onSetup={() => setTab("search")} />}
+      <PageHeader title="Search growth"
+        lede="Which pages are worth working on first, and why, and what Search Console says about every URL. Uses the latest check, plus Search Console and GA4 when they're connected." />
+      <Tabs label="Search growth" value={tab} onChange={setTab} tabs={[
+        { id: "opps", label: "Opportunities" }, { id: "overview", label: "Overview" }, { id: "search", label: "Search queries" },
+        { id: "queries", label: "All queries" }, { id: "urls", label: "All URLs" }]}>
+        {tab === "opps" ? <Opps site={site} /> : tab === "search" ? <Search site={site} />
+          : tab === "overview" ? <GscOverview site={site} onSetup={() => setTab("search")} onQueries={() => setTab("queries")} />
+          : tab === "queries" ? <GscQueries site={site} onSetup={() => setTab("search")} /> : <GscUrls site={site} onSetup={() => setTab("search")} />}
+      </Tabs>
     </div>
   );
 }
@@ -52,8 +46,33 @@ function Opps({ site }: { site: Site }) {
   };
   if (d.error) return <ErrorBox text={d.error} onRetry={d.reload} />;
   const x = d.data;
-  if (!x) return <p className="faint">Loading…</p>;
+  if (!x) return <Skeleton lines={6} label="Loading opportunities…" />;
   const missing = [!x.data.search_console && "Search Console", !x.data.ga4 && "GA4"].filter(Boolean);
+  const stop = { onClick: (e: React.MouseEvent) => e.stopPropagation() };
+  const cols: Column<Opportunity>[] = [
+    { key: "score", header: "Score", numeric: true, cell: (p) => (
+      <span {...stop}><details className="score-how"><summary><b className="score-cell">{p.score.toFixed(0)}</b><span className="sr-only"> How is this scored?</span></summary>
+        <div className="score-pop">
+          <b>How {p.score.toFixed(0)} is made</b>
+          <ul>{Object.entries(p.parts || {}).filter(([, v]) => v > 0).map(([k, v]) => <li key={k}><span>{x.parts_labels?.[k] || k}</span><b>{v.toFixed(1)}</b></li>)}</ul>
+          <p className="faint">{p.multiplier && p.multiplier !== 1 ? `Includes ×${p.multiplier} for this page type. ` : ""}Parts with no data aren't counted; the rest are scaled to 100.</p>
+        </div></details></span>) },
+    { key: "page", header: "Page", className: "title", bare: true, cell: (p) => (
+      <><a className="mono" href={`#/page?url=${encodeURIComponent(p.url)}`} {...stop}>{path(p.url)}</a>{p.template && <span className="sub">{p.template}</span>}</>) },
+    { key: "do", header: "What to do", cell: (p) => <span className="chip">{x.buckets.find((b) => b.id === p.bucket)?.label}</span> },
+    { key: "why", header: "Why", className: "reasons-cell", cell: (p) => (p.reasons.length ? <ul>{p.reasons.map((r) => <li key={r}>{r}</li>)}</ul> : <span className="faint">Nothing stands out.</span>) },
+    { key: "decision", header: "Decision", cell: (p) => (
+      <span {...stop}>
+        <label className="sr-only" htmlFor={`rv-${p.url}`}>Decision for {path(p.url)}</label>
+        <select id={`rv-${p.url}`} className="input small" value={p.review?.status || "open"} onChange={(e) => decide(p, e.target.value as ReviewStatus)}>
+          <option value="open">To decide</option><option value="accepted">Accept</option><option value="done">Done</option><option value="dismissed">Dismiss</option>
+        </select>
+        {p.review && p.review.status !== "open" && <span className="sub">{p.review.by || "Someone"}, {ago(p.review.created_at)}</span>}</span>) },
+    ...(x.data.search_console ? [
+      { key: "clicks", header: "Clicks", numeric: true, cell: (p: Opportunity) => count(p.clicks) },
+      { key: "impr", header: "Impressions", numeric: true, cell: (p: Opportunity) => count(p.impressions) }] : []),
+    ...(x.data.ga4 ? [{ key: "visits", header: "Visits", numeric: true, cell: (p: Opportunity) => count(p.sessions) }] : []),
+  ];
   return (
     <>
       {missing.length > 0 && (
@@ -63,59 +82,24 @@ function Opps({ site }: { site: Site }) {
           <GoogleIds site={site} onSaved={() => window.location.reload()} />
         </div>
       )}
-      <div className="seg mb-3!" role="group" aria-label="Decision" data-reveal>
-        {([["open", "To decide"], ["accepted", "Accepted"], ["done", "Done"], ["dismissed", "Dismissed"], ["", "All"]] as [ReviewStatus | "", string][]).map(([k, l]) => (
-          <button key={k || "all"} aria-pressed={review === k} onClick={() => { setReview(k); setOffset(0); }}>
-            {l}{k && x.review_counts ? ` · ${count(x.review_counts[k] || 0)}` : ""}</button>
-        ))}
+      <div className="filters-row mb-3.5!" data-reveal>
+        <SegmentedControl<ReviewStatus | "all"> label="Decision" value={review || "all"}
+          onChange={(k) => { setReview(k === "all" ? "" : k); setOffset(0); }}
+          options={([["open", "To decide"], ["accepted", "Accepted"], ["done", "Done"], ["dismissed", "Dismissed"], ["all", "All"]] as [ReviewStatus | "all", string][]).map(([k, l]) => ({
+            value: k, label: l, count: k !== "all" && x.review_counts ? count(x.review_counts[k] || 0) : undefined }))} />
+        <label className="grid gap-1!">What to do
+          <select className="input" value={bucket} onChange={(e) => { setBucket(e.target.value); setOffset(0); }}>
+            <option value="">All</option>
+            {x.buckets.filter((b) => b.pages > 0 || b.id === bucket).map((b) => <option key={b.id} value={b.id}>{b.label} ({count(b.pages)})</option>)}
+          </select></label>
       </div>
-      <div className="row mb-3.5!" data-reveal>
-        <button className={`btn ${bucket === "" ? "primary" : ""}`} onClick={() => { setBucket(""); setOffset(0); }}>All</button>
-        {x.buckets.filter((b) => b.pages > 0).map((b) => (
-          <button key={b.id} className={`btn ${bucket === b.id ? "primary" : ""}`} onClick={() => { setBucket(b.id); setOffset(0); }}>
-            {b.label} <span className="num">{count(b.pages)}</span></button>
-        ))}
+      <div data-reveal>
+        <DataTable<Opportunity> caption="Opportunities" wrapClassName="rt" columns={cols} rows={x.pages} rowKey={(p) => p.url}
+          onRowClick={(p) => go("page", { url: p.url })} loading={d.loading}
+          empty={{ title: "No pages in this group", body: "Pick another decision or kind of work above." }}
+          footer={x.total > 50 ? <Pager offset={offset} limit={50} count={x.pages.length} total={x.total} onPage={setOffset} /> : undefined} />
       </div>
-      <div className="table-wrap" tabIndex={0} role="region" aria-label="Opportunities" data-reveal>
-        <table>
-          <thead><tr><th className="num">Score</th><th>Page</th><th>What to do</th><th>Why</th><th>Decision</th>
-            {x.data.search_console && <th className="num">Clicks</th>}{x.data.search_console && <th className="num">Impressions</th>}
-            {x.data.ga4 && <th className="num">Visits</th>}</tr></thead>
-          <tbody>
-            {x.pages.length === 0 && <tr><td colSpan={8} className="empty">No pages in this group.</td></tr>}
-            {x.pages.map((p) => (
-              <tr key={p.url} className="click" tabIndex={0} onClick={() => go("page", { url: p.url })} onKeyDown={(e) => e.key === "Enter" && go("page", { url: p.url })}>
-                <td className="num" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
-                  <details className="score-how"><summary><b className="score-cell">{p.score.toFixed(0)}</b><span className="sr-only"> How is this scored?</span></summary>
-                    <div className="score-pop">
-                      <b>How {p.score.toFixed(0)} is made</b>
-                      <ul>{Object.entries(p.parts || {}).filter(([, v]) => v > 0).map(([k, v]) => <li key={k}><span>{x.parts_labels?.[k] || k}</span><b>{v.toFixed(1)}</b></li>)}</ul>
-                      <p className="faint">{p.multiplier && p.multiplier !== 1 ? `Includes ×${p.multiplier} for this page type. ` : ""}Parts with no data aren't counted; the rest are scaled to 100.</p>
-                    </div></details></td>
-                <td className="title"><span className="mono">{path(p.url)}</span>{p.template && <span className="sub">{p.template}</span>}</td>
-                <td><span className="chip">{x.buckets.find((b) => b.id === p.bucket)?.label}</span></td>
-                <td className="reasons-cell">{p.reasons.length ? <ul>{p.reasons.map((r) => <li key={r}>{r}</li>)}</ul> : <span className="faint">Nothing stands out.</span>}</td>
-                <td onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
-                  <label className="sr-only" htmlFor={`rv-${p.url}`}>Decision for {path(p.url)}</label>
-                  <select id={`rv-${p.url}`} className="input small" value={p.review?.status || "open"} onChange={(e) => decide(p, e.target.value as ReviewStatus)}>
-                    <option value="open">To decide</option><option value="accepted">Accept</option><option value="done">Done</option><option value="dismissed">Dismiss</option>
-                  </select>
-                  {p.review && p.review.status !== "open" && <span className="sub">{p.review.by || "Someone"}, {ago(p.review.created_at)}</span>}</td>
-                {x.data.search_console && <td className="num">{count(p.clicks)}</td>}
-                {x.data.search_console && <td className="num">{count(p.impressions)}</td>}
-                {x.data.ga4 && <td className="num">{count(p.sessions)}</td>}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      <div className="row justify-between! mt-3!">
-        <span className="basis m-0!">{x.basis}</span>
-        {x.total > 50 && <span className="row">
-          <button className="btn" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - 50))}>Previous</button>
-          <span className="dim">{count(offset + 1)}–{count(Math.min(offset + 50, x.total))} of {count(x.total)}</span>
-          <button className="btn" disabled={offset + 50 >= x.total} onClick={() => setOffset(offset + 50)}>Next</button></span>}
-      </div>
+      <p className="basis mt-3!">{x.basis}</p>
     </>
   );
 }
@@ -126,15 +110,14 @@ function Search({ site }: { site: Site }) {
   const [busy, setBusy] = useState(false);
   if (d.error) return <ErrorBox text={d.error} onRetry={d.reload} />;
   const x = d.data;
-  if (!x) return <p className="faint">Loading…</p>;
+  if (!x) return <Skeleton lines={5} label="Loading Search Console data…" />;
   const sync = async () => {
     setBusy(true);
     try { const r = await api.searchSync(site.id); toast(`Synced ${count(r.rows)} query rows${r.ga4_pages ? ` and ${count(r.ga4_pages)} GA4 pages` : ""}.`); d.reload(); }
     catch (e: any) { toast(e.detail || e.title || e.message); } finally { setBusy(false); }
   };
   if (!x.config.ready) return (
-    <div className="panel" data-reveal>
-      <h2>Connect Search Console</h2>
+    <Panel title="Connect Search Console">
       <ol className="steps">
         <li>In Google Cloud, create a service account and enable the Search Console API (and the Analytics Data API for GA4). It's free.</li>
         <li>In Search Console, add the service account's e-mail as a user of your property (and in GA4 as a viewer).</li>
@@ -143,7 +126,7 @@ function Search({ site }: { site: Site }) {
         <li>Enter the property below, for example <span className="mono">sc-domain:{site.primary_host.replace(/^www\./, "")}</span>. {x.config.gsc_property ? <b>Done.</b> : <b>Not set yet.</b>}</li>
       </ol>
       <GoogleIds site={site} onSaved={() => window.location.reload()} />
-    </div>
+    </Panel>
   );
   const s = x.last_sync;
   return (
@@ -153,34 +136,34 @@ function Search({ site }: { site: Site }) {
           {s?.error && <> <b className="text-critical!">Last sync failed: {s.error}</b></>}</span>
         <button className="btn primary" disabled={busy} onClick={sync}>{busy ? "Syncing…" : "Sync now"}</button>
       </div>
-      <div className="panel mb-4!" data-reveal>
-        <div className="panel-head"><h2>Close to page one</h2>
-          <span className="faint text-[13px]!">Position 4–15, at least {count(x.thresholds.striking_min_impressions)} impressions</span></div>
-        {x.striking.length === 0 ? <p className="empty">No query qualifies yet.</p> : (
-          <div className="table-wrap flat" tabIndex={0} role="region" aria-label="Queries close to page one">
-            <table><thead><tr><th>Query</th><th>Page</th><th className="num">Position</th><th className="num">Impressions</th><th className="num">Clicks</th>
-              <th className="num">Clicks at position 3</th></tr></thead>
-              <tbody>{x.striking.map((r) => <tr key={r.query + r.page}><td className="title nowrap">{r.query}</td>
-                <td><a className="mono" href={`#/page?url=${encodeURIComponent(r.page)}`}>{path(r.page)}</a></td>
-                <td className="num">{r.position.toFixed(1)}</td><td className="num">{count(r.impressions)}</td><td className="num">{count(r.clicks)}</td>
-                <td className="num">about {count(r.clicks_at_position_3)}</td></tr>)}</tbody></table>
-          </div>)}
+      <Panel title="Close to page one" className="mb-4!"
+        actions={<span className="faint text-[13px]!">Position 4–15, at least {count(x.thresholds.striking_min_impressions)} impressions</span>}>
+        <DataTable<Striking> caption="Queries close to page one" flat wrapClassName="rt" rows={x.striking} rowKey={(r) => r.query + r.page}
+          empty={{ title: "No query qualifies yet" }} columns={[
+            { key: "q", header: "Query", className: "title", bare: true, cell: (r) => r.query },
+            { key: "page", header: "Page", cell: (r) => <a className="mono" href={`#/page?url=${encodeURIComponent(r.page)}`}>{path(r.page)}</a> },
+            { key: "pos", header: "Position", numeric: true, sortValue: (r) => r.position, cell: (r) => r.position.toFixed(1) },
+            { key: "imp", header: "Impressions", numeric: true, sortValue: (r) => r.impressions, cell: (r) => count(r.impressions) },
+            { key: "clk", header: "Clicks", numeric: true, sortValue: (r) => r.clicks, cell: (r) => count(r.clicks) },
+            { key: "p3", header: "Clicks at position 3", numeric: true, sortValue: (r) => r.clicks_at_position_3, cell: (r) => `about ${count(r.clicks_at_position_3)}` },
+          ]} />
         <p className="basis">"Clicks at position 3" uses the usual click-through rate for that position (about 11%): the size of the prize, not a promise.</p>
-      </div>
-      <div className="panel" data-reveal>
-        <div className="panel-head"><h2>Pages competing for the same query</h2>
-          <span className="faint text-[13px]!">Two or more pages in the top 20, at least {count(x.thresholds.cannibal_min_impressions)} impressions</span></div>
-        {x.cannibalisation.length === 0 ? <p className="empty">None found. Each query has one clear page.</p> : (
+      </Panel>
+      <Panel title="Pages competing for the same query"
+        actions={<span className="faint text-[13px]!">Two or more pages in the top 20, at least {count(x.thresholds.cannibal_min_impressions)} impressions</span>}>
+        {x.cannibalisation.length === 0 ? <EmptyState title="None found">Each query has one clear page.</EmptyState> : (
           <ul className="cannibal">{x.cannibalisation.map((q) => (
             <li key={q.query}><b>{q.query}</b> <span className="faint">{count(q.impressions)} impressions, {q.pages_top20} pages</span>
               <ul>{q.pages.map((p) => <li key={p.page}><a className="mono" href={`#/page?url=${encodeURIComponent(p.page)}`}>{path(p.page)}</a>
                 <span className="num"> position {p.position}, {count(p.clicks)} clicks</span></li>)}</ul></li>))}
           </ul>)}
         <p className="basis">Pick one page to rank for the query, make the others link to it, and change their titles to target something else.</p>
-      </div>
+      </Panel>
     </>
   );
 }
+
+type Striking = Awaited<ReturnType<typeof api.searchData>>["striking"][number];
 
 function path(u: string) {
   try { const x = new URL(u); return x.pathname + x.search; } catch { return u; }

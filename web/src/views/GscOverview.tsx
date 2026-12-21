@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { api, type DimRow, type Mover, type SearchOverview, type Site } from "../api";
+import { DataTable, EmptyState, Panel, SegmentedControl, Skeleton } from "../components/ui";
 import { ErrorBox, ago, count, useLoad, useToast } from "../ui";
 
 /* Growth > Overview: Search Console for the synced period next to the period before it. Totals, the trend day by day,
@@ -19,7 +20,7 @@ export function GscOverview({ site, onSetup, onQueries }: { site: Site; onSetup:
   const [busy, setBusy] = useState(false);
   if (d.error) return <ErrorBox text={d.error} onRetry={d.reload} />;
   const x = d.data;
-  if (!x) return <p className="faint">Loading…</p>;
+  if (!x) return <Skeleton lines={6} label="Loading the Search Console overview…" />;
   const sync = async () => {
     setBusy(true);
     try {
@@ -29,10 +30,8 @@ export function GscOverview({ site, onSetup, onQueries }: { site: Site; onSetup:
     } catch (e: any) { toast(e.detail || e.title || e.message); } finally { setBusy(false); }
   };
   if (!x.config.ready) return (
-    <div className="panel" data-reveal>
-      <p className="mt-0!">Search Console isn't connected yet.</p>
-      <button className="btn" onClick={onSetup}>Connect Search Console</button>
-    </div>
+    <EmptyState title="Search Console isn't connected yet" action={<button className="btn" onClick={onSetup}>Connect Search Console</button>}>
+      Connect it to see clicks, impressions and positions next to the period before.</EmptyState>
   );
   const s = x.last_sync;
   const head = (
@@ -47,8 +46,8 @@ export function GscOverview({ site, onSetup, onQueries }: { site: Site; onSetup:
     </div>
   );
   if (!x.period || !x.totals || !x.detail) return (
-    <>{head}<div className="panel" data-reveal><p className="empty p-3!">
-      {x.period ? "This sync has no day-by-day totals yet. Press Sync now to fetch the detail." : "Press Sync now to fetch Search Console data."}</p></div></>
+    <>{head}<EmptyState title={x.period ? "No day-by-day totals yet" : "Not synced yet"}>
+      {x.period ? "This sync has no day-by-day totals yet. Press Sync now to fetch the detail." : "Press Sync now to fetch Search Console data."}</EmptyState></>
   );
   const t = x.totals;
   return (
@@ -68,15 +67,14 @@ export function GscOverview({ site, onSetup, onQueries }: { site: Site; onSetup:
         <DimTable title="Devices" rows={x.devices || []} names={DEVICE} />
         <DimTable title="Search type" rows={x.types || []} names={TYPE} />
         <DimTable title="Countries" rows={x.countries || []} names={COUNTRY} note="The top 15 by clicks." />
-        <div className="panel" data-reveal>
-          <div className="panel-head"><h2>Queries by position</h2></div>
-          <div className="table-wrap flat" tabIndex={0} role="region" aria-label="Queries by position">
-            <table><thead><tr><th>Average position</th><th className="num">Queries</th><th className="num">Before</th><th className="num">Clicks</th></tr></thead>
-              <tbody>{(x.bands || []).map((b) => <tr key={b.band}><td>{b.band}</td><td className="num">{count(b.cur?.queries || 0)}</td>
-                <td className="num">{count(b.prev?.queries || 0)}</td><td className="num">{count(b.cur?.clicks || 0)}</td></tr>)}</tbody></table>
-          </div>
+        <Panel title="Queries by position">
+          <DataTable caption="Queries by position" flat rows={x.bands || []} rowKey={(b) => b.band} empty={{ title: "No data for this period" }} columns={[
+            { key: "band", header: "Average position", cell: (b) => b.band },
+            { key: "q", header: "Queries", numeric: true, cell: (b) => count(b.cur?.queries || 0) },
+            { key: "before", header: "Before", numeric: true, cell: (b) => count(b.prev?.queries || 0) },
+            { key: "clicks", header: "Clicks", numeric: true, cell: (b) => count(b.cur?.clicks || 0) }]} />
           <p className="basis">Each query counted once, at its average position over the period.</p>
-        </div>
+        </Panel>
       </div>
       <Brand x={x} />
       <div className="grid g-2 gap-4! mt-4!">
@@ -146,11 +144,8 @@ function Trend({ x }: { x: SearchOverview }) {
   };
   const label = METRICS.find((m) => m[0] === metric)![1];
   return (
-    <div className="panel" data-reveal>
-      <div className="panel-head"><h2>{label} day by day</h2>
-        <div className="seg" role="group" aria-label="Measure">
-          {METRICS.map(([k, l]) => <button key={k} aria-pressed={metric === k} onClick={() => setMetric(k)}>{l}</button>)}
-        </div></div>
+    <Panel title={`${label} day by day`} labelledBy="gsc-trend"
+      actions={<SegmentedControl<Metric> label="Measure" value={metric} onChange={setMetric} options={METRICS.map(([value, label]) => ({ value, label }))} />}>
       <div className="legend"><span><svg width="18" height="4" aria-hidden="true"><line x1="0" x2="18" y1="2" y2="2" stroke="var(--viz-done)" strokeWidth="2" /></svg>This period</span>
         {prev.length > 0 && <span><svg width="18" height="4" aria-hidden="true"><line x1="0" x2="18" y1="2" y2="2" stroke="var(--ink-3)" strokeWidth="2" strokeDasharray="4 3" /></svg>The period before</span>}
         {invert && <span className="faint">Higher on the chart is better (position 1 at the top)</span>}</div>
@@ -174,12 +169,14 @@ function Trend({ x }: { x: SearchOverview }) {
         )}
       </div>
       <details className="gsc-table-view"><summary>Show as a table</summary>
-        <div className="table-wrap flat" tabIndex={0} role="region" aria-label={`${label} per day`}>
-          <table><thead><tr><th>Day</th><th className="num">Clicks</th><th className="num">Impressions</th><th className="num">CTR</th><th className="num">Position</th></tr></thead>
-            <tbody>{cur.map((r) => <tr key={r.day}><td>{r.day}</td><td className="num">{count(r.clicks)}</td><td className="num">{count(r.impressions)}</td>
-              <td className="num">{(r.ctr * 100).toFixed(2)}%</td><td className="num">{r.position.toFixed(1)}</td></tr>)}</tbody></table>
-        </div></details>
-    </div>
+        <DataTable caption={`${label} per day`} flat rows={cur} rowKey={(r) => r.day} columns={[
+          { key: "day", header: "Day", cell: (r) => r.day },
+          { key: "clicks", header: "Clicks", numeric: true, cell: (r) => count(r.clicks) },
+          { key: "impr", header: "Impressions", numeric: true, cell: (r) => count(r.impressions) },
+          { key: "ctr", header: "CTR", numeric: true, cell: (r) => `${(r.ctr * 100).toFixed(2)}%` },
+          { key: "pos", header: "Position", numeric: true, cell: (r) => r.position.toFixed(1) }]} />
+      </details>
+    </Panel>
   );
 }
 
@@ -193,81 +190,69 @@ function change(cur: number, prev: number | null) {
 function DimTable({ title, rows, names, note }: { title: string; rows: DimRow[]; names: Record<string, string>; note?: string }) {
   const total = rows.reduce((a, r) => a + r.clicks, 0) || 1;
   return (
-    <div className="panel" data-reveal>
-      <div className="panel-head"><h2>{title}</h2></div>
-      {rows.length === 0 ? <p className="empty">No data for this period.</p> : (
-        <div className="table-wrap flat" tabIndex={0} role="region" aria-label={title}>
-          <table><thead><tr><th>{title === "Countries" ? "Country" : title === "Devices" ? "Device" : "Type"}</th><th className="num">Clicks</th>
-            <th className="num">Change</th><th className="num">Share</th><th className="num">Position</th></tr></thead>
-            <tbody>{rows.map((r) => <tr key={r.key}><td>{names[r.key] || r.key.toUpperCase()}</td>
-              <td className="num">{count(r.clicks)}<span className="sub">{count(r.impressions)} impr.</span></td>
-              <td className="num">{change(r.clicks, r.prev_clicks)}</td>
-              <td className="num nowrap"><span className="gsc-share" aria-hidden="true"><i style={{ width: `${(r.clicks / total) * 100}%` }} /></span>{Math.round((r.clicks / total) * 100)}%</td>
-              <td className="num">{r.position == null ? "–" : r.position.toFixed(1)}</td></tr>)}</tbody></table>
-        </div>)}
+    <Panel title={title}>
+      <DataTable<DimRow> caption={title} flat rows={rows} rowKey={(r) => r.key} empty={{ title: "No data for this period" }} columns={[
+        { key: "k", header: title === "Countries" ? "Country" : title === "Devices" ? "Device" : "Type", cell: (r) => names[r.key] || r.key.toUpperCase() },
+        { key: "clicks", header: "Clicks", numeric: true, cell: (r) => <>{count(r.clicks)}<span className="sub">{count(r.impressions)} impr.</span></> },
+        { key: "chg", header: "Change", numeric: true, cell: (r) => change(r.clicks, r.prev_clicks) },
+        // the bar's width is the share itself (data, not decoration), set through the DOM style property, which the CSP allows
+        { key: "share", header: "Share", numeric: true, className: "nowrap", cell: (r) => (
+          <><span className="gsc-share" aria-hidden="true"><i style={{ width: `${(r.clicks / total) * 100}%` }} /></span>{Math.round((r.clicks / total) * 100)}%</>) },
+        { key: "pos", header: "Position", numeric: true, cell: (r) => (r.position == null ? "–" : r.position.toFixed(1)) }]} />
       {note && <p className="basis">{note}</p>}
-    </div>
+    </Panel>
   );
 }
 
+type BrandRow = { k: "branded" | "other"; label: string };
 function Brand({ x }: { x: SearchOverview }) {
   if (!x.brand_terms?.length) return (
     <p className="basis">Add brand terms in Settings to split branded and other queries.</p>
   );
   const b = x.brand || {} as any;
-  const row = (k: "branded" | "other", label: string) => {
-    const c = b.cur?.[k] || { clicks: 0, impressions: 0, queries: 0 }, p = b.prev?.[k];
-    return <tr key={k}><td>{label}</td><td className="num">{count(c.clicks)}</td><td className="num">{change(c.clicks, p ? p.clicks : null)}</td>
-      <td className="num">{count(c.impressions)}</td><td className="num">{count(c.queries)}</td></tr>;
-  };
+  const cur = (k: BrandRow["k"]) => b.cur?.[k] || { clicks: 0, impressions: 0, queries: 0 };
+  const prev = (k: BrandRow["k"]) => b.prev?.[k];
   return (
-    <div className="panel mt-4!" data-reveal>
-      <div className="panel-head"><h2>Branded and other queries</h2><span className="faint text-[13px]!">Brand terms: {x.brand_terms.join(", ")}</span></div>
-      <div className="table-wrap flat" tabIndex={0} role="region" aria-label="Branded and other queries">
-        <table><thead><tr><th>Queries</th><th className="num">Clicks</th><th className="num">Change</th><th className="num">Impressions</th><th className="num">Queries</th></tr></thead>
-          <tbody>{row("branded", "Branded")}{row("other", "Other (non-branded)")}</tbody></table>
-      </div>
-    </div>
+    <Panel title="Branded and other queries" className="mt-4!" actions={<span className="faint text-[13px]!">Brand terms: {x.brand_terms.join(", ")}</span>}>
+      <DataTable<BrandRow> caption="Branded and other queries" flat rowKey={(r) => r.k}
+        rows={[{ k: "branded", label: "Branded" }, { k: "other", label: "Other (non-branded)" }]} columns={[
+          { key: "q", header: "Queries", cell: (r) => r.label },
+          { key: "clicks", header: "Clicks", numeric: true, cell: (r) => count(cur(r.k).clicks) },
+          { key: "chg", header: "Change", numeric: true, cell: (r) => change(cur(r.k).clicks, prev(r.k) ? prev(r.k).clicks : null) },
+          { key: "impr", header: "Impressions", numeric: true, cell: (r) => count(cur(r.k).impressions) },
+          { key: "n", header: "Number of queries", numeric: true, cell: (r) => count(cur(r.k).queries) }]} />
+    </Panel>
   );
 }
 
 function Movers({ title, rows, page }: { title: string; rows: Mover[]; page?: boolean }) {
   return (
-    <div className="panel" data-reveal>
-      <div className="panel-head"><h2>{title}</h2></div>
-      {rows.length === 0 ? <p className="empty">None.</p> : (
-        <div className="table-wrap flat" tabIndex={0} role="region" aria-label={title}>
-          <table><thead><tr><th>{page ? "Page" : "Query"}</th><th className="num">Clicks</th><th className="num">Change</th><th className="num">Position</th></tr></thead>
-            <tbody>{rows.map((r) => <tr key={r.key}>
-              <td className="title">{page ? <a className="mono" href={`#/page?url=${encodeURIComponent(r.key)}`}>{path(r.key)}</a> : r.key}</td>
-              <td className="num">{count(r.clicks)}<span className="sub">was {count(r.prev_clicks)}</span></td>
-              <td className="num">{change(r.clicks, r.prev_clicks)}</td>
-              <td className="num">{r.position == null ? "–" : r.position.toFixed(1)}{r.prev_position != null
-                ? <span className="sub">was {r.prev_position.toFixed(1)}</span> : null}</td></tr>)}</tbody></table>
-        </div>)}
-    </div>
+    <Panel title={title}>
+      <DataTable<Mover> caption={title} flat rows={rows} rowKey={(r) => r.key} empty={{ title: "None" }} columns={[
+        { key: "k", header: page ? "Page" : "Query", className: "title", cell: (r) => (page ? <a className="mono" href={`#/page?url=${encodeURIComponent(r.key)}`}>{path(r.key)}</a> : r.key) },
+        { key: "clicks", header: "Clicks", numeric: true, cell: (r) => <>{count(r.clicks)}<span className="sub">was {count(r.prev_clicks)}</span></> },
+        { key: "chg", header: "Change", numeric: true, cell: (r) => change(r.clicks, r.prev_clicks) },
+        { key: "pos", header: "Position", numeric: true, cell: (r) => <>{r.position == null ? "–" : r.position.toFixed(1)}{r.prev_position != null
+          ? <span className="sub">was {r.prev_position.toFixed(1)}</span> : null}</> }]} />
+    </Panel>
   );
 }
 
+type Sitemap = NonNullable<SearchOverview["sitemaps"]>[number];
 function Sitemaps({ x }: { x: SearchOverview }) {
-  const rows = x.sitemaps || [];
   return (
-    <div className="panel mt-4!" data-reveal>
-      <div className="panel-head"><h2>Sitemaps in Search Console</h2></div>
-      {rows.length === 0 ? <p className="empty">No sitemap submitted in Search Console (or the service account can't see them).</p> : (
-        <div className="table-wrap flat" tabIndex={0} role="region" aria-label="Sitemaps in Search Console">
-          <table><thead><tr><th>Sitemap</th><th className="num">URLs submitted</th><th className="num">Errors</th><th className="num">Warnings</th>
-            <th>Last read by Google</th><th>Submitted</th></tr></thead>
-            <tbody>{rows.map((r) => <tr key={r.path}>
-              <td className="title"><span className="mono">{path(r.path)}</span>{(r.is_index || r.is_pending) &&
-                <span className="sub">{[r.is_index && "sitemap index", r.is_pending && "waiting for Google"].filter(Boolean).join(" · ")}</span>}</td>
-              <td className="num">{r.submitted == null ? "–" : count(r.submitted)}</td>
-              <td className="num">{r.errors ? <b className="text-critical!">{count(r.errors)}</b> : "0"}</td>
-              <td className="num">{r.warnings ? <b className="text-[color:var(--medium)]!">{count(r.warnings)}</b> : "0"}</td>
-              <td>{r.last_downloaded ? ago(r.last_downloaded) : "Not yet"}</td><td>{r.last_submitted ? ago(r.last_submitted) : "–"}</td></tr>)}</tbody></table>
-        </div>)}
+    <Panel title="Sitemaps in Search Console" className="mt-4!">
+      <DataTable<Sitemap> caption="Sitemaps in Search Console" flat rows={x.sitemaps || []} rowKey={(r) => r.path}
+        empty={{ title: "No sitemap found", body: "No sitemap submitted in Search Console (or the service account can't see them)." }} columns={[
+          { key: "path", header: "Sitemap", className: "title", cell: (r) => <><span className="mono">{path(r.path)}</span>{(r.is_index || r.is_pending) &&
+            <span className="sub">{[r.is_index && "sitemap index", r.is_pending && "waiting for Google"].filter(Boolean).join(" · ")}</span>}</> },
+          { key: "sub", header: "URLs submitted", numeric: true, cell: (r) => (r.submitted == null ? "–" : count(r.submitted)) },
+          { key: "err", header: "Errors", numeric: true, cell: (r) => (r.errors ? <b className="text-critical!">{count(r.errors)}</b> : "0") },
+          { key: "warn", header: "Warnings", numeric: true, cell: (r) => (r.warnings ? <b className="text-[color:var(--medium)]!">{count(r.warnings)}</b> : "0") },
+          { key: "read", header: "Last read by Google", cell: (r) => (r.last_downloaded ? ago(r.last_downloaded) : "Not yet") },
+          { key: "when", header: "Submitted", cell: (r) => (r.last_submitted ? ago(r.last_submitted) : "–") }]} />
       <p className="basis">Google no longer reports how many sitemap URLs are indexed; use Growth › All URLs and Ask Google for that.</p>
-    </div>
+    </Panel>
   );
 }
 

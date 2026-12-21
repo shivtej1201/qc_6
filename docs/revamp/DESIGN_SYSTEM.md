@@ -51,7 +51,15 @@ All of them render the class names the screens already use (`.btn`, `.panel`, `.
 | `Tabs` | ARIA tabs, one tab stop, ←/→/Home/End |
 | `Field` | visible label, hint and error wired with `aria-describedby` / `aria-invalid`; works with react-hook-form |
 | `Skeleton`, `EmptyState`, `PartialNotice` | loading announced once; empty says why and offers the one action; partial data is labelled so it's never read as complete |
+| `SegmentedControl` | 2–5 ways to show one list: toggle buttons (`aria-pressed`) in a named group, one tab stop, ←/→/Home/End; optional counts |
+| `FilterBar` | search box, the common filters inline, the rest behind More filters; every active filter is a removable chip with Clear all |
+| `MenuButton`, `IconButton` | a labelled panel (not an ARIA menu) that closes on Escape, a click outside or a new screen; icon buttons need a name, shown as a tip |
+| `HealthMeter`, `HttpStatus` | the 0–100 score as a number with a decorative bar (a missing score is a dash with the reason); an HTTP answer as a status badge |
+| `SectionNav` | "On this page" for long forms (Settings, Connections) and the design page; buttons that scroll to a section and move focus to its heading |
 | `useToast` / `ConfirmDialog` / `ErrorBox` | existing pieces. Toasts now use a permanent live region, so every message is announced. |
+
+The living reference is the **Design system** screen (`#/design`, Settings › Design system): every component above,
+working, with a line on when to use it, plus the colour, type and spacing tokens (UI-4).
 
 ## 3. Shell
 
