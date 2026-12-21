@@ -7,6 +7,9 @@ COPY qc6 /app/qc6
 COPY engine /app/engine
 COPY web/dist /app/web/dist
 ENV PYTHONPATH=/app:/app/engine QC6_DATA_DIR=/data
+# A container is reached over the network, so it signs people in (QC6_AUTH=local). QC6_AUTH=dev (no sign-in) only
+# answers callers on loopback, which a published container port never is (qc6/host_guard.py).
+ENV QC6_AUTH=local
 RUN useradd -m qc && mkdir -p /data && chown qc /data
 USER qc
 EXPOSE 8003

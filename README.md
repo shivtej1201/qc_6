@@ -130,7 +130,18 @@ another server: `export QC6_DATABASE_URL=postgresql://USER@HOST:5432/qc6` (passw
 
 ### Docker (any system)
 
-`docker compose up --build`, then open http://127.0.0.1:8003.
+A container is reached over the network, so it uses QC's own sign-in (`QC6_AUTH=local`). First run:
+
+```bash
+export QC6_SECRET_KEY='any long random text'
+docker compose up -d --build
+docker compose run --rm api python -m qc6.admin create-workspace "My workspace" you@example.com "Your Name"
+docker compose run --rm api python -m qc6.admin set-password you@example.com
+```
+
+Then open http://localhost:8003 and sign in. The port is published on this machine only. To reach QC from other
+machines use the https profile below (`QC6_DOMAIN` is then also the name QC answers to). Opening QC over plain http
+from another address? Also set `QC6_COOKIE_SECURE=false`.
 
 In the app: **New check**, paste the sitemap address (or one page, or a file), then **Start crawling**. There are no setup screens.
 
@@ -208,7 +219,8 @@ Every screen is built from one set of design tokens (`web/src/styles/tokens.css`
 |---|---|
 | `QC6_DATABASE_URL` | Postgres connection |
 | `QC6_DATA_DIR` | screenshots, facts (Parquet), V5 report ZIPs |
-| `QC6_AUTH` | `proxy` (behind oauth2-proxy + Keycloak/Google; `QC6_TRUSTED_PROXIES`, `QC6_AUTH_HEADER`), `oidc` (Bearer JWT: `QC6_OIDC_JWKS_URL`, `QC6_OIDC_ISSUER`, `QC6_OIDC_AUDIENCE`) `local` (QC's own sign-in: e-mail + password, optional two-factor; needs `QC6_SECRET_KEY`) or `dev` (refused when `QC6_ENV=production`) |
+| `QC6_AUTH` | `proxy` (behind oauth2-proxy + Keycloak/Google; `QC6_TRUSTED_PROXIES`, `QC6_AUTH_HEADER`), `oidc` (Bearer JWT: `QC6_OIDC_JWKS_URL`, `QC6_OIDC_ISSUER`, `QC6_OIDC_AUDIENCE`) `local` (QC's own sign-in: e-mail + password, optional two-factor; needs `QC6_SECRET_KEY`) or `dev` (no sign-in: answers only callers on this machine, plus addresses in `QC6_DEV_CLIENTS`; refused when `QC6_ENV=production`) |
+| `QC6_ALLOWED_HOSTS` | names this server answers to besides `localhost` and IP addresses, comma-separated (e.g. your reverse proxy's domain). Requests for any other name are refused (DNS rebinding); so are changes sent from another website (`Origin`) |
 | `QC6_COOKIE_SECURE` | `local` sign-in only: set `false` when you open QC over plain `http://` (e.g. `http://localhost:8000`); keep the default (`true`) behind HTTPS |
 | `QC6_AI_PROVIDER`, `QC6_AI_MODEL` | AI drafts: `ollama` (default, free, local), `openai`, `gemini` or `anthropic`, and the model to use (Ollama defaults to `qwen2.5:3b`; for the others set the model you have access to) |
 | `QC6_OLLAMA_URL`, `QC6_OPENAI_BASE_URL` | Ollama's address (default `http://127.0.0.1:11434`); an OpenAI-compatible address (e.g. Azure, LM Studio) |
