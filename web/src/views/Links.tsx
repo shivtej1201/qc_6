@@ -3,6 +3,7 @@ import { api, type Anchors, type Site } from "../api";
 import { go } from "../main";
 import { useViewMotion } from "../motion";
 import { ErrorBox, count, useLoad } from "../ui";
+import { NoCheckYet } from "../components/ui";
 
 const FILTERS: Record<string, [string, string][]> = {
   links: [["", "All"], ["broken", "Broken"], ["redirect", "Redirects"], ["external", "Other sites"], ["nofollow", "Nofollow"]],
@@ -26,7 +27,7 @@ export function LinksView({ site, params }: { site: Site; params: URLSearchParam
   useEffect(() => { setOffset(0); }, [filter, dataset]);
 
   if (runs.error) return <ErrorBox text={runs.error} onRetry={runs.reload} />;
-  if (runs.data && !run) return <div className="view"><h1>Links and images</h1><p className="lede">This appears after the first complete check.</p></div>;
+  if (runs.data && !run) return <NoCheckYet title={dataset === "links" ? "Links" : "Images"} text="This appears after the first complete check of this site." />;
   const s = data.data?.summary;
   return (
     <div className="view" ref={ref}>

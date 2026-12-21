@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { api, localStorageGet, localStorageSet, postForFile, type ExploreResult, type Site } from "../api";
 import { useViewMotion } from "../motion";
 import { ErrorBox, Icon, count, useLoad, useToast } from "../ui";
+import { NoCheckYet } from "../components/ui";
 
 /* Data explorer: read-only SQL on one check's own crawl database (pages, links, images, URL status, issues).
    The server opens the data read-only and only allows SELECT, with a time limit, so nothing can be changed or locked. */
@@ -63,7 +64,7 @@ export function DataView({ site }: { site: Site; params: URLSearchParams }) {
   const clear = () => { setSql(""); setRes(null); setErr(null); setRan(""); setOffset(0); box.current?.focus(); };
 
   if (runs.error) return <ErrorBox text={runs.error} onRetry={runs.reload} />;
-  if (runs.data && !run) return <div className="view"><h1>Data explorer</h1><p className="lede">This appears after the first check.</p></div>;
+  if (runs.data && !run) return <NoCheckYet title="Data explorer" />;
   const total = res?.total;
   const from = res && res.rows.length ? offset + 1 : 0;
   const to = res ? offset + res.rows.length : 0;

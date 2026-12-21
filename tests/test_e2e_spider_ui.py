@@ -105,8 +105,7 @@ def test_spider_screens(spider_app):
             head = (await page.locator(f"{EXPLORER} thead").text_content() or "").lower()
             for col in ("indexability", "crawlability", "crawl depth", "found via"):
                 assert col in head, head
-            if await page.locator("button.filters-toggle").is_visible():
-                await page.locator("button.filters-toggle").click()
+            await page.get_by_role("button", name="More filters").click()     # Crawlability and Found via sit under it
             await page.locator("label:has-text('Crawlability') select").select_option("robots_blocked")
             rows = await _rows(page)
             assert len(rows) == 1 and "/private/x" in rows[0] and "blocked by robots.txt" in rows[0], rows

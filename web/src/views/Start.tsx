@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import { api, type Job, type Pipeline, type QcBlock, type RunReport } from "../api";
+import { api, type Job, type Pipeline, type PipelineSource, type QcBlock, type QcRow, type RunReport } from "../api";
 import { go } from "../main";
 import { useViewMotion } from "../motion";
 import { Confirm, DownloadMenu, ErrorBox, Icon, ago, count, useLoad, useToast } from "../ui";
+import { DataTable, PageHeader, SegmentedControl, Skeleton, StatusBadge, type Column, type Tone } from "../components/ui";
 
 /* The simple flow, no setup: sitemap / one page / a sheet -> the URL list (download it) -> Start crawling -> live
    progress with Pause, Resume and Cancel -> the report. Everything on one screen, updated every second. */
@@ -92,12 +93,19 @@ export function StartView({ params, onSite }: { params: URLSearchParams; onSite:
     finally { setBusy(false); }
   };
 
+  const jobCols: Column<Job>[] = [
+    { key: "what", header: "What", className: "what", cell: (j) => <><a href={`#/start?job=${j.id}`}><b>{j.primary_host}</b></a>
+      <span title={j.label}>{SOURCE_TEXT[j.source]}: {j.label}</span></> },
+    { key: "pages", header: "Pages", numeric: true, className: "hide-phone", cell: (j) => count(j.url_count) },
+    { key: "status", header: "Status", cell: (j) => { const ph = phase(j); return <><StatusPill ph={ph} />
+      {ph === "running" && <span className="faint text-[12px]! ml-1.5!">{Math.round(speed(j).frac * 100)}%</span>}</>; } },
+    { key: "when", header: "When", className: "faint hide-phone whitespace-nowrap!", cell: (j) => ago(j.created_at) },
+    { key: "open", header: "Open", className: "hide-phone", cell: (j) => <button className="btn small" onClick={() => open(j.id)} aria-label={`Open the check of ${j.primary_host}`}>Open</button> },
+  ];
+
   return (
     <div className="view start" ref={ref}>
-      <div className="head"><div>
-        <h1>Check a website</h1>
-        <p className="lede">Give QC a sitemap, one page, or a sheet of pages. It lists the pages, checks every one, and gives you the report.</p>
-      </div></div>
+      <PageHeader title="New check" lede="Give QC a sitemap, one page, or a sheet of pages. It lists the pages, checks every one, and gives you the report." />
       {worker.data && !worker.data.alive && (
         <div className="error-box mb-4!" role="status">
           <b>The QC worker isn't running</b>, so checks wait in the queue. Start QC with <span className="mono">start.bat</span> (Windows)
@@ -106,11 +114,8 @@ export function StartView({ params, onSite }: { params: URLSearchParams; onSite:
       )}
       <form className="panel grid start-form" onSubmit={create} data-reveal aria-labelledby="src-h">
         <h2 id="src-h" className="sr-only">What to check</h2>
-        <div className="seg" role="group" aria-label="What to check">
-          {SOURCES.map(([k, label]) => (
-            <button key={k} type="button" aria-pressed={source === k} onClick={() => { setSource(k); setErr(null); }}>{label}</button>
-          ))}
-        </div>
+        <SegmentedControl label="What to check" value={source} onChange={(k) => { setSource(k); setErr(null); }}
+          options={SOURCES.map(([k, label]) => ({ value: k, label }))} />
         <p className="faint m-0! text-[14px]!">{SOURCES.find((s) => s[0] === source)![2]}</p>
         {source === "sheet" ? (
           <label className="drop">
@@ -139,45 +144,27 @@ export function StartView({ params, onSite }: { params: URLSearchParams; onSite:
       </form>
 
       {jobId > 0 && (job ? <JobCard job={job} onChange={() => { setNonce((n) => n + 1); jobs.reload(); worker.reload(); }} toast={toast} />
-        : err ? <ErrorBox text={err} /> : <p className="faint mt-4!">Loading…</p>)}
+        : err ? <ErrorBox text={err} /> : <Skeleton lines={4} label="Loading the check…" className="mt-4!" />)}
 
       <section className="panel mt-4!" data-reveal aria-labelledby="jobs-h">
         <div className="panel-head"><h2 id="jobs-h">Your checks</h2><span className="faint text-[13px]!">newest first</span></div>
-        {jobs.error ? <ErrorBox text={jobs.error} onRetry={jobs.reload} /> : !jobs.data ? <p className="faint">Loading…</p> :
-          jobs.data.jobs.length === 0 ? <p className="empty">Nothing yet. Paste a sitemap address above to start.</p> : (
-            <div className="table-wrap flat" tabIndex={0} role="region" aria-label="Your checks">
-              <table className="jobs">
-                <thead><tr><th>What</th><th className="hide-phone">Pages</th><th>Status</th><th className="hide-phone">When</th><th className="hide-phone"><span className="sr-only">Open</span></th></tr></thead>
-                <tbody>
-                  {jobs.data.jobs.map((j) => {
-                    const ph = phase(j), sp = speed(j);
-                    return (
-                      <tr key={j.id} aria-current={j.id === jobId ? "true" : undefined}>
-                        <td className="what"><a href={`#/start?job=${j.id}`}><b>{j.primary_host}</b></a><span title={j.label}>{SOURCE_TEXT[j.source]}: {j.label}</span></td>
-                        <td className="num hide-phone">{count(j.url_count)}</td>
-                        <td><StatusPill ph={ph} />{ph === "running" && <span className="faint text-[12px]! ml-1.5!">{Math.round(sp.frac * 100)}%</span>}</td>
-                        <td className="faint hide-phone whitespace-nowrap!">{ago(j.created_at)}</td>
-                        <td className="hide-phone"><button className="btn small" onClick={() => open(j.id)}>Open</button></td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
+        <DataTable caption="Your checks" flat className="jobs-dt" columns={jobCols} rows={jobs.data?.jobs ?? null} rowKey={(j) => j.id}
+          loading={jobs.loading} error={jobs.error} onRetry={jobs.reload}
+          rowProps={(j) => ({ "aria-current": j.id === jobId ? "true" : undefined })}
+          empty={{ title: "Nothing yet", body: "Paste a sitemap address above to start." }} />
       </section>
     </div>
   );
 }
 
 const SOURCE_TEXT: Record<string, string> = { sitemap: "Sitemap", single: "Page", sheet: "File", list: "List", mixed: "Several sources" };
-const PILL: Record<string, [string, string]> = {
-  extracting: ["warn", "Reading sitemap"], ready: ["new", "URLs ready"], queued: ["warn", "Waiting to start"], running: ["warn", "Crawling"],
-  pausing: ["warn", "Pausing…"], cancelling: ["warn", "Stopping…"], paused: ["new", "Paused"], completed: ["good", "Report ready"], failed: ["bad", "Stopped"], cancelled: ["", "Cancelled"],
+const PILL: Record<string, [Tone, string]> = {
+  extracting: ["run", "Reading sitemap"], ready: ["info", "URLs ready"], queued: ["nt", "Waiting to start"], running: ["run", "Crawling"],
+  pausing: ["run", "Pausing…"], cancelling: ["run", "Stopping…"], paused: ["warn", "Paused"], completed: ["pass", "Report ready"], failed: ["fail", "Stopped"], cancelled: ["na", "Cancelled"],
 };
 function StatusPill({ ph }: { ph: string }) {
-  const [c, t] = PILL[ph] || ["", ph];
-  return <span className={`pill ${c}`}>{t}</span>;
+  const [tone, t] = PILL[ph] || ["info" as Tone, ph];
+  return <StatusBadge tone={tone} label={t} />;
 }
 
 function Steps({ ph }: { ph: string }) {
@@ -436,16 +423,14 @@ function QcList({ title, block, kind }: { title: string; block: QcBlock; kind: "
   return (
     <section className="qc-list">
       <h3>{title} <span className="faint">{count(block.unique)}</span></h3>
-      <div className="table-wrap"><table>
-        <thead><tr><th>{kind === "page" ? "Page" : kind === "image" ? "Image" : "Link"}</th><th>Status</th>
-          {kind !== "page" && <th className="num">On pages</th>}{kind !== "page" && <th className="hide-phone">For example on</th>}</tr></thead>
-        <tbody>{rows.map((x) => (
-          <tr key={x.url}><td className="mono url-cell">{x.url}{x.final_url ? <small>goes to {x.final_url}</small> : null}{x.text ? <small>link text “{x.text}”</small> : null}</td>
-            <td>{x.status}</td>
-            {kind !== "page" && <td className="num">{count(x.pages)}</td>}
-            {kind !== "page" && <td className="mono url-cell hide-phone">{x.example}</td>}</tr>
-        ))}</tbody>
-      </table></div>
+      <DataTable caption={title} rows={rows} rowKey={(x) => x.url} columns={([
+        { key: "url", header: kind === "page" ? "Page" : kind === "image" ? "Image" : "Link", className: "mono url-cell",
+          cell: (x) => <>{x.url}{x.final_url ? <small>goes to {x.final_url}</small> : null}{x.text ? <small>link text “{x.text}”</small> : null}</> },
+        { key: "status", header: "Status", cell: (x) => x.status },
+        ...(kind === "page" ? [] : [
+          { key: "pages", header: "On pages", numeric: true, cell: (x: QcRow) => count(x.pages) },
+          { key: "example", header: "For example on", className: "mono url-cell hide-phone", cell: (x: QcRow) => x.example }]),
+      ] as Column<QcRow>[])} />
       <p className="fix-line">What to do: {block.fix}</p>
     </section>
   );
@@ -468,12 +453,13 @@ function PipelineView({ p, listId }: { p: Pipeline; listId: number }) {
       {srcs.length > 0 && (
         <details className="pipe-src" open={srcs.length > 1}>
           <summary>By source ({srcs.length})</summary>
-          <div className="table-wrap flat"><table>
-            <thead><tr><th>Source</th><th className="num">Read</th><th className="num">Added</th><th className="num">Duplicates</th><th className="num">Unusable</th></tr></thead>
-            <tbody>{srcs.map(([name, c]) => (
-              <tr key={name}><td className="mono" title={name}>{name}</td><td className="num">{count(c.rows)}</td><td className="num">{count(c.added)}</td>
-                <td className="num">{count(c.duplicates)}</td><td className="num">{count(c.invalid + c.other_hosts + c.outside_scope)}</td></tr>))}</tbody>
-          </table></div>
+          <DataTable caption="By source" flat rows={srcs} rowKey={([name]) => name} columns={([
+            { key: "src", header: "Source", className: "mono", cell: ([name]) => <span title={name}>{name}</span> },
+            { key: "read", header: "Read", numeric: true, cell: ([, c]) => count(c.rows) },
+            { key: "added", header: "Added", numeric: true, cell: ([, c]) => count(c.added) },
+            { key: "dup", header: "Duplicates", numeric: true, cell: ([, c]) => count(c.duplicates) },
+            { key: "bad", header: "Unusable", numeric: true, cell: ([, c]) => count(c.invalid + c.other_hosts + c.outside_scope) },
+          ] as Column<[string, PipelineSource]>[])} />
           {p.rejected > 0 && <a href={`/api/v2/lists/${listId}/rejected.csv`} download>Download the {count(p.rejected)} unusable rows, with the reason</a>}
         </details>
       )}

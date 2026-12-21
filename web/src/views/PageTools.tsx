@@ -42,7 +42,7 @@ export function BriefPanel({ site, url }: { site: Site; url: string }) {
                   <header>
                     <h3>{b.labels[k]}</h3>
                     {sec.edited && <span className="pill new">edited{sec.edited_by ? ` by ${sec.edited_by}` : ""}</span>}
-                    <span className="row" style={{ marginLeft: "auto", gap: 4 }}>
+                    <span className="row ml-auto! gap-1!">
                       <button className="btn quiet small" onClick={() => setEditing({ name: k, text: sec.text })}>Edit</button>
                       <button className="btn quiet small" disabled={!!busy} onClick={() => run(k, () => api.rewriteBrief(b.id, k), `${b.labels[k]} written again.`)}>
                         {busy === k ? "Writing…" : "Write again"}</button>

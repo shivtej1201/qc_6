@@ -136,7 +136,7 @@ def test_ui_end_to_end(app_url):
             await page.wait_for_selector("h1:text('Settings')")
             for gone in ("access", "integrations", "setup"):
                 await page.goto(f"{app_url}/#/{gone}")
-                await page.wait_for_selector("h1:text('Check a website')")
+                await page.wait_for_selector("h1:text('New check')")
             assert await page.locator(".rail a[href='#/access'], .rail a[href='#/integrations']").count() == 0
 
             # keyboard only: tab to the Fixes link in the rail, open it, open a fix with Enter
@@ -559,14 +559,15 @@ def test_segments_screen(app_url):
                 if shots:
                     await page.screenshot(path=os.path.join(shots, f"segments-{w}.png"), full_page=True)
             await page.set_viewport_size({"width": 1280, "height": 900})
-            await page.get_by_role("button", name="Pages", exact=True).click()
+            await page.get_by_role("group", name="Show").get_by_role("button", name="Pages", exact=True).click()   # not the Pages column header
+            await page.get_by_role("button", name="More filters").click()     # Segment sits under it
             await page.wait_for_selector("#page-filters label:has-text('Segment') select")
             opts = await page.locator("#page-filters label:has-text('Segment') option").all_inner_texts()
             assert opts == ["Any", "Products", "In no segment"]
             href = await page.get_by_role("link", name="XML sitemap").get_attribute("href")
             r = await page.evaluate("u => fetch(u).then(r => [r.status, r.headers.get('content-type')])", href)
             assert r[0] == 200 and r[1].startswith("application/xml")
-            await page.get_by_role("button", name="Segments", exact=True).click()
+            await page.get_by_role("group", name="Show").get_by_role("button", name="Segments", exact=True).click()
             await page.get_by_role("button", name="Remove segment Products").click()
             await page.get_by_role("button", name="Save").click()
             await page.wait_for_selector("text=No segments.")
@@ -833,7 +834,7 @@ def test_structure_and_javascript_screens(app_url, tmp_path):
             if await topics.count():
                 name = await topics.first.inner_text()
                 await topics.first.click()
-                await page.wait_for_selector(f"button[aria-label='Topic {name}: show all topics']")
+                await page.wait_for_selector(f"#page-filters button[aria-label='Remove filter Topic: {name}']")   # the topic is an active filter chip
                 await page.goto(f"{app_url}/#/pages?tab=structure")
                 await page.wait_for_selector("#st-folders")
             # a folder's Pages button filters the list by that folder

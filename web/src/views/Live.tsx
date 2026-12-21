@@ -2,14 +2,20 @@ import { useEffect, useRef, useState } from "react";
 import { api, type Run, type Site } from "../api";
 import { go } from "../main";
 import { fadeText, useViewMotion } from "../motion";
-import { Confirm, ErrorBox, Icon, Sev, ago, count, useLoad, useToast } from "../ui";
+import { runKind, Confirm, ErrorBox, Icon, Sev, ago, count, useLoad, useToast } from "../ui";
+import { DataTable, EmptyState, PageHeader, RunStatusBadge, Skeleton, type Column } from "../components/ui";
 
-const STATUS: Record<string, string> = { running: "Running", queued: "Waiting to start", pausing: "Pausing…", paused: "Paused", cancelling: "Stopping…",
-  completed: "Completed", failed: "Stopped", cancelled: "Cancelled" };
 const STEP_TEXT: Record<string, string> = {
   open: "Loading the page", settled: "Page settled", consent: "Answered the cookie banner", read: "Reading", scrolled: "Scrolling down",
   measured: "Measuring", done: "Done, moving on",
 };
+
+export function duration(sec: number): string {
+  const s = Math.round(sec);
+  if (s < 60) return `${s} s`;
+  const m = Math.floor(s / 60), h = Math.floor(m / 60);
+  return h ? `${h} h ${m % 60} min` : `${m} min ${s % 60} s`;
+}
 
 type Lane = { url: string; device: string; status: string; steps: string[] };
 
@@ -65,12 +71,16 @@ export function LiveView({ site, params }: { site: Site; params: URLSearchParams
   }, [run?.id, run?.status === "running" || run?.status === "queued"]);
 
   const [toDelete, setToDelete] = useState<Run | null>(null);
+  const [cancelling, setCancelling] = useState(false);
+  const [now, setNow] = useState(() => Date.now());
+  const ticking = !!run && ["queued", "running", "pausing", "cancelling"].includes(run.status);
+  useEffect(() => { if (!ticking) return; const t = window.setInterval(() => setNow(Date.now()), 1000); return () => window.clearInterval(t); }, [ticking]);
   if (runs.error || detail.error) return <ErrorBox text={(runs.error || detail.error)!} onRetry={detail.reload} />;
-  if (!runs.data) return <p className="faint">Loading…</p>;
+  if (!runs.data || (runId && !run)) return <div className="view"><PageHeader title="Live crawl" /><Skeleton lines={5} label="Loading the check…" /></div>;
   if (!runId || !run) return (
-    <div className="view"><h1>Live run</h1>
-      <p className="lede">No check has run yet. Start one from Today.</p>
-      <button className="btn primary mt-4!" onClick={() => go("today")}>Go to Today</button></div>
+    <div className="view"><PageHeader title="Live crawl" />
+      <EmptyState title="No check yet" action={<a className="btn primary" href="#/start"><Icon name="play" />Start a check</a>}>
+        A check of {site.primary_host} shows here while it runs: pages done, visitors, and what it finds.</EmptyState></div>
   );
 
   const p = run.progress || {};
@@ -86,6 +96,11 @@ export function LiveView({ site, params }: { site: Site; params: URLSearchParams
       detail.reload(); runs.reload();
     } catch (e: any) { toast(e.detail || e.title || e.message); }
   };
+  // elapsed and speed from the check's own times and page count (nothing estimated): running for = now - started
+  const startMs = run.started_at ? Date.parse(run.started_at) : null;
+  const endMs = live ? now : run.finished_at ? Date.parse(run.finished_at) : null;
+  const elapsed = startMs != null && endMs != null && endMs >= startMs ? (endMs - startMs) / 1000 : null;
+  const rate = elapsed && elapsed >= 30 && pagesDone ? pagesDone / (elapsed / 60) : null;
   const frac = p.stage === "visits" ? (visitsTotal ? visitsDone / visitsTotal : 0) : (pagesTotal ? pagesDone / pagesTotal : 0);
   const sentence = live
     ? (p.stage === "visits" ? `Visitors have checked ${count(visitsDone)} of ${count(visitsTotal)} sample pages in a real browser.`
@@ -93,24 +108,45 @@ export function LiveView({ site, params }: { site: Site; params: URLSearchParams
     : run.status === "paused" ? "Paused. Resume to carry on where it stopped." : run.status === "completed" ? `Finished ${ago(run.finished_at)}. ${count(run.summary?.pages)} pages checked${run.summary?.visited ? `, ${count(run.summary.visited)} visited in a real browser` : ""}.`
       : run.status === "failed" ? `This check stopped: ${run.error}` : `This check was ${run.status}.`;
   const imported = run.options?.imported_from === "QC V5";
+  const pastCols: Column<Run>[] = [
+    { key: "id", header: "Check", numeric: true, className: "nowrap", cell: (r) => `#${r.id}` },
+    { key: "what", header: "What", className: "nowrap", cell: (r) => r.spot ? <><span className="spot-tag">spot</span> {r.spot.label}</> : runKind(r) },
+    { key: "status", header: "Status", cell: (r) => <RunStatusBadge status={r.status} /> },
+    { key: "finished", header: "Finished", className: "nowrap", cell: (r) => (r.finished_at ? ago(r.finished_at) : "—") },
+    { key: "pages", header: "Pages", numeric: true, cell: (r) => count(r.summary?.pages) },
+    { key: "act", header: "Actions", className: "nowrap", cell: (r) => <>
+      <button className="btn quiet small" onClick={() => go("live", { run: r.id })} aria-label={`Open check ${r.id}`}>Open</button>
+      {!["running", "pausing", "cancelling"].includes(r.status) &&
+        <button className="btn quiet small" onClick={() => setToDelete(r)} aria-label={`Delete check ${r.id}`}>Delete</button>}</> },
+  ];
   const spot = run.spot || run.options?.spot;
 
   return (
     <div className="view" ref={ref}>
       <div className="head">
         <div>
-          <h1>{live ? `Checking ${site.primary_host}` : `Check of ${site.primary_host}`}</h1>
+          <h1>Live crawl</h1>
+          <p className="live-of"><b>{live ? "Checking" : "Check"} #{run.id}</b> · {site.primary_host} · {runKind(run)} <RunStatusBadge status={run.status} /></p>
           <p className="lede" ref={lede} aria-live="polite">{sentence}</p>
         </div>
-        <div className="row">
+        <div className="head-actions">
           {run.status === "running" && <button className="btn" onClick={() => control("pause")}><Icon name="pause" />Pause</button>}
           {run.status === "paused" && <button className="btn primary" onClick={() => control("resume")}><Icon name="play" />Resume</button>}
-          {["paused", "queued", "running", "pausing"].includes(run.status) && <button className="btn quiet" onClick={() => control("cancel")}>Cancel</button>}
+          {["paused", "queued", "running", "pausing"].includes(run.status) && <button className="btn quiet" onClick={() => setCancelling(true)}>Cancel…</button>}
           {run.status === "failed" && <button className="btn primary" onClick={() => control("retry")}><Icon name="play" />Retry from where it stopped</button>}
-          <span className={`pill ${run.status === "completed" ? "good" : run.status === "failed" ? "bad" : "warn"}`}>
-            {STATUS[run.status] || run.status}</span>
         </div>
       </div>
+      <dl className="live-figures" aria-label="Progress">
+        <div><dt>Pages</dt><dd className="num">{count(pagesDone)}{pagesTotal ? <small> of {count(pagesTotal)}</small> : null}</dd></div>
+        {visitsTotal > 0 && <div><dt>Real-browser visits</dt><dd className="num">{count(visitsDone)}<small> of {count(visitsTotal)}</small></dd></div>}
+        <div><dt>{live ? "Running for" : "Took"}</dt><dd className="num">{elapsed == null ? "—" : duration(elapsed)}</dd></div>
+        <div><dt>Average speed</dt><dd className="num">{rate == null ? "—" : <>{rate < 10 ? rate.toFixed(1) : count(Math.round(rate))}<small> pages a minute</small></>}</dd></div>
+      </dl>
+      {run.status === "failed" && <div className="error-box" role="alert"><b>Why it stopped</b><p>{run.error || "The check didn't say why."}</p></div>}
+      {cancelling && <Confirm title={`Cancel check #${run.id}?`} confirmText="Cancel the check" onClose={() => setCancelling(false)}
+        onConfirm={async () => { setCancelling(false); await control("cancel"); }}>
+        <p className="m-0!">Pages already checked are kept with their problems. The rest isn't checked, and a cancelled check can't be resumed.</p>
+      </Confirm>}
       {spot && <p className="pill new mb-3.5!">Spot check: {spot.label}{spot.file ? ` (from ${spot.file})` : ""}.
         Its results are its own; the site's health score and fixes list aren't changed by it.</p>}
       {imported && <p className="pill new mb-3.5!">Imported from QC V5 ({run.options?.v5_name || run.options?.v5_job}).
@@ -162,24 +198,8 @@ export function LiveView({ site, params }: { site: Site; params: URLSearchParams
       <Timeline runId={run.id} live={live} />
       <div className="panel mt-4!" data-reveal>
         <div className="panel-head"><h2>Past checks</h2><span className="faint text-[13px]!">the last 50</span></div>
-        <div className="table-wrap flat" tabIndex={0} role="region" aria-label="Past checks">
-          <table>
-            <thead><tr><th>Check</th><th>What</th><th>Status</th><th>Finished</th><th className="num">Pages</th><th><span className="sr-only">Actions</span></th></tr></thead>
-            <tbody>{(runs.data?.runs || []).map((r) => (
-              <tr key={r.id} aria-current={r.id === run.id ? "true" : undefined}>
-                <td className="num nowrap">#{r.id}</td>
-                <td className="nowrap">{r.spot ? <><span className="spot-tag">spot</span> {r.spot.label}</> : r.options?.imported_from ? "Imported from V5"
-                  : ({ full: "Full check", coverage: "Page check", visit: "Real-browser visits", journey: "Journeys" } as Record<string, string>)[r.kind] || r.kind}</td>
-                <td>{STATUS[r.status] || r.status}</td>
-                <td className="nowrap">{r.finished_at ? ago(r.finished_at) : "—"}</td>
-                <td className="num">{count(r.summary?.pages)}</td>
-                <td className="nowrap"><button className="btn quiet small" onClick={() => go("live", { run: r.id })}>Open</button>
-                  {!["running", "pausing", "cancelling"].includes(r.status) &&
-                    <button className="btn quiet small" onClick={() => setToDelete(r)} aria-label={`Delete check ${r.id}`}>Delete</button>}</td>
-              </tr>))}
-            </tbody>
-          </table>
-        </div>
+        <DataTable caption="Past checks" flat columns={pastCols} rows={runs.data?.runs || []} rowKey={(r) => r.id}
+          rowProps={(r) => ({ "aria-current": r.id === run.id ? "true" : undefined })} empty={{ title: "No checks yet" }} />
       </div>
       {toDelete && (
         <Confirm title={`Delete check #${toDelete.id}?`} confirmText="Delete the check" onClose={() => setToDelete(null)}
@@ -231,9 +251,11 @@ function Timeline({ runId, live }: { runId: number; live: boolean }) {
               title={`${new Date(m.minute).toLocaleTimeString()}: ${m.pages} pages, ${m.errors} errors, ${m.avg_ms ?? "–"} ms`} />)}
           </div>
           <details className="sample"><summary>As a table</summary>
-            <div className="table-wrap flat"><table><thead><tr><th>Minute</th><th className="num">Pages</th><th className="num">Errors</th><th className="num">Avg. response</th></tr></thead>
-              <tbody>{[...mins].reverse().map((m) => <tr key={m.minute}><td>{new Date(m.minute).toLocaleTimeString()}</td><td className="num">{count(m.pages)}</td>
-                <td className="num">{count(m.errors)}</td><td className="num">{m.avg_ms == null ? "–" : `${m.avg_ms} ms`}</td></tr>)}</tbody></table></div></details>
+            <DataTable caption="Pages per minute" flat rows={[...mins].reverse()} rowKey={(m) => m.minute} columns={[
+              { key: "minute", header: "Minute", cell: (m) => new Date(m.minute).toLocaleTimeString() },
+              { key: "pages", header: "Pages", numeric: true, cell: (m) => count(m.pages) },
+              { key: "errors", header: "Errors", numeric: true, cell: (m) => count(m.errors) },
+              { key: "ms", header: "Avg. response", numeric: true, cell: (m) => (m.avg_ms == null ? "–" : `${m.avg_ms} ms`) }]} /></details>
         </>)}
       </div>
     </div>

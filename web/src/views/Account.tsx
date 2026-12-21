@@ -77,7 +77,7 @@ function SignInForm({ onDone, onCreate }: { onDone: () => void; onCreate?: () =>
           }}>Forgot your password?</button>}
         {sent && <p role="status" className="m-0! text-[14px]!">{sent}</p>}
         {step === "password" && onCreate && <p className="m-0! text-[14px]!">New here?{" "}
-          <button type="button" className="btn quiet small" style={{ padding: 0, minHeight: 0 }} onClick={onCreate}>Create an account</button></p>}
+          <button type="button" className="btn quiet small p-0! min-h-0!" onClick={onCreate}>Create an account</button></p>}
         <p className="faint text-[13px]! m-0!">Lost your phone? Whoever runs QC can turn two-factor off with
           <span className="mono"> python -m qc6.admin reset-2fa</span>.</p>
       </form>

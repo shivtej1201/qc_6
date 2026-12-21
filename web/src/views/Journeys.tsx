@@ -72,7 +72,7 @@ export function JourneysView({ site, params }: { site: Site; params: URLSearchPa
             <label className="sr-only" htmlFor="rec-name">Journey name</label>
             <input id="rec-name" className="input mb-2! w-full!" placeholder="Journey name" value={recName} onChange={(e) => setRecName(e.target.value)} />
             <label className="sr-only" htmlFor="rec">Recorded code</label>
-            <textarea id="rec" className="input" style={{ minHeight: 120 }} placeholder="page.goto(...)" value={rec} onChange={(e) => setRec(e.target.value)} />
+            <textarea id="rec" className="input min-h-[120px]!" placeholder="page.goto(...)" value={rec} onChange={(e) => setRec(e.target.value)} />
             <div className="row mt-2!"><button className="btn" type="button" disabled={rec.length < 10} onClick={convert}>Turn into steps</button></div>
           </details>
           <label className="sr-only" htmlFor="yaml">Journey steps</label>
@@ -123,7 +123,7 @@ export function JourneysView({ site, params }: { site: Site; params: URLSearchPa
               <div className={`frame ${s.status}`} key={s.idx}>
                 {s.screenshot ? <img src={api.objectUrl(s.screenshot)} alt={`After step ${s.idx}: ${s.label}`} loading="lazy" /> : <div className="ph" />}
                 <b>{s.idx} {s.label}</b>
-                <span className={s.status === "failed" ? "" : "faint"} style={s.status === "failed" ? { color: "var(--critical)" } : undefined}>
+                <span className={s.status === "failed" ? "text-[color:var(--critical)]!" : "faint"}>
                   {s.status === "passed" ? `${(s.duration_ms / 1000).toFixed(1)} s` : s.status === "failed" ? "Didn't work" : "Not reached"}</span>
               </div>
             ))}

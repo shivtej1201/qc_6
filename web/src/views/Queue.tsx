@@ -1,8 +1,12 @@
 import { useEffect, useState } from "react";
-import { api, type Site } from "../api";
+import { api, type RunQueue, type Site } from "../api";
 import { go } from "../main";
 import { useViewMotion } from "../motion";
 import { ErrorBox, Icon, count, useLoad, useToast } from "../ui";
+import { DataTable, NoCheckYet, PageHeader, Pager, SegmentedControl, Skeleton, StatusBadge, type Column, type Tone } from "../components/ui";
+
+type Row = RunQueue["rows"][number];
+const STATE_TONE: Record<string, Tone> = { COMPLETED: "pass", QUEUED: "nt", FAILED: "fail", EXCLUDED: "na" };
 
 /* The crawl queue of a check: every page with its state (queued, completed, failed), attempts, HTTP status, time
    taken, when it finished, the error and where it came from. Live while the check runs; failed pages can be
@@ -29,7 +33,7 @@ export function QueueView({ site, params }: { site: Site; params: URLSearchParam
   useEffect(() => { if (!live) return; const t = window.setInterval(() => setTick((n) => n + 1), 3000); return () => window.clearInterval(t); }, [live]);
 
   if (runs.error) return <ErrorBox text={runs.error} onRetry={runs.reload} />;
-  if (runs.data && !run) return <div className="view"><h1>Crawl queue</h1><p className="lede">This appears after the first check.</p></div>;
+  if (runs.data && !run) return <NoCheckYet title="Crawl queue" />;
   const d = data.data;
   const c = d?.counts;
   const done = c ? c.COMPLETED + c.FAILED + c.EXCLUDED : 0;
@@ -38,22 +42,29 @@ export function QueueView({ site, params }: { site: Site; params: URLSearchParam
     try { const r = await api.retryFailed(run.id); toast(`${count(r.urls)} failed pages are in a new list.`); go("start", { job: r.list_id }); }
     catch (e: any) { toast(e.detail || e.title || e.message); }
   };
+  const cols: Column<Row>[] = [
+    { key: "id", header: "#", numeric: true, className: "faint", cell: (r) => r.id },
+    { key: "url", header: "Page", className: "mono", cell: (r) => <span title={r.url}>{r.url}</span> },
+    { key: "state", header: "State", cell: (r) => <StatusBadge tone={STATE_TONE[r.state] || "info"} label={r.state.charAt(0) + r.state.slice(1).toLowerCase().replace("_", " ")} /> },
+    { key: "status", header: "HTTP", numeric: true, cell: (r) => r.status ?? "" },
+    { key: "tries", header: "Tries", numeric: true, cell: (r) => r.attempts || "" },
+    { key: "ms", header: "Time", numeric: true, cell: (r) => (r.ms != null && r.state !== "QUEUED" ? `${count(r.ms)} ms` : "") },
+    { key: "done", header: "Finished", className: "faint", cell: (r) => (r.done_at ? new Date(r.done_at).toLocaleTimeString() : "") },
+    { key: "src", header: "Source", cell: (r) => <span title={r.sources.join(" | ")}>{r.sources[0] || ""}{r.sources.length > 1 ? ` +${r.sources.length - 1}` : ""}</span> },
+    { key: "err", header: "Error", cell: (r) => <span title={r.error}>{r.error}</span> },
+  ];
+  const stateCount = (k: string) => (!c ? null : count(k === "all" ? c.TOTAL : (c as Record<string, number>)[k.toUpperCase()] ?? 0));
   return (
     <div className="view" ref={ref}>
-      <div className="head">
-        <div>
-          <h1>Crawl queue</h1>
-          <p className="lede">Every page of a check: queued, completed or failed, with attempts, status, time taken and the error.
-            Sitemap, sheet and typed pages all go through this one queue.</p>
-        </div>
-        <div className="row">
+      <PageHeader title="Crawl queue"
+        lede="Every page of a check: queued, completed or failed, with attempts, status, time taken and the error. Sitemap, sheet and typed pages all go through this one queue."
+        actions={<>
           <label className="sr-only" htmlFor="q-run">Check</label>
-          <select id="q-run" value={run?.id || ""} onChange={(e) => { setRunId(Number(e.target.value)); setOffset(0); }}>
+          <select id="q-run" className="input" value={run?.id || ""} onChange={(e) => { setRunId(Number(e.target.value)); setOffset(0); }}>
             {usable.map((r) => <option key={r.id} value={r.id}>Check {r.id} · {r.status}</option>)}
           </select>
-        </div>
-      </div>
-      {data.error ? <ErrorBox text={data.error} onRetry={data.reload} /> : !d ? <p className="faint">Loading…</p> : (<>
+        </>} />
+      {data.error ? <ErrorBox text={data.error} onRetry={data.reload} /> : !d ? <Skeleton lines={6} label="Loading the queue…" /> : (<>
         <dl className="pipe-grid" data-reveal>
           <div><dt>Total</dt><dd>{count(c!.TOTAL)}</dd></div>
           <div><dt>Queued</dt><dd>{count(c!.QUEUED)}</dd></div>
@@ -63,39 +74,15 @@ export function QueueView({ site, params }: { site: Site; params: URLSearchParam
         <div className="progress-line my-2.5! mx-0!" role="progressbar" aria-label="Pages done" aria-valuemin={0} aria-valuemax={c!.TOTAL} aria-valuenow={done}
          ><i style={{ width: `${c!.TOTAL ? (100 * done / c!.TOTAL).toFixed(1) : 0}%` }} /></div>
         <div className="toolbar" data-reveal>
-          <div className="seg" role="group" aria-label="State">
-            {STATES.map(([k, l]) => <button key={k} aria-pressed={state === k} onClick={() => { setState(k); setOffset(0); }}>{l}</button>)}
-          </div>
+          <SegmentedControl label="State" value={state} onChange={(k) => { setState(k); setOffset(0); }}
+            options={STATES.map(([k, l]) => ({ value: k, label: l, count: stateCount(k) }))} />
           <label className="sr-only" htmlFor="q-search">Find a page</label>
           <input id="q-search" className="search" type="search" placeholder="Find a page" value={q} onChange={(e) => setQ(e.target.value)} />
           {c!.FAILED > 0 && !live && <button className="btn" onClick={retry}><Icon name="play" />Retry the {count(c!.FAILED)} failed pages</button>}
         </div>
-        <div className="table-wrap" tabIndex={0} role="region" aria-label="Queue">
-          <table className="explore-table">
-            <thead><tr><th className="num">#</th><th>Page</th><th>State</th><th className="num">Status</th><th className="num">Tries</th>
-              <th className="num">Time</th><th>Finished</th><th>Source</th><th>Error</th></tr></thead>
-            <tbody>
-              {d.rows.length === 0 && <tr><td colSpan={9} className="empty">Nothing here.</td></tr>}
-              {d.rows.map((r) => (
-                <tr key={r.id}>
-                  <td className="num faint">{r.id}</td>
-                  <td className="mono" title={r.url}>{r.url}</td>
-                  <td><span className={`pill ${r.state === "COMPLETED" ? "good" : r.state === "QUEUED" ? "" : "warn"}`}>{r.state.toLowerCase().replace("_", " ")}</span></td>
-                  <td className="num">{r.status ?? ""}</td>
-                  <td className="num">{r.attempts || ""}</td>
-                  <td className="num">{r.ms != null && r.state !== "QUEUED" ? `${count(r.ms)} ms` : ""}</td>
-                  <td className="faint">{r.done_at ? new Date(r.done_at).toLocaleTimeString() : ""}</td>
-                  <td title={r.sources.join(" | ")}>{r.sources[0] || ""}{r.sources.length > 1 ? ` +${r.sources.length - 1}` : ""}</td>
-                  <td title={r.error}>{r.error}</td>
-                </tr>))}
-            </tbody>
-          </table>
-        </div>
-        <div className="row mt-2!">
-          <span className="faint">{count(d.total ? offset + 1 : 0)}–{count(offset + d.rows.length)} of {count(d.total)}</span>
-          <button className="btn" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - PAGE))}>Previous</button>
-          <button className="btn" disabled={offset + PAGE >= d.total} onClick={() => setOffset(offset + PAGE)}>Next</button>
-        </div>
+        <DataTable caption="Queue" columns={cols} rows={d.rows} rowKey={(r) => r.id} className="explore-table-dt"
+          empty={{ title: query ? `No page in this list matches "${query}"` : "Nothing here", body: state !== "all" ? "Try another state." : undefined }}
+          footer={<Pager offset={offset} limit={PAGE} count={d.rows.length} total={d.total} onPage={setOffset} />} />
       </>)}
     </div>
   );

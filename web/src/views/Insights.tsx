@@ -3,12 +3,16 @@ import { api, type Insights, type Site } from "../api";
 import { go } from "../main";
 import { useViewMotion } from "../motion";
 import { CHECK_DELETED, DownloadMenu, ErrorBox, NOT_RECORDED, Sev, count, day, unrecordedLabel, useLoad, EvidenceBadge } from "../ui";
+import { DataTable, EmptyState, HealthMeter, PageHeader, SegmentedControl, Skeleton, type Column } from "../components/ui";
+import { cn } from "../lib/utils";
 
 /* Insights (dashboard). Charts follow the data-viz method: one axis, thin marks, legend + direct labels, hover
    tooltip, a table view for every chart, ratings shown as words (never colour alone). Series colours come from
    --viz-new / --viz-done, validated for both themes. */
 
 const RANGES: [number, string][] = [[6, "Last 6 checks"], [12, "Last 12"], [30, "Last 30"]];
+/** The scoring formula's areas in its own order (qcv6-health-2.0: Technical 35, Links 25, Content 20, Performance 10, Security 10). */
+export const DIM_ORDER = ["technical", "links", "content", "performance", "security"];
 export const DIM_NAMES: Record<string, string> = { technical: "Technical", links: "Links", content: "Content", experience: "Experience",
   performance: "Performance", security: "Security" };
 const RATING: Record<string, [string, string]> = { good: ["good", "Good"], "needs work": ["warn", "Needs work"], poor: ["bad", "Poor"] };
@@ -17,26 +21,20 @@ export function InsightsView({ site }: { site: Site; params: URLSearchParams }) 
   const [runs, setRuns] = useState(12);
   const d = useLoad(() => api.insights(site.id, runs), [site.id, runs]);
   const ref = useViewMotion<HTMLDivElement>([!!d.data]);
-  if (d.error) return <ErrorBox text={d.error} onRetry={d.reload} />;
   const x = d.data;
   return (
     <div className="view" ref={ref}>
-      <div className="head">
-        <div>
-          <h1>Health &amp; trends</h1>
-          <p className="lede">How {site.primary_host} and the team are trending, from the checks QC has run. Every number says what it's based on.</p>
-        </div>
-        <div className="row">
-        <DownloadMenu siteId={site.id} />
-        <div className="seg" role="group" aria-label="How many checks">
-          {RANGES.map(([n, label]) => <button key={n} aria-pressed={runs === n} onClick={() => setRuns(n)}>{label}</button>)}
-        </div>
-        </div>
-      </div>
-      {!x ? <p className="faint">Loading…</p> : x.runs_considered === 0 ? (
-        <div className="panel empty">No check has finished yet. Insights appear after the first one.
-          <div className="mt-3!"><button className="btn primary" onClick={() => go("today")}>Go to Today</button></div></div>
-      ) : <Body x={x} />}
+      <PageHeader title="Health & trends"
+        lede={`How ${site.primary_host} and the team are trending, from the checks QC has run. Every number says what it's based on.`}
+        actions={<><DownloadMenu siteId={site.id} />
+          <SegmentedControl label="How many checks" value={String(runs)} onChange={(v) => setRuns(Number(v))}
+            options={RANGES.map(([n, label]) => ({ value: String(n), label }))} /></>} />
+      {d.error ? <ErrorBox text={d.error} onRetry={d.reload} />
+        : !x ? <Skeleton lines={8} label="Loading health and trends…" />
+        : x.runs_considered === 0 ? (
+          <EmptyState title="No check has finished yet" action={<a className="btn primary" href="#/start">Start a check</a>}>
+            Health and trends appear after the first check.</EmptyState>
+        ) : <Body x={x} />}
     </div>
   );
 }
@@ -95,10 +93,10 @@ function Body({ x }: { x: Insights }) {
           <Visits v={x.visits} />
         </div>
       </div>
-      <Card title="Page types" basis={x.page_types.basis} style={{ marginTop: 16 }}>
+      <Card title="Page types" basis={x.page_types.basis} className="mt-4!">
         <PageTypes items={x.page_types.items} />
       </Card>
-      <Card title="Speed and stability by page type" basis={x.vitals.basis} style={{ marginTop: 16 }}>
+      <Card title="Speed and stability by page type" basis={x.vitals.basis} className="mt-4!">
         {x.vitals.evidence_type && <p className="basis mt-0!"><EvidenceBadge type={x.vitals.evidence_type} /> {x.vitals.evidence_source}</p>}
         <Vitals items={x.vitals.items} />
       </Card>
@@ -144,47 +142,66 @@ function span(hours: number, short = false): ReactNode {
   return short ? `${d} d` : <>{d}<span> days</span></>;
 }
 
-/* Why the latest score is what it is: stored with the snapshot, from the same inputs as the score itself. */
+/* Why the latest score is what it is: stored with the snapshot, from the same inputs as the score itself. One row per
+   area in the fixed order: its weight, its score (number, with a 0–100 bar), the points it lost, and its three costliest open
+   fixes; "+N more" lists the rest that were stored. Every number is the stored one: nothing is recomputed here. */
+const SHOWN = 3;
+
 function ScoreWhy({ x }: { x: Insights }) {
   const ex = x.score.explain, last = x.score.points[x.score.points.length - 1];
+  const keys = ex ? [...DIM_ORDER.filter((k) => ex.dimensions[k]), ...Object.keys(ex.dimensions).filter((k) => !DIM_ORDER.includes(k))] : [];
   return (
-    <div className="panel mt-4!" data-reveal>
-      <div className="panel-head"><h2>What the score is made of</h2></div>
-      {!ex || !Object.keys(ex.dimensions).length ? (
+    <section className="panel mt-4!" data-reveal aria-labelledby="score-why">
+      <div className="panel-head"><h2 id="score-why">What the score is made of</h2></div>
+      {!ex || !keys.length ? (
         <p className="empty">The breakdown wasn't stored for check #{last.run_id} (made before QC kept it). The next check will have it.</p>
       ) : (
-        <div className="table-wrap flat" tabIndex={0} role="region" aria-label="Health score by area and the fixes that cost the most points">
-          <table>
-            <thead><tr><th>Area</th><th className="num">Score</th><th className="num">Points lost</th><th>Costliest open fixes</th></tr></thead>
-            <tbody>{Object.entries(ex.dimensions).map(([k, d]) => (
-              <tr key={k}>
-                <td className="title nowrap">{DIM_NAMES[k] || k} <span className="faint">{Math.round(d.weight * 100)}%</span></td>
-                <td className="num">{d.score}</td>
-                <td className="num">{d.fixes ? `${d.points_lost.toFixed(1)}${d.capped ? " (floored at 0)" : ""}` : "—"}</td>
-                <td>{d.fixes === 0 ? <span className="faint">nothing open counts here</span> : (
-                  <ul className="plain">
-                    {d.top.map((t, i) => <li key={t.fix_id ?? i}><Sev s={t.severity} /> {t.title || t.rule} <span className="faint">
-                      {count(t.pages_affected)} of {count(ex.pages_total)} pages{t.fix_id ? ` (${t.counts ? (t.counts.count_method === "projected"
-                        ? `projected from ${count(t.counts.pages_found)}${t.counts.pages_checked !== null ? ` of ${count(t.counts.pages_checked)} checked` : ""}`
-                        : "measured") : unrecordedLabel(t.counts_status)})` : ""}, −{t.points.toFixed(1)}</span></li>)}
-                    {d.other.fixes > 0 && <li className="faint">{d.other.fixes} more, −{d.other.points.toFixed(1)}</li>}
-                  </ul>)}</td>
-              </tr>))}</tbody>
-          </table>
-        </div>
+        <ul className="plain score-dims" aria-label="Health score by area and the fixes that cost the most points">
+          {keys.map((k) => <DimRow key={k} name={DIM_NAMES[k] || k} d={ex.dimensions[k]} pagesTotal={ex.pages_total} />)}
+        </ul>
       )}
       <p className="basis">Based on check #{last.run_id}, formula {last.formula}. Each area starts at 100 and loses 100 × severity weight × share of pages for every open fix in it; the health score is the weighted mean of the areas.</p>
-    </div>
+    </section>
   );
 }
 
-function Card({ title, basis, table, children, style }: { title: string; basis: string; table?: ReactNode; children: ReactNode; style?: React.CSSProperties }) {
+type Dim = NonNullable<Insights["score"]["explain"]>["dimensions"][string];
+
+function DimRow({ name, d, pagesTotal }: { name: string; d: Dim; pagesTotal: number }) {
+  const [all, setAll] = useState(false);
+  const listed = all ? d.top : d.top.slice(0, SHOWN);
+  const more = Math.max(0, d.top.length - SHOWN) + d.other.fixes;
+  return (
+    <li className="score-dim">
+      <div className="score-dim-head">
+        <h3>{name}</h3>
+        <span className="faint" title="This area's share of the health score">{Math.round(d.weight * 100)}% of the score</span>
+        <HealthMeter score={d.score} className="score-dim-meter" />
+        <span className="score-dim-lost">{d.fixes ? <>−<span className="num">{d.points_lost.toFixed(1)}</span> points{d.capped ? " (floored at 0)" : ""}</> : <span className="faint">no points lost</span>}</span>
+      </div>
+      {d.fixes === 0 ? <p className="faint m-0!">Nothing open counts here.</p> : (
+        <>
+          <ol className="plain score-fixes" aria-label={`${name}: costliest open fixes`}>
+            {listed.map((t, i) => <li key={t.fix_id ?? i}><Sev s={t.severity} /> {t.fix_id ? <a href={`#/fixes?fix=${t.fix_id}`} className="text-inherit!">{t.title || t.rule}</a> : (t.title || t.rule)} <span className="faint">
+              {count(t.pages_affected)} of {count(pagesTotal)} pages{t.fix_id ? ` (${t.counts ? (t.counts.count_method === "projected"
+                ? `projected from ${count(t.counts.pages_found)}${t.counts.pages_checked !== null ? ` of ${count(t.counts.pages_checked)} checked` : ""}`
+                : "measured") : unrecordedLabel(t.counts_status)})` : ""}, −{t.points.toFixed(1)}</span></li>)}
+            {all && d.other.fixes > 0 && <li className="faint">{d.other.fixes} more not listed, −{d.other.points.toFixed(1)} together</li>}
+          </ol>
+          {more > 0 && <button type="button" className="btn small quiet" aria-expanded={all} onClick={() => setAll(!all)}>{all ? "Show fewer" : `+${more} more`}</button>}
+        </>
+      )}
+    </li>
+  );
+}
+
+function Card({ title, basis, table, children, className }: { title: string; basis: string; table?: ReactNode; children: ReactNode; className?: string }) {
   const [asTable, setAsTable] = useState(false);
   return (
-    <div className="panel" data-reveal style={style}>
+    <div className={cn("panel", className)} data-reveal>
       <div className="panel-head">
         <h2>{title}</h2>
-        {table && <button className="btn quiet small" aria-pressed={asTable} onClick={() => setAsTable(!asTable)}>{asTable ? "Show chart" : "Show as table"}</button>}
+        {table && <button type="button" className="btn quiet small" aria-pressed={asTable} onClick={() => setAsTable(!asTable)}>{asTable ? "Show chart" : "Show as table"}</button>}
       </div>
       {asTable && table ? table : children}
       <p className="basis">Based on {basis}.</p>
@@ -193,14 +210,9 @@ function Card({ title, basis, table, children, style }: { title: string; basis: 
 }
 
 function SimpleTable({ head, rows, label }: { head: string[]; rows: (string | number | null)[][]; label?: string }) {
-  return (
-    <div className="table-wrap flat" tabIndex={0} role="region" aria-label={label || head.join(", ")}>
-      <table>
-        <thead><tr>{head.map((h, i) => <th key={h} className={i ? "num" : ""}>{h}</th>)}</tr></thead>
-        <tbody>{rows.map((r, i) => <tr key={i}>{r.map((c, j) => <td key={j} className={j ? "num nowrap" : "title nowrap"}>{c ?? "—"}</td>)}</tr>)}</tbody>
-      </table>
-    </div>
-  );
+  const cols: Column<(string | number | null)[]>[] = head.map((h, j) => ({ key: String(j), header: h, numeric: j > 0,
+    className: j ? "nowrap" : "title nowrap", cell: (r) => r[j] ?? "—" }));
+  return <DataTable caption={label || head.join(", ")} flat columns={cols} rows={rows} rowKey={(r) => rows.indexOf(r)} empty={{ title: "Nothing yet" }} />;
 }
 
 /* ---------- charts ---------- */
@@ -333,49 +345,43 @@ function Visits({ v }: { v: Insights["visits"] }) {
   );
 }
 
-function PageTypes({ items }: { items: Insights["page_types"]["items"] }) {
+type PageTypeRow = Insights["page_types"]["items"][number];
+type VitalRow = Insights["vitals"]["items"][number];
+
+function PageTypes({ items }: { items: PageTypeRow[] }) {
   if (!items.length) return <p className="empty">No page types yet.</p>;
   const max = Math.max(1, ...items.map((t) => t.pages));
-  return (
-    <div className="table-wrap flat" tabIndex={0} role="region" aria-label="Page types">
-      <table>
-        <thead><tr><th>Page type</th><th>Pages</th><th className="num">Open fixes</th><th>Worst</th><th className="num">Visited</th><th className="num">Visits with trouble</th></tr></thead>
-        <tbody>{items.map((t) => (
-          <tr key={t.template_id} className="click" tabIndex={0} onClick={() => go("fixes")} onKeyDown={(e) => e.key === "Enter" && go("fixes")}>
-            <td className="title">{t.name}</td>
-            <td><span className="inline-bar"><i style={{ width: `${(t.pages / max) * 100}%` }} /></span><span className="num">{count(t.pages)}</span></td>
-            <td className="num">{t.open_fixes}</td>
-            <td>{t.worst ? <Sev s={t.worst} /> : <span className="faint">None</span>}</td>
-            <td className="num">{t.visited}</td>
-            <td className="num">{t.trouble}</td>
-          </tr>
-        ))}</tbody>
-      </table>
-    </div>
-  );
+  const cols: Column<PageTypeRow>[] = [
+    { key: "name", header: "Page type", className: "title", sortValue: (t) => t.name, cell: (t) => t.name },
+    { key: "pages", header: "Pages", sortValue: (t) => t.pages, cell: (t) => <><span className="inline-bar" aria-hidden="true"><i style={{ width: `${(t.pages / max) * 100}%` }} /></span><span className="num">{count(t.pages)}</span></> },
+    { key: "open", header: "Open fixes", numeric: true, sortValue: (t) => t.open_fixes, cell: (t) => t.open_fixes },
+    { key: "worst", header: "Worst", cell: (t) => (t.worst ? <Sev s={t.worst} /> : <span className="faint">None</span>) },
+    { key: "visited", header: "Visited", numeric: true, sortValue: (t) => t.visited, cell: (t) => t.visited },
+    { key: "trouble", header: "Visits with trouble", numeric: true, sortValue: (t) => t.trouble, cell: (t) => t.trouble },
+  ];
+  return <DataTable caption="Page types" flat columns={cols} rows={items} rowKey={(t) => t.template_id} onRowClick={() => go("fixes")}
+    rowProps={() => ({ tabIndex: 0, onKeyDown: (e) => { if (e.key === "Enter") go("fixes"); } })} />;
 }
 
-function Vitals({ items }: { items: Insights["vitals"]["items"] }) {
+function Vitals({ items }: { items: VitalRow[] }) {
   if (!items.length) return <p className="empty">No real-browser visits in the latest check.</p>;
   const cell = (v: number | null, rating: string | null | undefined, unit: string) => v == null ? <span className="faint">—</span> : (
     <span className={`pill vital ${rating ? RATING[rating]?.[0] || "" : ""}`}>
       <span className="num">{unit === "" ? v : `${count(v)} ${unit}`}</span>{rating && <>{"\u00a0·\u00a0"}{RATING[rating]?.[1] || rating}</>}</span>
   );
-  return (
-    <div className="table-wrap flat" tabIndex={0} role="region" aria-label="Speed and stability by page type">
-      <table>
-        <thead><tr><th>Page type</th><th>Device</th><th className="num">Visits</th><th title="Largest Contentful Paint">Main content shown</th>
-          <th title="Cumulative Layout Shift">Layout shift</th><th title="Interaction to Next Paint, estimated from one scripted key press">Reacts to a tap (estimate)</th><th title="Time to First Byte">First byte</th></tr></thead>
-        <tbody>{items.map((v) => (
-          <tr key={`${v.template_id}-${v.device}`}>
-            <td className="title">{v.name}</td><td>{v.device === "mobile" ? "Mobile" : "Desktop"}</td><td className="num">{v.visits}</td>
-            <td>{cell(v.lcp, v.rating.lcp, "ms")}</td><td>{cell(v.cls, v.rating.cls, "")}</td>
-            <td>{cell(v.inp, v.rating.inp, "ms")}</td><td>{cell(v.ttfb, v.rating.ttfb, "ms")}</td>
-          </tr>
-        ))}</tbody>
-      </table>
-    </div>
-  );
+  const cols: Column<VitalRow>[] = [
+    { key: "name", header: "Page type", className: "title", cell: (v) => v.name },
+    { key: "device", header: "Device", cell: (v) => (v.device === "mobile" ? "Mobile" : "Desktop") },
+    { key: "visits", header: "Visits", numeric: true, cell: (v) => v.visits },
+    { key: "lcp", header: "Main content shown", cell: (v) => cell(v.lcp, v.rating.lcp, "ms") },
+    { key: "cls", header: "Layout shift", cell: (v) => cell(v.cls, v.rating.cls, "") },
+    { key: "inp", header: "Reacts to a tap (estimate)", cell: (v) => cell(v.inp, v.rating.inp, "ms") },
+    { key: "ttfb", header: "First byte", cell: (v) => cell(v.ttfb, v.rating.ttfb, "ms") },
+  ];
+  return <>
+    <DataTable caption="Speed and stability by page type" flat columns={cols} rows={items} rowKey={(v) => `${v.template_id}-${v.device}`} />
+    <p className="faint text-[12px]! mb-0!">Main content shown: Largest Contentful Paint. Layout shift: Cumulative Layout Shift. Reacts to a tap: Interaction to Next Paint, estimated from one scripted key press. First byte: Time to First Byte.</p>
+  </>;
 }
 
 const STATUS_ORDER: [string, string, string][] = [["2xx", "Fine (2xx)", "good"], ["3xx", "Redirect (3xx)", "low"], ["4xx", "Not found / refused (4xx)", "high"],

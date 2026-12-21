@@ -3,7 +3,7 @@ import { cn } from "../../lib/utils";
 /* Status shown the same way everywhere (R1): a word, a shape and a colour, never colour alone.
    The five SEO states keep their exact meaning from qc6/seo_status.py; nothing here maps one state to another. */
 export type SeoStatus = "PASS" | "WARNING" | "FAIL" | "NOT_APPLICABLE" | "NOT_TESTED";
-export type RunStatus = "queued" | "running" | "pausing" | "paused" | "completed" | "failed" | "cancelled";
+export type RunStatus = "queued" | "running" | "pausing" | "paused" | "cancelling" | "completed" | "failed" | "cancelled";
 
 export const SEO_STATUS: Record<SeoStatus, { label: string; tone: Tone; help: string }> = {
   PASS: { label: "Pass", tone: "pass", help: "The checker ran on this page and found nothing" },
@@ -14,7 +14,7 @@ export const SEO_STATUS: Record<SeoStatus, { label: string; tone: Tone; help: st
 };
 export const RUN_STATUS: Record<RunStatus, { label: string; tone: Tone }> = {
   queued: { label: "Queued", tone: "nt" }, running: { label: "Running", tone: "run" }, pausing: { label: "Pausing", tone: "run" },
-  paused: { label: "Paused", tone: "warn" }, completed: { label: "Completed", tone: "pass" }, failed: { label: "Failed", tone: "fail" },
+  paused: { label: "Paused", tone: "warn" }, cancelling: { label: "Stopping", tone: "run" }, completed: { label: "Completed", tone: "pass" }, failed: { label: "Failed", tone: "fail" },
   cancelled: { label: "Cancelled", tone: "na" },
 };
 

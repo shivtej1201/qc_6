@@ -90,7 +90,7 @@ function SpotCheckDialog({ site, onClose }: { site: Site; onClose: () => void })
                 This list is the whole site: count it as a full check (health score, fixes list)</label>
             </>
           )}
-          <fieldset className="row" style={{ border: 0, padding: 0, margin: 0, gap: 16 }}>
+          <fieldset className="row border-0! p-0! m-0! gap-4!">
             <legend className="sr-only">What to check</legend>
             <label className="row gap-1.5!"><input type="radio" name="spot-kind" checked={kind === "coverage"} onChange={() => setKind("coverage")} />
               Page check (fast)</label>

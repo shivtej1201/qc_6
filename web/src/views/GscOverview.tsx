@@ -263,7 +263,7 @@ function Sitemaps({ x }: { x: SearchOverview }) {
                 <span className="sub">{[r.is_index && "sitemap index", r.is_pending && "waiting for Google"].filter(Boolean).join(" · ")}</span>}</td>
               <td className="num">{r.submitted == null ? "–" : count(r.submitted)}</td>
               <td className="num">{r.errors ? <b className="text-critical!">{count(r.errors)}</b> : "0"}</td>
-              <td className="num">{r.warnings ? <b style={{ color: "var(--medium)" }}>{count(r.warnings)}</b> : "0"}</td>
+              <td className="num">{r.warnings ? <b className="text-[color:var(--medium)]!">{count(r.warnings)}</b> : "0"}</td>
               <td>{r.last_downloaded ? ago(r.last_downloaded) : "Not yet"}</td><td>{r.last_submitted ? ago(r.last_submitted) : "–"}</td></tr>)}</tbody></table>
         </div>)}
       <p className="basis">Google no longer reports how many sitemap URLs are indexed; use Growth › All URLs and Ask Google for that.</p>

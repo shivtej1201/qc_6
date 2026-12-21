@@ -28,3 +28,13 @@ export function EmptyState({ title, children, action, className }: { title: stri
 export function PartialNotice({ children }: { children: ReactNode }) {
   return <p className="panel notice partial" role="note">{children}</p>;
 }
+
+/** A screen that needs a finished check, before there is one: its own heading, why it's empty, and how to change that. */
+export function NoCheckYet({ title, text = "This appears after the first check of this site." }: { title: string; text?: string }) {
+  return (
+    <div className="view">
+      <div className="head"><div><h1>{title}</h1></div></div>
+      <EmptyState title="No check yet" action={<a className="btn primary" href="#/start">Start a check</a>}>{text}</EmptyState>
+    </div>
+  );
+}

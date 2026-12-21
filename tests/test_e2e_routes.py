@@ -6,8 +6,8 @@ your account, the design system), at a desk (1366 px) and on a phone (390 px), i
 - no script or console errors;
 - axe clean (WCAG 2.x A/AA rules as configured in test_e2e_ui._axe).
 
-And at 1366 px: every screen carries the menu's own name as its h1, except the two in H1_GAPS (UI-2 brings them in
-line), which are pinned to the heading they have today so a rename can't slip by unnoticed either way."""
+And at 1366 px: every screen carries the menu's own name as its h1 (UI-2 closed the last two gaps, New check and Live
+crawl). H1_GAPS stays as the place to pin a deliberate exception, with the heading it has, so none slips in unnoticed."""
 import asyncio
 import os
 from urllib.parse import quote
@@ -20,12 +20,9 @@ pytestmark = pytest.mark.skipif(not os.path.isdir(WEB_DIST), reason="web app not
 
 VIEWPORTS = ((1366, 900), (390, 844))
 EXTRA = ("account", "design")   # site?id= and page?url= are added at run time from the switcher and the page list
-# menu label -> the h1 the screen shows before its migration (UI-2..UI-4 bring these in line)
-H1_GAPS = {
-    "New check": "Check a website",
-    "Live crawl": None,          # the live screen's heading names the check ("Checking shop.example"), so it varies
-}
-MIGRATED = {"Command Center", "Sites", "Crawl queue", "Schedules", "Health & trends", "SEO report", "All pages", "Links", "Images",
+# menu label -> the h1 a screen deliberately shows instead of the menu label (None: it varies). Empty since UI-2.
+H1_GAPS: dict = {}
+MIGRATED = {"Command Center", "Sites", "New check", "Live crawl", "Crawl queue", "Schedules", "Health & trends", "SEO report", "All pages", "Links", "Images",
             "Problems", "Tickets", "Email summary", "Search growth", "Log files", "Journeys", "Data explorer", "Custom search",
             "Settings", "Connections"}     # h1 == menu label
 
@@ -93,8 +90,8 @@ def test_every_route_at_desk_and_phone_light_and_dark(app_url):  # noqa: F811
             problems.append(f"axe {r['axe']}")
         if not r["title"].endswith(" · CrawlPulse"):
             problems.append(f"title {r['title']!r}")
-        if route == "account" and r["title"] != "New check · CrawlPulse":   # no local sign-in here: the address shows New check
-            problems.append(f"account title {r['title']!r}")
+        if route == "account" and (r["title"] != "New check · CrawlPulse" or r["h1"] != ["New check"]):   # no local sign-in here:
+            problems.append(f"account title {r['title']!r} h1 {r['h1']}")                                 # the address shows New check
         label = r["label"]
         if w == 1366 and label in MIGRATED and r["h1"] != [label]:
             problems.append(f"h1 {r['h1']} != menu {label!r}")

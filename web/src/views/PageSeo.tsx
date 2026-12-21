@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useState } from "react";
 import { api, type LangVerdict, type MobileVerdict, type PageSeo, type RelSide, type RelVerdict, type SeoCard, type SeoElements, type SeoRelations, type SeoState, type Site } from "../api";
 import { ErrorBox, Sev, day, useLoad } from "../ui";
+import { Skeleton } from "../components/ui";
 
 /* SEO-1a: one status per SEO element of this page in one check. Every state comes from the check's own findings and the
    record of what its checkers judged (qc6/seo_status.py); nothing here is guessed from the absence of a finding. */
@@ -94,15 +95,22 @@ function Evidence({ k, el }: { k: string; el: SeoElements }) {
   return <div className="seo-evidence" data-ev={k}><p className="section-label">Found on the page</p>{body}{CAP_NOTE(el, ...(caps[k] || []))}</div>;
 }
 
-function Card({ c, el }: { c: SeoCard; el?: SeoElements }) {
+/* UI-2: each element is one row of an accordion: name, status and problem count on the row; what was expected, found
+   and what to do inside. Elements with problems start open. */
+export const opensByDefault = (s: SeoState) => s === "FAIL" || s === "WARNING";
+
+function Card({ c, el, open, onToggle }: { c: SeoCard; el?: SeoElements; open: boolean; onToggle: (open: boolean) => void }) {
   const nt = c.rules.filter((r) => r.state === "NOT_TESTED");
   const why = c.state === "NOT_TESTED" && nt.length ? nt[0].reason_text : "";
   return (
     <li className="seo-card" data-key={c.key} data-state={c.state}>
-      <div className="seo-card-head">
+      <details className="seo-acc" open={open} onToggle={(e) => { const o = (e.currentTarget as HTMLDetailsElement).open; if (o !== open) onToggle(o); }}>
+      <summary className="seo-card-head">
         <h3>{c.label}</h3>
         <SeoChip s={c.state} />
-      </div>
+        <span className="seo-acc-n faint">{c.finding_count === 0 ? "" : `${c.finding_count} problem${c.finding_count === 1 ? "" : "s"}`}</span>
+      </summary>
+      <div className="seo-acc-body">
       <p className="seo-expected">{c.expected}</p>
       {c.actual.length > 0 && (
         <dl className="kv seo-actual">{c.actual.map((a) => <Fragment key={a.label}><dt>{a.label}</dt><dd>{show(a.value)}</dd></Fragment>)}</dl>
@@ -133,6 +141,8 @@ function Card({ c, el }: { c: SeoCard; el?: SeoElements }) {
         </ul>
       </details>
       {c.finding_count > 0 && <a className="seo-more" href={`#/fixes?view=all&category=${c.key}`}>All {c.label.toLowerCase()} problems on the site</a>}
+      </div>
+      </details>
     </li>
   );
 }
@@ -256,29 +266,47 @@ function RelatedPages({ rel }: { rel: SeoRelations }) {
   );
 }
 
-export function PageSeoPanel({ site, url }: { site: Site; url: string }) {
+export type PageSeoLoad = { data: PageSeo | null | undefined; error: string | null; loading: boolean; reload: () => void };
+
+/** The page's SEO statuses for one check (the latest that has it, or the one picked). Loaded once by the Page screen and
+    shared by its summary and the SEO panel. A 404 means no check has the page yet: null, not an error. */
+export function usePageSeo(site: Site, url: string) {
   const [run, setRun] = useState<number | null>(null);
   useEffect(() => setRun(null), [url]);
   const d = useLoad<PageSeo | null>(() => api.pageSeo(site.id, url, run).catch((e: any) => {
     if (e?.status === 404) return null;
     throw e;
   }), [site.id, url, run]);
+  return { d: d as PageSeoLoad, setRun };
+}
+
+export function PageSeoPanel({ d, setRun }: { d: PageSeoLoad; setRun: (run: number) => void }) {
+  const [open, setOpen] = useState<Record<string, boolean>>({});
+  const runId = d.data?.run_id;
+  useEffect(() => setOpen({}), [runId]);
+  const cats = d.data?.categories || [];
+  const isOpen = (c: SeoCard) => open[c.key] ?? opensByDefault(c.state);
+  const allOpen = cats.length > 0 && cats.every(isOpen);
   return (
     <section className="panel seo-panel" aria-labelledby="seo-h" data-reveal>
       <div className="panel-head">
         <h2 id="seo-h">SEO checks</h2>
-        {d.data && d.data.checks.length > 0 && (
-          <>
-            <label className="sr-only" htmlFor="seo-run">Check</label>
-            <select id="seo-run" className="input" value={d.data.run_id} onChange={(e) => setRun(Number(e.target.value))}>
-              {d.data.checks.map((c) => <option key={c.id} value={c.id}>Check #{c.id}{c.at ? ` · ${day(c.at)}` : ""}{c.spot ? " · spot check" : ""}{c.status !== "completed" ? ` · ${c.status}` : ""}</option>)}
-            </select>
-          </>
-        )}
+        <div className="row">
+          {cats.length > 0 && <button type="button" className="btn small quiet" aria-expanded={allOpen}
+            onClick={() => setOpen(Object.fromEntries(cats.map((c) => [c.key, !allOpen])))}>{allOpen ? "Close all" : "Open all"}</button>}
+          {d.data && d.data.checks.length > 0 && (
+            <>
+              <label className="sr-only" htmlFor="seo-run">Check</label>
+              <select id="seo-run" className="input" value={d.data.run_id} onChange={(e) => setRun(Number(e.target.value))}>
+                {d.data.checks.map((c) => <option key={c.id} value={c.id}>Check #{c.id}{c.at ? ` · ${day(c.at)}` : ""}{c.spot ? " · spot check" : ""}{c.status !== "completed" ? ` · ${c.status}` : ""}</option>)}
+              </select>
+            </>
+          )}
+        </div>
       </div>
       {d.error && <ErrorBox text={d.error} onRetry={d.reload} />}
       {!d.error && d.data === null && !d.loading && <p className="empty">No check has this page yet.</p>}
-      {!d.data && d.loading && <p className="faint">Loading…</p>}
+      {!d.data && d.loading && <Skeleton lines={6} label="Loading SEO checks…" />}
       {d.data && (
         <>
           <p className="seo-totals" aria-label="Elements by status">
@@ -291,7 +319,7 @@ export function PageSeoPanel({ site, url }: { site: Site; url: string }) {
           {d.data.check.checker_errors.length > 0 && <p className="seo-note">Some checkers failed in this check ({d.data.check.checker_errors.join(", ")}): what they cover is not tested.</p>}
           {d.data.elements?.status === "not_extracted" && <p className="seo-note">This check was made before QC kept the page's elements (all canonicals, the heading outline, structured data): only the stored facts are shown.</p>}
           {d.data.elements?.status === "failed" && <p className="seo-note">QC couldn't read this page's elements in this check; the checks themselves ran as usual.</p>}
-          <ul className="seo-grid">{d.data.categories.map((c) => <Card key={c.key} c={c} el={d.data!.elements} />)}</ul>
+          <ul className="seo-grid acc">{cats.map((c) => <Card key={c.key} c={c} el={d.data!.elements} open={isOpen(c)} onToggle={(o) => setOpen((x) => ({ ...x, [c.key]: o }))} />)}</ul>
           <section className="seo-related" aria-labelledby="rel-h">
             <h3 id="rel-h">Related pages</h3>
             {d.data.relations ? <RelatedPages rel={d.data.relations} />

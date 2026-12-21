@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import { api, type Insights, type Site, type TodayCard } from "../api";
+import { api, type Insights, type Run, type Site, type TodayCard } from "../api";
 import { go } from "../main";
 import { countTo, useViewMotion } from "../motion";
-import { ErrorBox, Icon, Spark, copyText, count, useLoad, useToast } from "../ui";
-import { DIM_NAMES, FlowBars } from "./Insights";
-import { PageHeader } from "../components/ui";
+import { ErrorBox, Icon, Spark, ago, copyText, count, runKind, useLoad, useToast } from "../ui";
+import { DIM_NAMES, DIM_ORDER, FlowBars } from "./Insights";
+import { PageHeader, RunStatusBadge } from "../components/ui";
 import { SpotCheckButton } from "./SpotCheck";
 
 const CARD_ICON: Record<string, [string, boolean]> = {
@@ -96,6 +96,7 @@ export function TodayView({ site }: { site: Site; params: URLSearchParams }) {
           </div>
         </div>
         <div className="grid">
+          <LatestCheck run={d.last_run} />
           <TopOpportunities site={site} />
           <div className="panel" data-reveal>
             <p className="section-label">What we checked</p>
@@ -108,7 +109,6 @@ export function TodayView({ site }: { site: Site; params: URLSearchParams }) {
 }
 
 /* The five score areas in their fixed order, read from the stored breakdown of the latest check (never recomputed here). */
-const DIM_ORDER = ["technical", "links", "content", "performance", "security"];
 
 export function dimensionsOf(x: Insights | null | undefined): { key: string; name: string; score: number; weight: number | null }[] {
   if (!x) return [];
@@ -147,6 +147,33 @@ function Kpi({ label, value, sub, suffix = "", tone, format = (n: number) => cou
       <span className={`kpi-sub ${tone || ""}`}>{sub}</span>
       {spark && spark.length > 1 && <span className="kpi-spark"><Spark values={spark} /></span>}
     </button>
+  );
+}
+
+/* The latest check of this site, from the same payload (today.last_run): what it was, where it stands, how far it got. */
+function LatestCheck({ run }: { run: Run | null }) {
+  if (!run) return (
+    <div className="panel" data-reveal>
+      <h2 className="section-label">Latest check</h2>
+      <p className="m-0!">No check yet. <a href="#/start">Start one</a> to see this site's pages, problems and health score.</p>
+    </div>
+  );
+  const p = run.progress || {};
+  const pages = run.summary?.pages ?? p.pages_done;
+  const total = p.pages_total;
+  const live = ["queued", "running", "pausing", "paused", "cancelling"].includes(run.status);
+  return (
+    <div className="panel" data-reveal>
+      <div className="panel-head"><h2 className="section-label m-0!">Latest check</h2>
+        <a className="btn quiet small" href={`#/live?run=${run.id}`}>{live ? "Watch it" : "Open it"}</a></div>
+      <dl className="last-check">
+        <div><dt>Check</dt><dd>#{run.id} · {runKind(run)}</dd></div>
+        <div><dt>Status</dt><dd><RunStatusBadge status={run.status} /></dd></div>
+        <div><dt>{live ? "Started" : "Finished"}</dt><dd>{live ? (run.started_at ? ago(run.started_at) : "Waiting to start") : ago(run.finished_at || run.created_at)}</dd></div>
+        <div><dt>Pages</dt><dd className="num">{pages == null ? "—" : live && total ? `${count(pages)} of ${count(total)}` : count(pages)}</dd></div>
+        {run.status === "failed" && run.error && <div><dt>Why it stopped</dt><dd>{run.error}</dd></div>}
+      </dl>
+    </div>
   );
 }
 

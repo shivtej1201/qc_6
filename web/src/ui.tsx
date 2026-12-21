@@ -44,6 +44,14 @@ export function countMethod(c: FixCounts | null | undefined, status?: CountsStat
   return !c ? unrecordedLabel(status) : c.count_method;
 }
 
+/* What kind of check a run is, in words (the same words everywhere a run is listed). */
+export const RUN_KIND: Record<string, string> = { full: "Full check", coverage: "Page check", visit: "Real-browser visits", journey: "Journeys" };
+export function runKind(r: { kind: string; spot?: { label: string } | null; options?: Record<string, any> }): string {
+  if (r.spot) return `Spot check: ${r.spot.label}`;
+  if (r.options?.imported_from) return "Imported from V5";
+  return RUN_KIND[r.kind] || r.kind;
+}
+
 export function ago(iso?: string | null): string {
   if (!iso) return "";
   const t = new Date(iso).getTime();
@@ -174,8 +182,8 @@ export function useLoad<T>(fn: () => Promise<T>, deps: unknown[], share?: string
 export function ErrorBox({ text, onRetry }: { text: string; onRetry?: () => void }) {
   return (
     <div className="error-box" role="alert">
-      <p style={{ margin: 0 }}>{text}</p>
-      {onRetry && <button className="btn" style={{ marginTop: 10 }} onClick={onRetry}>Try again</button>}
+      <p className="m-0!">{text}</p>
+      {onRetry && <button type="button" className="btn mt-2.5!" onClick={onRetry}>Try again</button>}
     </div>
   );
 }
@@ -270,12 +278,12 @@ export function Confirm({ title, children, confirmText, onConfirm, onClose, type
       <div className="palette-back" onClick={onClose} />
       <div className="dialog" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title" aria-describedby="confirm-body" ref={box}>
         <h2 id="confirm-title">{title}</h2>
-        <div id="confirm-body" className="dim" style={{ margin: "8px 0 14px" }}>{children}</div>
+        <div id="confirm-body" className="dim mt-2! mx-0! mb-3.5!">{children}</div>
         {typeToConfirm && (
-          <label className="grid" style={{ gap: 4, marginBottom: 14 }}><span>Type <b>{typeToConfirm}</b> to confirm</span>
+          <label className="grid gap-1! mb-3.5!"><span>Type <b>{typeToConfirm}</b> to confirm</span>
             <input className="input" value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" /></label>
         )}
-        {err && <div className="error-box" style={{ marginBottom: 12 }}>{err}</div>}
+        {err && <div className="error-box mb-3!">{err}</div>}
         <div className="row">
           <button className="btn danger" disabled={!ok || busy} onClick={async () => {
             setBusy(true); setErr(null);

@@ -200,7 +200,7 @@ function FixDrawer({ id, members, onChanged, tickets }: { id: number; members: M
               </>
             )}
             <p className="section-label mt-5!">Example pages ({count(d.data.pages.length)} listed)</p>
-            <ul style={{ margin: 0, paddingLeft: 18, fontSize: 13 }}>
+            <ul className="m-0! pl-[18px]! text-[13px]!">
               {d.data.pages.slice(0, 8).map((u) => <li key={u}><a href={`#/page?url=${encodeURIComponent(u)}`} className="mono">{u}</a>
                 {d.data!.page_history?.[u] && <span className="seen-before">{d.data!.page_history[u]}</span>}</li>)}
             </ul>
