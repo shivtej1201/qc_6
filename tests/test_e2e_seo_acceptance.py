@@ -54,6 +54,7 @@ async def _overview(page, app_url):  # noqa: F811
 
 async def _reports(page, app_url):  # noqa: F811
     await page.goto(f"{app_url}/#/seo")
+    await page.get_by_role("button", name="Download").click()                # the three files sit in one menu
     await page.wait_for_selector(".seo-files a")
     return ".seo-files", ".seo-files a"
 
@@ -66,7 +67,7 @@ async def _history(page, app_url):  # noqa: F811
 
 async def _page_seo(page, app_url):  # noqa: F811
     await _open_page(page, app_url)
-    await page.locator(".seo-card details summary").first.click()
+    await page.locator(".seo-card details.seo-rules summary").first.click()
     return ".seo-panel", "#seo-h ~ * select, .seo-panel select, .seo-panel summary"
 
 

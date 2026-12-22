@@ -1,4 +1,4 @@
-import { type ReactNode, useMemo, useState } from "react";
+import { type HTMLAttributes, type ReactNode, useMemo, useState } from "react";
 import { cn } from "../../lib/utils";
 import { ErrorBox } from "../../ui";
 import { EmptyState, Skeleton } from "./States";
@@ -18,11 +18,13 @@ export type Column<T> = {
   sortValue?: (row: T) => string | number | null;   // makes the column sortable
   numeric?: boolean;
   className?: string;
+  tdProps?: (row: T) => Record<`data-${string}`, string | number | undefined>;   // e.g. data-count on the cell itself
+  bare?: boolean;            // no data-label: the cell names itself (e.g. the page address on a phone card)
 };
 
 export type SortState = { key: string; desc: boolean };
 
-export function DataTable<T>({ caption, columns, rows, rowKey, loading, error, onRetry, empty, sort, onSort, footer, onRowClick, className }: {
+export function DataTable<T>({ caption, columns, rows, rowKey, loading, error, onRetry, empty, sort, onSort, footer, onRowClick, rowProps, className, flat, wrapClassName }: {
   caption: string;
   columns: Column<T>[];
   rows: T[] | null;
@@ -35,7 +37,10 @@ export function DataTable<T>({ caption, columns, rows, rowKey, loading, error, o
   onSort?: (s: SortState) => void;
   footer?: ReactNode;
   onRowClick?: (row: T) => void;
+  rowProps?: (row: T) => HTMLAttributes<HTMLTableRowElement> & Record<`data-${string}`, string | number | undefined>;   // e.g. aria-current
   className?: string;
+  flat?: boolean;            // inside a panel: no second border
+  wrapClassName?: string;    // e.g. "rt": rows become cards under 768 px (styles/responsive.css)
 }) {
   const [local, setLocal] = useState<SortState | null>(null);
   const current = onSort ? sort ?? null : local;
@@ -65,7 +70,7 @@ export function DataTable<T>({ caption, columns, rows, rowKey, loading, error, o
   };
   return (
     <div className={cn("dt", className)}>
-      <div className="table-wrap" role="region" aria-label={caption} tabIndex={0}>
+      <div className={cn("table-wrap", flat && "flat", wrapClassName)} role="region" aria-label={caption} tabIndex={0}>
         <table aria-busy={loading || undefined}>
           <caption className="sr-only">{caption}</caption>
           <thead>
@@ -84,8 +89,8 @@ export function DataTable<T>({ caption, columns, rows, rowKey, loading, error, o
             })}</tr>
           </thead>
           <tbody>{(shown || []).map((r) => (
-            <tr key={rowKey(r)} className={onRowClick ? "click" : undefined} onClick={onRowClick ? () => onRowClick(r) : undefined}>
-              {columns.map((c) => <td key={c.key} data-label={c.header} className={cn(c.numeric && "num", c.className)}>{c.cell(r)}</td>)}
+            <tr key={rowKey(r)} {...rowProps?.(r)} className={cn(onRowClick && "click", rowProps?.(r)?.className)} onClick={onRowClick ? () => onRowClick(r) : undefined}>
+              {columns.map((c) => <td key={c.key} {...c.tdProps?.(r)} data-label={c.bare ? undefined : c.header} className={cn(c.numeric && "num", c.className)}>{c.cell(r)}</td>)}
             </tr>))}
           </tbody>
         </table>

@@ -33,7 +33,7 @@ export function BriefPanel({ site, url }: { site: Site; url: string }) {
           this page, its Search Console queries and the site's strongest pages. Nothing is published.</p>
       ) : (
         <>
-          <p className="faint" style={{ margin: "0 0 10px", fontSize: 13 }}>Written {ago(b.created_at)} with {b.model}. A draft: check it before using it.</p>
+          <p className="faint mt-0! mx-0! mb-2.5! text-[13px]!">Written {ago(b.created_at)} with {b.model}. A draft: check it before using it.</p>
           <div className="brief-sections">
             {b.order.filter((k) => b.sections[k]).map((k) => {
               const sec = b.sections[k];
@@ -42,7 +42,7 @@ export function BriefPanel({ site, url }: { site: Site; url: string }) {
                   <header>
                     <h3>{b.labels[k]}</h3>
                     {sec.edited && <span className="pill new">edited{sec.edited_by ? ` by ${sec.edited_by}` : ""}</span>}
-                    <span className="row" style={{ marginLeft: "auto", gap: 4 }}>
+                    <span className="row ml-auto! gap-1!">
                       <button className="btn quiet small" onClick={() => setEditing({ name: k, text: sec.text })}>Edit</button>
                       <button className="btn quiet small" disabled={!!busy} onClick={() => run(k, () => api.rewriteBrief(b.id, k), `${b.labels[k]} written again.`)}>
                         {busy === k ? "Writing…" : "Write again"}</button>
@@ -52,7 +52,7 @@ export function BriefPanel({ site, url }: { site: Site; url: string }) {
                     <form onSubmit={(e) => { e.preventDefault(); run("save", () => api.editBrief(b.id, k, editing.text), "Saved.").then(() => setEditing(null)); }}>
                       <label className="sr-only" htmlFor={`bs-${k}`}>{b.labels[k]}</label>
                       <textarea id={`bs-${k}`} className="input" rows={6} value={editing.text} onChange={(e) => setEditing({ name: k, text: e.target.value })} />
-                      <div className="row" style={{ marginTop: 6 }}><button className="btn small primary" type="submit">Save</button>
+                      <div className="row mt-1.5!"><button className="btn small primary" type="submit">Save</button>
                         <button className="btn small quiet" type="button" onClick={() => setEditing(null)}>Cancel</button></div>
                     </form>
                   ) : <p className="brief-text">{sec.text}</p>}

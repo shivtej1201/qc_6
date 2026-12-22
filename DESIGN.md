@@ -72,7 +72,7 @@ Severity and viz colours keep their R1 dark values.
 |---|---|---|
 | UI and headings | **Instrument Sans** (400/500/600) | One sans for everything. Bricolage Grotesque, the R1 display face, is retired (D-UI-2): it reads as playful and costs a font download. |
 | Data | **JetBrains Mono** (400/500) | URLs, status codes, counts in tables, rule codes. Tabular numbers. |
-| Fonts are self-hosted | `web/public/fonts/*.woff2` | Today they load from Google Fonts. That needs the internet, sends every visit to Google, and logs a CSP console error on every screen (see the audit). Self-hosting is a static-asset change, not an npm dependency (D-UI-3). |
+| Fonts are self-hosted | `web/src/styles/fonts/*.woff2` (bundled by Vite into `/assets`, OFL licences alongside) | Before UI-1 they loaded from Google Fonts. That needed the internet, sent every visit to Google, and logged a CSP console error on every screen (see the audit). Self-hosting is a static-asset change, not an npm dependency (D-UI-3). The CSP now allows fonts and styles from `'self'` only (`qc6/api/app.py`). |
 
 Type scale (px / line height). Nothing is under 12 px; `tests/test_e2e_responsive.py` keeps guarding that.
 
@@ -161,7 +161,7 @@ All components live in `web/src/components/ui/`. ✓ = exists from R1 (extended)
 └──────────┴──────────────────────────────────────────────────────────────┘
 ```
 
-**Sidebar (248 px ↔ 64 px):**
+**Sidebar (240 px ↔ 72 px):** (72 px matches the existing icon rail at 901–1200 px; the collapse toggle is offered above 1200 px)
 - A collapse toggle, remembered (zustand + `localStorage`, the existing store).
 - Tooltips on icons when collapsed.
 - Active route marked with a signal bar plus `aria-current="page"`.

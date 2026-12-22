@@ -50,7 +50,7 @@ function Overview({ site }: { site: Site }) {
   const row = summary.data?.sites.find((x) => x.id === site.id);
   const last = row?.last_run;
   return (
-    <div className="grid" style={{ gap: 16 }}>
+    <div className="grid gap-4!">
       <div className="stats site-kpis">
         <Stat label="Health score" value={row?.score == null ? null : Math.round(row.score)} missing="No completed check yet" href="#/insights" />
         <Stat label="Open problems" value={row ? row.open_fixes ?? 0 : null} missing="Loading" href="#/fixes" />
@@ -65,7 +65,7 @@ function Overview({ site }: { site: Site }) {
           <dt>Crawl speed</dt><dd>{site.settings?.rate_rps ? `${site.settings.rate_rps} requests a second` : "Standard"}</dd>
           <dt>Last check</dt><dd>{last ? <><RunStatusBadge status={last.status} /> {ago(last.finished_at || last.created_at)}</> : "No check yet"}</dd>
         </dl>
-        <div className="row" style={{ gap: 8, flexWrap: "wrap", marginTop: 12 }}>
+        <div className="row gap-2! flex-wrap! mt-3!">
           <a className="btn" href="#/today">Command Center</a>
           <a className="btn quiet" href="#/fixes">Problems</a>
           <a className="btn quiet" href="#/schedules">Schedules</a>
@@ -76,7 +76,7 @@ function Overview({ site }: { site: Site }) {
 }
 
 function History({ site }: { site: Site }) {
-  const runs = useLoad(() => api.runs(site.id), [site.id]);
+  const runs = useLoad(() => api.runs(site.id), [site.id], "runs");
   const cols: Column<Run>[] = [
     { key: "id", header: "Check", cell: (r) => <a href={`#/live?run=${r.id}`}>#{r.id}</a>, sortValue: (r) => r.id },
     { key: "status", header: "Status", cell: (r) => <RunStatusBadge status={r.status} /> },
@@ -86,9 +86,15 @@ function History({ site }: { site: Site }) {
     { key: "started", header: "Started", cell: (r) => r.started_at ? new Date(r.started_at).toLocaleString() : <span className="faint">Waiting</span>,
       sortValue: (r) => r.started_at || "" },
     { key: "finished", header: "Finished", cell: (r) => r.finished_at ? ago(r.finished_at) : <span className="faint">–</span> },
+    { key: "reports", header: "Reports", cell: (r) => <a href={`#/reports?run=${r.id}`} aria-label={`Reports of check ${r.id}`}>Reports</a> },
   ];
+  const finished = (runs.data?.runs ?? []).filter((r) => r.status === "completed").length;
   return (
     <>
+      <div className="row flex-wrap! justify-between! mb-3!">
+        <p className="faint m-0!">Every check of {site.primary_host}, newest first. Open one to see it run, or its reports.</p>
+        {finished >= 2 && <a className="btn" href="#/pages?tab=compare"><Icon name="layers" />Compare two checks</a>}
+      </div>
       <DataTable caption={`Checks of ${site.primary_host}`} columns={cols} rows={runs.data?.runs ?? null} rowKey={(r) => r.id}
         loading={runs.loading} error={runs.error} onRetry={runs.reload} className="rt"
         empty={{ title: "No checks yet", body: "Start a check to see this site's pages, problems and health score." }} />
@@ -98,13 +104,13 @@ function History({ site }: { site: Site }) {
 }
 
 function Danger({ site, onDeleted }: { site: Site; onDeleted: () => void }) {
-  const me = useLoad(() => api.me(), []);
+  const me = useLoad(() => api.me(), [], "me");
   const [open, setOpen] = useState(false);
   const toast = useToast();
   const owner = me.data?.member.role === "owner";
   return (
     <Panel title="Delete this site" className="danger-zone">
-      <p style={{ marginTop: 0 }}>Removes everything QC stored about {site.primary_host}: every check, page, problem, journey, screenshot and
+      <p className="mt-0!">Removes everything QC stored about {site.primary_host}: every check, page, problem, journey, screenshot and
         report. It can't be undone. A check that is running must be paused or cancelled first.</p>
       {me.data && !owner && <p className="faint">Only owners of this workspace can delete a site.</p>}
       <button className="btn danger" disabled={!owner} onClick={() => setOpen(true)}>Delete {site.primary_host}…</button>
@@ -115,7 +121,7 @@ function Danger({ site, onDeleted }: { site: Site; onDeleted: () => void }) {
             toast(`${site.primary_host} deleted, with ${out.checks} check${out.checks === 1 ? "" : "s"}.`);
             setOpen(false); onDeleted(); go("sites");
           }}>
-          <p style={{ margin: 0 }}>Every check, page, problem, journey, screenshot and report of {site.primary_host} goes. This can't be undone.</p>
+          <p className="m-0!">Every check, page, problem, journey, screenshot and report of {site.primary_host} goes. This can't be undone.</p>
         </Confirm>
       )}
     </Panel>

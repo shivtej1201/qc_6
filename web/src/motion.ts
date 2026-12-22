@@ -3,6 +3,9 @@
 import { gsap } from "gsap";
 import { useLayoutEffect, useRef, type RefObject } from "react";
 
+// what the entrance tweens set; clearing only these leaves any style the element was given (clearProps "all" wiped it)
+const ANIMATED = "opacity,visibility,transform";
+
 export const reducedMotion = () => typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /** Fade/rise the view, then stagger its [data-reveal] children (max 8). Runs once per mount. */
@@ -12,9 +15,11 @@ export function useViewMotion<T extends HTMLElement>(deps: unknown[] = []): RefO
     const el = ref.current;
     if (!el || reducedMotion()) return;
     const ctx = gsap.context(() => {
-      gsap.fromTo(el, { autoAlpha: 0, y: 8 }, { autoAlpha: 1, y: 0, duration: 0.28, ease: "power2.out", clearProps: "all" });
+      // opacity, not autoAlpha: autoAlpha starts at visibility:hidden, which takes the new screen's controls out of the
+      // Tab order until the fade ends, so a quick Tab after changing screens would skip past them
+      gsap.fromTo(el, { opacity: 0, y: 8 }, { opacity: 1, y: 0, duration: 0.28, ease: "power2.out", clearProps: ANIMATED });
       const items = Array.from(el.querySelectorAll("[data-reveal]")).slice(0, 8);
-      if (items.length) gsap.fromTo(items, { autoAlpha: 0, y: 10 }, { autoAlpha: 1, y: 0, duration: 0.32, stagger: 0.04, ease: "power2.out", delay: 0.05, clearProps: "all" });
+      if (items.length) gsap.fromTo(items, { opacity: 0, y: 10 }, { opacity: 1, y: 0, duration: 0.32, stagger: 0.04, ease: "power2.out", delay: 0.05, clearProps: ANIMATED });
     }, el);
     return () => ctx.revert();
     // eslint-disable-next-line react-hooks/exhaustive-deps

@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { api, type LogAnalysis, type LogRow, type Site } from "../api";
+import { DataTable, EmptyState, HttpStatus, PageHeader, Pager, Panel, Skeleton, Tabs, type Column } from "../components/ui";
 import { useViewMotion } from "../motion";
-import { Icon, count, day, ErrorBox, useLoad, useToast } from "../ui";
+import { Confirm, Icon, count, day, ErrorBox, useLoad, useToast } from "../ui";
 
 /* Log file analysis: upload the web server's access logs (plain, .gz or .zip; Apache/Nginx combined or IIS W3C) and see
    which pages search and AI bots asked for, what they got back, and how that compares with the latest check: bot
@@ -13,8 +14,13 @@ const PAGE = 100;
 
 function statusPill(s: number | null) {
   if (s === null || s === undefined) return <span className="faint">—</span>;
-  return <span className={s >= 400 ? "pill bad" : s >= 300 ? "pill warn" : "pill good"}>{s}</span>;
+  return <HttpStatus code={s} />;
 }
+
+const COUNT_COLS = (first: string, cell: (k: string) => React.ReactNode): Column<[string, number]>[] => [
+  { key: "k", header: first, cell: ([k]) => cell(k) },
+  { key: "n", header: "Requests", numeric: true, cell: ([, n]) => count(n) },
+];
 
 function statusTotals(by: Record<string, Record<string, number>>): [string, number][] {
   const t: Record<string, number> = {};
@@ -67,23 +73,32 @@ export function LogsView({ site }: { site: Site; params: URLSearchParams }) {
       list.reload(); setAid(r.id); setView("all"); setBot(""); setOffset(0);
     } catch (e: any) { setErr({ title: e.title || "Not read", detail: e.detail || e.message }); } finally { setBusy(false); }
   };
+  const [asking, setAsking] = useState(false);
   const remove = async () => {
-    if (aid === null || !window.confirm("Delete this log analysis?")) return;
-    await api.deleteLog(site.id, aid); setAid(null); setA(null); list.reload(); toast("Deleted.");
+    if (aid === null) return;
+    await api.deleteLog(site.id, aid); setAsking(false); setAid(null); setA(null); list.reload(); toast("Deleted.");
   };
 
   const s = a?.summary;
   const c = a?.compare;
+  const urlCols: Column<LogRow>[] = [
+    { key: "url", header: "Address", className: "insp-url", bare: true, cell: (r) => r.url },
+    ...(view !== "not_crawled" ? [
+      { key: "bot", header: "Bot", cell: (r: LogRow) => r.bot },
+      { key: "hits", header: "Requests", numeric: true, cell: (r: LogRow) => count(r.hits) },
+      { key: "last", header: "Last asked", cell: (r: LogRow) => (r.last_at ? day(r.last_at) : "—") },
+      { key: "got", header: "Bot got", cell: (r: LogRow) => statusPill(r.last_status) },
+    ] : []),
+    { key: "chk", header: "In the check", cell: (r) => (r.check_status === null ? <span className="faint">Not found</span> : statusPill(r.check_status)) },
+  ];
   return (
-    <div className="view" ref={ref}>
-      <div className="head"><div>
-        <h1>Log files</h1>
-        <p className="lede">What Googlebot, Bingbot and AI crawlers really asked {site.primary_host} for, read from your server's access logs,
-          next to what the latest check found.</p>
-      </div></div>
+    <div className="view view-stack" ref={ref}>
+      <PageHeader title="Log files" lede={<>What Googlebot, Bingbot and AI crawlers really asked {site.primary_host} for, read from your server's access logs,
+          next to what the latest check found.</>} />
 
-      <form className="panel mail-form" data-reveal aria-label="Upload access logs" onSubmit={(e) => { e.preventDefault(); upload(); }}>
-        <p className="faint" style={{ marginTop: 0 }}>Apache or Nginx (combined format) or IIS (W3C) logs, as plain files, .gz or a .zip of them, up to
+      <form className="panel mail-form" data-reveal aria-labelledby="lg-up" onSubmit={(e) => { e.preventDefault(); upload(); }}>
+        <h2 id="lg-up" className="section-label">Upload access logs</h2>
+        <p className="faint mt-0!">Apache or Nginx (combined format) or IIS (W3C) logs, as plain files, .gz or a .zip of them, up to
           the upload limit. Only bot requests are kept: addresses, the bot's name, status codes and times. Visitors' requests and IP addresses are
           not stored.</p>
         <div className="mail-grid">
@@ -102,12 +117,14 @@ export function LogsView({ site }: { site: Site; params: URLSearchParams }) {
             {list.data.analyses.map((x) => <option key={x.id} value={x.id}>{day(x.created_at)} · {x.file_names.join(", ").slice(0, 60)} · {count(x.summary.bot_requests)} requests</option>)}
           </select></label></div>)}
 
-      {list.data && !list.data.analyses.length && <p className="faint">No logs read yet.</p>}
+      {list.loading && !list.data && <Skeleton lines={3} label="Loading earlier uploads…" />}
+      {list.data && !list.data.analyses.length && (
+        <EmptyState title="No logs read yet">Upload an access log above to see which pages bots asked for.</EmptyState>)}
+      {aid !== null && !a && !err && <Skeleton lines={4} label="Loading the log analysis…" />}
 
       {a && s && <>
-        <section className="panel" data-reveal aria-labelledby="lg-sum">
-          <div className="panel-head"><h2 id="lg-sum">{s.first_day ? `${s.first_day} to ${s.last_day}` : "Summary"}</h2>
-            <button type="button" className="btn small quiet" onClick={remove}>Delete</button></div>
+        <Panel labelledBy="lg-sum" title={s.first_day ? `${s.first_day} to ${s.last_day}` : "Summary"}
+          actions={<button type="button" className="btn small quiet" onClick={() => setAsking(true)}>Delete</button>}>
           <div className="log-kpis">
             <div><b>{count(s.bot_requests)}</b><span>bot requests</span></div>
             {c?.run_id ? <>
@@ -120,43 +137,30 @@ export function LogsView({ site }: { site: Site; params: URLSearchParams }) {
           {s.files_skipped > 0 && <p className="warn-note">{s.files_skipped} lines or files couldn't be read and were skipped.</p>}
           <Days a={a} />
           <div className="log-split">
-            <div className="table-wrap" tabIndex={0} role="region" aria-label="Requests per bot"><table>
-              <thead><tr><th scope="col">Bot</th><th scope="col">Requests</th></tr></thead>
-              <tbody>{Object.entries(s.bots).sort((x, y) => y[1] - x[1]).map(([b, n]) => <tr key={b}><td>{b}</td><td>{count(n)}</td></tr>)}</tbody>
-            </table></div>
-            <div className="table-wrap" tabIndex={0} role="region" aria-label="Status codes bots got"><table>
-              <thead><tr><th scope="col">Status</th><th scope="col">Requests</th></tr></thead>
-              <tbody>{statusTotals(s.statuses).map(([st, n]) => <tr key={st}><td>{statusPill(Number(st))}</td><td>{count(n)}</td></tr>)}</tbody>
-            </table></div>
+            <DataTable<[string, number]> caption="Requests per bot" columns={COUNT_COLS("Bot", (k) => k)} rowKey={([k]) => k}
+              rows={Object.entries(s.bots).sort((x, y) => y[1] - x[1])} empty={{ title: "No bot requests" }} />
+            <DataTable<[string, number]> caption="Status codes bots got" columns={COUNT_COLS("Status", (k) => statusPill(Number(k)))} rowKey={([k]) => k}
+              rows={statusTotals(s.statuses)} empty={{ title: "No status codes" }} />
           </div>
-        </section>
+        </Panel>
 
-        <section className="panel" data-reveal aria-labelledby="lg-urls">
-          <div className="panel-head"><h2 id="lg-urls">Addresses</h2>
-            <a className="btn small" href={api.logCsvUrl(site.id, a.id, view, view === "not_crawled" ? "" : bot)} download><Icon name="layers" />Download CSV</a></div>
-          <div className="seg log-seg" role="tablist" aria-label="Which addresses">
-            {VIEWS.map(([v, label]) => <button key={v} type="button" role="tab" aria-selected={view === v}
-              onClick={() => { setView(v); setOffset(0); }}>{label}</button>)}
-          </div>
-          {view !== "not_crawled" && <label>Bot{" "}
-            <select value={bot} onChange={(e) => { setBot(e.target.value); setOffset(0); }}>
-              <option value="">All bots</option>{Object.keys(s.bots).map((b) => <option key={b} value={b}>{b}</option>)}</select></label>}
-          {!rows ? <p className="faint">Loading…</p> : !rows.rows.length ? <p className="faint">Nothing here.</p> : <>
-            <div className="table-wrap" tabIndex={0} role="region" aria-label="Addresses from the logs"><table>
-              <thead><tr><th scope="col">Address</th>{view !== "not_crawled" && <><th scope="col">Bot</th><th scope="col">Requests</th>
-                <th scope="col">Last asked</th><th scope="col">Bot got</th></>}<th scope="col">In the check</th></tr></thead>
-              <tbody>{rows.rows.map((r) => <tr key={r.url + (r.bot || "")}><td className="insp-url">{r.url}</td>
-                {view !== "not_crawled" && <><td>{r.bot}</td><td>{count(r.hits)}</td><td>{r.last_at ? day(r.last_at) : "—"}</td><td>{statusPill(r.last_status)}</td></>}
-                <td>{r.check_status === null ? <span className="faint">Not found</span> : statusPill(r.check_status)}</td></tr>)}</tbody>
-            </table></div>
-            <div className="row">
-              <span className="faint">{count(offset + 1)}–{count(Math.min(offset + PAGE, rows.total))} of {count(rows.total)}</span>
-              <button type="button" className="btn small" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - PAGE))}>Previous</button>
-              <button type="button" className="btn small" disabled={offset + PAGE >= rows.total} onClick={() => setOffset(offset + PAGE)}>Next</button>
-            </div>
-          </>}
-        </section>
+        <Panel labelledBy="lg-urls" title="Addresses"
+          actions={<a className="btn small" href={api.logCsvUrl(site.id, a.id, view, view === "not_crawled" ? "" : bot)} download><Icon name="layers" />Download CSV</a>}>
+          <Tabs label="Which addresses" tabs={VIEWS.map(([id, label]) => ({ id, label }))} value={view} onChange={(v) => { setView(v); setOffset(0); }}>
+            {view !== "not_crawled" && <div className="filters"><label>Bot{" "}
+              <select value={bot} onChange={(e) => { setBot(e.target.value); setOffset(0); }}>
+                <option value="">All bots</option>{Object.keys(s.bots).map((b) => <option key={b} value={b}>{b}</option>)}</select></label></div>}
+            <DataTable<LogRow> caption="Addresses from the logs" wrapClassName="rt" columns={urlCols} rows={rows ? rows.rows : null} loading={!rows}
+              rowKey={(r) => r.url + (r.bot || "")} empty={{ title: "Nothing here", body: "No addresses match this view." }}
+              footer={rows && rows.total > PAGE ? <Pager offset={offset} limit={PAGE} count={rows.rows.length} total={rows.total} onPage={setOffset} /> : undefined} />
+          </Tabs>
+        </Panel>
       </>}
+      {asking && (
+        <Confirm title="Delete this log analysis?" confirmText="Delete the analysis" onClose={() => setAsking(false)} onConfirm={remove}>
+          <p className="m-0!">The bot requests read from these files are removed. Your log files themselves are not touched.</p>
+        </Confirm>
+      )}
     </div>
   );
 }

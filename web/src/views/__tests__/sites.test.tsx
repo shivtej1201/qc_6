@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 
@@ -53,13 +53,29 @@ describe("Sites list", () => {
     wrap(<SitesView onChanged={() => {}} />);
     const shop = await screen.findByRole("link", { name: /www\.shop\.example/ });
     expect(shop.getAttribute("href")).toBe("#/site?id=1");
-    expect(screen.getByText("Main shop")).toBeTruthy();
-    expect(screen.getByText("Completed")).toBeTruthy();
-    expect(screen.getByText("82")).toBeTruthy();                          // health rounded, never invented
-    expect(screen.getByText("12")).toBeTruthy();
-    expect(screen.getByText("No check yet")).toBeTruthy();
-    expect(screen.getByTitle("No completed check yet")).toBeTruthy();     // no score: a dash with the reason, not 0
+    const table = within(screen.getByRole("table"));                     // UI-2: the filter's options use the same words
+    expect(table.getByText("Main shop")).toBeTruthy();
+    expect(table.getByText("Completed")).toBeTruthy();
+    expect(table.getByText("82")).toBeTruthy();                          // health rounded, never invented
+    expect(table.getByText("12")).toBeTruthy();
+    expect(table.getByText("No check yet")).toBeTruthy();
+    expect(table.getByTitle("No completed check yet")).toBeTruthy();     // no score: a dash with the reason, not 0
     expect(screen.getByText("2 sites")).toBeTruthy();
+  });
+  it("filters by the last check here in the browser, and sorts by health", async () => {
+    wrap(<SitesView onChanged={() => {}} />);
+    await screen.findByRole("link", { name: /www\.shop\.example/ });
+    await userEvent.selectOptions(screen.getByLabelText("Last check"), "none");
+    expect(screen.queryByRole("link", { name: /www\.shop\.example/ })).toBeNull();
+    expect(screen.getByRole("link", { name: /blog\.example/ })).toBeTruthy();
+    expect(screen.getByText("1 of 2 sites")).toBeTruthy();
+    expect(calls.filter((c) => c.startsWith("sites:"))).toEqual(["sites::name"]);   // no extra request
+    await userEvent.selectOptions(screen.getByLabelText("Last check"), "");
+    await userEvent.click(screen.getByRole("button", { name: /Health/ }));
+    const order = () => screen.getAllByRole("link", { name: /example/ }).map((a) => a.textContent);
+    expect(order()[0]).toMatch(/shop/);                                            // 82 first, the unscored site last
+    await userEvent.click(screen.getByRole("button", { name: /Health/ }));
+    expect(order()[0]).toMatch(/shop/);                                            // missing scores stay last either way
   });
   it("owners see twin pairs from before WP-3, never merged", async () => {
     wrap(<SitesView onChanged={() => {}} />);

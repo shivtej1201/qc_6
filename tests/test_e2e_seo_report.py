@@ -37,6 +37,8 @@ def test_seo_report_screen(app_url):  # noqa: F811
                     await page.wait_for_timeout(300)
                     shown = await page.evaluate("""() => [...document.querySelectorAll('.seo-dist')[0].querySelectorAll('tbody tr')].map(r =>
                         [r.querySelector('th').textContent.trim(), ...[...r.querySelectorAll('td.num')].map(td => td.textContent.trim())])""")
+                    await page.get_by_role("button", name="Download").click()        # the three files sit in one menu
+                    await page.wait_for_selector(".seo-files a")
                     links = await page.evaluate("() => [...document.querySelectorAll('.seo-files a')].map(a => a.getAttribute('href'))")
                     out[(w, scheme)] = {"api": api, "shown": shown, "links": links, "m": await page.evaluate(REPORT_METRICS_JS),
                                         "axe": await _axe(page), "top": await page.locator(".seo-top li").count()}

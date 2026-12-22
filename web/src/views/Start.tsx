@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import { api, type Job, type Pipeline, type QcBlock, type RunReport } from "../api";
+import { api, type Job, type Pipeline, type PipelineSource, type QcBlock, type QcRow, type RunReport } from "../api";
 import { go } from "../main";
 import { useViewMotion } from "../motion";
 import { Confirm, DownloadMenu, ErrorBox, Icon, ago, count, useLoad, useToast } from "../ui";
+import { DataTable, PageHeader, SegmentedControl, Skeleton, StatusBadge, type Column, type Tone } from "../components/ui";
 
 /* The simple flow, no setup: sitemap / one page / a sheet -> the URL list (download it) -> Start crawling -> live
    progress with Pause, Resume and Cancel -> the report. Everything on one screen, updated every second. */
@@ -92,26 +93,30 @@ export function StartView({ params, onSite }: { params: URLSearchParams; onSite:
     finally { setBusy(false); }
   };
 
+  const jobCols: Column<Job>[] = [
+    { key: "what", header: "What", className: "what", cell: (j) => <><a href={`#/start?job=${j.id}`}><b>{j.primary_host}</b></a>
+      <span title={j.label}>{SOURCE_TEXT[j.source]}: {j.label}</span></> },
+    { key: "pages", header: "Pages", numeric: true, className: "hide-phone", cell: (j) => count(j.url_count) },
+    { key: "status", header: "Status", cell: (j) => { const ph = phase(j); return <><StatusPill ph={ph} />
+      {ph === "running" && <span className="faint text-[12px]! ml-1.5!">{Math.round(speed(j).frac * 100)}%</span>}</>; } },
+    { key: "when", header: "When", className: "faint hide-phone whitespace-nowrap!", cell: (j) => ago(j.created_at) },
+    { key: "open", header: "Open", className: "hide-phone", cell: (j) => <button className="btn small" onClick={() => open(j.id)} aria-label={`Open the check of ${j.primary_host}`}>Open</button> },
+  ];
+
   return (
     <div className="view start" ref={ref}>
-      <div className="head"><div>
-        <h1>Check a website</h1>
-        <p className="lede">Give QC a sitemap, one page, or a sheet of pages. It lists the pages, checks every one, and gives you the report.</p>
-      </div></div>
+      <PageHeader title="New check" lede="Give QC a sitemap, one page, or a sheet of pages. It lists the pages, checks every one, and gives you the report." />
       {worker.data && !worker.data.alive && (
-        <div className="error-box" role="status" style={{ marginBottom: 16 }}>
+        <div className="error-box mb-4!" role="status">
           <b>The QC worker isn't running</b>, so checks wait in the queue. Start QC with <span className="mono">start.bat</span> (Windows)
           or <span className="mono">./start.sh</span>; it opens the worker too. If you closed the "QC V6 worker" window, start it again.
         </div>
       )}
       <form className="panel grid start-form" onSubmit={create} data-reveal aria-labelledby="src-h">
         <h2 id="src-h" className="sr-only">What to check</h2>
-        <div className="seg" role="group" aria-label="What to check">
-          {SOURCES.map(([k, label]) => (
-            <button key={k} type="button" aria-pressed={source === k} onClick={() => { setSource(k); setErr(null); }}>{label}</button>
-          ))}
-        </div>
-        <p className="faint" style={{ margin: 0, fontSize: 14 }}>{SOURCES.find((s) => s[0] === source)![2]}</p>
+        <SegmentedControl label="What to check" value={source} onChange={(k) => { setSource(k); setErr(null); }}
+          options={SOURCES.map(([k, label]) => ({ value: k, label }))} />
+        <p className="faint m-0! text-[14px]!">{SOURCES.find((s) => s[0] === source)![2]}</p>
         {source === "sheet" ? (
           <label className="drop">
             <input ref={fileRef} type="file" multiple accept=".csv,.tsv,.txt,.xlsx,.xlsm,.xml,.gz" onChange={(e) => setFiles([...(e.target.files || [])])} />
@@ -139,45 +144,27 @@ export function StartView({ params, onSite }: { params: URLSearchParams; onSite:
       </form>
 
       {jobId > 0 && (job ? <JobCard job={job} onChange={() => { setNonce((n) => n + 1); jobs.reload(); worker.reload(); }} toast={toast} />
-        : err ? <ErrorBox text={err} /> : <p className="faint" style={{ marginTop: 16 }}>Loading…</p>)}
+        : err ? <ErrorBox text={err} /> : <Skeleton lines={4} label="Loading the check…" className="mt-4!" />)}
 
-      <section className="panel" data-reveal style={{ marginTop: 16 }} aria-labelledby="jobs-h">
-        <div className="panel-head"><h2 id="jobs-h">Your checks</h2><span className="faint" style={{ fontSize: 13 }}>newest first</span></div>
-        {jobs.error ? <ErrorBox text={jobs.error} onRetry={jobs.reload} /> : !jobs.data ? <p className="faint">Loading…</p> :
-          jobs.data.jobs.length === 0 ? <p className="empty">Nothing yet. Paste a sitemap address above to start.</p> : (
-            <div className="table-wrap flat" tabIndex={0} role="region" aria-label="Your checks">
-              <table className="jobs">
-                <thead><tr><th>What</th><th className="hide-phone">Pages</th><th>Status</th><th className="hide-phone">When</th><th className="hide-phone"><span className="sr-only">Open</span></th></tr></thead>
-                <tbody>
-                  {jobs.data.jobs.map((j) => {
-                    const ph = phase(j), sp = speed(j);
-                    return (
-                      <tr key={j.id} aria-current={j.id === jobId ? "true" : undefined}>
-                        <td className="what"><a href={`#/start?job=${j.id}`}><b>{j.primary_host}</b></a><span title={j.label}>{SOURCE_TEXT[j.source]}: {j.label}</span></td>
-                        <td className="num hide-phone">{count(j.url_count)}</td>
-                        <td><StatusPill ph={ph} />{ph === "running" && <span className="faint" style={{ fontSize: 12, marginLeft: 6 }}>{Math.round(sp.frac * 100)}%</span>}</td>
-                        <td className="faint hide-phone" style={{ whiteSpace: "nowrap" }}>{ago(j.created_at)}</td>
-                        <td className="hide-phone"><button className="btn small" onClick={() => open(j.id)}>Open</button></td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
+      <section className="panel mt-4!" data-reveal aria-labelledby="jobs-h">
+        <div className="panel-head"><h2 id="jobs-h">Your checks</h2><span className="faint text-[13px]!">newest first</span></div>
+        <DataTable caption="Your checks" flat className="jobs-dt" columns={jobCols} rows={jobs.data?.jobs ?? null} rowKey={(j) => j.id}
+          loading={jobs.loading} error={jobs.error} onRetry={jobs.reload}
+          rowProps={(j) => ({ "aria-current": j.id === jobId ? "true" : undefined })}
+          empty={{ title: "Nothing yet", body: "Paste a sitemap address above to start." }} />
       </section>
     </div>
   );
 }
 
 const SOURCE_TEXT: Record<string, string> = { sitemap: "Sitemap", single: "Page", sheet: "File", list: "List", mixed: "Several sources" };
-const PILL: Record<string, [string, string]> = {
-  extracting: ["warn", "Reading sitemap"], ready: ["new", "URLs ready"], queued: ["warn", "Waiting to start"], running: ["warn", "Crawling"],
-  pausing: ["warn", "Pausing…"], cancelling: ["warn", "Stopping…"], paused: ["new", "Paused"], completed: ["good", "Report ready"], failed: ["bad", "Stopped"], cancelled: ["", "Cancelled"],
+const PILL: Record<string, [Tone, string]> = {
+  extracting: ["run", "Reading sitemap"], ready: ["info", "URLs ready"], queued: ["nt", "Waiting to start"], running: ["run", "Crawling"],
+  pausing: ["run", "Pausing…"], cancelling: ["run", "Stopping…"], paused: ["warn", "Paused"], completed: ["pass", "Report ready"], failed: ["fail", "Stopped"], cancelled: ["na", "Cancelled"],
 };
 function StatusPill({ ph }: { ph: string }) {
-  const [c, t] = PILL[ph] || ["", ph];
-  return <span className={`pill ${c}`}>{t}</span>;
+  const [tone, t] = PILL[ph] || ["info" as Tone, ph];
+  return <StatusBadge tone={tone} label={t} />;
 }
 
 function Steps({ ph }: { ph: string }) {
@@ -216,7 +203,7 @@ function JobCard({ job: j, onChange, toast }: { job: Job; onChange: () => void; 
   const stage = j.run_progress?.stage;
 
   return (
-    <section className="panel job" data-reveal aria-labelledby="job-h" aria-live="polite" style={{ marginTop: 16 }}>
+    <section className="panel job mt-4!" data-reveal aria-labelledby="job-h" aria-live="polite">
       <div className="panel-head">
         <h2 id="job-h">{j.primary_host}</h2>
         <StatusPill ph={ph} />
@@ -232,9 +219,9 @@ function JobCard({ job: j, onChange, toast }: { job: Job; onChange: () => void; 
         <div className="row"><button className="btn" disabled={busy} onClick={() => act(() => api.cancelList(j.id), "Stopped reading.")}>Cancel</button></div>
       </>)}
       {j.pipeline && <PipelineView p={j.pipeline} listId={j.id} />}
-      {j.status === "ready" && !j.run_id && j.error && <div className="error-box" role="alert" style={{ whiteSpace: "pre-line" }}>{j.error}</div>}
+      {j.status === "ready" && !j.run_id && j.error && <div className="error-box whitespace-pre-line!" role="alert">{j.error}</div>}
 
-      {j.status === "failed" && <div className="error-box" role="alert" style={{ whiteSpace: "pre-line" }}>{j.error}</div>}
+      {j.status === "failed" && <div className="error-box whitespace-pre-line!" role="alert">{j.error}</div>}
       {j.status === "failed" && /403|bot check|refused|CDN/i.test(j.error || "") && <AllowRule siteId={j.site_id} toast={toast} />}
       {j.status === "cancelled" && <p>Reading the sitemap was cancelled. Paste it again above to start over.</p>}
 
@@ -242,7 +229,7 @@ function JobCard({ job: j, onChange, toast }: { job: Job; onChange: () => void; 
         <div className="big-num"><b>{count(j.url_count)}</b> page{j.url_count === 1 ? "" : "s"} to check
           <span>{[j.note?.duplicates ? `${count(j.note.duplicates)} repeats removed` : "", j.note?.other_hosts ? `${count(j.note.other_hosts)} on other sites left out` : "",
             j.note?.capped ? "the most in one check" : ""].filter(Boolean).join(" · ")}</span></div>
-        <div className="row" style={{ flexWrap: "wrap" }}>
+        <div className="row flex-wrap!">
           <a className="btn" href={`/api/v2/lists/${j.id}/urls.xlsx`} download><Icon name="page" />Download URLs (Excel)</a>
           <a className="btn" href={`/api/v2/lists/${j.id}/urls.csv`} download><Icon name="page" />Download URLs (CSV)</a>
         </div>
@@ -283,7 +270,7 @@ function JobCard({ job: j, onChange, toast }: { job: Job; onChange: () => void; 
 
       {blocker && (
         <div className="error-box" role="alert">
-          <p style={{ margin: "0 0 8px" }}>{blocker.text}</p>
+          <p className="mt-0! mx-0! mb-2!">{blocker.text}</p>
           <div className="row">
             {blocker.status === "paused" && <button className="btn" onClick={() => runCtl("resume", blocker.run)}>Resume check {blocker.run}</button>}
             {["running", "queued"].includes(blocker.status) && <button className="btn" onClick={() => runCtl("pause", blocker.run)}>Pause check {blocker.run}</button>}
@@ -313,7 +300,7 @@ function JobCard({ job: j, onChange, toast }: { job: Job; onChange: () => void; 
           <span>finished {ago(j.run_finished)}{j.run_summary?.score != null ? ` · health score ${Math.round(j.run_summary.score)}` : ""}</span></div>
         {j.run_id && <ReportPackage runId={j.run_id} toast={toast} />}
         {j.run_id && <QcResult runId={j.run_id} toast={toast} />}
-        <div className="row" style={{ flexWrap: "wrap" }}>
+        <div className="row flex-wrap!">
           <DownloadMenu siteId={j.site_id} run={j.run_id} />
           <button className="btn quiet" onClick={() => go("fixes")}>All problems</button>
           <button className="btn quiet" onClick={start} disabled={busy}>Check again</button>
@@ -323,7 +310,7 @@ function JobCard({ job: j, onChange, toast }: { job: Job; onChange: () => void; 
       {ph === "failed" && j.run_id && (<>
         <div className="error-box" role="alert">The crawl stopped: {j.run_error}</div>
         {/403|challenge|bot|CDN|blocked/i.test(j.run_error || "") && <AllowRule siteId={j.site_id} toast={toast} />}
-        <div className="row" style={{ marginTop: 12 }}>
+        <div className="row mt-3!">
           <button className="btn primary" disabled={busy} onClick={() => act(() => api.retryRun(j.run_id!), "Back in the queue. It carries on from where it stopped.")}>
             <Icon name="play" />Retry from where it stopped</button>
           <button className="btn quiet" onClick={start} disabled={busy}>Start a new crawl</button></div>
@@ -334,7 +321,7 @@ function JobCard({ job: j, onChange, toast }: { job: Job; onChange: () => void; 
       </>)}
 
       {!LIVE.includes(ph) && (
-        <div className="row" style={{ marginTop: 14, justifyContent: "flex-end" }}>
+        <div className="row mt-3.5! justify-end!">
           <button className="btn quiet small" onClick={() => setDel(true)}>Remove from this list</button>
           <a className="btn quiet small" href={`#/site?id=${j.site_id}&tab=danger`}>Manage or delete {j.primary_host}…</a>
         </div>
@@ -361,14 +348,14 @@ function AllowRule({ siteId, toast }: { siteId: number; toast: (m: string) => vo
     catch { toast("Select the text and copy it."); }
   };
   return (
-    <div className="panel allow-rule" style={{ marginTop: 12 }}>
-      <p style={{ margin: 0 }}><b>Let QC in, openly.</b> QC identifies itself on every request and never pretends to be a person.
+    <div className="panel allow-rule mt-3!">
+      <p className="m-0!"><b>Let QC in, openly.</b> QC identifies itself on every request and never pretends to be a person.
         Ask the site's CDN or security team to allow requests that carry QC's header.</p>
       {!rule ? <div className="row"><button className="btn" onClick={show}>Show the allow rule</button></div> : (<>
-        <p className="faint" style={{ margin: "8px 0 4px", fontSize: 13 }}>Header <span className="mono">{rule.header}: {rule.token}</span></p>
+        <p className="faint mt-2! mx-0! mb-1! text-[13px]!">Header <span className="mono">{rule.header}: {rule.token}</span></p>
         {Object.entries(rule.rules).map(([cdn, text]) => (
           <details key={cdn} className="sample"><summary>{cdn === "akamai" ? "Akamai" : cdn === "cloudflare" ? "Cloudflare" : cdn}</summary>
-            <pre className="ai-ev" style={{ whiteSpace: "pre-wrap" }}>{text}</pre>
+            <pre className="ai-ev whitespace-pre-wrap!">{text}</pre>
             <button className="btn small" onClick={() => copy(text)}>Copy</button></details>
         ))}
       </>)}
@@ -412,12 +399,12 @@ function QcResult({ runId, toast }: { runId: number; toast: (m: string) => void 
             <QcList title="Broken links" block={qc.broken_links} kind="link" />
             <QcList title="Broken images" block={qc.broken_images} kind="image" />
             <QcList title="Links that redirect" block={qc.redirects} kind="redirect" />
-            <p className="faint" style={{ fontSize: 13 }}>Each list shows the 10 used on most pages. The Excel report (Download report → Full audit workbook) lists every one, with every page it is on.</p>
+            <p className="faint text-[13px]!">Each list shows the 10 used on most pages. The Excel report (Download report → Full audit workbook) lists every one, with every page it is on.</p>
           </>)}
         </div>
       ) : (
         <div role="tabpanel" id="qp-t" aria-labelledby="qt-t" className="ticket">
-          <p className="faint" style={{ margin: "0 0 8px" }}>Ready to paste into the Ops team's ticket. Suggested priority: <b>{ticket.priority || "none, nothing to fix"}</b>.</p>
+          <p className="faint mt-0! mx-0! mb-2!">Ready to paste into the Ops team's ticket. Suggested priority: <b>{ticket.priority || "none, nothing to fix"}</b>.</p>
           <label className="ticket-label" htmlFor="ticket-title">Title</label>
           <div className="ticket-title"><input id="ticket-title" readOnly value={ticket.title} onFocus={(e) => e.target.select()} />
             <button className="btn" onClick={() => copy(ticket.title, "Title")}>Copy title</button></div>
@@ -436,16 +423,14 @@ function QcList({ title, block, kind }: { title: string; block: QcBlock; kind: "
   return (
     <section className="qc-list">
       <h3>{title} <span className="faint">{count(block.unique)}</span></h3>
-      <div className="table-wrap"><table>
-        <thead><tr><th>{kind === "page" ? "Page" : kind === "image" ? "Image" : "Link"}</th><th>Status</th>
-          {kind !== "page" && <th className="num">On pages</th>}{kind !== "page" && <th className="hide-phone">For example on</th>}</tr></thead>
-        <tbody>{rows.map((x) => (
-          <tr key={x.url}><td className="mono url-cell">{x.url}{x.final_url ? <small>goes to {x.final_url}</small> : null}{x.text ? <small>link text “{x.text}”</small> : null}</td>
-            <td>{x.status}</td>
-            {kind !== "page" && <td className="num">{count(x.pages)}</td>}
-            {kind !== "page" && <td className="mono url-cell hide-phone">{x.example}</td>}</tr>
-        ))}</tbody>
-      </table></div>
+      <DataTable caption={title} rows={rows} rowKey={(x) => x.url} columns={([
+        { key: "url", header: kind === "page" ? "Page" : kind === "image" ? "Image" : "Link", className: "mono url-cell",
+          cell: (x) => <>{x.url}{x.final_url ? <small>goes to {x.final_url}</small> : null}{x.text ? <small>link text “{x.text}”</small> : null}</> },
+        { key: "status", header: "Status", cell: (x) => x.status },
+        ...(kind === "page" ? [] : [
+          { key: "pages", header: "On pages", numeric: true, cell: (x: QcRow) => count(x.pages) },
+          { key: "example", header: "For example on", className: "mono url-cell hide-phone", cell: (x: QcRow) => x.example }]),
+      ] as Column<QcRow>[])} />
       <p className="fix-line">What to do: {block.fix}</p>
     </section>
   );
@@ -468,12 +453,13 @@ function PipelineView({ p, listId }: { p: Pipeline; listId: number }) {
       {srcs.length > 0 && (
         <details className="pipe-src" open={srcs.length > 1}>
           <summary>By source ({srcs.length})</summary>
-          <div className="table-wrap flat"><table>
-            <thead><tr><th>Source</th><th className="num">Read</th><th className="num">Added</th><th className="num">Duplicates</th><th className="num">Unusable</th></tr></thead>
-            <tbody>{srcs.map(([name, c]) => (
-              <tr key={name}><td className="mono" title={name}>{name}</td><td className="num">{count(c.rows)}</td><td className="num">{count(c.added)}</td>
-                <td className="num">{count(c.duplicates)}</td><td className="num">{count(c.invalid + c.other_hosts + c.outside_scope)}</td></tr>))}</tbody>
-          </table></div>
+          <DataTable caption="By source" flat rows={srcs} rowKey={([name]) => name} columns={([
+            { key: "src", header: "Source", className: "mono", cell: ([name]) => <span title={name}>{name}</span> },
+            { key: "read", header: "Read", numeric: true, cell: ([, c]) => count(c.rows) },
+            { key: "added", header: "Added", numeric: true, cell: ([, c]) => count(c.added) },
+            { key: "dup", header: "Duplicates", numeric: true, cell: ([, c]) => count(c.duplicates) },
+            { key: "bad", header: "Unusable", numeric: true, cell: ([, c]) => count(c.invalid + c.other_hosts + c.outside_scope) },
+          ] as Column<[string, PipelineSource]>[])} />
           {p.rejected > 0 && <a href={`/api/v2/lists/${listId}/rejected.csv`} download>Download the {count(p.rejected)} unusable rows, with the reason</a>}
         </details>
       )}
@@ -518,7 +504,7 @@ function AddMore({ listId, onAdded, toast }: { listId: number; onAdded: () => vo
 function mb(n: number | null | undefined) { return n == null ? "" : n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`; }
 
 /* The complete report of a check as one ZIP, stored locally (built when the check finishes; can be rebuilt). */
-function ReportPackage({ runId, toast }: { runId: number; toast: (m: string) => void }) {
+export function ReportPackage({ runId, toast }: { runId: number; toast: (m: string) => void }) {
   const [nonce, setNonce] = useState(0);
   const reps = useLoad(() => api.runReports(runId), [runId, nonce]);
   const list = reps.data?.reports || [];
@@ -544,7 +530,7 @@ function ReportPackage({ runId, toast }: { runId: number; toast: (m: string) => 
         : r.status === "building" ? <p><span className="spinner" aria-hidden="true" /> Building the report package (Excel summaries, CSV detail, ZIP)…</p>
         : r.status === "failed" ? <p className="error-box">The package couldn't be built: {r.error} <button className="link-btn" onClick={rebuild}>Try again</button></p>
         : (<>
-          <div className="row" style={{ flexWrap: "wrap" }}>
+          <div className="row flex-wrap!">
             <a className="btn primary" href={r.download!} download><Icon name="page" />Download complete report (ZIP)</a>
             <button className="btn quiet" onClick={rebuild} disabled={!!pending}>{pending ? "Rebuilding…" : "Rebuild"}</button>
           </div>

@@ -44,6 +44,14 @@ export function countMethod(c: FixCounts | null | undefined, status?: CountsStat
   return !c ? unrecordedLabel(status) : c.count_method;
 }
 
+/* What kind of check a run is, in words (the same words everywhere a run is listed). */
+export const RUN_KIND: Record<string, string> = { full: "Full check", coverage: "Page check", visit: "Real-browser visits", journey: "Journeys" };
+export function runKind(r: { kind: string; spot?: { label: string } | null; options?: Record<string, any> }): string {
+  if (r.spot) return `Spot check: ${r.spot.label}`;
+  if (r.options?.imported_from) return "Imported from V5";
+  return RUN_KIND[r.kind] || r.kind;
+}
+
 export function ago(iso?: string | null): string {
   if (!iso) return "";
   const t = new Date(iso).getTime();
@@ -110,6 +118,17 @@ const PATHS: Record<string, string> = {
   database: "M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3zM4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3",
   mail: "M3 6h18v12H3zM3 7l9 6 9-6",
   calendar: "M4 6h16v14H4zM4 10h16M8 3v5M16 3v5M8 14h3v3H8z",
+  pulse: "M3 12h4l2.5-6 5 12 2.5-6H21",
+  gauge: "M4 18a8 8 0 1 1 16 0M12 18l4-6M12 18h.01",
+  history: "M3 12a9 9 0 1 0 2.6-6.4M3 4v4h4M12 7v5l3 2",
+  report: "M6 3h9l4 4v14H6zM15 3v4h4M9 12h7M9 16h7",
+  swatch: "M4 4h6v16H4zM10 9l5-5 5 5-10 10M10 20h10v-6",
+  image: "M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15 9h.01",
+  sun: "M12 17a5 5 0 1 0 0-10 5 5 0 0 0 0 10zM12 1v2M12 21v2M4.2 4.2l1.4 1.4M18.4 18.4l1.4 1.4M1 12h2M21 12h2M4.2 19.8l1.4-1.4M18.4 5.6l1.4-1.4",
+  user: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0",
+  "panel-close": "M4 4h16v16H4zM9 4v16M16 10l-2 2 2 2",
+  "panel-open": "M4 4h16v16H4zM9 4v16M14 10l2 2-2 2",
+  chevron: "M6 9l6 6 6-6",
 };
 export function Icon({ name }: { name: string }) {
   return (
@@ -144,10 +163,14 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 // thing are shared, a screen you come back to shows what it had while it refreshes, and
 // `reload` refetches. The key is the call site (its position in the tree and the loader's
 // source) plus the dependencies, so two different screens never share an answer by accident.
-export function useLoad<T>(fn: () => Promise<T>, deps: unknown[]): { data: T | null; error: string | null; reload: () => void; loading: boolean } {
+/* Loads data through React Query. Without `share`, each component keeps its own cache entry (keyed by where it is),
+   as before. With `share` (a name for the request, e.g. "runs"), every component asking for the same name and deps
+   uses one cache entry: one request, the same data everywhere (UI-1). Only share requests whose result depends on
+   nothing but the deps. */
+export function useLoad<T>(fn: () => Promise<T>, deps: unknown[], share?: string): { data: T | null; error: string | null; reload: () => void; loading: boolean } {
   const where = useId();
   const q = useQuery<T, { detail?: string; message?: string }>({
-    queryKey: ["load", where, fn.toString(), ...deps.map(keyPart)],
+    queryKey: share ? ["api", share, ...deps.map(keyPart)] : ["load", where, fn.toString(), ...deps.map(keyPart)],
     queryFn: fn,
     placeholderData: keepPreviousData,
   });
@@ -163,8 +186,8 @@ export function useLoad<T>(fn: () => Promise<T>, deps: unknown[]): { data: T | n
 export function ErrorBox({ text, onRetry }: { text: string; onRetry?: () => void }) {
   return (
     <div className="error-box" role="alert">
-      <p style={{ margin: 0 }}>{text}</p>
-      {onRetry && <button className="btn" style={{ marginTop: 10 }} onClick={onRetry}>Try again</button>}
+      <p className="m-0!">{text}</p>
+      {onRetry && <button type="button" className="btn mt-2.5!" onClick={onRetry}>Try again</button>}
     </div>
   );
 }
@@ -225,6 +248,7 @@ export function DownloadMenu({ siteId, run }: { siteId: number; run?: number | n
         {items.map(([u, l, d]) => (
           <li key={u}><a href={u} download><b>{l}</b><span>{d}</span></a></li>
         ))}
+        <li><a href={`#/reports${run ? `?run=${run}` : ""}`}><b>All reports</b><span>every report of every check, with previews and history</span></a></li>
       </ul>
     </details>
   );
@@ -259,12 +283,12 @@ export function Confirm({ title, children, confirmText, onConfirm, onClose, type
       <div className="palette-back" onClick={onClose} />
       <div className="dialog" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title" aria-describedby="confirm-body" ref={box}>
         <h2 id="confirm-title">{title}</h2>
-        <div id="confirm-body" className="dim" style={{ margin: "8px 0 14px" }}>{children}</div>
+        <div id="confirm-body" className="dim mt-2! mx-0! mb-3.5!">{children}</div>
         {typeToConfirm && (
-          <label className="grid" style={{ gap: 4, marginBottom: 14 }}><span>Type <b>{typeToConfirm}</b> to confirm</span>
+          <label className="grid gap-1! mb-3.5!"><span>Type <b>{typeToConfirm}</b> to confirm</span>
             <input className="input" value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" /></label>
         )}
-        {err && <div className="error-box" style={{ marginBottom: 12 }}>{err}</div>}
+        {err && <div className="error-box mb-3!">{err}</div>}
         <div className="row">
           <button className="btn danger" disabled={!ok || busy} onClick={async () => {
             setBusy(true); setErr(null);

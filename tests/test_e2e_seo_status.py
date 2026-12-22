@@ -30,6 +30,14 @@ async def _open_page(page, app_url):  # noqa: F811
     await page.goto(f"{app_url}/#/page")
     await page.locator("tr.click").first.click()
     await page.wait_for_selector(".seo-card")
+    await _open_all(page)
+
+
+async def _open_all(page):  # noqa: F811
+    """UI-2: the 12 elements are an accordion (problems open); open every row so each card's content is on screen."""
+    btn = page.get_by_role("button", name="Open all")
+    if await btn.count():
+        await btn.click()
     await page.wait_for_timeout(400)
 
 
@@ -52,7 +60,7 @@ def test_page_seo_cards(app_url):  # noqa: F811
                     cards = await page.evaluate("""() => [...document.querySelectorAll('.seo-card')].map(c => ({
                         key: c.dataset.key, state: c.dataset.state, chip: c.querySelector('h3 + .seo-chip, .seo-chip')?.dataset.state,
                         expected: !!c.querySelector('p'), rules: c.querySelectorAll('li[data-rule]').length }))""")
-                    await page.locator(".seo-card details summary").first.click()
+                    await page.locator(".seo-card details.seo-rules summary").first.click()
                     await page.wait_for_timeout(200)
                     m = await page.evaluate(SEO_METRICS_JS)
                     recs = await page.locator(".seo-card .seo-recs li").count()
@@ -159,14 +167,14 @@ def test_problems_filter_by_seo_status(app_url):  # noqa: F811
                     await page.select_option("#fix-seo", st)
                     await page.wait_for_timeout(700)
                     chips = await page.locator(".table-wrap tbody tr .seo-chip").evaluate_all("els => els.map(e => e.dataset.state)")
-                    empty = await page.locator(".table-wrap tbody td.empty").all_inner_texts()
+                    empty = await page.locator("main .empty-state .empty-title").all_inner_texts()   # UI-3: the list's empty state
                     rows[st] = {"chips": chips, "empty": empty,
                                 "count": await page.locator(".table-wrap tbody tr:not(:has(td.empty))").count()}
                 await page.select_option("#fix-seo", "FAIL")
                 await page.select_option("#fix-cat", "schema")
                 await page.wait_for_timeout(700)
                 both = await page.locator(".table-wrap tbody tr .seo-chip").evaluate_all("els => els.map(e => e.dataset.state)")
-                both_empty = await page.locator(".table-wrap tbody td.empty").all_inner_texts()
+                both_empty = await page.locator("main .empty-state .empty-title").all_inner_texts()   # UI-3: the list's empty state
                 m = await page.evaluate(METRICS_JS)
                 axe = await _axe(page)
                 await page.locator("text=Clear filters").click()
@@ -239,6 +247,7 @@ def test_page_seo_evidence_matches_the_api(app_url):  # noqa: F811
             await page.route("**/page/seo*", lambda route: tamper(route, empty_and_cut))
             await page.reload()
             await page.wait_for_selector(".seo-card")
+            await _open_all(page)
             cut = await page.evaluate("""() => ({ title: document.querySelector('.seo-evidence[data-ev="title"]').innerText,
                 canon: document.querySelector('.seo-evidence[data-ev="canonical"]').innerText })""")
             if shots:
@@ -250,6 +259,7 @@ def test_page_seo_evidence_matches_the_api(app_url):  # noqa: F811
             await page.route("**/page/seo*", lambda route: tamper(route, old_check))
             await page.reload()
             await page.wait_for_selector(".seo-card")
+            await _open_all(page)
             old = await page.evaluate("""() => ({ note: document.querySelector('.seo-note')?.innerText || '',
                 evidence: [...document.querySelectorAll('.seo-evidence')].map(e => e.dataset.ev) })""")
             await ctx.close()

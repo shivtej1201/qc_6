@@ -3,7 +3,7 @@ import { cn } from "../../lib/utils";
 /* Status shown the same way everywhere (R1): a word, a shape and a colour, never colour alone.
    The five SEO states keep their exact meaning from qc6/seo_status.py; nothing here maps one state to another. */
 export type SeoStatus = "PASS" | "WARNING" | "FAIL" | "NOT_APPLICABLE" | "NOT_TESTED";
-export type RunStatus = "queued" | "running" | "pausing" | "paused" | "completed" | "failed" | "cancelled";
+export type RunStatus = "queued" | "running" | "pausing" | "paused" | "cancelling" | "completed" | "failed" | "cancelled";
 
 export const SEO_STATUS: Record<SeoStatus, { label: string; tone: Tone; help: string }> = {
   PASS: { label: "Pass", tone: "pass", help: "The checker ran on this page and found nothing" },
@@ -14,7 +14,7 @@ export const SEO_STATUS: Record<SeoStatus, { label: string; tone: Tone; help: st
 };
 export const RUN_STATUS: Record<RunStatus, { label: string; tone: Tone }> = {
   queued: { label: "Queued", tone: "nt" }, running: { label: "Running", tone: "run" }, pausing: { label: "Pausing", tone: "run" },
-  paused: { label: "Paused", tone: "warn" }, completed: { label: "Completed", tone: "pass" }, failed: { label: "Failed", tone: "fail" },
+  paused: { label: "Paused", tone: "warn" }, cancelling: { label: "Stopping", tone: "run" }, completed: { label: "Completed", tone: "pass" }, failed: { label: "Failed", tone: "fail" },
   cancelled: { label: "Cancelled", tone: "na" },
 };
 
@@ -39,4 +39,11 @@ export function SeoStatusBadge({ status, reason }: { status: SeoStatus; reason?:
 export function RunStatusBadge({ status }: { status: string }) {
   const s = RUN_STATUS[status as RunStatus] || { label: status, tone: "info" as Tone };
   return <StatusBadge tone={s.tone} label={s.label} />;
+}
+
+/** An HTTP answer as a badge: 2xx pass, 3xx warn, 4xx/5xx fail, none "No answer". The code itself is the label. */
+export function HttpStatus({ code }: { code: number | null | undefined }) {
+  if (code === null || code === undefined || code === 0) return <StatusBadge tone="nt" label="No answer" />;
+  const tone: Tone = code >= 400 ? "fail" : code >= 300 ? "warn" : code >= 200 ? "pass" : "info";
+  return <StatusBadge tone={tone} label={String(code)} className="num" />;
 }

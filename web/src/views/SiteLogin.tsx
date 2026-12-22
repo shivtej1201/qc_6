@@ -40,7 +40,7 @@ export function SiteLoginPanel({ site }: { site: Site }) {
 
   return (
     <form className="mail-form" aria-label="Login form" onSubmit={(e) => { e.preventDefault(); save(); }}>
-      <p className="faint" style={{ marginTop: 0 }}>Use a test account with read-only rights. QC sends the session only to {site.primary_host},
+      <p className="faint mt-0!">Use a test account with read-only rights. QC sends the session only to {site.primary_host},
         and never to addresses that look like signing out.</p>
       <div className="mail-grid">
         <label className="wide">Login page<input type="url" required value={f.url} placeholder={`${site.base_url.replace(/\/$/, "")}/login`} onChange={set("url")} /></label>

@@ -148,7 +148,7 @@ Every screen gets: `PageHeader` (h1 = nav label) · `FilterBar` where it filters
 
 | Screen | Plan |
 |---|---|
-| **Shell** | Collapsible sidebar (248/64, remembered, tooltips); regrouped navigation (DESIGN §4), same addresses; top bar with site switcher, breadcrumbs, search (palette), theme menu, account menu (local mode); "Clear all data" moves to Settings → Danger zone; brand "CrawlPulse"; mobile drawer + existing tab bar. |
+| **Shell** | Collapsible sidebar (240/72, remembered, tooltips); regrouped navigation (DESIGN §4), same addresses; top bar with site switcher, breadcrumbs, search (palette), theme menu, account menu (local mode); "Clear all data" moves to Settings → Danger zone; brand "CrawlPulse"; mobile drawer + existing tab bar. |
 | **Command Center** (`today`) | h1 "Command Center" with the greeting as the description. KPI strip with Health 0–100 as the emphasised figure and the five dimension scores beside it, in the fixed weight order. Data: `insights.score` (`explain`), already loaded. Then Needs you, Latest check status (from `runs`), Worth doing first, and the fixes trend: a chart only with ≥ 2 checks, otherwise the sentence. Quick actions: Check the site now / Check pages (existing). |
 | **Sites / Site** | Search, sort and filter on the existing table (client-side; sites are few). Health indicator column. Site tabs scroll on phones (U10). Danger zone keeps the typed confirmation. |
 | **New check / Live / Queue / Schedules** | New check: one stepper-free form per input type, validation inline; jobs list in `DataTable`. Live: progress header (pages done / total, rate, elapsed), pause/resume/cancel with confirm on cancel, failure state with the reason the API gives. Queue: `DataTable` + pager (exists). Schedules: `DataTable` + drawer form. |
@@ -188,7 +188,7 @@ Every screen gets: `PageHeader` (h1 = nav label) · `FilterBar` where it filters
 |---|---|
 | Backend / API / DB / crawler / scoring / fix identity | **None.** No API contract change. Two backend gaps are documented (report-library endpoint, raising the Problems limit) and are not implemented without approval. |
 | Frontend files | `main.tsx` (shell), `styles/*.css`, `components/ui/*` (+ ~10 new components), every `views/*.tsx` (presentation only), `ui.tsx` (`useLoad` key, Icon map), two new views (`Performance.tsx`, `Reports.tsx`) |
-| Static assets | Self-hosted fonts (≈150 KB woff2, 2 families × 3–4 weights), `web/index.html` (drop Google Fonts links), CSP unchanged (fonts become `'self'`) |
+| Static assets | Self-hosted fonts (≈150 KB woff2, 2 families × 3–4 weights), `web/index.html` (drop Google Fonts links), CSP `font-src` and `style-src` become `'self'` only (a header change in `qc6/api/app.py`; done in UI-1) |
 | Dependencies | **None added.** Optional removal of the unused `motion` package (D-UI-4). |
 | `web/dist` | Rebuilt and committed at the end of each phase (as the repo does today) |
 | Routes | All existing `#/view` addresses kept. Two added (`#/performance`, `#/reports`). Nav labels change. |

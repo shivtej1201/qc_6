@@ -5,6 +5,7 @@ import { go } from "../main";
 import { useViewMotion } from "../motion";
 import { DownloadMenu, ErrorBox, Icon, Sev, count, day, useLoad, useToast } from "../ui";
 import { SpotCheckButton } from "./SpotCheck";
+import { DataTable, EmptyState, FilterBar, PageHeader, Pager, SegmentedControl, Skeleton, type Column, type FilterDef, type SortState } from "../components/ui";
 
 /* All pages of a check, filterable, with what changed since the check before; and two checks side by side. */
 
@@ -50,27 +51,19 @@ function Indexability({ p }: { p: InvPage }) {
     {p.indexability_reason && p.indexability_reason !== "INDEXABLE" && <span className="sub">{label}</span>}</span>;
 }
 
+type PagesTab = "pages" | "structure" | "segments" | "compare";
+const TABS: { value: PagesTab; label: string }[] = [
+  { value: "pages", label: "Pages" }, { value: "structure", label: "Structure" }, { value: "segments", label: "Segments" }, { value: "compare", label: "Compare checks" }];
+
 export function PagesView({ site, params }: { site: Site; params: URLSearchParams }) {
-  const pick = (t: string | null) => (t === "compare" || t === "segments" || t === "structure" ? t : "pages");
-  const [tab, setTab] = useState(pick(params.get("tab")));
+  const pick = (t: string | null): PagesTab => (t === "compare" || t === "segments" || t === "structure" ? t : "pages");
+  const [tab, setTab] = useState<PagesTab>(pick(params.get("tab")));
   useEffect(() => { setTab(pick(params.get("tab"))); }, [params.toString()]);
   const ref = useViewMotion<HTMLDivElement>([tab]);
   return (
     <div className="view wide" ref={ref}>
-      <div className="head">
-        <div>
-          <h1>All pages</h1>
-          <p className="lede">Every page QC checked, what changed since the check before, and any two checks side by side.</p>
-        </div>
-        <div className="row"><SpotCheckButton site={site} />
-        <div className="seg" role="group" aria-label="Show">
-          <button aria-pressed={tab === "pages"} onClick={() => setTab("pages")}>Pages</button>
-          <button aria-pressed={tab === "structure"} onClick={() => setTab("structure")}>Structure</button>
-          <button aria-pressed={tab === "segments"} onClick={() => setTab("segments")}>Segments</button>
-          <button aria-pressed={tab === "compare"} onClick={() => setTab("compare")}>Compare checks</button>
-        </div>
-        </div>
-      </div>
+      <PageHeader title="All pages" lede="Every page QC checked, what changed since the check before, and any two checks side by side."
+        actions={<><SpotCheckButton site={site} /><SegmentedControl label="Show" value={tab} options={TABS} onChange={setTab} /></>} />
       {tab === "pages" ? <Explorer key={params.toString()} site={site} segment={params.get("segment") || ""} topic={params.get("topic") || ""}
           find={params.get("q") || ""} />
         : tab === "structure" ? <StructureView site={site} />
@@ -79,117 +72,103 @@ export function PagesView({ site, params }: { site: Site; params: URLSearchParam
   );
 }
 
+const pageCell = (p: InvPage) => <><span className="mono">{path(p.url)}</span>{p.title && <span className="sub">{p.title}</span>}</>;
+const SORTABLE = () => 0;    // server sorts: the value is never read, it only marks the column sortable
+
+function pageColumns(hasBl: boolean): Column<InvPage>[] {
+  const cols: Column<InvPage>[] = [
+    { key: "url", header: "Page", className: "title", bare: true, sortValue: SORTABLE, cell: pageCell },
+    { key: "status", header: "Answer", numeric: true, sortValue: SORTABLE, cell: (p) => p.http_status ?? (p.change === "gone" ? "—" : "no answer") },
+    { key: "type", header: "Page type", sortValue: SORTABLE, cell: (p) => <>{p.template_name ? <span className="chip">{p.template_name}</span> : <span className="faint">—</span>}
+      {p.segment && <span className="chip seg-chip">{p.segment}</span>}
+      {p.topic && <span className="chip seg-chip" title="Topic of the page's text">{p.topic}</span>}</> },
+    { key: "indexability", header: "Indexability", sortValue: SORTABLE, cell: (p) => <Indexability p={p} /> },
+    { key: "crawlability", header: "Crawlability", sortValue: SORTABLE, cell: (p) => <Crawlability p={p} /> },
+    { key: "crawl_depth", header: "Crawl depth", numeric: true, sortValue: SORTABLE, cell: (p) => p.crawl_depth ?? "—" },
+    { key: "source", header: "Found via", className: "nowrap", sortValue: SORTABLE, cell: (p) => p.discovery_source
+      ? <span title={p.discovered_from ? `Found on ${p.discovered_from}` : undefined}>{SOURCE[p.discovery_source] || p.discovery_source}</span> : <span className="faint">—</span> },
+    { key: "depth", header: "Clicks from home", numeric: true, sortValue: SORTABLE, cell: (p) => p.depth ?? "—" },
+    { key: "authority", header: "Link strength", numeric: true, sortValue: SORTABLE, cell: (p) => (p.authority != null ? p.authority.toFixed(1) : "—") },
+    { key: "fixes", header: "Open fixes", numeric: true, sortValue: SORTABLE, cell: (p) => p.open_fixes ?? "—" },
+    { key: "co2", header: "CO₂ per view", numeric: true, sortValue: SORTABLE, cell: (p) => (p.co2_g != null
+      ? <span title={`Rating ${p.co2_rating} (Sustainable Web Design model)`}>{p.co2_g.toFixed(2)} g
+        <span className={`chip co2-${(p.co2_rating || "").replace("+", "p")}`}>{p.co2_rating}</span></span> : "—") },
+  ];
+  if (hasBl) cols.push({ key: "ref_domains", header: "Linking domains", numeric: true, sortValue: SORTABLE,
+    cell: (p) => <span title={p.backlinks ? `${count(p.backlinks.backlinks)} backlinks · ${p.backlinks.provider}` : ""}>{p.ref_domains != null ? count(p.ref_domains) : "—"}</span> });
+  cols.push({ key: "change", header: "Change", cell: (p) => (p.change
+    ? <span className={`pill ${p.change === "gone" ? "bad" : "new"}`}>{CHANGE[p.change]}{p.change === "status" ? ` ${p.previous_status ?? "?"} → ${p.http_status ?? "?"}` : ""}</span> : null) });
+  return cols;
+}
+
+const INLINE = ["status", "indexability"];
+const LIMIT = 100;
+
 function Explorer({ site, segment, topic, find }: { site: Site; segment: string; topic: string; find: string }) {
   const [f, setF] = useState<Record<string, string>>(() => Object.fromEntries(Object.entries({ segment, topic, q: find }).filter(([, v]) => v)));
   const segRules: SegmentRule[] = (site.settings?.segments as SegmentRule[]) || [];
   const [q, setQ] = useState(find);
   const [offset, setOffset] = useState(0);
-  const [sort, setSort] = useState<[string, boolean]>(["url", false]);
+  const [sort, setSort] = useState<SortState>({ key: "url", desc: false });
   const tpl = useLoad(() => api.templates(site.id), [site.id]);
   useEffect(() => { const t = window.setTimeout(() => { setF((x) => ({ ...x, q: q.trim() })); setOffset(0); }, 300); return () => window.clearTimeout(t); }, [q]);
-  const params: Record<string, string> = Object.fromEntries(Object.entries({ ...f, sort: sort[0], desc: String(sort[1]), offset: String(offset), limit: "100" })
+  const params: Record<string, string> = Object.fromEntries(Object.entries({ ...f, sort: sort.key, desc: String(sort.desc), offset: String(offset), limit: String(LIMIT) })
     .filter(([, v]) => v !== "" && v != null));
   const d = useLoad(() => api.inventory(site.id, params), [site.id, JSON.stringify(params)]);
-  const set = (k: string, v: string) => { setF({ ...f, [k]: v }); setOffset(0); };
-  const [showFilters, setShowFilters] = useState(false);
-  const active = Object.entries(f).filter(([k, v]) => v && k !== "q").length;
-  const head = (key: string, label: string, num = false) => (
-    <th role="columnheader" className={num ? "num" : ""} aria-sort={sort[0] === key ? (sort[1] ? "descending" : "ascending") : "none"}>
-      <button className="th-sort" onClick={() => setSort([key, sort[0] === key ? !sort[1] : num])}>{label}{sort[0] === key ? (sort[1] ? " ↓" : " ↑") : ""}</button>
-    </th>
-  );
-  if (d.error) return <ErrorBox text={d.error} onRetry={d.reload} />;
+  const set = (k: string, v: string) => { setF((x) => ({ ...x, [k]: v })); setOffset(0); };
   const x = d.data;
-  const hasBl = !!x?.pages.some((p) => p.ref_domains != null) || sort[0] === "ref_domains";
+  const open = (p: InvPage) => go("page", { url: p.url });
+  // The filters are the same as before; only where they sit changed: the most used ones inline, the rest under "More filters".
+  const byKey = Object.fromEntries(FILTERS.map((fl) => [fl.key, fl]));
+  const pageType: FilterDef = { key: "template", label: "Page type", options: [["", "Any"], ...(tpl.data?.templates || []).map((t) => [String(t.id), t.name] as [string, string])] };
+  const more: FilterDef[] = [
+    ...FILTERS.filter((fl) => !INLINE.includes(fl.key)),
+    ...(segRules.length > 0 ? [{ key: "segment", label: "Segment", options: [["", "Any"], ...segRules.map((r) => [r.name, r.name] as [string, string]), ["none", "In no segment"]] } as FilterDef] : []),
+    { key: "run", label: "Check", options: [["", "Latest"], ...(x?.checks || []).map((c) => [String(c.id),
+      `#${c.id} · ${day(c.finished_at)}${c.imported ? " · from V5" : ""}${c.spot ? ` · spot check: ${c.spot}` : ""}`] as [string, string])] },
+  ];
+  const chips = f.topic ? [{ key: "topic", text: `Topic: ${f.topic}`, onRemove: () => set("topic", "") }] : [];
+  const hasBl = !!x?.pages.some((p) => p.ref_domains != null) || sort.key === "ref_domains";
   const csvParams = Object.fromEntries(Object.entries({ ...f, run: x ? String(x.run_id) : "" }).filter(([, v]) => v));
+  const filtered = Object.entries(f).some(([, v]) => v);
+  const clear = () => { setF({}); setQ(""); setOffset(0); };
   return (
     <>
       {x && x.previous_run_id && (
-        <div className="row" style={{ marginBottom: 14 }} data-reveal>
+        <div className="row mb-3.5!" data-reveal>
           {(["new", "gone", "status"] as const).map((k) => {
             const n = k === "status" ? x.changes.status_changed : x.changes[k];
-            return n != null && <button key={k} className={`btn ${f.change === k ? "primary" : ""}`} onClick={() => set("change", f.change === k ? "" : k)}>
+            return n != null && <button key={k} type="button" className={`btn ${f.change === k ? "primary" : ""}`} aria-pressed={f.change === k}
+              onClick={() => set("change", f.change === k ? "" : k)}>
               <b className="num">{count(n)}</b> {k === "new" ? "new pages" : k === "gone" ? "pages gone" : "changed status"}</button>;
           })}
-          <span className="faint" style={{ fontSize: 13 }}>since check #{x.previous_run_id}</span>
+          <span className="faint text-[13px]!">since check #{x.previous_run_id}</span>
         </div>
       )}
-      <button className="btn filters-toggle" aria-expanded={showFilters} aria-controls="page-filters" onClick={() => setShowFilters(!showFilters)}>
-        Filters{active ? ` · ${active}` : ""}</button>
-      <div className={`filters ${showFilters ? "open" : ""}`} id="page-filters" data-reveal>
-        {FILTERS.map((fl) => (
-          <label key={fl.key}><span>{fl.label}</span>
-            <select className="input" value={f[fl.key] || ""} onChange={(e) => set(fl.key, e.target.value)}>
-              {fl.options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
-        ))}
-        <label><span>Page type</span>
-          <select className="input" value={f.template || ""} onChange={(e) => set("template", e.target.value)}>
-            <option value="">Any</option>
-            {(tpl.data?.templates || []).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></label>
-        {segRules.length > 0 && <label><span>Segment</span>
-          <select className="input" value={f.segment || ""} onChange={(e) => set("segment", e.target.value)}>
-            <option value="">Any</option>
-            {segRules.map((r) => <option key={r.name} value={r.name}>{r.name}</option>)}
-            <option value="none">In no segment</option></select></label>}
-        <label><span>Check</span>
-          <select className="input" value={f.run || ""} onChange={(e) => set("run", e.target.value)}>
-            <option value="">Latest</option>
-            {(x?.checks || []).map((c) => <option key={c.id} value={c.id}>#{c.id} · {day(c.finished_at)}{c.imported ? " · from V5" : ""}{c.spot ? ` · spot check: ${c.spot}` : ""}</option>)}</select></label>
-        {f.topic && <label><span>Topic</span>
-          <button type="button" className="btn" onClick={() => set("topic", "")} aria-label={`Topic ${f.topic}: show all topics`}>{f.topic} ✕</button></label>}
-        <label className="grow"><span>Find</span>
-          <input className="search" type="search" placeholder="Address or title" value={q} onChange={(e) => setQ(e.target.value)} /></label>
-      </div>
-      <div className="row" style={{ justifyContent: "space-between", margin: "4px 0 10px" }}>
-        <span className="dim">{!x ? "Loading…" : f.change === "gone" ? `${count(x.total)} page${x.total === 1 ? "" : "s"} in check #${x.previous_run_id} but not in check #${x.run_id}`
+      <FilterBar id="page-filters" label="Filter pages" values={f} onChange={set} onClear={clear} chips={chips}
+        search={{ label: "Find", placeholder: "Address or title", value: q, onChange: setQ }}
+        inline={[byKey.status, byKey.indexability, pageType]} more={more} />
+      <div className="row justify-between! mt-1! mx-0! mb-2.5!">
+        <span className="dim" aria-live="polite">{!x ? "Loading…" : f.change === "gone" ? `${count(x.total)} page${x.total === 1 ? "" : "s"} in check #${x.previous_run_id} but not in check #${x.run_id}`
           : `${count(x.total)} page${x.total === 1 ? "" : "s"} in check #${x.run_id}`}</span>
         <span className="row"><a className="btn quiet" href={api.inventoryCsv(site.id, csvParams)} download>This list as CSV</a>
           {x && <a className="btn quiet" href={api.sitemapUrl(site.id, x.run_id)} download title="Pages that answered 200, are indexable and canonical to themselves">XML sitemap</a>}
           {x && <DownloadMenu siteId={site.id} run={x.run_id} />}</span>
       </div>
       <div className="rt-sort"><label htmlFor="pages-sort">Sort by</label>
-        <select id="pages-sort" className="input" value={`${sort[0]}:${sort[1] ? "d" : "a"}`}
-          onChange={(e) => { const [k, dir] = e.target.value.split(":"); setSort([k, dir === "d"]); }}>
+        <select id="pages-sort" className="input" value={`${sort.key}:${sort.desc ? "d" : "a"}`}
+          onChange={(e) => { const [k, dir] = e.target.value.split(":"); setSort({ key: k, desc: dir === "d" }); setOffset(0); }}>
           {PAGE_SORTS.filter(([k]) => k !== "ref_domains" || hasBl).flatMap(([k, label]) => [
             <option key={`${k}:a`} value={`${k}:a`}>{label} ↑</option>, <option key={`${k}:d`} value={`${k}:d`}>{label} ↓</option>])}
         </select></div>
-      <div className="table-wrap rt" tabIndex={0} role="region" aria-label="Pages">
-        <table role="table">
-          <thead role="rowgroup"><tr role="row">{head("url", "Page")}{head("status", "Answer", true)}{head("type", "Page type")}{head("indexability", "Indexability")}{head("crawlability", "Crawlability")}
-            {head("crawl_depth", "Crawl depth", true)}{head("source", "Found via")}{head("depth", "Clicks from home", true)}{head("authority", "Link strength", true)}{head("fixes", "Open fixes", true)}{head("co2", "CO₂ per view", true)}
-            {hasBl && head("ref_domains", "Linking domains", true)}<th role="columnheader">Change</th></tr></thead>
-          <tbody role="rowgroup">
-            {x && x.pages.length === 0 && <tr role="row"><td role="cell" colSpan={hasBl ? 13 : 12} className="empty">No pages match these filters.</td></tr>}
-            {x?.pages.map((p) => (
-              <tr key={p.url} role="row" className="click" tabIndex={0} onClick={() => go("page", { url: p.url })} onKeyDown={(e) => e.key === "Enter" && go("page", { url: p.url })}>
-                <td role="cell" className="title"><span className="mono">{path(p.url)}</span>{p.title && <span className="sub">{p.title}</span>}</td>
-                <td role="cell" data-label="Answer" className="num">{p.http_status ?? (p.change === "gone" ? "—" : "no answer")}</td>
-                <td role="cell" data-label="Page type">{p.template_name ? <span className="chip">{p.template_name}</span> : <span className="faint">—</span>}
-                  {p.segment && <span className="chip seg-chip">{p.segment}</span>}
-                  {p.topic && <span className="chip seg-chip" title="Topic of the page's text">{p.topic}</span>}</td>
-                <td role="cell" data-label="Indexability"><Indexability p={p} /></td>
-                <td role="cell" data-label="Crawlability"><Crawlability p={p} /></td>
-                <td role="cell" data-label="Crawl depth" className="num">{p.crawl_depth ?? "—"}</td>
-                <td role="cell" data-label="Found via" className="nowrap" title={p.discovered_from ? `Found on ${p.discovered_from}` : undefined}>{p.discovery_source ? SOURCE[p.discovery_source] || p.discovery_source : <span className="faint">—</span>}</td>
-                <td role="cell" data-label="Clicks from home" className="num">{p.depth ?? "—"}</td>
-                <td role="cell" data-label="Link strength" className="num">{p.authority != null ? p.authority.toFixed(1) : "—"}</td>
-                <td role="cell" data-label="Open fixes" className="num">{p.open_fixes ?? "—"}</td>
-                <td role="cell" data-label="CO₂ per view" className="num">{p.co2_g != null ? <span title={`Rating ${p.co2_rating} (Sustainable Web Design model)`}>{p.co2_g.toFixed(2)} g
-                  <span className={`chip co2-${(p.co2_rating || "").replace("+", "p")}`}>{p.co2_rating}</span></span> : "—"}</td>
-                {hasBl && <td role="cell" data-label="Linking domains" className="num" title={p.backlinks ? `${count(p.backlinks.backlinks)} backlinks · ${p.backlinks.provider}` : ""}>{p.ref_domains != null ? count(p.ref_domains) : "—"}</td>}
-                <td role="cell" data-label="Change">{p.change ? <span className={`pill ${p.change === "gone" ? "bad" : "new"}`}>{CHANGE[p.change]}{p.change === "status" ? ` ${p.previous_status ?? "?"} → ${p.http_status ?? "?"}` : ""}</span> : null}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      {x && x.total > 100 && (
-        <div className="row" style={{ marginTop: 12 }}>
-          <button className="btn" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - 100))}>Previous</button>
-          <span className="dim">{count(offset + 1)}–{count(Math.min(offset + 100, x.total))} of {count(x.total)}</span>
-          <button className="btn" disabled={offset + 100 >= x.total} onClick={() => setOffset(offset + 100)}>Next</button>
-        </div>
-      )}
+      <DataTable caption="Pages" wrapClassName="rt" columns={pageColumns(hasBl)} rows={x?.pages ?? null} rowKey={(p) => p.url}
+        loading={d.loading} error={d.error} onRetry={d.reload}
+        sort={sort} onSort={(s) => { setSort(s); setOffset(0); }} onRowClick={open}
+        rowProps={(p) => ({ tabIndex: 0, onKeyDown: (e) => { if (e.key === "Enter") open(p); } })}
+        empty={{ title: filtered ? "No pages match these filters" : "No pages in this check",
+          body: filtered ? "Change or clear the filters to see more." : undefined,
+          action: filtered ? <button type="button" className="btn" onClick={clear}>Clear all filters</button> : undefined }}
+        footer={x && x.total > LIMIT ? <Pager offset={offset} limit={LIMIT} count={x.pages.length} total={x.total} onPage={setOffset} /> : null} />
     </>
   );
 }
@@ -198,6 +177,13 @@ const MATCH: Record<SegmentRule["match"], string> = { starts: "Path starts with"
 
 /* Your own named groups of pages ("Blog" = /blog/...). Every check stores each page's segment; the Pages list filters by
    it and this table sums each segment up. The first matching rule wins. */
+type SegRow = { segment: string | null; pages: number; ok: number; redirects: number; errors: number; noindex: number; pages_with_problems: number };
+const segNum = (header: string, k: keyof SegRow): Column<SegRow> => ({ key: k, header, numeric: true, sortValue: (r) => r[k] as number, cell: (r) => count(r[k] as number) });
+const SEG_COLS: Column<SegRow>[] = [
+  { key: "segment", header: "Segment", sortValue: (r) => r.segment ?? "", cell: (r) => r.segment ?? <span className="faint">In no segment</span> },
+  segNum("Pages", "pages"), segNum("Fine", "ok"), segNum("Redirects", "redirects"), segNum("Errors", "errors"),
+  segNum("Not indexed", "noindex"), segNum("Pages with problems", "pages_with_problems")];
+
 function Segments({ site }: { site: Site }) {
   const toast = useToast();
   const saved: SegmentRule[] = (site.settings?.segments as SegmentRule[]) || [];
@@ -219,7 +205,7 @@ function Segments({ site }: { site: Site }) {
   const d = sum.data;
   return (<>
     <form className="panel mail-form" data-reveal onSubmit={(e) => { e.preventDefault(); save(); }} aria-label="Segments">
-      <p className="faint" style={{ marginTop: 0 }}>Group pages your way, for example Blog, Products, Help. The first rule a page matches wins.</p>
+      <p className="faint mt-0!">Group pages your way, for example Blog, Products, Help. The first rule a page matches wins.</p>
       {rules.length === 0 && <p className="faint">No segments yet.</p>}
       {rules.map((r, i) => (
         <fieldset key={i} className="cs-rule">
@@ -242,22 +228,12 @@ function Segments({ site }: { site: Site }) {
         <button className="btn primary" disabled={busy || !changed}>{busy ? "Saving…" : "Save"}</button>
       </div>
     </form>
-    <section className="panel" aria-label="Pages per segment" style={{ marginTop: 18 }} data-reveal>
+    <section className="panel mt-4.5!" aria-label="Pages per segment" data-reveal>
       <div className="panel-head"><h2>Pages per segment{d?.run_id ? ` · check ${d.run_id}` : ""}</h2></div>
-      {!d ? <p className="faint">Loading…</p> : !d.run_id ? <p className="faint">Segments appear here after the next check.</p> :
-        <div className="table-wrap" tabIndex={0} role="region" aria-label="Segment totals">
-          <table>
-            <thead><tr><th>Segment</th><th className="num">Pages</th><th className="num">Fine</th><th className="num">Redirects</th>
-              <th className="num">Errors</th><th className="num">Not indexed</th><th className="num">Pages with problems</th></tr></thead>
-            <tbody>{d.segments.map((r) => (
-              <tr key={r.segment ?? ""} className="click" tabIndex={0} onClick={() => go("pages", { segment: r.segment ?? "none" })}
-                onKeyDown={(e) => e.key === "Enter" && go("pages", { segment: r.segment ?? "none" })}>
-                <td>{r.segment ?? <span className="faint">In no segment</span>}</td><td className="num">{count(r.pages)}</td>
-                <td className="num">{count(r.ok)}</td><td className="num">{count(r.redirects)}</td><td className="num">{count(r.errors)}</td>
-                <td className="num">{count(r.noindex)}</td><td className="num">{count(r.pages_with_problems)}</td></tr>))}
-            </tbody>
-          </table>
-        </div>}
+      {!d ? <Skeleton lines={3} label="Loading segment totals…" /> : !d.run_id ? <p className="faint">Segments appear here after the next check.</p> :
+        <DataTable caption="Segment totals" flat columns={SEG_COLS} rows={d.segments} rowKey={(r) => r.segment ?? ""}
+          onRowClick={(r) => go("pages", { segment: r.segment ?? "none" })}
+          rowProps={(r) => ({ tabIndex: 0, onKeyDown: (e) => { if (e.key === "Enter") go("pages", { segment: r.segment ?? "none" }); } })} />}
     </section>
   </>);
 }
@@ -273,7 +249,9 @@ function CompareChecks({ site }: { site: Site }) {
   const cmp = useLoad<Compare | null>(() => (a && b && a !== b ? api.compare(site.id, a, b) : Promise.resolve(null)), [site.id, a, b]);
   if (checks.error) return <ErrorBox text={checks.error} onRetry={checks.reload} />;
   const c = checks.data || [];
-  if (checks.data && c.length < 2) return <div className="panel empty">Compare needs two finished checks. Run another check and come back.</div>;
+  if (checks.data && c.length < 2)
+    return <EmptyState title="Compare needs two finished checks" action={<a className="btn" href="#/start">Start a check</a>}>
+      Run another check of {site.primary_host} and come back. Every check is listed under History.</EmptyState>;
   const pick = (v: number | null, setter: (n: number) => void, id: string, label: string) => (
     <label htmlFor={id}><span>{label}</span>
       <select id={id} className="input" value={v ?? ""} onChange={(e) => setter(Number(e.target.value))}>
@@ -287,7 +265,7 @@ function CompareChecks({ site }: { site: Site }) {
       {cmp.error && <ErrorBox text={cmp.error} />}
       {d && (
         <>
-          <div className="grid g-3" style={{ marginTop: 6 }}>
+          <div className="grid g-3 mt-1.5!">
             <div className="panel" data-reveal><p className="section-label">Pages</p>
               <div className="hero num">{count(d.pages.after)}<span> now, {count(d.pages.before)} before</span></div>
               <div className="facts">
@@ -309,19 +287,19 @@ function CompareChecks({ site }: { site: Site }) {
           </div>
           <SideBySide d={d} />
           <ChangedPages site={site} d={d} />
-          <div className="grid g-2" style={{ marginTop: 16 }}>
+          <div className="grid g-2 mt-4!">
             {(["new", "confirmed", "back"] as const).map((k) => d.fixes[k].count > 0 && (
               <div className="panel" data-reveal key={k}>
-                <h2 style={{ marginBottom: 10 }}>{k === "new" ? "New problems" : k === "confirmed" ? "Confirmed fixed" : "Came back"}</h2>
-                <ul className="found">{d.fixes[k].items.map((it) => <li key={it.id}><Sev s={it.severity} /><a href={`#/fixes?fix=${it.id}`} style={{ color: "inherit" }}>{it.title}</a></li>)}</ul>
+                <h2 className="mb-2.5!">{k === "new" ? "New problems" : k === "confirmed" ? "Confirmed fixed" : "Came back"}</h2>
+                <ul className="found">{d.fixes[k].items.map((it) => <li key={it.id}><Sev s={it.severity} /><a href={`#/fixes?fix=${it.id}`} className="text-inherit!">{it.title}</a></li>)}</ul>
               </div>
             ))}
             <div className="panel" data-reveal>
-              <h2 style={{ marginBottom: 10 }}>Page types</h2>
-              <div className="table-wrap flat" tabIndex={0} role="region" aria-label="Page types before and after">
-                <table><thead><tr><th>Page type</th><th className="num">Before</th><th className="num">After</th></tr></thead>
-                  <tbody>{d.page_types.map((t) => <tr key={t.name}><td className="title nowrap">{t.name}</td><td className="num">{count(t.before)}</td><td className="num">{count(t.after)}</td></tr>)}</tbody></table>
-              </div>
+              <h2 className="mb-2.5!">Page types</h2>
+              <DataTable caption="Page types before and after" flat rows={d.page_types} rowKey={(t) => t.name} columns={[
+                { key: "name", header: "Page type", className: "title nowrap", sortValue: (t) => t.name, cell: (t) => t.name },
+                { key: "before", header: "Before", numeric: true, sortValue: (t) => t.before, cell: (t) => count(t.before) },
+                { key: "after", header: "After", numeric: true, sortValue: (t) => t.after, cell: (t) => count(t.after) }]} />
             </div>
           </div>
           <RuleChanges d={d} />
@@ -337,31 +315,26 @@ function signed(n: number | null, digits = 0) {
   return n > 0 ? `+${v}` : v;
 }
 
-function Measure({ m }: { m: CompareMeasure }) {
-  const median = m.key === "words" || m.key.endsWith("_ms") || m.key.endsWith("_kb");
-  return (
-    <tr>
-      <td className="title nowrap">{m.label}</td>
-      <td className="num">{count(m.before)}</td>
-      <td className="num">{count(m.after)}</td>
-      <td className="num"><b className={m.good === true ? "up" : m.good === false ? "down" : "muted"}>
+function measureCols(d: Compare): Column<CompareMeasure>[] {
+  return [
+    { key: "label", header: "Measure", className: "title nowrap", cell: (m) => m.label },
+    { key: "a", header: `#${d.a.id} · ${day(d.a.finished_at)}`, numeric: true, cell: (m) => count(m.before) },
+    { key: "b", header: `#${d.b.id} · ${day(d.b.finished_at)}`, numeric: true, cell: (m) => count(m.after) },
+    { key: "change", header: "Change", numeric: true, cell: (m) => {
+      const median = m.key === "words" || m.key.endsWith("_ms") || m.key.endsWith("_kb");
+      return <><b className={m.good === true ? "up" : m.good === false ? "down" : "muted"}>
         {m.change === 0 ? "same" : signed(m.change, median && m.change !== null && Math.abs(m.change) < 10 ? 1 : 0)}</b>
-        {m.good !== null && <span className="sr-only">{m.good ? " (better)" : " (worse)"}</span>}</td>
-    </tr>
-  );
+        {m.good !== null && <span className="sr-only">{m.good ? " (better)" : " (worse)"}</span>}</>;
+    } },
+  ];
 }
 
 function SideBySide({ d }: { d: Compare }) {
   return (
-    <div className="panel" data-reveal style={{ marginTop: 16 }}>
-      <h2 id="cmp-side" style={{ marginBottom: 4 }}>Side by side</h2>
-      <p className="dim" style={{ marginTop: 0 }}>Green went the right way, red the wrong way. “—” means that check didn't measure it (older checks didn't record speed or page weight).</p>
-      <div className="table-wrap flat cmp-side" tabIndex={0} role="region" aria-labelledby="cmp-side">
-        <table>
-          <thead><tr><th>Measure</th><th className="num">#{d.a.id} <span className="th-sub">{day(d.a.finished_at)}</span></th><th className="num">#{d.b.id} <span className="th-sub">{day(d.b.finished_at)}</span></th><th className="num">Change</th></tr></thead>
-          <tbody>{d.measures.map((m) => <Measure key={m.key} m={m} />)}</tbody>
-        </table>
-      </div>
+    <div className="panel mt-4!" data-reveal>
+      <h2 id="cmp-side" className="mb-1!">Side by side</h2>
+      <p className="dim mt-0!">Green went the right way, red the wrong way. “—” means that check didn't measure it (older checks didn't record speed or page weight).</p>
+      <DataTable caption="Side by side" flat wrapClassName="cmp-side" columns={measureCols(d)} rows={d.measures} rowKey={(m) => m.key} />
     </div>
   );
 }
@@ -380,9 +353,9 @@ function ChangedPages({ site, d }: { site: Site; d: Compare }) {
   const x = list.data;
   const issues = ISSUE_KINDS.has(kind);
   return (
-    <div className="panel" data-reveal style={{ marginTop: 16 }}>
-      <h2 style={{ marginBottom: 4 }}>What changed on pages</h2>
-      <p className="dim" style={{ marginTop: 0 }}>Pages in both checks, by what changed. Pick one to see the pages with the value before and after.</p>
+    <div className="panel mt-4!" data-reveal>
+      <h2 className="mb-1!">What changed on pages</h2>
+      <p className="dim mt-0!">Pages in both checks, by what changed. Pick one to see the pages with the value before and after.</p>
       <div className="cmp-kinds" role="group" aria-label="Change">
         {d.changes.map((c) => (
           <button key={c.kind} className="cmp-kind" aria-pressed={kind === c.kind} disabled={c.pages === 0}
@@ -391,36 +364,23 @@ function ChangedPages({ site, d }: { site: Site; d: Compare }) {
           </button>
         ))}
       </div>
-      <div className="filters" style={{ marginTop: 14 }}>
+      <div className="filters mt-3.5!">
         <label htmlFor="cmp-q" className="grow"><span>Find a page</span>
           <input id="cmp-q" className="input" value={q} onChange={(e) => setQ(e.target.value)} placeholder="part of the address" /></label>
-        <span className="row" style={{ alignSelf: "flex-end" }}>
+        <span className="row self-end!">
           <a className="btn quiet" href={api.compareCsv(site.id, d.a.id, d.b.id, kind, query)} download>These pages as CSV</a></span>
       </div>
-      {list.error && <ErrorBox text={list.error} onRetry={list.reload} />}
-      <div className="table-wrap flat cmp-pages" tabIndex={0} role="region" aria-label={`Pages: ${x?.label ?? ""}`} style={{ marginTop: 10 }}>
-        <table>
-          <thead><tr><th>Page</th><th>{issues ? "Issues before" : "Before"}</th><th>{issues ? "Issues after" : "After"}</th>{issues && <th>{kind === "new_issues" ? "New" : "Fixed"}</th>}</tr></thead>
-          <tbody>
-            {x && x.pages.length === 0 && <tr><td colSpan={issues ? 4 : 3} className="empty">No pages.</td></tr>}
-            {x?.pages.map((p) => (
-              <tr key={p.url} className="click" tabIndex={0} onClick={() => go("page", { url: p.url })} onKeyDown={(e) => e.key === "Enter" && go("page", { url: p.url })}>
-                <td className="title"><span className="mono">{path(p.url)}</span></td>
-                <td className="cmp-val">{p.before ?? <span className="faint">—</span>}</td>
-                <td className="cmp-val">{p.after ?? <span className="faint">—</span>}</td>
-                {issues && <td className="cmp-val">{p.detail}</td>}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      {x && x.total > 100 && (
-        <div className="row" style={{ marginTop: 12 }}>
-          <button className="btn" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - 100))}>Previous</button>
-          <span className="dim">{count(offset + 1)}–{count(Math.min(offset + 100, x.total))} of {count(x.total)}</span>
-          <button className="btn" disabled={offset + 100 >= x.total} onClick={() => setOffset(offset + 100)}>Next</button>
-        </div>
-      )}
+      <DataTable caption={`Pages: ${x?.label ?? ""}`} flat wrapClassName="cmp-pages" className="mt-2.5!" rows={x?.pages ?? null} rowKey={(p) => p.url}
+        loading={list.loading} error={list.error} onRetry={list.reload} empty={{ title: "No pages" }}
+        onRowClick={(p) => go("page", { url: p.url })}
+        rowProps={(p) => ({ tabIndex: 0, onKeyDown: (e) => { if (e.key === "Enter") go("page", { url: p.url }); } })}
+        columns={[
+          { key: "url", header: "Page", className: "title", bare: true, cell: (p) => <span className="mono">{path(p.url)}</span> },
+          { key: "before", header: issues ? "Issues before" : "Before", className: "cmp-val", cell: (p) => p.before ?? <span className="faint">—</span> },
+          { key: "after", header: issues ? "Issues after" : "After", className: "cmp-val", cell: (p) => p.after ?? <span className="faint">—</span> },
+          ...(issues ? [{ key: "detail", header: kind === "new_issues" ? "New" : "Fixed", className: "cmp-val", cell: (p: ComparePages["pages"][number]) => p.detail }] : []),
+        ]}
+        footer={x && x.total > 100 ? <Pager offset={offset} limit={100} count={x.pages.length} total={x.total} onPage={setOffset} /> : null} />
     </div>
   );
 }
@@ -430,19 +390,15 @@ function RuleChanges({ d }: { d: Compare }) {
   if (d.rules.length === 0) return null;
   const rows = all ? d.rules : d.rules.slice(0, 15);
   return (
-    <div className="panel" data-reveal style={{ marginTop: 16 }}>
-      <h2 id="cmp-rules" style={{ marginBottom: 4 }}>Issues by type</h2>
-      <p className="dim" style={{ marginTop: 0 }}>Pages with each issue in each check, biggest change first.</p>
-      <div className="table-wrap flat" tabIndex={0} role="region" aria-labelledby="cmp-rules">
-        <table>
-          <thead><tr><th>Issue</th><th className="num">#{d.a.id}</th><th className="num">#{d.b.id}</th><th className="num">Change</th></tr></thead>
-          <tbody>{rows.map((r) => (
-            <tr key={r.rule}><td className="title"><Sev s={r.severity} /> {r.label}</td><td className="num">{count(r.before)}</td><td className="num">{count(r.after)}</td>
-              <td className="num"><b className={r.change < 0 ? "up" : r.change > 0 ? "down" : "muted"}>{r.change === 0 ? "same" : signed(r.change)}</b></td></tr>
-          ))}</tbody>
-        </table>
-      </div>
-      {d.rules.length > 15 && <button className="btn quiet" style={{ marginTop: 10 }} onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show all ${d.rules.length}`}</button>}
+    <div className="panel mt-4!" data-reveal>
+      <h2 id="cmp-rules" className="mb-1!">Issues by type</h2>
+      <p className="dim mt-0!">Pages with each issue in each check, biggest change first.</p>
+      <DataTable caption="Issues by type" flat rows={rows} rowKey={(r) => r.rule} columns={[
+        { key: "rule", header: "Issue", className: "title", cell: (r) => <><Sev s={r.severity} /> {r.label}</> },
+        { key: "a", header: `#${d.a.id}`, numeric: true, cell: (r) => count(r.before) },
+        { key: "b", header: `#${d.b.id}`, numeric: true, cell: (r) => count(r.after) },
+        { key: "change", header: "Change", numeric: true, cell: (r) => <b className={r.change < 0 ? "up" : r.change > 0 ? "down" : "muted"}>{r.change === 0 ? "same" : signed(r.change)}</b> }]} />
+      {d.rules.length > 15 && <button className="btn quiet mt-2.5!" onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show all ${d.rules.length}`}</button>}
     </div>
   );
 }
@@ -510,9 +466,9 @@ function StructureView({ site }: { site: Site }) {
         </section>
       </div>
     </>}
-    <section className="panel" aria-labelledby="st-file" data-reveal style={{ marginTop: 18 }}>
+    <section className="panel mt-4.5!" aria-labelledby="st-file" data-reveal>
       <div className="panel-head"><h2 id="st-file">Open a saved crawl</h2></div>
-      <p className="faint" style={{ marginTop: 0 }}>A .qccrawl file (Download report › Crawl file) becomes a check of its site with its own results;
+      <p className="faint mt-0!">A .qccrawl file (Download report › Crawl file) becomes a check of its site with its own results;
         the health score doesn't change.</p>
       <div className="row">
         <label className="st-file">Crawl file<input className="input" type="file" accept=".qccrawl,.zip" onChange={(e) => setFile(e.target.files?.[0] || null)} /></label>

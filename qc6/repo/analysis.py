@@ -276,6 +276,22 @@ async def value_reports_for_run_report_zip(db, run_id):
                                             "ORDER BY id DESC LIMIT 1", run_id)
 
 
+async def list_runs_for_site_reports(db, site_id):
+    """Used by site_reports: the site's checks (newest first) with what their reports need."""
+    return await db.fetch("""SELECT r.id, r.kind, r.status, r.created_at, r.started_at, r.finished_at,
+                                    (r.summary->>'pages')::int AS pages, (r.summary->>'score')::float AS score,
+                                    r.options->'spot'->>'label' AS spot, r.options ? 'spot' AS is_spot,
+                                    EXISTS (SELECT 1 FROM pages p WHERE p.run_id = r.id) AS has_pages
+                             FROM runs r WHERE r.site_id = $1 ORDER BY r.id DESC LIMIT 50""", site_id)
+
+
+async def list_reports_for_site_reports(db, site_id, run_ids):
+    """Used by site_reports: the stored report packages of those checks (newest first), without deleted ones."""
+    return await db.fetch("""SELECT id, run_id, file_name, status, size_bytes, files, error, downloads, created_at, finished_at
+                             FROM reports WHERE site_id = $1 AND run_id = ANY($2::bigint[]) AND kind = 'package'
+                               AND status NOT IN ('deleted', 'replaced') ORDER BY id DESC""", site_id, run_ids)
+
+
 async def list_opportunity_reviews_for_opportunity_history(db, site_id, url):
     """Used by opportunity_history."""
     return await db.fetch("""SELECT o.status, o.note, o.score, o.created_at, m.name AS by FROM opportunity_reviews o
