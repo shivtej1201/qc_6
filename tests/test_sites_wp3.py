@@ -231,3 +231,97 @@ def test_site_routes_unchanged(world):
     assert c.patch(f"/api/v2/sites/{s['id']}", headers=EDITOR, json={"name": "Kept"}).json()["name"] == "Kept"
     assert c.get(f"/api/v2/sites/{s['id']}/runs", headers=VIEWER).status_code == 200
     assert c.get("/api/v2/sites/999999999", headers=VIEWER).status_code == 404
+
+
+# ------------------------------------------------------------------ SEC-1F (SEC-07): a trailing dot on a stored host
+def _legacy(world, host, ws=None):
+    """A site row as an old path could store it (straight into the table, host not normalised)."""
+    async def go(pool):
+        return await pool.fetchval("INSERT INTO sites (workspace_id, name, base_url, primary_host, settings, access_token) "
+                                   "VALUES ($1,$2,$3,$2,'{}','t') RETURNING id", ws or world["ws"], host,
+                                   f"https://{host.strip().rstrip('.')}")
+    return _db(world, go)
+
+
+@pytest.mark.parametrize("stored,typed", [
+    ("dotted-wp3.example.", "https://dotted-wp3.example"),            # the reported case
+    ("dotted2-wp3.example.", "https://www.dotted2-wp3.example."),      # www. and a dot on the typed side
+    ("www.dotted3-wp3.example.", "https://dotted3-wp3.example"),       # www. and a dot on the stored side
+    ("DOTTED4-wp3.Example..", "https://dotted4-wp3.example/x"),         # case, more than one dot
+    (" dotted5-wp3.example. ", "https://dotted5-wp3.example"),         # stray spaces around a legacy value
+])
+def test_stored_trailing_dot_is_the_same_site(world, stored, typed):
+    c = world["c"]
+    sid = _legacy(world, stored)
+    r = c.post("/api/v2/sites", headers=EDITOR, json={"name": "Again", "base_url": typed})
+    assert r.status_code == 409, (stored, typed, r.text)
+    assert r.json()["existing_site_id"] == sid
+    from qc6 import jobs
+    host = typed.split("//")[1].split("/")[0]
+
+    async def via_new_check(pool):
+        return (await jobs.site_for_host(pool, world["ws"], f"https://{host}/sitemap.xml", None))["id"]
+    assert _db(world, via_new_check) == sid                           # New check reuses it: no second site, one history
+
+
+def test_trailing_dot_rule_keeps_distinct_sites_and_workspaces_apart(world):
+    c = world["c"]
+    _legacy(world, "keep-wp3.example.")
+    for other in ("https://shop.keep-wp3.example", "https://keep-wp3.example.org", "https://keep-wp3.exampl"):
+        r = c.post("/api/v2/sites", headers=EDITOR, json={"name": "Different", "base_url": other})
+        assert r.status_code == 201, (other, r.text)
+    _legacy(world, "theirs-wp3.example.", ws=world["other"])          # another workspace's dotted row is not ours
+    r = c.post("/api/v2/sites", headers=EDITOR, json={"name": "Mine", "base_url": "https://theirs-wp3.example"})
+    assert r.status_code == 201, r.text
+    r = c.post("/api/v2/sites", headers=VIEWER, json={"name": "Nope", "base_url": "https://keep-wp3.example"})
+    assert r.status_code == 403                                       # roles unchanged: a viewer still can't create
+
+
+def test_existing_dotted_twins_are_listed_not_merged_and_keep_their_history(world):
+    c = world["c"]
+    old = _legacy(world, "pair-wp3.example.")
+    new = _legacy(world, "pair-wp3.example")                          # the duplicate the bug used to create
+    groups = c.get("/api/v2/sites/duplicates", headers=OWNER).json()["groups"]
+    pair = [g for g in groups if g["host"] == "pair-wp3.example"]
+    assert len(pair) == 1 and sorted(s["id"] for s in pair[0]["sites"]) == [old, new]
+    from qc6 import jobs
+
+    async def pick(pool):
+        return (await jobs.site_for_host(pool, world["ws"], "https://pair-wp3.example/s.xml", None))["id"]
+    assert _db(world, pick) == new                                    # the exact host still wins over its dotted twin
+    r = c.post("/api/v2/sites", headers=EDITOR, json={"name": "third", "base_url": "https://www.pair-wp3.example"})
+    assert r.status_code == 409 and r.json()["existing_site_id"] == old   # no exact match: the oldest, as before
+    n = len([s for s in c.get("/api/v2/sites?q=pair-wp3", headers=OWNER).json()["sites"]])
+    assert n == 2                                                     # nothing merged or deleted
+
+
+def test_concurrent_creates_beside_a_dotted_row_make_no_new_site(world):
+    from qc6 import services
+    sid = _legacy(world, "race-dot-wp3.example.")
+
+    async def go(pool):
+        async def make(addr):
+            try:
+                return await services.create_site(pool, world["ws"], addr, addr)
+            except services.Duplicate as d:
+                return ("dup", d.site_id)
+        got = await asyncio.gather(*(make(a) for a in ["https://race-dot-wp3.example", "https://www.race-dot-wp3.example"] * 3))
+        n = await pool.fetchval("SELECT count(*) FROM sites WHERE workspace_id = $1 AND primary_host LIKE '%race-dot-wp3.example%'",
+                                world["ws"])
+        return got, n
+    got, n = _db(world, go)
+    assert n == 1 and all(g == ("dup", sid) for g in got), got
+
+
+def test_dotted_exact_host_wins_over_an_older_www_twin(world):
+    """Between legacy twins, the same host (only the dot differs) is preferred over a www. twin, even an older one,
+    exactly as an undotted exact host is."""
+    c = world["c"]
+    _legacy(world, "www.pref-wp3.example")                             # older
+    dotted = _legacy(world, "pref-wp3.example.")
+    r = c.post("/api/v2/sites", headers=EDITOR, json={"name": "Again", "base_url": "https://pref-wp3.example"})
+    assert r.status_code == 409 and r.json()["existing_site_id"] == dotted, r.text
+
+    async def direct(pool):                                            # find_site itself, given a dotted host
+        return (await ident.find_site(pool, world["ws"], "PREF-wp3.example.."))["id"]
+    assert _db(world, direct) == dotted
