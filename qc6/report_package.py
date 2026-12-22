@@ -38,6 +38,7 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence
 
 from qc6.components import component
 from qc6.settings import settings
+from qc6 import sheet_safe
 from qc6.sqlite_ro import ro_uri
 
 log = logging.getLogger("qc6.report_package")
@@ -113,10 +114,10 @@ class _Xlsx:
 def _csv(path: str, header: Sequence[str], rows: Iterable[Sequence[Any]]) -> int:
     n = 0
     with open(path, "w", newline="", encoding="utf-8-sig") as f:
-        w = csv.writer(f)
+        w = sheet_safe.writer(f)                         # SEC-1B: crawled text never runs as a formula
         w.writerow(header)
         for r in rows:
-            w.writerow(["" if v is None else v for v in r])
+            w.writerow(r)
             n += 1
     return n
 

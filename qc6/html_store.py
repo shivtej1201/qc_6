@@ -6,12 +6,13 @@ HTML, file and size. Files go with the check when it is deleted.
 """
 from __future__ import annotations
 
-import csv
 import gzip
 import hashlib
 import os
 import threading
 from typing import Optional
+
+from qc6 import sheet_safe
 
 
 def enabled() -> bool:
@@ -25,7 +26,7 @@ class HtmlStore:
         self._lock = threading.Lock()
         new = not os.path.exists(os.path.join(self.dir, "index.csv"))
         self._index = open(os.path.join(self.dir, "index.csv"), "a", encoding="utf-8", newline="")
-        self._w = csv.writer(self._index)
+        self._w = sheet_safe.writer(self._index)          # SEC-1B
         if new:
             self._w.writerow(["url", "final_url", "http_status", "html_sha256", "file", "bytes"])
 

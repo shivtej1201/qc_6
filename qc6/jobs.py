@@ -8,7 +8,6 @@ itself runs in the worker like every check, with Pause / Resume / Cancel.
 from __future__ import annotations
 
 import asyncio
-import csv
 import io
 import logging
 import os
@@ -18,6 +17,7 @@ from collections import Counter
 from typing import Any, Dict, List, Optional, Tuple
 
 from qc6 import intake, services
+from qc6 import sheet_safe
 from qc6.site_access import is_site_host
 from qc6.url_lists import MAX_URLS, ListError, _clean, for_site
 
@@ -510,7 +510,7 @@ HEAD = ["#", "URL", "Source(s)", "First seen at"]
 def urls_csv(rows: List[List[Any]]):
     yield ("\ufeff" + ",".join(HEAD) + "\r\n").encode()
     buf = io.StringIO()
-    w = csv.writer(buf)
+    w = sheet_safe.writer(buf)                                   # SEC-1B
     for i, row in enumerate(rows, 1):
         w.writerow(row)
         if i % 5000 == 0:

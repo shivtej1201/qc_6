@@ -10,7 +10,6 @@ Safe by construction, not by filtering words:
 """
 from __future__ import annotations
 
-import csv
 import os
 import re
 import sqlite3
@@ -20,6 +19,7 @@ from typing import Any, Dict, List, Optional
 
 from qc6.sqlite_ro import ro_uri
 from qc6.settings import settings
+from qc6 import sheet_safe
 
 MAX_SQL = 20_000
 TIMEOUT_S = 30.0
@@ -202,7 +202,7 @@ def export_csv(run_id: int, sql: str, dest: str) -> int:
             _deadline(con, EXPORT_TIMEOUT_S)
             cur = con.execute(f"SELECT * FROM (\n{s}\n) LIMIT {EXPORT_MAX_ROWS}")
             with open(dest, "w", newline="", encoding="utf-8-sig") as f:
-                w = csv.writer(f)
+                w = sheet_safe.writer(f)                 # SEC-1B: any column can hold crawled text
                 w.writerow([d[0] for d in cur.description or []])
                 while True:
                     chunk = cur.fetchmany(5_000)

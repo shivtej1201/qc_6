@@ -38,6 +38,7 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 from qc6.components import component as component_of
 from qc6.settings import settings
+from qc6 import sheet_safe
 from qc6.sqlite_ro import ro_uri
 
 QA = ["qa", "qa-*", "qa[0-9]*", "*-qa", "*-qa-*", "*qa", "*qa[0-9]", "*qa[0-9][0-9]", "sqa*", "*-sqa"]
@@ -273,7 +274,7 @@ def write_report(run_id: int, site: Dict[str, Any], templates: Dict[str, str], p
                 row = [page, tmpl, comp, kind, found, url, h, pol.domain, cls, ISSUE.get(cls, cls), scheme.upper(),
                        st, bk, fin or "", first or "", int(occ or 1), ut, _remark(cls, scheme, st, fin, url)]
                 if cw:
-                    cw.writerow(["" if v is None else v for v in row])
+                    cw.writerow(sheet_safe.csv_row(row))       # SEC-1B
                 if cls in DETAIL_CLASSES:
                     yield row
                 else:                                    # external: one row per URL x component, with the page count
