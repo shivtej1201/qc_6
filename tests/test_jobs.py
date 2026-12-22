@@ -959,3 +959,21 @@ def test_workbook_and_one_sheet_excel_reused_only_while_every_input_is_the_same(
     assert "in progress" in cells(x3.content)
     x4 = c.get(xurl)                                                           # and that new build is reused in turn
     assert rc.stats["misses"] == misses + 1 and x4.content == x3.content
+
+
+def test_rejected_rows_csv_neutralises_formulas(env):
+    """SEC-1B (SEC-03): an uploaded value that a spreadsheet would run as a formula is written with a leading
+    apostrophe in rejected.csv, and the job URL sheet stays plain."""
+    import csv as _csv
+    c, site, dsn = env
+    j = _wait_list(c, c.post("/api/v2/lists", json={"source": "single", "url": site.base + "/product/5"}, headers=H).json()["id"])
+    evil = '=HYPERLINK("http://evil.test","click")'
+    r = c.post(f"/api/v2/lists/{j['id']}/add", json={"source": "list", "text": f"{evil}\n@SUM(1+1)\n  -2+3"}, headers=H)
+    assert r.status_code == 200, r.text
+    _wait_list(c, j["id"])
+    rows = list(_csv.reader(io.StringIO(c.get(f"/api/v2/lists/{j['id']}/rejected.csv").text.lstrip("\ufeff"))))
+    values = [x[2] for x in rows[1:]]
+    assert "'" + evil in values and "'@SUM(1+1)" in values, rows
+    assert not any(v[:1] in ("=", "+", "-", "@") or v.lstrip()[:1] in ("=", "+", "-", "@") for v in values), values
+    sheet = list(_csv.reader(io.StringIO(c.get(f"/api/v2/lists/{j['id']}/urls.csv").text.lstrip("\ufeff"))))
+    assert sheet[1][1] == site.base + "/product/5"                        # normal URLs are unchanged

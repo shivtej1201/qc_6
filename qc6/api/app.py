@@ -34,6 +34,7 @@ from qc6.logs import REQUEST_ID
 from qc6.db.pool import close_pool, get_pool
 from qc6.domain import rules as R
 from qc6.settings import settings
+from qc6 import sheet_safe
 
 WEB_DIST = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "web", "dist")
 
@@ -860,7 +861,7 @@ async def internal_tickets_csv(site_id: int, request: Request, view: str = "to_r
         raise problem(400, "Unknown view")
     data = await it.list_for_site(await get_pool(), s, view, "", str(request.base_url).rstrip("/") + "/")
     buf = io.StringIO()
-    w = csv.writer(buf)
+    w = sheet_safe.writer(buf)                                    # SEC-1B
     w.writerow(["Ticket", "Issue", "Title", "Priority", "Type", "Affected", "URLs", "Pages", "State", "Raised as", "Attachment", "Ticket text"])
     for t in data["tickets"]:
         w.writerow([t["ticket_id"], t["issue"], t["title"], t["priority"], t["type"], t["affected"], t["urls"], t["pages"],
@@ -1477,7 +1478,7 @@ async def list_rejects(lid: int, me=Depends(current_member)):
         import csv as _csv
         import json as _json
         buf = io.StringIO()
-        w = _csv.writer(buf)
+        w = sheet_safe.writer(buf)                                # SEC-1B: uploaded values
         buf.write("\ufeff")
         w.writerow(["Source", "Row / line", "Value", "Reason"])
         for r in rows:
@@ -2510,7 +2511,7 @@ async def log_urls_csv(site_id: int, aid: int, view: str = "all", bot: Optional[
     import csv
     import io
     buf = io.StringIO()
-    w = csv.writer(buf)
+    w = sheet_safe.writer(buf)                                    # SEC-1B: URLs from server logs
     w.writerow(["URL", "Bot", "Requests", "Last request", "Last status", "Status in the check"])
     for r in rows:
         w.writerow([r["url"], r["bot"] or "", r["hits"], r["last_at"].isoformat() if r["last_at"] else "", r["last_status"] or "",
@@ -3316,7 +3317,7 @@ async def search_urls_csv(site_id: int, show: str = "all", q: str = Query("", ma
     async def gen():
         yield "\ufeff"
         buf = io.StringIO()
-        w = csv.writer(buf)
+        w = sheet_safe.writer(buf)                                # SEC-1B: crawled titles
         w.writerow(["URL", "Crawled", "HTTP status", "Title", "Noindex", "Clicks", "Impressions", "CTR %", "Average position",
                     "Queries", "Top query", "Google index", "Google's canonical", "Inspected"])
         offset, step = 0, 5000
@@ -3472,7 +3473,7 @@ async def search_queries_csv(site_id: int, show: str = "all", q: str = Query("",
     async def gen():
         yield "\ufeff"
         buf = io.StringIO()
-        w = csv.writer(buf)
+        w = sheet_safe.writer(buf)                                # SEC-1B: Search Console queries
         w.writerow(["Query", "Branded", "Clicks", "Impressions", "CTR %", "Average position", "Previous clicks",
                     "Previous impressions", "Previous position", "Change in clicks", "Pages", "Top page"])
         offset, step = 0, 5000
