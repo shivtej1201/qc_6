@@ -248,6 +248,22 @@ def test_keyboard_focus_after_changing_screens_without_reload(app_url):
     ACTIVE = """() => { const a = document.activeElement; if (!a || a === document.body) return 'body';
         return (a.id ? '#' + a.id : a.tagName) + (a.closest('main') ? ' in-main' : '') + (a.closest('.rail') ? ' in-rail' : ''); }"""
 
+    FOCUSABLE = "a[href], button:not([disabled]), input, select, textarea, summary"
+
+    async def mark(page):                      # remember this screen's <main>, to know when the next one has replaced it
+        await page.evaluate("() => { window.__qcMain = document.getElementById('main'); }")
+
+    async def new_screen(page, what):
+        """Wait until a new <main> has replaced the marked one and shows its heading and a control (not the previous
+        screen's, which stay on the page until React commits the new one), then until the focus has settled."""
+        js = (f"(m => !!m && m !== window.__qcMain && !!m.querySelector('h1') && "
+              f"!!m.querySelector({json.dumps(FOCUSABLE)}))(document.getElementById('main'))")
+        await _until_true(page, js)
+        for _ in range(30):                    # the focus moves in an effect after the commit: give it a moment
+            if await page.evaluate("document.activeElement === document.getElementById('main')"):
+                break
+            await page.wait_for_timeout(50)
+
     async def tab_lands_in_main(page):
         await page.keyboard.press("Tab")
         return await page.evaluate("document.activeElement && document.activeElement.closest('main#main') !== null")
@@ -266,18 +282,18 @@ def test_keyboard_focus_after_changing_screens_without_reload(app_url):
             target = (await link.get_attribute("href")).split("?")[0]
             await link.focus()
             out["focused_before"] = await page.evaluate(ACTIVE)
+            await mark(page)
             await page.keyboard.press("Enter")
             await _until_hash(page, target)
-            await page.wait_for_selector("main#main h1")
-            await page.wait_for_timeout(150)
+            await new_screen(page, target)
             out["content_link"] = (target, await page.evaluate(ACTIVE), await tab_lands_in_main(page))
 
             # 2. a menu link, with the keyboard
             await page.locator(".rail a[href='#/pages']").focus()
+            await mark(page)
             await page.keyboard.press("Enter")
             await _until_hash(page, "#/pages")
-            await page.wait_for_selector("main#main h1")
-            await page.wait_for_timeout(150)
+            await new_screen(page, "#/pages")
             out["main_label"] = await page.locator("main#main").get_attribute("aria-label")
             out["menu_link"] = (await page.evaluate(ACTIVE), await tab_lands_in_main(page))
             out["scrolled_top"] = await page.evaluate("window.scrollY")
@@ -294,16 +310,17 @@ def test_keyboard_focus_after_changing_screens_without_reload(app_url):
             out["skip"] = (skip, await page.evaluate("location.hash"), await page.evaluate(ACTIVE),
                            await page.locator("main#main h1").inner_text())
 
-            # 4. the same screen with other filters keeps the focus where it is (no jump back to <main>)
-            await page.goto(f"{app_url}/#/fixes")
-            await page.wait_for_selector("tr[data-fix]")
-            seg = page.locator("main#main a[href^='#/fixes?'], main#main button[aria-pressed]").first
-            if await seg.count():
-                await seg.focus()
-                before = await page.evaluate(ACTIVE)
-                await page.keyboard.press("Enter")
-                await page.wait_for_timeout(300)
-                out["same_screen"] = (before, await page.evaluate(ACTIVE))
+            # 4. another view of the same screen (Links: Every link -> Anchor text, a new address on the same screen and
+            #    the same <main>) keeps the focus on the control that was used: no jump back to <main>
+            await page.wait_for_selector("main#main [role=group][aria-label='Show'] button")
+            anchors = page.locator("main#main [role=group][aria-label='Show'] button", has_text="Anchor text")
+            await anchors.focus()
+            before = await page.evaluate(ACTIVE)
+            await page.keyboard.press("Enter")
+            await _until_hash(page, "#/links?d=anchors")
+            await page.wait_for_timeout(400)
+            out["same_screen"] = (before, await page.evaluate(ACTIVE), await page.evaluate("location.hash"),
+                                  await page.evaluate("document.activeElement && document.activeElement.textContent"))
 
             # 5. phone: picking a screen in the slide-in menu leaves the focus on the new screen, not the menu button
             await page.set_viewport_size({"width": 390, "height": 844})
@@ -312,10 +329,11 @@ def test_keyboard_focus_after_changing_screens_without_reload(app_url):
             await page.click("button[aria-label='Open the menu']")
             await page.wait_for_timeout(350)
             await page.locator(".rail a[href='#/pages']").focus()
+            await mark(page)
             await page.keyboard.press("Enter")
             await _until_hash(page, "#/pages")
-            await page.wait_for_selector("main#main h1")
-            await page.wait_for_timeout(400)
+            await new_screen(page, "#/pages")
+            await page.wait_for_timeout(400)                    # the menu's close transition
             out["phone"] = (await page.evaluate(ACTIVE), await page.locator("main#main").get_attribute("inert"))
             out["axe"] = await _axe(page)
             await b.close()
@@ -330,8 +348,9 @@ def test_keyboard_focus_after_changing_screens_without_reload(app_url):
     assert out["first_load"] == "body", out
     skip, hash_, active, h1 = out["skip"]
     assert skip == "skip" and hash_ == "#/links" and active == "#main in-main" and h1, out
-    if "same_screen" in out:
-        assert out["same_screen"][1] != "#main in-main", out
+    before, after, hash_, label = out["same_screen"]
+    assert before == "BUTTON in-main" and hash_ == "#/links?d=anchors", out
+    assert after == "BUTTON in-main" and label == "Anchor text", out   # still on the control that was used
     assert out["phone"] == ("#main in-main", None), out
     assert out["axe"] == [], out["axe"]
 
