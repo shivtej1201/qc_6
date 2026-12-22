@@ -54,10 +54,16 @@ async def find_site(db, workspace_id: int, host: str) -> Optional[Dict[str, Any]
     twins created before WP-3, the oldest."""
     b = bare(host)
     row = await db.fetchrow(
-        "SELECT * FROM sites WHERE workspace_id = $1 "
-        "AND (CASE WHEN lower(primary_host) LIKE 'www.%' THEN substr(lower(primary_host), 5) ELSE lower(primary_host) END) = $2 "
-        "ORDER BY (lower(primary_host) = $3) DESC, id LIMIT 1", workspace_id, b, (host or "").lower())
+        f"SELECT * FROM sites WHERE workspace_id = $1 AND {_BARE_SQL} = $2 "
+        f"ORDER BY (lower(primary_host) = $3) DESC, ({_HOST_SQL} = $4) DESC, id LIMIT 1",
+        workspace_id, b, (host or "").lower(), (host or "").strip().lower().rstrip("."))
     return dict(row) if row else None
+
+
+# SEC-1F (SEC-07): the stored host normalised exactly as bare() does it in Python (spaces, case, trailing dots, then
+# www.), so a legacy row such as `example.com.` is the same site as `example.com`. Fixed SQL text, no user input in it.
+_HOST_SQL = "rtrim(lower(btrim(primary_host)), '.')"
+_BARE_SQL = f"(CASE WHEN {_HOST_SQL} LIKE 'www.%' THEN substr({_HOST_SQL}, 5) ELSE {_HOST_SQL} END)"
 
 
 async def lock(conn, workspace_id: int) -> None:
