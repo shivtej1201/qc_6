@@ -264,3 +264,26 @@ Implementation starts only after approval of D1–D5. Questions for the owner:
 
 1. Hyperlink threshold of 10,000 rows per sheet (D5), or no new hyperlinks at all?
 2. A `Contents` sheet added first in the full audit workbook (moves the other sheets one position right), or last?
+
+## 8. Outcome (implementation, branch `report/p3-3-excel-presentation`)
+
+Details, measurements and exceptions: `PHASE_3_3_EXCEL_PRESENTATION.md`.
+
+| Finding | Outcome |
+|---|---|
+| H1 ticket attachment: no freeze, no filter | Done: frozen header, filter, widths, links |
+| H2 one-sheet: no freeze | Changed: column A frozen. The table header is ~10,200 rows down at 10K, so a header-row freeze is impossible |
+| H3 SEO header bold only | Done: shared header |
+| H4 four header colours | Done for every list sheet; the management report keeps its brand look on purpose |
+| W1 widths missing | Done: a width for every column |
+| W2 row heights | Done: header row 30 pt with wrap; data rows left to Excel |
+| N1 counts in General | Done: `#,##0` on integer counts; identifiers and codes unchanged |
+| N2 Pivot status labels as text | Kept as text (category labels), as recommended |
+| N3 ratios | No change needed |
+| N4 / L1 URLs as text | Done: links on sheets with ≤10,000 rows (configurable), never above 65,530 |
+| L2 no contents sheet | Done: Contents first in the full audit |
+| C1 severity colours | Done: Severity, Priority and SEO-state rules |
+| E1 SEO empty sheets | Done: "nothing to compare in this check" vs "not tested: no relationship data" |
+| M1 metadata | Done: properties everywhere; About sheet (last) in package books without a Summary |
+| P1 print setup | Done on every list sheet |
+| D4 charts | Done: SEO Elements (results by state) instead of the proposed "problems by severity" on Summary (that needs derived cells); Issue_Summary pages per issue type |
