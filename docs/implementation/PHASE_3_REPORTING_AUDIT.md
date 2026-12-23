@@ -46,9 +46,12 @@ Postgres: runs, pages, templates, fixes,      report.py      executive summary H
 - **Reading:** every builder reads the check's own SQLite files read-only (`qc6/sqlite_ro.py`, `mode=ro` URIs) and
   Postgres for fixes, findings, tickets and templates. `smt_report` builds temporary tables on its read-only
   connection; nothing writes to crawl data during reporting.
-- **Writing:** two libraries are used. XlsxWriter (`export.py`, `smt_report.py`) writes the one-sheet export and the
-  management report (charts, shared strings, `constant_memory`). openpyxl write-only (`workbook.py`, `host_audit.py`,
-  `seo_report_render.py`, `report_package.py`, `internal_tickets.py`) writes everything else with inline strings.
+- **Writing:** two libraries are used. XlsxWriter writes the one-sheet export (`export.py`), the management report
+  (`smt_report.py`, charts and shared strings), the SEO workbook (`seo_report_render.py`), the package's workbooks
+  (`report_package._Xlsx`) and the non-domain audit (`host_audit.py`, through `_Xlsx`), mostly in `constant_memory`
+  mode (inline strings). openpyxl write-only writes the full audit workbook (`workbook.py`) and the ticket attachment
+  (`internal_tickets.py`). (Corrected in Phase 3.1: the first version of this audit listed the SEO workbook, the
+  package and the non-domain audit under openpyxl.)
 - **PDF:** HTML rendered in Python (`report.py`, `seo_report_render.py`) and printed by local Chromium through
   Playwright (`report.to_pdf`). The browser launches per request, one PDF at a time (`_pdf_lock`), with scripts off and
   every network request refused. If Chromium is missing, the API returns 503 and points to the HTML version.
@@ -60,8 +63,8 @@ Postgres: runs, pages, templates, fixes,      report.py      executive summary H
   `seo_report.summary` caches the SEO summary as JSON next to the crawl file.
 - **Concurrency guards:** the SEO workbook builds one at a time (`_SEO_WORKBOOK_BUILDS`, measured event-loop stalls of
   1.2 s with 4 at once), and PDFs one at a time. The other Excel builds have no limit, beyond running in a thread.
-- **Safety:** formula injection is guarded in CSV and openpyxl sheets by `qc6/sheet_safe.py` (SEC-1B); XlsxWriter
-  turns `strings_to_formulas` off. `workbook.py` keeps a second, older check (a leading `= + - @` only). Downloads of
+- **Safety:** formula injection is guarded by `qc6/sheet_safe.py` (SEC-1B) and by each writer's own prefix check;
+  every XlsxWriter workbook turns `strings_to_formulas` off. `workbook.py` keeps a second, older check (a leading `= + - @` only). Downloads of
   stored files check that the path is inside `runs/<id>/`.
 
 ## 2. Backend file inventory
@@ -72,11 +75,11 @@ Postgres: runs, pages, templates, fixes,      report.py      executive summary H
 | `qc6/export.py` | 528 | One-sheet report: summary, problems, every page × problem; CSV stream, XLSX, CSV ZIP; inputs of the full workbook | XlsxWriter, csv |
 | `qc6/workbook.py` | 496 | Full audit workbook (V5 layout, 25 sheets) | openpyxl write-only |
 | `qc6/smt_report.py` | 644 | Management report: dashboard with 4 charts, pivot summary, non-200 links, tickets, problem links | XlsxWriter |
-| `qc6/host_audit.py` | 356 | Non-domain / environment URL audit (QA, UAT, dev hosts) | openpyxl write-only |
+| `qc6/host_audit.py` | 356 | Non-domain / environment URL audit (QA, UAT, dev hosts) | XlsxWriter (`report_package._Xlsx`) |
 | `qc6/seo_report.py` | 359 | SEO summary (counts per element and rule, top problems), JSON cache, compare | — |
-| `qc6/seo_report_render.py` | 332 | SEO HTML (executive, technical, one page) and the SEO workbook | openpyxl write-only |
+| `qc6/seo_report_render.py` | 332 | SEO HTML (executive, technical, one page) and the SEO workbook | XlsxWriter |
 | `qc6/report.py` | 319 | Executive summary HTML, `to_pdf` (Chromium) | Playwright |
-| `qc6/report_package.py` | 612 | Complete report ZIP: 7 workbooks, 20 CSVs and a README; queue, recovery, `reports` rows | openpyxl, csv, zipfile |
+| `qc6/report_package.py` | 612 | Complete report ZIP: 7 workbooks, 20 CSVs and a README; queue, recovery, `reports` rows | XlsxWriter, csv, zipfile |
 | `qc6/report_cache.py` | 119 | Exact-input in-memory cache, single-flight | — |
 | `qc6/internal_tickets.py` | 429 | Ticket groups and the ticket attachment workbook | openpyxl write-only |
 | `qc6/fix_counts.py` | 173 | Per-check counted pages for each fix (Phase 3.4 of the earlier numbering) | — |

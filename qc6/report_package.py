@@ -129,8 +129,10 @@ def _examples(s: Optional[str]) -> List[str]:
 
 # ------------------------------------------------------------------ the package
 def build_files(run_id: int, host: str, templates: Dict[str, str], out_dir: str, summary_xlsx: Optional[str],
-                seed: Optional[Dict[str, Any]] = None, site_for_audit: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-    """Write every file of the package into out_dir (blocking; run in a thread)."""
+                seed: Optional[Dict[str, Any]] = None, site_for_audit: Optional[Dict[str, Any]] = None,
+                images_checked: bool = True) -> Dict[str, Any]:
+    """Write every file of the package into out_dir (blocking; run in a thread). images_checked: the check's image
+    audit was on (run option images), so an empty image list means none were found rather than none were checked."""
     os.makedirs(os.path.join(out_dir, "data"), exist_ok=True)
     db = os.path.join(run_dir(run_id), "coverage.db")
     files: Dict[str, int] = {}
@@ -218,7 +220,7 @@ def build_files(run_id: int, host: str, templates: Dict[str, str], out_dir: str,
                 ([humanize(r), r, v["sev"], v["cat"], len(v["pages"]), v["occ"], ", ".join(sorted(v["tpl"]))[:500],
                   ", ".join(sorted(v["comp"]))[:500]]
                  for r, v in sorted(by_rule.items(), key=lambda kv: (sev_rank.get(str(kv[1]["sev"]).upper(), 9), -len(kv[1]["pages"])))),
-                [34, 26, 10, 14, 14, 12, 50, 50])
+                [34, 26, 10, 14, 14, 12, 50, 50], "No issues found.")
         x.close()
         del agg, by_rule
 
@@ -234,7 +236,7 @@ def build_files(run_id: int, host: str, templates: Dict[str, str], out_dir: str,
                                 c.first_seen_source_url, CASE WHEN c.seeded_by = 'PREVIOUS_CHECK' THEN 'reused from previous check' ELSE 'checked' END
                            FROM on_page_validation_cache c WHERE c.job_id = ? AND c.referenced = 1
                           ORDER BY c.status_bucket = '2xx', c.normalized_url""", (job,)),
-            [70, 10, 10, 10, 12, 60, 9, 40, 40, 11, 12, 14, 60, 18])
+            [70, 10, 10, 10, 12, 60, 9, 40, 40, 11, 12, 14, 60, 18], "No links were found on the pages of this check.")
         x.sheet("Problem links by component", ["URL", "Status", "Status bucket", "Final URL", "Template", "Component",
                                                "Link type", "Pages"] + [f"Example page {i}" for i in range(1, EXAMPLES + 1)],
                 ([u, st, bk, fu, tm, comp, lt, n] + _examples(ex) for u, st, bk, fu, tm, comp, lt, n, ex in c.execute(f"""
@@ -260,7 +262,10 @@ def build_files(run_id: int, host: str, templates: Dict[str, str], out_dir: str,
                                 content_type, content_length, image_issue, remark, robots_status, ROUND(response_time_ms),
                                 first_seen_source_url FROM on_page_image_validation_cache WHERE job_id = ?
                           ORDER BY status_bucket = '2xx', normalized_url""", (job,)) if img_ok else [],
-            [70, 12, 14, 10, 10, 12, 18, 10, 24, 40, 12, 11, 60])
+            [70, 12, 14, 10, 10, 12, 18, 10, 24, 40, 12, 11, 60],
+            # Phase 3.1: never silently empty (owner decision: keep the file, say why)
+            "No images were found on the pages of this check." if img_ok and images_checked
+            else "Images were not checked in this check.")
         if img_ok:
             x.sheet("Problem images by component", ["Image URL", "Status", "Status bucket", "Image issue", "Template",
                                                     "Component", "Pages"] + [f"Example page {i}" for i in range(1, EXAMPLES + 1)],
@@ -296,7 +301,7 @@ def build_files(run_id: int, host: str, templates: Dict[str, str], out_dir: str,
                                   ON s.job_id = p.job_id AND s.source_page_url = p.source_page_url
                                 LEFT JOIN temp.tpl t ON t.url = p.source_page_url WHERE p.job_id = ?
                                ORDER BY p.source_page_url""", (job,)),
-                [70, 24] + [18] * len(have))
+                [70, 24] + [18] * len(have), "No page facts in this check.")
         else:
             files["Schema_Audit.xlsx"] = x.sheet("Pages", ["Page"], [], [70], "No page facts in this check.")
         if has("qc_schema_checks"):
@@ -309,7 +314,7 @@ def build_files(run_id: int, host: str, templates: Dict[str, str], out_dir: str,
                                       ON s.job_id = q.job_id AND s.source_page_url = q.page_url
                                     LEFT JOIN temp.tpl t ON t.url = q.page_url WHERE q.job_id = ?
                                    ORDER BY q.problem_count DESC, q.page_url""", (job,)),
-                    [70, 24, 40, 9, 8, 12, 9, 10, 80, 14, 30, 12, 40])
+                    [70, 24, 40, 9, 8, 12, 9, 10, 80, 14, 30, 12, 40], "No schema or EMI checks in this check.")
         x.close()
 
         # ---------------- Page_Weight_Audit.xlsx (qc6.page_weight): bytes per page and the files behind them
@@ -340,13 +345,13 @@ def build_files(run_id: int, host: str, templates: Dict[str, str], out_dir: str,
                  for r in rows), [70, 24, 10, 9, 10, 12, 9, 9, 12, 9, 10, 120], "No page weight in this check.")
             x.sheet("By template", ["Template", "Pages", "Median KB", "90th percentile KB", "Heaviest KB", "Avg images KB",
                                     "Avg JavaScript KB", "Avg CSS KB", "Avg fonts KB", "Avg HTML KB"], summary(),
-                    [30, 9, 11, 14, 12, 13, 15, 11, 12, 11])
+                    [30, 9, 11, 14, 12, 13, 15, 11, 12, 11], "No page weight in this check.")
             if has("qc_assets"):
                 x.sheet("Files", ["File", "Kind", "KB", "Compression", "Status", "Pages using it", "Third-party", "Note"],
                         c.execute("""SELECT url, kind, ROUND(bytes / 1024.0, 1), encoding, status, pages,
                                             CASE third_party WHEN 1 THEN 'yes' ELSE 'no' END, note
                                        FROM qc_assets WHERE job_id = ? ORDER BY COALESCE(bytes, -1) DESC""", (job,)),
-                        [80, 8, 10, 12, 8, 12, 11, 30])
+                        [80, 8, 10, 12, 8, 12, 11, 30], "No files measured in this check.")
             x.order(["By template"])
             x.close()
 
@@ -570,7 +575,8 @@ async def build_for_run(pool, run_id: int, site: Dict[str, Any], report_id: Opti
         seed = await seed_for_run(pool, run_id)
         if os.path.isdir(out_dir):
             shutil.rmtree(out_dir)
-        files = await asyncio.to_thread(build_files, run_id, host, templates, out_dir, summary, seed, site)
+        images = ((await pool.fetchval("SELECT options FROM runs WHERE id = $1", run_id)) or {}).get("images", True) is not False
+        files = await asyncio.to_thread(build_files, run_id, host, templates, out_dir, summary, seed, site, images)
         n = await asyncio.to_thread(zip_dir, out_dir, zip_path)
         size = os.path.getsize(zip_path)
         # the ZIP is verified: the unzipped copies are duplicates (they were about 2/3 of a check's disk use)

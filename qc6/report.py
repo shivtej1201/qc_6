@@ -88,10 +88,13 @@ async def gather(pool, site: Dict[str, Any], run_id: Optional[int] = None) -> Di
     if opps:
         opps["pages"] = explain(opps, [p for p in opps["pages"] if p["bucket"] != "monitor"][:8])
     if historical:                      # the problems seen in that check, with the pages they were seen on in it
-        fixes = await pool.fetch("""SELECT f.id, f.title, f.severity, count(DISTINCT fd.page_url) AS pages_affected, NULL AS status,
+        fixes = await pool.fetch("""SELECT f.id, COALESCE(fc.title, f.title) AS title, f.severity,
+                                           count(DISTINCT fd.page_url) AS pages_affected, NULL AS status,
                                            NULL AS owner, f.texts->>'fix' AS how
-                                    FROM findings fd JOIN fixes f ON f.id = fd.fix_id WHERE fd.run_id = $1
-                                    GROUP BY f.id ORDER BY CASE f.severity WHEN 'critical' THEN 0 WHEN 'high' THEN 1
+                                    FROM findings fd JOIN fixes f ON f.id = fd.fix_id
+                                    LEFT JOIN fix_counts fc ON fc.run_id = fd.run_id AND fc.fix_id = f.id   -- that check's wording
+                                    WHERE fd.run_id = $1
+                                    GROUP BY f.id, fc.title ORDER BY CASE f.severity WHEN 'critical' THEN 0 WHEN 'high' THEN 1
                                              WHEN 'medium' THEN 2 ELSE 3 END, 3 DESC, f.id""", anchor)
         # Phase 3.4: this check's own count records; a check before 3.4 keeps the pages it was seen on (not recorded)
         got = await fix_counts.lookup(pool, [(anchor, r["id"]) for r in fixes])

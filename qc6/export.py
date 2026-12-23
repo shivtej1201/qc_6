@@ -18,6 +18,7 @@ import tempfile
 from datetime import datetime, timezone
 from typing import Any, AsyncIterator, Dict, Iterable, List, Optional, Tuple
 
+from qc6 import sheet_dates
 from qc6.history import remark
 
 SEV_ORDER = "CASE f.severity WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 ELSE 3 END"
@@ -25,7 +26,8 @@ DETAIL_HEADER = ["Page", "Answer", "Page type", "Problem no.", "Severity", "Prob
                  "Evidence source"]
 EXCEL_MAX_ROWS = 1_048_576
 # Phase 3.4 (D4): "Pages" is the number counted for the score; Pages Checked / Pages Found / Count Method say how.
-PROBLEM_HEADER = ["Problem no.", "Severity", "What's wrong", "Pages", "Pages Checked", "Pages Found", "Count Method", "Status",
+# Phase 3.1: the fix's status is today's, also in the report of an earlier check, and the header says so.
+PROBLEM_HEADER = ["Problem no.", "Severity", "What's wrong", "Pages", "Pages Checked", "Pages Found", "Count Method", "Status now",
                   "Owner", "First found", "Why it matters", "How to fix", "How we'll know", "Evidence type"]
 WRAP_COLS = (2, 6, 10, 11, 12)                     # long texts in the problems table
 
@@ -70,7 +72,7 @@ async def summary_rows(pool, site: Dict[str, Any], run_id: int) -> List[List[Any
     from qc6.inventory import changes_since, previous_check
     run = await pool.fetchrow("SELECT * FROM runs WHERE id = $1", run_id)
     summ = run["summary"] or {}
-    sc = await pool.fetchrow("SELECT score, dimensions FROM score_snapshots WHERE run_id = $1", run_id)
+    sc = await pool.fetchrow("SELECT score, dimensions, formula FROM score_snapshots WHERE run_id = $1", run_id)
     sev = await severity_totals(pool, run_id, await run_counts(pool, run_id))
     prev = await previous_check(pool, site["id"], run_id)
     ch = await changes_since(pool, run_id, prev)
@@ -87,7 +89,9 @@ async def summary_rows(pool, site: Dict[str, Any], run_id: int) -> List[List[Any
         ["Started", run["started_at"]], ["Finished", run["finished_at"]],
         ["Report made", datetime.now(timezone.utc).replace(tzinfo=None)],
         ["Pages checked", summ.get("pages")],
-        ["Health score (qcv6-health-1.0)", round(sc["score"], 1) if sc else "not scored (spot check)" if spot else ""],
+        # the formula that check was scored with (stored with its score), not a fixed name
+        [f"Health score ({sc['formula']})" if sc else "Health score",
+         round(sc["score"], 1) if sc else "not scored (spot check)" if spot else ""],
     ]
     for k, v in ((sc["dimensions"] or {}).items() if sc else []):
         rows.append([f"  {k.title()}", v])
@@ -118,11 +122,13 @@ async def problem_rows(pool, run_id: int) -> List[List[Any]]:
     from qc6 import fix_counts
     recs = await run_counts(pool, run_id)
     rows = await pool.fetch(f"""
-        SELECT f.id, f.severity, f.title, f.status, m.name AS owner, f.texts, count(DISTINCT fd.page_url) AS pages,
+        SELECT f.id, f.severity, COALESCE(fc.title, f.title) AS title, f.status, m.name AS owner, f.texts,
+               count(DISTINCT fd.page_url) AS pages,
                (SELECT min(coalesce(r.finished_at, r.started_at)) FROM fix_events e JOIN runs r ON r.id = e.run_id
                  WHERE e.fix_id = f.id AND e.kind = 'found') AS first_found
         FROM findings fd JOIN fixes f ON f.id = fd.fix_id LEFT JOIN members m ON m.id = f.owner_id
-        WHERE fd.run_id = $1 GROUP BY f.id, m.name ORDER BY {SEV_ORDER}, count(DISTINCT fd.page_url) DESC, f.id""", run_id)
+        LEFT JOIN fix_counts fc ON fc.run_id = fd.run_id AND fc.fix_id = f.id      -- this check's wording (033)
+        WHERE fd.run_id = $1 GROUP BY f.id, m.name, fc.title ORDER BY {SEV_ORDER}, count(DISTINCT fd.page_url) DESC, f.id""", run_id)
     ev = {r["fix_id"]: r["t"] for r in await pool.fetch(
         """SELECT fd.fix_id, string_agg(DISTINCT m->>'type', ', ') AS t FROM findings fd
            CROSS JOIN LATERAL jsonb_array_elements(fd.evidence->'measurements') m
@@ -146,7 +152,7 @@ async def problem_rows(pool, run_id: int) -> List[List[Any]]:
 
 
 DETAIL_SQL = f"""
-    SELECT fd.page_url, p.http_status, t.name AS page_type, f.id AS fix_id, f.severity, f.title, f.status,
+    SELECT fd.page_url, p.http_status, t.name AS page_type, f.id AS fix_id, f.severity, COALESCE(fc.title, f.title) AS title, f.status,
            coalesce(nullif(fd.subject, ''), fd.evidence->>'value', '') AS found,
            h.first_seen, h.n, h.days,
            -- what kind of measurement backs this finding (qc6.evidence); empty when it has none, never guessed
@@ -156,6 +162,7 @@ DETAIL_SQL = f"""
              (SELECT string_agg(DISTINCT m->>'source', ', ') FROM jsonb_array_elements(fd.evidence->'measurements') m) END AS ev_source
     FROM findings fd
     JOIN fixes f ON f.id = fd.fix_id
+    LEFT JOIN fix_counts fc ON fc.run_id = fd.run_id AND fc.fix_id = fd.fix_id     -- this check's wording (033)
     LEFT JOIN pages p ON p.run_id = fd.run_id AND p.url = fd.page_url
     LEFT JOIN templates t ON t.id = p.template_id
     LEFT JOIN LATERAL (
@@ -354,6 +361,8 @@ def _write_xlsx(source: Iterable[List[Any]], site: Dict[str, Any], run_id: int) 
     f_row = F(bottom=1, bottom_color=LINE)
     f_wrap = F(bottom=1, bottom_color=LINE, text_wrap=True)
     f_num = F(bottom=1, bottom_color=LINE, align="right", num_format="#,##0")
+    f_val_date = F(bottom=1, bottom_color=LINE, align="left", num_format=sheet_dates.DATE_FORMAT)   # D4: date cells
+    f_row_date = F(bottom=1, bottom_color=LINE, num_format=sheet_dates.DATE_FORMAT)
     f_more = F(italic=True, font_color="#55626C")
     f_sev_key = {k: F(bold=True, font_color=fg, bg_color=bg, bottom=1, bottom_color=LINE, indent=1) for k, (bg, fg) in SEV_COLOURS.items()}
     f_sev_cf = {k: wb.add_format({"bold": True, "font_color": fg, "bg_color": bg}) for k, (bg, fg) in SEV_COLOURS.items()}
@@ -365,7 +374,7 @@ def _write_xlsx(source: Iterable[List[Any]], site: Dict[str, Any], run_id: int) 
     section = "summary"
     r = 0
     for raw in source:
-        vals = [cell(v) for v in raw]
+        vals = [sheet_dates.to_excel(v) if isinstance(v, datetime) else cell(v) for v in raw]
         vals = [v[:32000] if isinstance(v, str) else v for v in vals]
         one = len(raw) == 1 and isinstance(raw[0], str)
         if r == 0:
@@ -394,7 +403,8 @@ def _write_xlsx(source: Iterable[List[Any]], site: Dict[str, Any], run_id: int) 
             ws.write(r, 0, label.strip(), key or (f_sub if label.startswith("  ") else f_key))
             if len(vals) > 1:
                 v = vals[1]
-                ws.write(r, 1, v, f_val_big if label.startswith("Health score") else (f_num if isinstance(v, (int, float)) else f_val))
+                ws.write(r, 1, v, f_val_big if label.startswith("Health score") else (
+                    f_val_date if isinstance(v, datetime) else f_num if isinstance(v, (int, float)) else f_val))
             if len(vals) > 2:
                 ws.write(r, 2, vals[2], f_note_cell)
         elif section == "problems":
@@ -402,7 +412,8 @@ def _write_xlsx(source: Iterable[List[Any]], site: Dict[str, Any], run_id: int) 
                 ws.merge_range(r, 0, r, ncol - 1, vals[0], f_more)
             else:
                 for i, v in enumerate(vals):
-                    ws.write(r, i, v, f_num if i and isinstance(v, (int, float)) else (f_wrap if i in WRAP_COLS else f_row))
+                    ws.write(r, i, v, f_row_date if isinstance(v, datetime) else f_num if i and isinstance(v, (int, float))
+                             else (f_wrap if i in WRAP_COLS else f_row))
                 tables["problems"][1] = r
         else:
             for i, v in enumerate(vals):
@@ -486,6 +497,8 @@ async def _workbook_inputs(pool, site: Dict[str, Any], run_id: int):
                 for row in csv.reader(f):
                     if len(row) > 3 and row[3].isdigit():
                         row[3] = int(row[3])
+                    if len(row) > 1 and row[1].isdigit():  # HTTP status: a number, as in the one-sheet export (D3);
+                        row[1] = int(row[1])                # "no answer" stays text
                     yield row
         tickets = (await internal_tickets.list_for_site(pool, site, "all", "", "", run_id=run_id))["tickets"]
         extra = {"tickets": tickets, "problems": await problem_rows(pool, run_id), "problem_header": PROBLEM_HEADER, "templates": templates,

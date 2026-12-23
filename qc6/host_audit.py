@@ -61,8 +61,25 @@ REMARK = {
 }
 
 
+def _bare_host(host: str) -> str:
+    """'Example.com:8080' -> 'example.com'; '[::1]:8000' -> '::1' (an IPv6 address keeps its colons)."""
+    h = (host or "").lower().strip()
+    if h.startswith("["):
+        return h[1:].split("]")[0]
+    if h.count(":") > 1:                         # a bare IPv6 address, no port
+        return h
+    return h.split(":")[0].strip(".")
+
+
 def registrable(host: str) -> str:
-    h = (host or "").lower().split(":")[0].strip(".")
+    """The domain a host belongs to ('www.shop.example.co.uk' -> 'example.co.uk'). An IP address is its own domain:
+    it has no labels to drop (Phase 3.1, D5: '127.0.0.1' used to give '0.1', shown as the primary domain)."""
+    h = _bare_host(host)
+    try:
+        ipaddress.ip_address(h)
+        return h
+    except ValueError:
+        pass
     parts = h.split(".")
     if len(parts) >= 3 and parts[-2] in ("co", "com", "org", "net", "gov", "edu", "ac") and len(parts[-1]) == 2:
         return ".".join(parts[-3:])
@@ -72,7 +89,7 @@ def registrable(host: str) -> str:
 class Policy:
     def __init__(self, primary_host: str, cfg: Optional[Dict[str, Any]] = None):
         cfg = dict(cfg or {})
-        self.primary_host = (primary_host or "").lower().split(":")[0]
+        self.primary_host = _bare_host(primary_host)
         self.domain = str(cfg.get("primary_domain") or registrable(self.primary_host)).lower().strip(".")
         self.allowed = [str(x).lower().strip(".") for x in cfg.get("allowed_subdomains") or []]
         self.qa = [str(x).lower() for x in cfg.get("qa_patterns") or QA]
@@ -92,7 +109,7 @@ class Policy:
         return any(fnmatch.fnmatchcase(label, p) for p in pats)
 
     def classify(self, host: str) -> str:
-        h = (host or "").lower().split(":")[0].strip(".")
+        h = _bare_host(host)
         c = self._cache.get(h)
         if c is not None:
             return c
@@ -318,7 +335,7 @@ def write_report(run_id: int, site: Dict[str, Any], templates: Dict[str, str], p
                 ([h, cls, len(v["pages"]), len(v["urls"]), v["occ"],
                   ", ".join(f"{k}: {n_}" for k, n_ in sorted(v["status"].items(), key=lambda kv: -kv[1])[:6])]
                  for (h, cls), v in sorted(hosts.items(), key=lambda kv: (rank.get(kv[0][1], 9), -len(kv[1]["pages"])))),
-                [40, 18, 10, 14, 12, 40])
+                [40, 18, 10, 14, 12, 40], "No host other than the primary domain was linked from the pages.")
         d = pol.describe()
         x.sheet("Summary", ["Item", "Value"], [
             ["Primary domain", d["primary_domain"]], ["Crawled host", d["primary_host"]],

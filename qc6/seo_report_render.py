@@ -15,6 +15,7 @@ from datetime import datetime, timezone
 from typing import Any, Dict, Iterable, List, Optional
 
 from qc6 import seo_status as S
+from qc6 import sheet_dates
 
 # The workbook is written by XlsxWriter, pure Python, in a worker thread of the API process. Its many small file writes
 # keep re-taking the interpreter lock, so the event loop can wait hundreds of ms for it (measured at 10K pages). Every
@@ -285,6 +286,7 @@ def write_xlsx(path: str, site: Dict[str, Any], summ: Dict[str, Any], db_path: s
     wb = xlsxwriter.Workbook(path, {"constant_memory": True, "strings_to_urls": False, "strings_to_formulas": False,
                                     "strings_to_numbers": False})
     bold = wb.add_format({"bold": True})
+    date_fmt = wb.add_format({"num_format": sheet_dates.DATE_FORMAT, "align": "left"})     # D4: date cells, one format
 
     def sheet(name: str, header: List[str], rows: Iterable[List[Any]], widths: Optional[List[int]] = None) -> None:
         ws = wb.add_worksheet(name)
@@ -294,7 +296,12 @@ def write_xlsx(path: str, site: Dict[str, Any], summ: Dict[str, Any], db_path: s
         ws.freeze_panes(1, 0)
         r = 0
         for r, row in enumerate(rows, start=1):
-            ws.write_row(r, 0, [cell(v) for v in row])
+            for i, v in enumerate(row):
+                dt = sheet_dates.to_excel(v) if name == "Summary" and i == 1 else None   # ISO text dates of the check
+                if dt is not None:
+                    ws.write_datetime(r, i, dt, date_fmt)
+                else:
+                    ws.write(r, i, cell(v))
             if not r % YIELD_ROWS:
                 time.sleep(YIELD_S)
         if r:
@@ -303,7 +310,7 @@ def write_xlsx(path: str, site: Dict[str, Any], summ: Dict[str, Any], db_path: s
     ch, cv = summ["check"], summ["coverage"]
     info = [("Site", site["name"]), ("Address", site.get("base_url")), ("Check", ch["id"]), ("Kind", ch["kind"]), ("Status", ch["status"]),
             ("Started (UTC)", ch.get("started_at")), ("Finished (UTC)", ch.get("finished_at")),
-            ("Report made (UTC)", datetime.now(timezone.utc).isoformat(timespec="seconds")),
+            ("Report made (UTC)", datetime.now(timezone.utc)),
             ("Health score of the check", ch.get("score")), ("Spot check", ch.get("spot")),
             ("SEO record", "yes" if cv["recorded"] else "no: rules without a finding read Not tested"),
             ("Whole site", (ch.get("record") or {}).get("whole")), ("Pages", cv["pages"]),
