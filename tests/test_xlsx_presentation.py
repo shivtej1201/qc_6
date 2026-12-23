@@ -434,3 +434,29 @@ def test_openpyxl_styles_shared_per_workbook_are_correct_in_each_book(tmp_path):
         wb.save(p)
         r = openpyxl.load_workbook(p)["S"]
         assert r["A1"].number_format == X.COUNT and r["B1"].font.u == "single" and r["B1"].hyperlink.target == "https://e.com/"
+
+
+@pytest.mark.parametrize("header", [["Name", "Pages", "URL", "Status", "Note"], ["Pages"], ["Name", "Note"],
+                                    ["URL", "Pages"], ["Name", "Pages"]])
+def test_row_writer_runs_write_every_value_in_its_column(tmp_path, header):
+    import xlsxwriter
+    path = str(tmp_path / "r.xlsx")
+    wb = xlsxwriter.Workbook(path, {"constant_memory": True, "strings_to_urls": False})
+    st = X.XwStyle(wb)
+    ws = wb.add_worksheet("S")
+    lc = X.link_column(header)
+    write = st.row_writer(header, lc)
+    rows = [[f"https://e.com/{k}" if X.is_url_header(h) else (k * 1000 + j if h in ("Pages", "Status") else f"t{k}{j}")
+             for j, h in enumerate(header)] + ["extra", 7] for k in range(3)]
+    rows.append([None] * len(header))                                                   # blanks stay blank
+    rows.append(header[:1] and ["short"])                                               # fewer values than columns
+    for r, v in enumerate(rows, start=1):
+        write(ws, r, v)
+    wb.close()
+    got = openpyxl.load_workbook(path)["S"]
+    for r, v in enumerate(rows, start=1):
+        assert [got.cell(r + 1, j + 1).value for j in range(len(v))] == list(v)
+    for j, h in enumerate(header):
+        c = got.cell(2, j + 1)
+        assert (c.number_format == X.COUNT) is (h == "Pages")
+        assert (c.hyperlink is not None) is (j == lc)

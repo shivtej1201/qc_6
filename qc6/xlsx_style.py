@@ -257,21 +257,48 @@ class XwStyle:
         counts = [None if plain_int(h) else self.count for h in header]
         link_fmt, count_fmt = self.link, self.count
 
+        if kv:
+            def write_kv(ws: Any, r: int, values: Sequence[Any]) -> int:
+                for i, v in enumerate(values):
+                    if i and type(v) is int and not plain_int(values[0]):
+                        ws.write_number(r, i, v, count_fmt)
+                    else:
+                        ws.write(r, i, v)
+                return 0
+            return write_kv
+
+        # Columns that need their own call (a count format, the link column); everything else is written in runs with
+        # one write_row call per run, which is what the writers did before Phase 3.3 (one call per row, not per cell).
+        n = len(header)
+        special = [i for i in range(n) if counts[i] is not None or i == link_col]
+        runs, start = [], 0
+        for i in special:
+            if i > start:
+                runs.append((start, i))
+            start = i + 1
+        tail = start                                     # values past the header (none in practice) go in the last run
+
         def write(ws: Any, r: int, values: Sequence[Any]) -> int:
             links = 0
-            for i, v in enumerate(values):
+            for a, b in runs:
+                if a < len(values):
+                    ws.write_row(r, a, values[a:b])
+            if tail < len(values):
+                ws.write_row(r, tail, values[tail:])
+            for i in special:
+                if i >= len(values):
+                    break
+                v = values[i]
                 if i == link_col:
                     target = link_target(v)
                     if target is not None:
                         ws.write_url(r, i, target, link_fmt, v)
                         links += 1
                         continue
-                if type(v) is int:
-                    fmt = (None if plain_int(values[0]) else count_fmt) if kv and i else (counts[i] if i < len(counts) else None)
-                    if fmt is not None:
-                        ws.write_number(r, i, v, fmt)
-                        continue
-                ws.write(r, i, v)
+                if type(v) is int and counts[i] is not None:
+                    ws.write_number(r, i, v, count_fmt)
+                else:
+                    ws.write(r, i, v)
             return links
         return write
 
