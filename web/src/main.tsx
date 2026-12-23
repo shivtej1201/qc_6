@@ -10,7 +10,6 @@ import { useApp } from "./store";
 import { WAKE_TEXT, useScreenAwake } from "./wakeLock";
 import { ErrorBox, Icon, ToastProvider, useLoad } from "./ui";
 import { Palette, type Screen } from "./palette";
-import { AccountView, ResetPassword, SignIn, VerifySignup } from "./views/Account";
 import { StartView } from "./views/Start";
 import { TodayView } from "./views/Today";
 import { Breadcrumbs, MenuButton, SiteSwitcher, Skeleton, type Crumb } from "./components/ui";
@@ -20,6 +19,11 @@ import { Breadcrumbs, MenuButton, SiteSwitcher, Skeleton, type Crumb } from "./c
 const named = <M extends Record<K, ComponentType<any>>, K extends keyof M>(load: () => Promise<M>, name: K) =>
   lazy(() => load().then((m) => ({ default: m[name] })));
 const InsightsView = named(() => import("./views/Insights"), "InsightsView");
+// QC's own sign-in screens (QC6_AUTH=local) are a chunk of their own too: they carry the form libraries (Phase 1 budget)
+const AccountView = named(() => import("./views/Account"), "AccountView");
+const SignIn = named(() => import("./views/Account"), "SignIn");
+const ResetPassword = named(() => import("./views/Account"), "ResetPassword");
+const VerifySignup = named(() => import("./views/Account"), "VerifySignup");
 const PerformanceView = named(() => import("./views/Performance"), "PerformanceView");
 const ReportsView = named(() => import("./views/Reports"), "ReportsView");
 const SeoReportView = named(() => import("./views/SeoReport"), "SeoReportView");
@@ -371,9 +375,9 @@ function Root() {
   if (mode.error) return <main id="main" className="signin"><ErrorBox text={mode.error} onRetry={mode.reload} /></main>;
   if (!mode.data) return null;
   const local = mode.data.mode === "local";
-  if (local && r.view === "reset" && r.params.get("token")) return <ResetPassword token={r.params.get("token")!} />;
-  if (local && r.view === "verify" && r.params.get("token")) return <VerifySignup token={r.params.get("token")!} />;
-  if (local && !mode.data.signed_in) return <SignIn onDone={() => window.location.reload()} signupDomains={mode.data.signup ? mode.data.signup_domains || [] : []} />;
+  if (local && r.view === "reset" && r.params.get("token")) return <Suspense fallback={null}><ResetPassword token={r.params.get("token")!} /></Suspense>;
+  if (local && r.view === "verify" && r.params.get("token")) return <Suspense fallback={null}><VerifySignup token={r.params.get("token")!} /></Suspense>;
+  if (local && !mode.data.signed_in) return <Suspense fallback={null}><SignIn onDone={() => window.location.reload()} signupDomains={mode.data.signup ? mode.data.signup_domains || [] : []} /></Suspense>;
   return <App local={local} />;
 }
 
