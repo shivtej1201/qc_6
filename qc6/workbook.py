@@ -349,7 +349,8 @@ def _finish(book: "_Book", run: Dict[str, Any], site: Dict[str, Any]) -> str:
     from qc6 import xlsx_style
     host = site.get("primary_host") or ""
     title = f"QC V6 full audit workbook - {host} - check #{run['id']}"
-    book.contents(title, f"{len(book.toc)} sheets. Rows count the data rows of each sheet; links open the sheet.", ABOUT)
+    book.contents(title, f"{len(book.toc)} sheets after this one. Rows: data rows of each sheet (— for key/value sheets). "
+                         "Open goes to the sheet.", ABOUT)
     book.st.set_properties(book.wb, xlsx_style.properties(title, host, run["id"], "Full audit workbook"))
     return book.save()
 
