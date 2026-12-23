@@ -599,14 +599,24 @@ async def recover(pool) -> int:
 
 
 async def process_one(pool, worker_id: str) -> Optional[int]:
-    """Claim the oldest queued package, build it, then send the summary e-mail if asked. Returns its id, or None."""
+    """Claim the oldest queued report job, build it, then (a package) send the summary e-mail if asked. Returns its id,
+    or None. Packages are built here; the Excel and PDF reports of the Report Centre by qc6.report_centre."""
     row = await pool.fetchrow("""UPDATE reports SET status = 'building', claimed_by = $1 WHERE id =
                                    (SELECT id FROM reports WHERE status = 'queued' ORDER BY id FOR UPDATE SKIP LOCKED LIMIT 1)
-                                 RETURNING id, run_id, site_id, send_mail""", worker_id)
+                                 RETURNING id, run_id, site_id, send_mail, kind""", worker_id)
     if row is None:
         return None
-    site = dict(await pool.fetchrow("SELECT * FROM sites WHERE id = $1", row["site_id"]))
     from qc6 import events
+    if row["kind"] != "package":                 # Phase 3.5: an Excel or PDF report asked for in the Report Centre
+        from qc6 import report_centre
+        try:
+            r = await report_centre.build(pool, row["id"])
+            await events.record(pool, row["run_id"], "report", f"{report_centre.KINDS[r['kind']]['label']} ready: "
+                                f"{r['size'] / 1048576:.1f} MB", report_id=row["id"])
+        except Exception:
+            log.warning("report %s (%s) of run %s failed", row["id"], row["kind"], row["run_id"], exc_info=True)
+        return row["id"]
+    site = dict(await pool.fetchrow("SELECT * FROM sites WHERE id = $1", row["site_id"]))
     try:
         pkg = await build_for_run(pool, row["run_id"], site, report_id=row["id"])
         await events.record(pool, row["run_id"], "report", f"Report package ready: {pkg['files']} files, "
