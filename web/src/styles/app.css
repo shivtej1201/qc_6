@@ -260,6 +260,9 @@ td.nowrap { white-space: nowrap; }
   min-width: min(260px, calc(100vw - 24px)); max-width: calc(100vw - 24px);
   background: var(--surface); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--e-2); }
 .menu li a { display: grid; padding: 8px 10px; border-radius: 8px; color: var(--text); text-decoration: none; }
+/* name above description, as in the buttons: responsive.css's touch-target rule (main li > a[href], inline-flex) is more
+   specific than ".menu li a" and ran the two together; it still gives the 24 px minimum height */
+.menu li > a[href] { display: grid; align-items: start; }
 .menu li a:hover, .menu li a:focus-visible { background: var(--signal-soft); }
 .menu li a span { font-size: 12px; color: var(--text-2); }
 .menu li button.menu-file { display: grid; width: 100%; padding: 8px 10px; border: 0; border-radius: 8px; background: none; color: var(--text);
