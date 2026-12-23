@@ -144,6 +144,20 @@ With the setting off (the default) every writer's output is byte-identical to Ph
 runs the existing workbook tests against unchanged files; the compaction itself is covered by the 16 tests and the
 10K checks above.
 
+**Found by CI, fixed after the first push.** The local runs above used Python 3.13. CI (Python 3.12) failed 6 of the
+16 compaction tests: `ZipInfo.compress_level` exists only from Python 3.13, and on 3.11 / 3.12 `ZipInfo` has
+`__slots__`, so setting it raised. The safety net did its job: every file was **kept as it was** and the reason was
+logged. But compaction could never apply on 3.11 or 3.12. The fix sets whichever name this Python defines
+(`compress_level` from 3.13, `_compresslevel` before).
+
+After the fix:
+
+| Check | Result |
+|---|---|
+| `tests/test_xlsx_compact.py` on Python **3.11, 3.12 and 3.13** | 16 passed on each |
+| ZIP level honoured (level 1 against level 9 gives different sizes) | yes, on all three |
+| Full suite on the fixed tree | CI on the PR (Python 3.12) |
+
 ## 6. Not done, and why
 
 - **Not styling cells that need no format** (Phase 3.0 idea for the one-sheet report, which styles all 1.7 million
