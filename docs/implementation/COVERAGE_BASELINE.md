@@ -27,7 +27,7 @@ Measured once, locally, not in CI: coverage tracing would push the CI test job (
 
 | Measure | Covered | Total | % |
 |---|---|---|---|
-| Lines (`qc6/`, 131 files) | 18,184 | 20,061 | 91 |
+| Lines (`qc6/`, 130 files with code) | 18,184 | 20,061 | 91 |
 
 - Same 1936 tests as CI, all passed, fresh Postgres database, 24 min 17 s.
 - Counts code run inside the pytest process only. Servers the end-to-end tests start in a subprocess are not
