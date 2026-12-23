@@ -606,6 +606,17 @@ async def convert_recording(site_id: int, body: RecordingIn, me=Depends(current_
 
 
 # ------------------------------------------------------------------ today
+def _client_run(row) -> Dict[str, Any]:
+    """A check as the screens get it. Its options keep what was asked for (pages, spider, spot, imported_from...); the
+    keys starting with "_" are the worker's own bookkeeping (the seed list, each page's sitemap number, the crawl delay)
+    and stay in the database, as a crawl file leaves them out (qc6/crawl_file.py). On a 10K check they are ~360 KB, sent
+    again on every poll of the check screen and every visit to Today."""
+    run = dict(row)
+    if isinstance(run.get("options"), dict):
+        run["options"] = {k: v for k, v in run["options"].items() if not k.startswith("_")}
+    return run
+
+
 def _ago_sentence(run) -> str:
     if not run:
         return "No checks yet."
@@ -664,7 +675,7 @@ async def today(site_id: int, me=Depends(current_member)):
     return {"greeting": f"Hello, {first}" if first else "Hello", "lede": lede, "cards": cards[:5], "kpis": kpis, "flow": flow,
             "score": scores[0]["score"] if scores else None,
             "trend": [{"score": r["score"], "at": r["created_at"]} for r in reversed(scores)],
-            "checked": _ago_sentence(done), "last_run": dict(last) if last else None, "fixes": dict(counts),
+            "checked": _ago_sentence(done), "last_run": _client_run(last) if last else None, "fixes": dict(counts),
             "site": public_site(s)}
 
 
@@ -1231,7 +1242,7 @@ async def run(run_id: int, me=Depends(current_member)):
         raise problem(404, "Run not found")
     visits = await repo.list_visits_for_run(pool, run_id)
     found = await repo.list_findings_for_run(pool, run_id)
-    return {"run": dict(r), "recent_visits": [dict(v) for v in visits], "found": [dict(x) for x in found]}
+    return {"run": _client_run(r), "recent_visits": [dict(v) for v in visits], "found": [dict(x) for x in found]}
 
 
 async def _run_transition(run_id: int, me, src: tuple, dst: str, title: str, detail: str):
