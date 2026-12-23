@@ -165,12 +165,14 @@ class _Xlsx:
             ws.set_row(0, 28)
             meta = self.props.get("meta") or {}
             rows = [("Site", meta.get("site", "")), ("Check", meta.get("check", "")), ("Made by", "QC V6")]
+            left = self.wb.add_format({"align": "left"})
             for i, (k, v) in enumerate(rows, start=2):
                 ws.write(i, 0, k, self.st.key)
-                ws.write(i, 1, v)
+                ws.write(i, 1, v, left)                  # the check number reads as a label here, not a quantity
             if meta.get("made") is not None:
                 ws.write(len(rows) + 2, 0, "Made (UTC)", self.st.key)
-                ws.write_datetime(len(rows) + 2, 1, meta["made"], self.st.date)
+                ws.write_datetime(len(rows) + 2, 1, meta["made"], self.wb.add_format({"num_format": xlsx_style.DATE,
+                                                                                       "align": "left"}))
             r = len(rows) + 4
             ws.write(r, 0, "Sheets", self.st.key)
             for i, name in enumerate(w.name for w in self.wb.worksheets_objs if w is not ws):
