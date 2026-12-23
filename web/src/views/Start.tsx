@@ -507,7 +507,7 @@ function mb(n: number | null | undefined) { return n == null ? "" : n >= 1048576
 export function ReportPackage({ runId, toast }: { runId: number; toast: (m: string) => void }) {
   const [nonce, setNonce] = useState(0);
   const reps = useLoad(() => api.runReports(runId), [runId, nonce]);
-  const list = reps.data?.reports || [];
+  const list = (reps.data?.reports || []).filter((x) => (x.kind || "package") === "package");   // Report Centre files are listed there
   const pending = list.find((x) => x.status === "queued" || x.status === "building");
   const r: RunReport | undefined = list.find((x) => x.status === "ready") || pending || list[0];
   useEffect(() => {

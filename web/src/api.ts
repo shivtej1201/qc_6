@@ -483,7 +483,8 @@ export const api = {
   runSchedule: (id: number) => req<{ started: boolean; run_id?: number; list?: number; note?: string }>("POST", `/api/v2/schedules/${id}/run`),
   sendSummary: (runId: number) => req<{ ok: boolean; to: number; subject: string; report_note: string }>("POST", `/api/v2/runs/${runId}/send-summary`),
   runReports: (runId: number) => req<{ reports: RunReport[] }>("GET", `/api/v2/runs/${runId}/reports`),
-  buildReport: (runId: number) => req<{ building: boolean }>("POST", `/api/v2/runs/${runId}/reports`),
+  buildReport: (runId: number, kind?: ReportKind) =>
+    req<{ building: boolean; id?: number; kind?: ReportKind }>("POST", `/api/v2/runs/${runId}/reports`, kind ? { kind } : undefined),
   siteReports: (sid: number) => req<{ checks: ReportCheck[] }>("GET", `/api/v2/sites/${sid}/reports`),
   queue: (runId: number, state: string, q: string, offset: number, limit = 100) =>
     req<RunQueue>("GET", `/api/v2/runs/${runId}/queue?${new URLSearchParams({ state, q, offset: String(offset), limit: String(limit) })}`),
@@ -551,7 +552,10 @@ export interface MailSettings extends Partial<MailForm> { enabled: boolean; can_
   secret_key_set?: boolean; max_attach_mb?: number;
   last_result: { ok?: boolean; error?: string; at?: string; run_id?: number; to?: number; report?: string } }
 
-export interface RunReport { id: number; run_id: number; file_name: string; status: "queued" | "building" | "ready" | "failed" | "replaced";
+/* Phase 3.5 Report Centre: the reports the worker can build and keep (package = the complete report ZIP). */
+export type ReportKind = "package" | "management" | "full_audit" | "one_sheet" | "non_domain" | "seo_workbook" | "summary_pdf";
+export interface RunReport { id: number; run_id: number; kind: ReportKind; label: string; file_name: string;
+  status: "queued" | "building" | "ready" | "failed" | "replaced";
   size_bytes: number | null; files: number | null; rows: Record<string, number>; seconds: number | null; error: string | null;
   downloads: number; created_at: string | null; finished_at: string | null; download: string | null }
 

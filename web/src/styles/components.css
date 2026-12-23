@@ -337,12 +337,25 @@ ul.seo-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12.5px
 .rep-get { display: inline-grid; justify-items: end; gap: var(--sp-1); flex: none; }
 .rep-get .btn .spinner { margin-right: 6px; }
 .rep-err { color: var(--critical); font-size: var(--fs-xs); max-width: 260px; text-align: right; }
+/* Report Centre (Phase 3.5): the same row layout as .rep-list */
+.rep-jobs { list-style: none; margin: 0; padding: 0; }
+.rep-jobs > li { display: flex; justify-content: space-between; align-items: center; gap: var(--sp-4); padding: var(--sp-3) 0; border-top: 1px solid var(--line); }
+.rep-jobs > li:first-child { border-top: 0; }
+.rep-jobs > li > div { display: grid; gap: 2px; min-width: 0; }
+.rep-jobs .faint { font-size: var(--fs-sm); }
+.rep-state { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.rep-job-err { color: var(--critical); font-size: var(--fs-xs); }
+.rep-hist { font-size: var(--fs-sm); }
+.rep-hist summary { cursor: pointer; color: var(--text-2); }
+.rep-hist ul { list-style: none; margin: var(--sp-1) 0 0; padding: 0; display: grid; gap: var(--sp-1); }
+.rep-hist li { display: flex; align-items: center; gap: var(--sp-2); }
 .rep-detail .report-pkg, .rep-detail .empty-state { margin: 0; }
 @media (max-width: 900px) {
   .rep-layout { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 600px) {
   .rep-list li { flex-direction: column; align-items: stretch; }
+  .rep-jobs > li { flex-direction: column; align-items: stretch; }
   .rep-get { justify-items: start; }
   .rep-list li > a.btn { align-self: flex-start; }
   .rep-err { text-align: left; }
