@@ -3,7 +3,7 @@ import { api, type Insights, type Site } from "../api";
 import { go } from "../main";
 import { useViewMotion } from "../motion";
 import { CHECK_DELETED, DownloadMenu, ErrorBox, NOT_RECORDED, Sev, count, day, unrecordedLabel, useLoad, EvidenceBadge } from "../ui";
-import { DataTable, EmptyState, HealthMeter, PageHeader, SegmentedControl, Skeleton, type Column } from "../components/ui";
+import { DataTable, EmptyState, HealthMeter, PageHeader, SegmentedControl, Skeleton, TrendPending, type Column } from "../components/ui";
 import { cn } from "../lib/utils";
 
 /* Insights (dashboard). Charts follow the data-viz method: one axis, thin marks, legend + direct labels, hover
@@ -71,7 +71,7 @@ function Body({ x }: { x: Insights }) {
         <div className="panel" data-reveal>
           <p className="section-label">Open now, by severity</p>
           <SeverityBars items={x.backlog.by_severity} />
-          <p className="basis">{x.backlog.unowned ? `${x.backlog.unowned} with no owner. ` : ""}{x.backlog.basis}</p>
+          <p className="basis">{x.backlog.unowned ? `${count(x.backlog.unowned)} with no owner. ` : ""}{x.backlog.basis}</p>
         </div>
         <div className="panel" data-reveal>
           <p className="section-label">Time to confirm a fix</p>
@@ -186,9 +186,9 @@ function DimRow({ name, d, pagesTotal }: { name: string; d: Dim; pagesTotal: num
               {count(t.pages_affected)} of {count(pagesTotal)} pages{t.fix_id ? ` (${t.counts ? (t.counts.count_method === "projected"
                 ? `projected from ${count(t.counts.pages_found)}${t.counts.pages_checked !== null ? ` of ${count(t.counts.pages_checked)} checked` : ""}`
                 : "measured") : unrecordedLabel(t.counts_status)})` : ""}, −{t.points.toFixed(1)}</span></li>)}
-            {all && d.other.fixes > 0 && <li className="faint">{d.other.fixes} more not listed, −{d.other.points.toFixed(1)} together</li>}
+            {all && d.other.fixes > 0 && <li className="faint">{count(d.other.fixes)} more not listed, −{d.other.points.toFixed(1)} together</li>}
           </ol>
-          {more > 0 && <button type="button" className="btn small quiet" aria-expanded={all} onClick={() => setAll(!all)}>{all ? "Show fewer" : `+${more} more`}</button>}
+          {more > 0 && <button type="button" className="btn small quiet" aria-expanded={all} onClick={() => setAll(!all)}>{all ? "Show fewer" : `+${count(more)} more`}</button>}
         </>
       )}
     </li>
@@ -211,7 +211,7 @@ function Card({ title, basis, table, children, className }: { title: string; bas
 
 function SimpleTable({ head, rows, label }: { head: string[]; rows: (string | number | null)[][]; label?: string }) {
   const cols: Column<(string | number | null)[]>[] = head.map((h, j) => ({ key: String(j), header: h, numeric: j > 0,
-    className: j ? "nowrap" : "title nowrap", cell: (r) => r[j] ?? "—" }));
+    className: j ? "nowrap" : "title nowrap", cell: (r) => (typeof r[j] === "number" ? count(r[j] as number) : r[j] ?? "—") }));
   return <DataTable caption={label || head.join(", ")} flat columns={cols} rows={rows} rowKey={(r) => rows.indexOf(r)} empty={{ title: "Nothing yet" }} />;
 }
 
@@ -225,7 +225,7 @@ function Tip({ at, children }: { at: { x: number; y: number } | null; children: 
 
 function ScoreLine({ points }: { points: Insights["score"]["points"] }) {
   const [hover, setHover] = useState<number | null>(null);
-  if (points.length < 2) return <p className="empty">One check so far: health {Math.round(points[0]?.score ?? 0)}. The trend appears after the next check.</p>;
+  if (points.length < 2) return <TrendPending figure={points.length ? `One check so far: health ${Math.round(points[0].score)}.` : undefined} />;
   const iw = W - PAD.l - PAD.r, ih = H - PAD.t - PAD.b;
   const lo = Math.max(0, Math.floor((Math.min(...points.map((p) => p.score)) - 5) / 10) * 10), hi = 100;
   const X = (i: number) => PAD.l + (i / (points.length - 1)) * iw;
@@ -238,7 +238,7 @@ function ScoreLine({ points }: { points: Insights["score"]["points"] }) {
     <div className="viz" onMouseLeave={() => setHover(null)}>
       <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Health score from ${Math.round(points[0].score)} to ${Math.round(last.score)} over ${points.length} checks`}>
         {ticks.map((t) => <g key={t}><line x1={PAD.l} x2={W - PAD.r} y1={Y(t)} y2={Y(t)} className="grid-line" />
-          <text x={PAD.l - 6} y={Y(t) + 4} textAnchor="end" className="axis">{t}</text></g>)}
+          <text x={PAD.l - 6} y={Y(t) + 4} textAnchor="end" className="axis">{count(t)}</text></g>)}
         <path d={d} fill="none" stroke="var(--viz-done)" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
         {h && <line x1={X(hover!)} x2={X(hover!)} y1={PAD.t} y2={PAD.t + ih} className="crosshair" />}
         {points.map((p, i) => (
@@ -263,7 +263,8 @@ function ScoreLine({ points }: { points: Insights["score"]["points"] }) {
 
 export function FlowBars({ runs }: { runs: Insights["fix_flow"]["runs"] }) {
   const [hover, setHover] = useState<number | null>(null);
-  if (!runs.length) return <p className="empty">No checks yet.</p>;
+  if (runs.length < 2) return <TrendPending figure={runs.length
+    ? `One check so far: ${count(runs[0].new)} new, ${count(runs[0].verified)} confirmed fixed, ${count(runs[0].regressed)} back again.` : undefined} />;
   const iw = W - PAD.l - PAD.r, ih = H - PAD.t - PAD.b;
   const max = Math.max(1, ...runs.map((r) => Math.max(r.new, r.verified, r.regressed)));
   const nice = Math.ceil(max / 5) * 5;
@@ -281,19 +282,19 @@ export function FlowBars({ runs }: { runs: Insights["fix_flow"]["runs"] }) {
     <div className="viz" onMouseLeave={() => setHover(null)}>
       <div className="legend"><span><i className="sw new" />New</span><span><i className="sw done" />Confirmed fixed</span><span><i className="sw back" />Back again</span></div>
       <svg viewBox={`0 0 ${W} ${H}`} role="img"
-        aria-label={`New, confirmed and returning fixes per check. Latest: ${runs[lastI].new} new, ${runs[lastI].verified} confirmed, ${runs[lastI].regressed} back again.`}>
+        aria-label={`New, confirmed and returning fixes per check. Latest: ${count(runs[lastI].new)} new, ${count(runs[lastI].verified)} confirmed, ${count(runs[lastI].regressed)} back again.`}>
         {[0, nice / 2, nice].map((t) => <g key={t}><line x1={PAD.l} x2={W - PAD.r} y1={Y(t)} y2={Y(t)} className="grid-line" />
-          <text x={PAD.l - 6} y={Y(t) + 4} textAnchor="end" className="axis">{t}</text></g>)}
+          <text x={PAD.l - 6} y={Y(t) + 4} textAnchor="end" className="axis">{count(t)}</text></g>)}
         {runs.map((r, i) => {
           const x0 = PAD.l + i * slot + (slot - (bw * 3 + 4)) / 2;
           return (
             <g key={r.run_id} opacity={hover == null || hover === i ? 1 : 0.45}>
               {bar(x0, r.new, "m-new")}{bar(x0 + bw + 2, r.verified, "m-done")}{bar(x0 + 2 * (bw + 2), r.regressed, "m-back")}
               {(i === lastI || hover === i) && ([[r.new, 0], [r.verified, 1], [r.regressed, 2]] as const).map(([v, k]) => v > 0 &&
-                <text key={k} x={x0 + k * (bw + 2) + bw / 2} y={Y(v) - 5} textAnchor="middle" className="label">{v}</text>)}
+                <text key={k} x={x0 + k * (bw + 2) + bw / 2} y={Y(v) - 5} textAnchor="middle" className="label">{count(v)}</text>)}
               <rect x={PAD.l + i * slot} y={PAD.t} width={slot} height={ih} fill="transparent" role="img" tabIndex={0}
                 onMouseEnter={() => setHover(i)} onFocus={() => setHover(i)}
-                aria-label={`Check ${r.run_id}: ${r.new} new, ${r.verified} confirmed fixed, ${r.regressed} back again`} />
+                aria-label={`Check ${r.run_id}: ${count(r.new)} new, ${count(r.verified)} confirmed fixed, ${count(r.regressed)} back again`} />
             </g>
           );
         })}
@@ -302,8 +303,8 @@ export function FlowBars({ runs }: { runs: Insights["fix_flow"]["runs"] }) {
         <text x={W - PAD.r} y={H - 6} textAnchor="end" className="axis">{day(runs[lastI].at)}</text>
       </svg>
       <Tip at={h ? { x: PAD.l + hover! * slot + slot / 2, y: Y(Math.max(h.new, h.verified, h.regressed)) } : null}>
-        {h && <><b>Check #{h.run_id}</b> · {day(h.at)}<br /><i className="sw new" />New <b className="num">{h.new}</b><br />
-          <i className="sw done" />Confirmed fixed <b className="num">{h.verified}</b><br /><i className="sw back" />Back again <b className="num">{h.regressed}</b></>}
+        {h && <><b>Check #{h.run_id}</b> · {day(h.at)}<br /><i className="sw new" />New <b className="num">{count(h.new)}</b><br />
+          <i className="sw done" />Confirmed fixed <b className="num">{count(h.verified)}</b><br /><i className="sw back" />Back again <b className="num">{count(h.regressed)}</b></>}
       </Tip>
     </div>
   );
@@ -314,10 +315,10 @@ function SeverityBars({ items }: { items: Insights["backlog"]["by_severity"] }) 
   return (
     <div className="hbars">
       {items.map((s) => (
-        <div className="hbar" key={s.severity} title={`${s.open} open, ${count(s.pages)} pages counted for the score${s.pages_projected ? ` (${count(s.pages_projected)} projected)` : ""}${s.pages_not_recorded ? ` (${count(s.pages_not_recorded)}: ${NOT_RECORDED})` : ""}${s.pages_check_deleted ? ` (${count(s.pages_check_deleted)}: ${CHECK_DELETED})` : ""}`}>
+        <div className="hbar" key={s.severity} title={`${count(s.open)} open, ${count(s.pages)} pages counted for the score${s.pages_projected ? ` (${count(s.pages_projected)} projected)` : ""}${s.pages_not_recorded ? ` (${count(s.pages_not_recorded)}: ${NOT_RECORDED})` : ""}${s.pages_check_deleted ? ` (${count(s.pages_check_deleted)}: ${CHECK_DELETED})` : ""}`}>
           <Sev s={s.severity} />
           <div className="track"><i className={`sev-${s.severity}`} style={{ width: `${(s.open / max) * 100}%` }} /></div>
-          <b className="num">{s.open}</b>
+          <b className="num">{count(s.open)}</b>
         </div>
       ))}
     </div>

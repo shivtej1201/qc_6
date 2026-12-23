@@ -161,7 +161,7 @@ function DayBars({ days }: { days: { day: string; clicks: number }[] }) {
     <svg className="gsc-bars" viewBox="0 0 300 48" preserveAspectRatio="none" role="img"
       aria-label={`Clicks per day from ${days[0].day} to ${days[days.length - 1].day}, most ${count(max)} in a day`}>
       {days.map((d, i) => { const h = Math.max(1, (d.clicks / max) * 46);
-        return <rect key={d.day} x={i * w + w * 0.15} y={48 - h} width={w * 0.7} height={h} fill="var(--measure)" />; })}
+        return <rect key={d.day} x={i * w + w * 0.15} y={48 - h} width={w * 0.7} height={h} fill="var(--signal)" />; })}
     </svg>
   );
 }

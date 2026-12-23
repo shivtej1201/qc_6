@@ -17,9 +17,9 @@
 
 @theme inline {
   --color-ground: var(--ground); --color-surface: var(--surface); --color-surface-2: var(--surface-2); --color-line: var(--line);
-  --color-ink: var(--ink); --color-ink-2: var(--ink-2); --color-ink-3: var(--ink-3);
-  --color-measure: var(--measure); --color-marker: var(--marker);
+  --color-text: var(--text); --color-text-2: var(--text-2); --color-text-3: var(--text-3);
+  --color-signal: var(--signal); --color-marker: var(--marker);
   --color-critical: var(--critical); --color-high: var(--high); --color-medium: var(--medium); --color-low: var(--low); --color-good: var(--good);
-  --font-display: var(--display); --font-body: var(--body); --font-mono: var(--mono);
+  --font-sans: var(--sans); --font-mono: var(--mono);
   --radius-sm: var(--r-sm); --radius-md: var(--r-md); --radius-lg: var(--r-lg); --radius-xl: var(--r-xl);
 }

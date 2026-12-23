@@ -147,7 +147,7 @@ function Trend({ x }: { x: SearchOverview }) {
     <Panel title={`${label} day by day`} labelledBy="gsc-trend"
       actions={<SegmentedControl<Metric> label="Measure" value={metric} onChange={setMetric} options={METRICS.map(([value, label]) => ({ value, label }))} />}>
       <div className="legend"><span><svg width="18" height="4" aria-hidden="true"><line x1="0" x2="18" y1="2" y2="2" stroke="var(--viz-done)" strokeWidth="2" /></svg>This period</span>
-        {prev.length > 0 && <span><svg width="18" height="4" aria-hidden="true"><line x1="0" x2="18" y1="2" y2="2" stroke="var(--ink-3)" strokeWidth="2" strokeDasharray="4 3" /></svg>The period before</span>}
+        {prev.length > 0 && <span><svg width="18" height="4" aria-hidden="true"><line x1="0" x2="18" y1="2" y2="2" stroke="var(--text-3)" strokeWidth="2" strokeDasharray="4 3" /></svg>The period before</span>}
         {invert && <span className="faint">Higher on the chart is better (position 1 at the top)</span>}</div>
       <div className="viz" onMouseLeave={() => setHover(null)}>
         <svg viewBox={`0 0 ${W} ${H}`} role="img" onMouseMove={move}
@@ -156,7 +156,7 @@ function Trend({ x }: { x: SearchOverview }) {
             <text x={PAD.l - 6} y={Y(tv) + 4} textAnchor="end" className="axis">{fmt(tv)}</text></g>)}
           <text x={PAD.l} y={H - 6} className="axis">{cur[0].day}</text>
           <text x={W - PAD.r} y={H - 6} textAnchor="end" className="axis">{cur[cur.length - 1].day}</text>
-          {prev.length > 1 && <path d={line(prev)} fill="none" stroke="var(--ink-3)" strokeWidth="2" strokeDasharray="4 3" strokeLinejoin="round" />}
+          {prev.length > 1 && <path d={line(prev)} fill="none" stroke="var(--text-3)" strokeWidth="2" strokeDasharray="4 3" strokeLinejoin="round" />}
           <path d={line(cur)} fill="none" stroke="var(--viz-done)" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
           {h != null && <line x1={X(h)} x2={X(h)} y1={PAD.t} y2={PAD.t + ih} className="crosshair" />}
           {h != null && cur[h] && <circle cx={X(h)} cy={Y(val(cur[h]))} r={4.5} fill="var(--viz-done)" stroke="var(--surface)" strokeWidth="2" />}

@@ -205,9 +205,9 @@ export function Spark({ values }: { values: number[] }) {
   return (
     <svg className="spark" viewBox="0 0 300 56" preserveAspectRatio="none" role="img"
       aria-label={`Health score trend from ${Math.round(values[0])} to ${Math.round(values[values.length - 1])}`}>
-      <path d={`${d} L300 56 L0 56 Z`} fill="var(--measure-soft)" />
-      <path d={d} fill="none" stroke="var(--measure)" strokeWidth="2" vectorEffect="non-scaling-stroke" />
-      <circle cx={last[0]} cy={last[1]} r="3.5" fill="var(--measure)" />
+      <path d={`${d} L300 56 L0 56 Z`} fill="var(--signal-soft)" />
+      <path d={d} fill="none" stroke="var(--signal)" strokeWidth="2" vectorEffect="non-scaling-stroke" />
+      <circle cx={last[0]} cy={last[1]} r="3.5" fill="var(--signal)" />
     </svg>
   );
 }

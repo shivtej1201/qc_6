@@ -8,7 +8,7 @@ import { api, type Site } from "./api";
 import { queryClient } from "./query";
 import { useApp } from "./store";
 import { WAKE_TEXT, useScreenAwake } from "./wakeLock";
-import { ErrorBox, Icon, ToastProvider, useLoad } from "./ui";
+import { ErrorBox, Icon, ToastProvider, count, useLoad } from "./ui";
 import { Palette, type Screen } from "./palette";
 import { StartView } from "./views/Start";
 import { TodayView } from "./views/Today";
@@ -330,7 +330,7 @@ function App({ local }: { local: boolean }) {
                   <a key={it.id} className="nav" href={`#/${hrefOf(it, site)}`} data-tip={it.label}
                     aria-current={current === it.id ? "page" : undefined}>
                     <Icon name={it.icon} /><span className="nav-text">{it.label}</span>
-                    {it.id === "fixes" && site?.open_fixes ? <span className="count" aria-label={`${site.open_fixes} open`}>{site.open_fixes}</span> : null}
+                    {it.id === "fixes" && site?.open_fixes ? <span className="count" aria-label={`${count(site.open_fixes)} open`}>{count(site.open_fixes)}</span> : null}
                   </a>
                 ))}
               </div>

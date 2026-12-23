@@ -68,7 +68,7 @@ export function countTo(el: HTMLElement | null, to: number, format: (n: number) 
 export function flash(el: Element | null) {
   const gsap = motion();
   if (!el || !gsap) return;
-  gsap.fromTo(el, { backgroundColor: "var(--measure-soft)" }, { backgroundColor: "transparent", duration: 0.6, clearProps: "backgroundColor" });
+  gsap.fromTo(el, { backgroundColor: "var(--signal-soft)" }, { backgroundColor: "transparent", duration: 0.6, clearProps: "backgroundColor" });
 }
 
 export function slideIn(el: Element | null, backdrop: Element | null) {

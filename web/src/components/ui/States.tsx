@@ -38,3 +38,10 @@ export function NoCheckYet({ title, text = "This appears after the first check o
     </div>
   );
 }
+
+/** Charts over checks (DESIGN.md §5): with fewer than 2 checks there is no trend to draw, so a chart shows the figure
+    it has and this sentence instead of a one-bar or one-point chart. Every chart over checks uses this, not its own text. */
+export const TREND_PENDING = "The trend appears after the next check.";
+export function TrendPending({ figure }: { figure?: ReactNode }) {
+  return <p className="empty trend-pending">{figure ? <>{figure} </> : null}<span>{TREND_PENDING}</span></p>;
+}

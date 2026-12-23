@@ -12,8 +12,8 @@ import { Icon } from "../ui";
    The sample rows are labelled as samples on the page: this screen shows components, not site data. */
 
 const COLOURS: [string, string][] = [
-  ["--ground", "Page"], ["--surface", "Panel"], ["--surface-2", "Raised"], ["--line", "Lines"], ["--ink", "Text"],
-  ["--ink-2", "Secondary text"], ["--ink-3", "Quiet text"], ["--measure", "Primary (teal)"], ["--marker", "Accent (amber)"],
+  ["--ground", "Page"], ["--surface", "Panel"], ["--surface-2", "Raised"], ["--line", "Lines"], ["--text", "Text"],
+  ["--text-2", "Secondary text"], ["--text-3", "Quiet text"], ["--signal", "Primary (teal)"], ["--marker", "Accent (amber)"],
   ["--critical", "Critical"], ["--high", "High"], ["--medium", "Medium"], ["--low", "Low"], ["--good", "Good"],
 ];
 const TYPE: [string, string][] = [["--fs-xs", "12 px · captions, table labels"], ["--fs-sm", "13 px · secondary text"], ["--fs-md", "14 px · body"],

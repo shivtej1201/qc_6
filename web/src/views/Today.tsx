@@ -92,7 +92,7 @@ export function TodayView({ site }: { site: Site; params: URLSearchParams }) {
           <div className="panel" data-reveal>
             <div className="panel-head"><h2>Fixes over the last checks</h2>
               <button className="btn quiet small" onClick={() => go("insights")}>Health &amp; trends</button></div>
-            {d.flow.length >= 2 ? <FlowBars runs={d.flow} /> : <p className="empty">The trend appears after the next check.</p>}
+            <FlowBars runs={d.flow} />
           </div>
         </div>
         <div className="grid">
