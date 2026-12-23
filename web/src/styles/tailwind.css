@@ -1,8 +1,17 @@
 /* Tailwind v4, utilities only. Preflight (Tailwind's reset) is left out on purpose: the app's own stylesheets set the
    base, and the reset would restyle every existing screen. The design tokens (tokens.css) are exposed to Tailwind
-   here, so a utility class and a hand-written rule use the same values (revamp R1). */
+   here, so a utility class and a hand-written rule use the same values (revamp R1).
+
+   Cascade (Phase 1): the app's own stylesheets sit in layer "components", in their old order (app, components,
+   responsive: the responsive foundation still wins over the other two), and Tailwind's utilities come after them.
+   A utility class therefore wins over a hand-written rule without "!". Before, the stylesheets were unlayered, and
+   unlayered CSS beats every layer, so 384 utilities needed "!" to take effect. Tokens (tokens.css) stay unlayered:
+   they only define custom properties and fonts. */
 @layer theme, base, components, utilities;
 @import "tailwindcss/theme.css" layer(theme);
+@import "./app.css" layer(components);
+@import "./components.css" layer(components);
+@import "./responsive.css" layer(components);
 @import "tailwindcss/utilities.css" layer(utilities);
 @source "../";
 

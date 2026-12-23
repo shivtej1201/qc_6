@@ -100,7 +100,7 @@ export function TodayView({ site }: { site: Site; params: URLSearchParams }) {
           <TopOpportunities site={site} />
           <div className="panel" data-reveal>
             <p className="section-label">What we checked</p>
-            <p className="m-0!">{d.checked}</p>
+            <p className="m-0">{d.checked}</p>
           </div>
         </div>
       </div>
@@ -155,7 +155,7 @@ function LatestCheck({ run }: { run: Run | null }) {
   if (!run) return (
     <div className="panel" data-reveal>
       <h2 className="section-label">Latest check</h2>
-      <p className="m-0!">No check yet. <a href="#/start">Start one</a> to see this site's pages, problems and health score.</p>
+      <p className="m-0">No check yet. <a href="#/start">Start one</a> to see this site's pages, problems and health score.</p>
     </div>
   );
   const p = run.progress || {};
@@ -164,7 +164,7 @@ function LatestCheck({ run }: { run: Run | null }) {
   const live = ["queued", "running", "pausing", "paused", "cancelling"].includes(run.status);
   return (
     <div className="panel" data-reveal>
-      <div className="panel-head"><h2 className="section-label m-0!">Latest check</h2>
+      <div className="panel-head"><h2 className="section-label m-0">Latest check</h2>
         <a className="btn quiet small" href={`#/live?run=${run.id}`}>{live ? "Watch it" : "Open it"}</a></div>
       <dl className="last-check">
         <div><dt>Check</dt><dd>#{run.id} · {runKind(run)}</dd></div>
@@ -183,7 +183,7 @@ function TopOpportunities({ site }: { site: Site }) {
   if (!top.length) return null;
   return (
     <div className="panel" data-reveal>
-      <div className="panel-head"><p className="section-label m-0!">Worth doing first</p>
+      <div className="panel-head"><p className="section-label m-0">Worth doing first</p>
         <button className="btn quiet" onClick={() => go("growth")}>All opportunities</button></div>
       <ul className="opp-list">{top.map((p) => <li key={p.url}><b className="num">{p.score.toFixed(0)}</b>
         <span><a className="mono" href={`#/page?url=${encodeURIComponent(p.url)}`}>{(() => { try { return new URL(p.url).pathname; } catch { return p.url; } })()}</a>

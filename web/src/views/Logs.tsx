@@ -98,7 +98,7 @@ export function LogsView({ site }: { site: Site; params: URLSearchParams }) {
 
       <form className="panel mail-form" data-reveal aria-labelledby="lg-up" onSubmit={(e) => { e.preventDefault(); upload(); }}>
         <h2 id="lg-up" className="section-label">Upload access logs</h2>
-        <p className="faint mt-0!">Apache or Nginx (combined format) or IIS (W3C) logs, as plain files, .gz or a .zip of them, up to
+        <p className="faint mt-0">Apache or Nginx (combined format) or IIS (W3C) logs, as plain files, .gz or a .zip of them, up to
           the upload limit. Only bot requests are kept: addresses, the bot's name, status codes and times. Visitors' requests and IP addresses are
           not stored.</p>
         <div className="mail-grid">
@@ -158,7 +158,7 @@ export function LogsView({ site }: { site: Site; params: URLSearchParams }) {
       </>}
       {asking && (
         <Confirm title="Delete this log analysis?" confirmText="Delete the analysis" onClose={() => setAsking(false)} onConfirm={remove}>
-          <p className="m-0!">The bot requests read from these files are removed. Your log files themselves are not touched.</p>
+          <p className="m-0">The bot requests read from these files are removed. Your log files themselves are not touched.</p>
         </Confirm>
       )}
     </div>

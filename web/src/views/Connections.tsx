@@ -84,7 +84,7 @@ export function ConnectionsView({ site }: { site: Site; params: URLSearchParams 
       <PageHeader title="Connections" lede="The AI service that drafts fixes, extra page checks, signing in to the site, backlink numbers, a live data feed for Looker Studio or Google Sheets, and running QC from scripts or an AI assistant." />
       <div className="form-layout">
       <SectionNav sections={SECTIONS} />
-      <div className="form-col grid gap-4!">
+      <div className="form-col grid gap-4">
 
       <Panel title="AI service" labelledBy="c-ai" className="conn">
         {ai.error ? <ErrorBox text={ai.error} onRetry={ai.reload} /> : !a ? <Skeleton lines={2} label="Loading the AI service…" /> : <>
@@ -117,7 +117,7 @@ export function ConnectionsView({ site }: { site: Site; params: URLSearchParams 
             state: conn.data?.backlinks?.[k] ? (conn.data?.backlinks_provider === k ? "In use" : "On") : "Off" })) : null} />
         <p className="faint">With more than one key set, QC6_BACKLINKS = moz, majestic or ahrefs picks the one to use.</p>
         {conn.data?.backlinks_provider && <div className="conn-actions">
-          <label>Pages<input type="number" min={1} max={5000} value={blPages} className="w-[100px]! ml-2!"
+          <label>Pages<input type="number" min={1} max={5000} value={blPages} className="w-[100px] ml-2"
             onChange={(e) => setBlPages(Math.min(5000, Math.max(1, Number(e.target.value) || 1)))} /></label>
           <button type="button" className="btn primary" disabled={blBusy} onClick={getBacklinks}>{blBusy ? "Asking…" : "Get backlink numbers"}</button>
         </div>}

@@ -82,7 +82,7 @@ export function CustomSearchView({ site, params, onSaved }: { site: Site; params
           {rules.length === 0 && <button type="button" className="btn quiet" onClick={() => setRules(EXAMPLES)}>Start from examples</button>}
           <button className="btn primary" disabled={busy || !changed}>{busy ? "Saving…" : "Save"}</button>
         </div>
-        <p className="faint text-[13px]!">Up to {MAX} searches for {site.primary_host}. They run on the HTML the crawl already
+        <p className="faint text-[13px]">Up to {MAX} searches for {site.primary_host}. They run on the HTML the crawl already
           fetches, so they add no requests to the site.</p>
       </form>
       </>}

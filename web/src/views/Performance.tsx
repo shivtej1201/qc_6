@@ -41,12 +41,12 @@ export function PerformanceView({ site }: { site: Site; params: URLSearchParams 
             QC doesn't record server resource use or each page's speed over time, so neither is shown here.
             For one page's own figures, open it from <a href="#/pages">All pages</a>.
           </p>
-          <Panel title="Speed and stability by page type" className="mt-4!">
-            {x.vitals.evidence_type && <p className="basis mt-0!"><EvidenceBadge type={x.vitals.evidence_type} /> {x.vitals.evidence_source}</p>}
+          <Panel title="Speed and stability by page type" className="mt-4">
+            {x.vitals.evidence_type && <p className="basis mt-0"><EvidenceBadge type={x.vitals.evidence_type} /> {x.vitals.evidence_source}</p>}
             <Vitals items={x.vitals.items} />
             <p className="basis">Based on {x.vitals.basis}.</p>
           </Panel>
-          <div className="grid g-2 mt-4!">
+          <div className="grid g-2 mt-4">
             <Panel title="Browser visits, latest check">
               <Visits v={x.visits} />
             </Panel>

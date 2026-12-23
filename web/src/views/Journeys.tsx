@@ -82,24 +82,24 @@ export function JourneysView({ site, params }: { site: Site; params: URLSearchPa
     <div className="view" ref={ref}>
       {header}
       {editing && (
-        <Panel title="New journey" className="mb-4.5!" actions={<span className="faint text-[13px]!">Buttons like Submit or Pay are never pressed; use stop_before.</span>}>
-          <details className="mb-3!">
-            <summary className="cursor-pointer!">Record it instead of writing it</summary>
-            <p className="faint text-[13px]!">Run <span className="mono">npx playwright codegen --target python {site.base_url}</span> on your computer,
+        <Panel title="New journey" className="mb-4.5" actions={<span className="faint text-[13px]">Buttons like Submit or Pay are never pressed; use stop_before.</span>}>
+          <details className="mb-3">
+            <summary className="cursor-pointer">Record it instead of writing it</summary>
+            <p className="faint text-[13px]">Run <span className="mono">npx playwright codegen --target python {site.base_url}</span> on your computer,
               click through the journey, then paste the generated code here.</p>
             <label className="sr-only" htmlFor="rec-name">Journey name</label>
-            <input id="rec-name" className="input mb-2! w-full!" placeholder="Journey name" value={recName} onChange={(e) => setRecName(e.target.value)} />
+            <input id="rec-name" className="input mb-2 w-full" placeholder="Journey name" value={recName} onChange={(e) => setRecName(e.target.value)} />
             <label className="sr-only" htmlFor="rec">Recorded code</label>
-            <textarea id="rec" className="input min-h-[120px]!" placeholder="page.goto(...)" value={rec} onChange={(e) => setRec(e.target.value)} />
-            <div className="row mt-2!"><button className="btn" type="button" disabled={rec.length < 10} onClick={convert}>Turn into steps</button></div>
+            <textarea id="rec" className="input min-h-[120px]" placeholder="page.goto(...)" value={rec} onChange={(e) => setRec(e.target.value)} />
+            <div className="row mt-2"><button className="btn" type="button" disabled={rec.length < 10} onClick={convert}>Turn into steps</button></div>
           </details>
           <label className="sr-only" htmlFor="yaml">Journey steps</label>
           <textarea id="yaml" className="input" value={yaml} onChange={(e) => setYaml(e.target.value)} spellCheck={false} />
-          {err && <div className="mt-2.5!"><ErrorBox text={err} /></div>}
-          <div className="row mt-2.5!"><button className="btn primary" onClick={save}>Save journey</button></div>
+          {err && <div className="mt-2.5"><ErrorBox text={err} /></div>}
+          <div className="row mt-2.5"><button className="btn primary" onClick={save}>Save journey</button></div>
         </Panel>
       )}
-      <div className="mb-4.5!" data-reveal>
+      <div className="mb-4.5" data-reveal>
         <DataTable<Journey> caption="Journeys and their recent runs" wrapClassName="rt" columns={cols} rows={list.data ? js : null} rowKey={(j) => j.id}
           loading={list.loading}
           onRowClick={(j) => { const last = lastOf(j); if (last) go("journeys", { run: last.id }); }}
@@ -110,7 +110,7 @@ export function JourneysView({ site, params }: { site: Site; params: URLSearchPa
         <Confirm title={`Delete the journey "${toDelete.name}"?`} confirmText="Delete the journey" onClose={() => setToDelete(null)}
           onConfirm={async () => { const out = await api.deleteJourney(toDelete.id); toast(`Journey deleted with its ${out.runs} run${out.runs === 1 ? "" : "s"}.`);
             setToDelete(null); list.reload(); go("journeys"); }}>
-          <p className="m-0!">Its steps, past runs and screenshots are removed, and it won't run with future checks. This can't be undone.</p>
+          <p className="m-0">Its steps, past runs and screenshots are removed, and it won't run with future checks. This can't be undone.</p>
         </Confirm>
       )}
       {runId > 0 && jr.loading && !jr.data && <Skeleton lines={3} label="Loading the journey run…" />}
@@ -123,7 +123,7 @@ export function JourneysView({ site, params }: { site: Site; params: URLSearchPa
               <div className={`frame ${s.status}`} key={s.idx}>
                 {s.screenshot ? <img src={api.objectUrl(s.screenshot)} alt={`After step ${s.idx}: ${s.label}`} loading="lazy" /> : <div className="ph" />}
                 <b>{s.idx} {s.label}</b>
-                <span className={s.status === "failed" ? "text-[color:var(--critical)]!" : "faint"}>
+                <span className={s.status === "failed" ? "text-[color:var(--critical)]" : "faint"}>
                   {s.status === "passed" ? `${(s.duration_ms / 1000).toFixed(1)} s` : s.status === "failed" ? "Didn't work" : "Not reached"}</span>
               </div>
             ))}

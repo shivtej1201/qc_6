@@ -135,20 +135,20 @@ function Explorer({ site, segment, topic, find }: { site: Site; segment: string;
   return (
     <>
       {x && x.previous_run_id && (
-        <div className="row mb-3.5!" data-reveal>
+        <div className="row mb-3.5" data-reveal>
           {(["new", "gone", "status"] as const).map((k) => {
             const n = k === "status" ? x.changes.status_changed : x.changes[k];
             return n != null && <button key={k} type="button" className={`btn ${f.change === k ? "primary" : ""}`} aria-pressed={f.change === k}
               onClick={() => set("change", f.change === k ? "" : k)}>
               <b className="num">{count(n)}</b> {k === "new" ? "new pages" : k === "gone" ? "pages gone" : "changed status"}</button>;
           })}
-          <span className="faint text-[13px]!">since check #{x.previous_run_id}</span>
+          <span className="faint text-[13px]">since check #{x.previous_run_id}</span>
         </div>
       )}
       <FilterBar id="page-filters" label="Filter pages" values={f} onChange={set} onClear={clear} chips={chips}
         search={{ label: "Find", placeholder: "Address or title", value: q, onChange: setQ }}
         inline={[byKey.status, byKey.indexability, pageType]} more={more} />
-      <div className="row justify-between! mt-1! mx-0! mb-2.5!">
+      <div className="row justify-between mt-1 mx-0 mb-2.5">
         <span className="dim" aria-live="polite">{!x ? "Loading…" : f.change === "gone" ? `${count(x.total)} page${x.total === 1 ? "" : "s"} in check #${x.previous_run_id} but not in check #${x.run_id}`
           : `${count(x.total)} page${x.total === 1 ? "" : "s"} in check #${x.run_id}`}</span>
         <span className="row"><a className="btn quiet" href={api.inventoryCsv(site.id, csvParams)} download>This list as CSV</a>
@@ -205,7 +205,7 @@ function Segments({ site }: { site: Site }) {
   const d = sum.data;
   return (<>
     <form className="panel mail-form" data-reveal onSubmit={(e) => { e.preventDefault(); save(); }} aria-label="Segments">
-      <p className="faint mt-0!">Group pages your way, for example Blog, Products, Help. The first rule a page matches wins.</p>
+      <p className="faint mt-0">Group pages your way, for example Blog, Products, Help. The first rule a page matches wins.</p>
       {rules.length === 0 && <p className="faint">No segments yet.</p>}
       {rules.map((r, i) => (
         <fieldset key={i} className="cs-rule">
@@ -228,7 +228,7 @@ function Segments({ site }: { site: Site }) {
         <button className="btn primary" disabled={busy || !changed}>{busy ? "Saving…" : "Save"}</button>
       </div>
     </form>
-    <section className="panel mt-4.5!" aria-label="Pages per segment" data-reveal>
+    <section className="panel mt-4.5" aria-label="Pages per segment" data-reveal>
       <div className="panel-head"><h2>Pages per segment{d?.run_id ? ` · check ${d.run_id}` : ""}</h2></div>
       {!d ? <Skeleton lines={3} label="Loading segment totals…" /> : !d.run_id ? <p className="faint">Segments appear here after the next check.</p> :
         <DataTable caption="Segment totals" flat columns={SEG_COLS} rows={d.segments} rowKey={(r) => r.segment ?? ""}
@@ -265,7 +265,7 @@ function CompareChecks({ site }: { site: Site }) {
       {cmp.error && <ErrorBox text={cmp.error} />}
       {d && (
         <>
-          <div className="grid g-3 mt-1.5!">
+          <div className="grid g-3 mt-1.5">
             <div className="panel" data-reveal><p className="section-label">Pages</p>
               <div className="hero num">{count(d.pages.after)}<span> now, {count(d.pages.before)} before</span></div>
               <div className="facts">
@@ -287,15 +287,15 @@ function CompareChecks({ site }: { site: Site }) {
           </div>
           <SideBySide d={d} />
           <ChangedPages site={site} d={d} />
-          <div className="grid g-2 mt-4!">
+          <div className="grid g-2 mt-4">
             {(["new", "confirmed", "back"] as const).map((k) => d.fixes[k].count > 0 && (
               <div className="panel" data-reveal key={k}>
-                <h2 className="mb-2.5!">{k === "new" ? "New problems" : k === "confirmed" ? "Confirmed fixed" : "Came back"}</h2>
-                <ul className="found">{d.fixes[k].items.map((it) => <li key={it.id}><Sev s={it.severity} /><a href={`#/fixes?fix=${it.id}`} className="text-inherit!">{it.title}</a></li>)}</ul>
+                <h2 className="mb-2.5">{k === "new" ? "New problems" : k === "confirmed" ? "Confirmed fixed" : "Came back"}</h2>
+                <ul className="found">{d.fixes[k].items.map((it) => <li key={it.id}><Sev s={it.severity} /><a href={`#/fixes?fix=${it.id}`} className="text-inherit">{it.title}</a></li>)}</ul>
               </div>
             ))}
             <div className="panel" data-reveal>
-              <h2 className="mb-2.5!">Page types</h2>
+              <h2 className="mb-2.5">Page types</h2>
               <DataTable caption="Page types before and after" flat rows={d.page_types} rowKey={(t) => t.name} columns={[
                 { key: "name", header: "Page type", className: "title nowrap", sortValue: (t) => t.name, cell: (t) => t.name },
                 { key: "before", header: "Before", numeric: true, sortValue: (t) => t.before, cell: (t) => count(t.before) },
@@ -331,9 +331,9 @@ function measureCols(d: Compare): Column<CompareMeasure>[] {
 
 function SideBySide({ d }: { d: Compare }) {
   return (
-    <div className="panel mt-4!" data-reveal>
-      <h2 id="cmp-side" className="mb-1!">Side by side</h2>
-      <p className="dim mt-0!">Green went the right way, red the wrong way. “—” means that check didn't measure it (older checks didn't record speed or page weight).</p>
+    <div className="panel mt-4" data-reveal>
+      <h2 id="cmp-side" className="mb-1">Side by side</h2>
+      <p className="dim mt-0">Green went the right way, red the wrong way. “—” means that check didn't measure it (older checks didn't record speed or page weight).</p>
       <DataTable caption="Side by side" flat wrapClassName="cmp-side" columns={measureCols(d)} rows={d.measures} rowKey={(m) => m.key} />
     </div>
   );
@@ -353,9 +353,9 @@ function ChangedPages({ site, d }: { site: Site; d: Compare }) {
   const x = list.data;
   const issues = ISSUE_KINDS.has(kind);
   return (
-    <div className="panel mt-4!" data-reveal>
-      <h2 className="mb-1!">What changed on pages</h2>
-      <p className="dim mt-0!">Pages in both checks, by what changed. Pick one to see the pages with the value before and after.</p>
+    <div className="panel mt-4" data-reveal>
+      <h2 className="mb-1">What changed on pages</h2>
+      <p className="dim mt-0">Pages in both checks, by what changed. Pick one to see the pages with the value before and after.</p>
       <div className="cmp-kinds" role="group" aria-label="Change">
         {d.changes.map((c) => (
           <button key={c.kind} className="cmp-kind" aria-pressed={kind === c.kind} disabled={c.pages === 0}
@@ -364,13 +364,13 @@ function ChangedPages({ site, d }: { site: Site; d: Compare }) {
           </button>
         ))}
       </div>
-      <div className="filters mt-3.5!">
+      <div className="filters mt-3.5">
         <label htmlFor="cmp-q" className="grow"><span>Find a page</span>
           <input id="cmp-q" className="input" value={q} onChange={(e) => setQ(e.target.value)} placeholder="part of the address" /></label>
-        <span className="row self-end!">
+        <span className="row self-end">
           <a className="btn quiet" href={api.compareCsv(site.id, d.a.id, d.b.id, kind, query)} download>These pages as CSV</a></span>
       </div>
-      <DataTable caption={`Pages: ${x?.label ?? ""}`} flat wrapClassName="cmp-pages" className="mt-2.5!" rows={x?.pages ?? null} rowKey={(p) => p.url}
+      <DataTable caption={`Pages: ${x?.label ?? ""}`} flat wrapClassName="cmp-pages" className="mt-2.5" rows={x?.pages ?? null} rowKey={(p) => p.url}
         loading={list.loading} error={list.error} onRetry={list.reload} empty={{ title: "No pages" }}
         onRowClick={(p) => go("page", { url: p.url })}
         rowProps={(p) => ({ tabIndex: 0, onKeyDown: (e) => { if (e.key === "Enter") go("page", { url: p.url }); } })}
@@ -390,15 +390,15 @@ function RuleChanges({ d }: { d: Compare }) {
   if (d.rules.length === 0) return null;
   const rows = all ? d.rules : d.rules.slice(0, 15);
   return (
-    <div className="panel mt-4!" data-reveal>
-      <h2 id="cmp-rules" className="mb-1!">Issues by type</h2>
-      <p className="dim mt-0!">Pages with each issue in each check, biggest change first.</p>
+    <div className="panel mt-4" data-reveal>
+      <h2 id="cmp-rules" className="mb-1">Issues by type</h2>
+      <p className="dim mt-0">Pages with each issue in each check, biggest change first.</p>
       <DataTable caption="Issues by type" flat rows={rows} rowKey={(r) => r.rule} columns={[
         { key: "rule", header: "Issue", className: "title", cell: (r) => <><Sev s={r.severity} /> {r.label}</> },
         { key: "a", header: `#${d.a.id}`, numeric: true, cell: (r) => count(r.before) },
         { key: "b", header: `#${d.b.id}`, numeric: true, cell: (r) => count(r.after) },
         { key: "change", header: "Change", numeric: true, cell: (r) => <b className={r.change < 0 ? "up" : r.change > 0 ? "down" : "muted"}>{r.change === 0 ? "same" : signed(r.change)}</b> }]} />
-      {d.rules.length > 15 && <button className="btn quiet mt-2.5!" onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show all ${d.rules.length}`}</button>}
+      {d.rules.length > 15 && <button className="btn quiet mt-2.5" onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show all ${d.rules.length}`}</button>}
     </div>
   );
 }
@@ -466,9 +466,9 @@ function StructureView({ site }: { site: Site }) {
         </section>
       </div>
     </>}
-    <section className="panel mt-4.5!" aria-labelledby="st-file" data-reveal>
+    <section className="panel mt-4.5" aria-labelledby="st-file" data-reveal>
       <div className="panel-head"><h2 id="st-file">Open a saved crawl</h2></div>
-      <p className="faint mt-0!">A .qccrawl file (Download report › Crawl file) becomes a check of its site with its own results;
+      <p className="faint mt-0">A .qccrawl file (Download report › Crawl file) becomes a check of its site with its own results;
         the health score doesn't change.</p>
       <div className="row">
         <label className="st-file">Crawl file<input className="input" type="file" accept=".qccrawl,.zip" onChange={(e) => setFile(e.target.files?.[0] || null)} /></label>

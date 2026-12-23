@@ -40,7 +40,7 @@ export function GscQueries({ site, onSetup }: { site: Site; onSetup: () => void 
   );
   return (
     <>
-      <div className="row gsc-sum justify-between! mb-3.5! flex-wrap! gap-2.5!" data-reveal>
+      <div className="row gsc-sum justify-between mb-3.5 flex-wrap gap-2.5" data-reveal>
         <span className="dim">
           {s && s.end_date ? `Search Console: ${s.start_date} to ${s.end_date}, synced ${ago(s.synced_at)}.` : "Search Console: not synced yet."}{" "}
           <b>{count(x.counts.all)}</b> queries, <b>{count(x.counts.clicks)}</b> clicks.
@@ -48,11 +48,11 @@ export function GscQueries({ site, onSetup }: { site: Site; onSetup: () => void 
         </span>
         <a className="btn" href={api.searchQueriesCsv(site.id, p)} download>Download CSV</a>
       </div>
-      <div className="row flex-wrap! gap-2.5! mb-3!" data-reveal>
+      <div className="row flex-wrap gap-2.5 mb-3" data-reveal>
         <SegmentedControl<SearchQueryShow> label="Show" className="gsc-show" value={show}
           onChange={(k) => { setShow(k); setOffset(0); setOpen(null); }}
           options={shown.map(([value, label]) => ({ value, label, count: count(x.counts[value]) }))} />
-        <label className="grid gap-1!"><span className="sr-only">Find a query</span>
+        <label className="grid gap-1"><span className="sr-only">Find a query</span>
           <input className="search" type="search" placeholder="Words in the query" value={typed} onChange={(e) => setTyped(e.target.value)} /></label>
       </div>
       <div className="table-wrap" tabIndex={0} role="region" aria-label="Search Console queries" data-reveal>
@@ -86,8 +86,8 @@ export function GscQueries({ site, onSetup }: { site: Site; onSetup: () => void 
           </tbody>
         </table>
       </div>
-      <div className="row justify-between! mt-3! flex-wrap! gap-2.5!">
-        <span className="basis m-0!">{x.basis}</span>
+      <div className="row justify-between mt-3 flex-wrap gap-2.5">
+        <span className="basis m-0">{x.basis}</span>
         {total > STEP && <Pager offset={offset} limit={STEP} count={x.rows.length} total={total} onPage={setOffset} />}
       </div>
     </>
@@ -108,7 +108,7 @@ function QueryPages({ site, query }: { site: Site; query: string }) {
   if (!x) return <Skeleton lines={3} label="Loading…" />;
   return (
     <div className="gsc-one">
-      <p className="dim mt-0! mx-0! mb-2!">{x.pages.length === 1 ? "One page" : `${count(x.pages.length)} pages`} shown for “{query}”.
+      <p className="dim mt-0 mx-0 mb-2">{x.pages.length === 1 ? "One page" : `${count(x.pages.length)} pages`} shown for “{query}”.
         {x.pages.filter((p) => p.position <= 20).length > 1 && " More than one ranks in the top 20: pick one to rank and point the others to it."}</p>
       <table>
         <thead><tr><th>Page</th><th className="num">Clicks</th><th className="num">Impressions</th><th className="num">CTR</th><th className="num">Position</th></tr></thead>

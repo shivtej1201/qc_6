@@ -3,10 +3,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createHashRouter, useLocation, useRouteError } from "react-router-dom";
 import { createRoot } from "react-dom/client";
 import "./styles/tokens.css";               // first: the design tokens and self-hosted fonts
-import "./styles/tailwind.css";
-import "./styles/app.css";
-import "./styles/components.css";           // the design-system components (src/components/ui)
-import "./styles/responsive.css";            // last: the responsive foundation (UI-F) wins
+import "./styles/tailwind.css";             // the app's stylesheets in layer "components", then Tailwind utilities
 import { api, type Site } from "./api";
 import { queryClient } from "./query";
 import { useApp } from "./store";

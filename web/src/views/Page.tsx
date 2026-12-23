@@ -33,7 +33,7 @@ function PickPage({ site }: { site: Site }) {
   return (
     <div className="view" ref={ref}>
       <PageHeader title="Page" lede="Pick a page to see what the server sent and what a visitor saw." />
-      <input className="search w-full! mb-3.5!" type="search" placeholder="Find a page by address" aria-label="Find a page" value={q} onChange={(e) => setQ(e.target.value)} />
+      <input className="search w-full mb-3.5" type="search" placeholder="Find a page by address" aria-label="Find a page" value={q} onChange={(e) => setQ(e.target.value)} />
       <DataTable caption="Pages" columns={PICK_COLS} rows={list.data?.pages ?? null} rowKey={(p) => p.url} loading={list.loading}
         error={list.error} onRetry={list.reload} onRowClick={open}
         rowProps={(p) => ({ tabIndex: 0, onKeyDown: (e) => { if (e.key === "Enter") open(p); } })}
@@ -86,37 +86,37 @@ function Summary({ p, v, fixes, seo }: { p: any; v: any; fixes: any[]; seo: Page
     const c = card(k);
     return <><dt>{title}</dt><dd>{!c ? <span className="faint">{seo === undefined ? "Loading…" : "—"}</span> : <>
       <SeoChip s={c.state} />
-      {c.actual.slice(0, 2).map((a) => <span key={a.label} className="sub">{a.label}: <span className="wrap-anywhere!">{a.value === null || a.value === undefined || a.value === "" ? "—" : String(a.value)}</span></span>)}
+      {c.actual.slice(0, 2).map((a) => <span key={a.label} className="sub">{a.label}: <span className="wrap-anywhere">{a.value === null || a.value === undefined || a.value === "" ? "—" : String(a.value)}</span></span>)}
       <button type="button" className="linkish sub" onClick={() => openCard(k)} aria-label={`${title}: show the details`}>Show details</button></>}</dd></>;
   };
   return (
     <div className="panel page-summary" data-reveal>
       <p className="section-label">This page</p>
       <dl className="kv page-kv">
-        <dt>Answer</dt><dd><span className="num">{p.http_status ?? "no answer"}</span>{p.final_url && p.final_url !== p.url && <span className="sub wrap-anywhere!">→ {p.final_url}</span>}</dd>
+        <dt>Answer</dt><dd><span className="num">{p.http_status ?? "no answer"}</span>{p.final_url && p.final_url !== p.url && <span className="sub wrap-anywhere">→ {p.final_url}</span>}</dd>
         <dt>Page type</dt><dd>{p.template_name ? <span className="chip">{p.template_name}</span> : <span className="faint">—</span>}</dd>
         {elem("indexing", "Indexability")}
         {elem("canonical", "Canonical")}
         <dt>Open fixes</dt><dd className="num">{fixes.length === 0 ? "None" : count(fixes.length)}</dd>
       </dl>
-      <p className="section-label mt-3.5!">Experience <EvidenceBadge type="REAL_BROWSER" /></p>
-      {!v ? <p className="faint m-0!">No browser visit for this page.</p> : <>
-        <p className="faint text-[12px]! mt-0! mx-0! mb-2.5!">From QC's own browser visit{v.device ? ` (${v.device})` : ""}: a real browser, not field data from real users.</p>
-        <div className="grid gap-3.5!">
+      <p className="section-label mt-3.5">Experience <EvidenceBadge type="REAL_BROWSER" /></p>
+      {!v ? <p className="faint m-0">No browser visit for this page.</p> : <>
+        <p className="faint text-[12px] mt-0 mx-0 mb-2.5">From QC's own browser visit{v.device ? ` (${v.device})` : ""}: a real browser, not field data from real users.</p>
+        <div className="grid gap-3.5">
           {Object.entries(BANDS).map(([k, [good, poor, fmt]]) => {
             const val = v.vitals?.[k];
             const pos = val == null ? 0 : Math.min(98, val <= good ? (val / good) * 50 : val <= poor ? 50 + ((val - good) / (poor - good)) * 30 : 80 + Math.min(18, ((val - poor) / poor) * 18));
             return (
               <div className="metric" key={k}>
-                <div className="row justify-between!"><span>{LABEL[k]}</span><b className="num">{val == null ? "—" : fmt(val)}</b></div>
+                <div className="row justify-between"><span>{LABEL[k]}</span><b className="num">{val == null ? "—" : fmt(val)}</b></div>
                 {val != null && <div className="band" aria-hidden="true"><i style={{ left: `${pos}%` }} /></div>}
               </div>
             );
           })}
         </div></>}
-      <p className="section-label mt-3.5!">Fixes on this page</p>
+      <p className="section-label mt-3.5">Fixes on this page</p>
       {fixes.length === 0 ? <p className="empty">Nothing to fix here.</p> : (
-        <ul className="found">{fixes.map((f: any) => <li key={f.id}><Sev s={f.severity} /><span><a href={`#/fixes?fix=${f.id}`} className="text-inherit!">{f.title}</a>
+        <ul className="found">{fixes.map((f: any) => <li key={f.id}><Sev s={f.severity} /><span><a href={`#/fixes?fix=${f.id}`} className="text-inherit">{f.title}</a>
           {f.first_seen && <span className="seen-before">{f.checks > 1 ? `Found on this page in ${f.checks} checks since ${day(f.first_seen)}` : `First found ${day(f.first_seen)}`}</span>}</span></li>)}</ul>
       )}
     </div>
@@ -136,10 +136,10 @@ function Visitor({ p, v, diff }: { p: any; v: any; diff: any }) {
   return (
     <div className="panel" data-reveal>
       <div className="panel-head"><h2>What a visitor saw</h2></div>
-      {v?.screenshot ? <img className="shot [aspect-ratio:auto]!" src={api.objectUrl(v.screenshot)} alt={`Screenshot of ${p.url} as a ${v.device} visitor saw it`} />
+      {v?.screenshot ? <img className="shot [aspect-ratio:auto]" src={api.objectUrl(v.screenshot)} alt={`Screenshot of ${p.url} as a ${v.device} visitor saw it`} />
         : <p className="empty">No screenshot yet.</p>}
       {v && (
-        <dl className="kv mt-3.5!">
+        <dl className="kv mt-3.5">
           <dt>Main heading</dt><dd>{diff.h1_text || "none"} {diff.h1_only_after_js && <span className="pill warn">only after JavaScript</span>}</dd>
           <dt>Links</dt><dd>{count(diff.raw_links)} in the server HTML, {count(diff.rendered_links)} after JavaScript</dd>
           <dt>Images loaded</dt><dd>{count(diff.images_loaded)} of {count(diff.images)}</dd>
@@ -149,13 +149,13 @@ function Visitor({ p, v, diff }: { p: any; v: any; diff: any }) {
       )}
       {v && v.a11y?.length > 0 && (
         <>
-          <p className="section-label mt-3.5!">Accessibility</p>
+          <p className="section-label mt-3.5">Accessibility</p>
           <ul className="a11y-list">
             {v.a11y.slice(0, 6).map((a: any) => <li key={a.id}>{a.help} <span className="faint">({a.impact}, {a.count})</span></li>)}
           </ul>
         </>
       )}
-      {v && v.console?.length > 0 && <><p className="section-label mt-3.5!">Browser errors</p><p className="mono m-0! wrap-anywhere!">{v.console[0]}</p></>}
+      {v && v.console?.length > 0 && <><p className="section-label mt-3.5">Browser errors</p><p className="mono m-0 wrap-anywhere">{v.console[0]}</p></>}
     </div>
   );
 }

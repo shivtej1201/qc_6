@@ -21,7 +21,7 @@ export function ClearAllData() {
             window.location.hash = "#/start";
             window.location.reload();
           }}>
-          <p className="mt-0!">This erases every site, check, URL list, report, problem and ticket from QC's database, the stored
+          <p className="mt-0">This erases every site, check, URL list, report, problem and ticket from QC's database, the stored
             files (crawl data, Excel reports, screenshots) from this computer, and QC's saved data in this browser.</p>
           <p>Sign-in accounts stay. <b>It can't be undone.</b> A check that is running must be paused or cancelled first.</p>
         </Confirm>

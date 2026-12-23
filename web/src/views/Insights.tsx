@@ -48,12 +48,12 @@ function Body({ x }: { x: Insights }) {
           <ul>{x.headlines.map((h) => <li key={h}>{h}</li>)}</ul>
         </div>
       )}
-      <div className="grid g-2 mt-4!">
+      <div className="grid g-2 mt-4">
         <Card title="Health over time" basis={x.score.basis}
           table={<SimpleTable head={["Check", "Date", "Score"]} rows={x.score.points.map((p) => [`#${p.run_id}`, day(p.at), Math.round(p.score)])} />}>
           <ScoreLine points={x.score.points} />
           {Object.values(x.score.dimension_change || {}).some((v) => v !== 0) && (
-            <div className="dim-change"><span className="faint text-[12px]!">Change since the first check:</span>
+            <div className="dim-change"><span className="faint text-[12px]">Change since the first check:</span>
               {Object.entries(x.score.dimension_change!).filter(([, v]) => v !== 0).map(([k, v]) => (
                 <span key={k} className="chip">{DIM_NAMES[k] || k} <b className={v > 0 ? "up" : v < 0 ? "down" : ""}>{v > 0 ? "+" : ""}{v}</b></span>
               ))}
@@ -67,7 +67,7 @@ function Body({ x }: { x: Insights }) {
         </Card>
       </div>
       {x.score.points.length > 0 && <ScoreWhy x={x} />}
-      <div className="grid g-3 mt-4!">
+      <div className="grid g-3 mt-4">
         <div className="panel" data-reveal>
           <p className="section-label">Open now, by severity</p>
           <SeverityBars items={x.backlog.by_severity} />
@@ -78,14 +78,14 @@ function Body({ x }: { x: Insights }) {
           {x.time_to_verify.count ? (
             <>
               <div className="hero num">{span(x.time_to_verify.median_hours?.all ?? x.time_to_verify.median_days.all * 24)}</div>
-              <p className="dim mt-1! mx-0! mb-2.5!">median, from first found to confirmed by a check</p>
+              <p className="dim mt-1 mx-0 mb-2.5">median, from first found to confirmed by a check</p>
               <div className="facts">
                 {(["critical", "high", "medium", "low"] as const).filter((s) => x.time_to_verify.median_days[s] != null).map((s) => (
                   <div className="fact" key={s}><b className="num">{span(x.time_to_verify.median_hours?.[s] ?? x.time_to_verify.median_days[s] * 24, true)}</b><span><Sev s={s} /></span></div>
                 ))}
               </div>
             </>
-          ) : <p className="empty py-4! px-0!">Nothing confirmed yet. Mark a fix as fixed and the next check confirms it.</p>}
+          ) : <p className="empty py-4 px-0">Nothing confirmed yet. Mark a fix as fixed and the next check confirms it.</p>}
           <p className="basis">{x.time_to_verify.basis}</p>
         </div>
         <div className="panel" data-reveal>
@@ -93,14 +93,14 @@ function Body({ x }: { x: Insights }) {
           <Visits v={x.visits} />
         </div>
       </div>
-      <Card title="Page types" basis={x.page_types.basis} className="mt-4!">
+      <Card title="Page types" basis={x.page_types.basis} className="mt-4">
         <PageTypes items={x.page_types.items} />
       </Card>
-      <Card title="Speed and stability by page type" basis={x.vitals.basis} className="mt-4!">
-        {x.vitals.evidence_type && <p className="basis mt-0!"><EvidenceBadge type={x.vitals.evidence_type} /> {x.vitals.evidence_source}</p>}
+      <Card title="Speed and stability by page type" basis={x.vitals.basis} className="mt-4">
+        {x.vitals.evidence_type && <p className="basis mt-0"><EvidenceBadge type={x.vitals.evidence_type} /> {x.vitals.evidence_source}</p>}
         <Vitals items={x.vitals.items} />
       </Card>
-      <div className="grid g-2 mt-4!">
+      <div className="grid g-2 mt-4">
         <Card title="What the pages answered" basis={x.crawl.basis}>
           <StatusMix mix={x.crawl.status_mix} />
           {x.crawl.pages_by_run.length > 1 && (
@@ -115,7 +115,7 @@ function Body({ x }: { x: Insights }) {
           ) : <p className="empty">Nobody owns a fix yet. Give fixes an owner from the Fixes page.</p>}
         </Card>
       </div>
-      <div className="grid g-2 mt-4!">
+      <div className="grid g-2 mt-4">
         <Card title="Journeys" basis={x.journeys.basis}>
           {x.journeys.items.length ? (
             <SimpleTable head={["Journey", "Passed", "Typical time"]}
@@ -125,7 +125,7 @@ function Body({ x }: { x: Insights }) {
         <Card title="Came back after being fixed" basis={x.regressions.basis}>
           {x.regressions.items.length ? (
             <ul className="found">{x.regressions.items.map((r) => (
-              <li key={r.id} className="regr"><Sev s={r.severity} /><a href={`#/fixes?fix=${r.id}`} className="text-inherit!">{r.title}</a>
+              <li key={r.id} className="regr"><Sev s={r.severity} /><a href={`#/fixes?fix=${r.id}`} className="text-inherit">{r.title}</a>
                 <span className="faint num">{day(r.at)}</span></li>
             ))}</ul>
           ) : <p className="empty">Nothing has come back. Good.</p>}
@@ -151,7 +151,7 @@ function ScoreWhy({ x }: { x: Insights }) {
   const ex = x.score.explain, last = x.score.points[x.score.points.length - 1];
   const keys = ex ? [...DIM_ORDER.filter((k) => ex.dimensions[k]), ...Object.keys(ex.dimensions).filter((k) => !DIM_ORDER.includes(k))] : [];
   return (
-    <section className="panel mt-4!" data-reveal aria-labelledby="score-why">
+    <section className="panel mt-4" data-reveal aria-labelledby="score-why">
       <div className="panel-head"><h2 id="score-why">What the score is made of</h2></div>
       {!ex || !keys.length ? (
         <p className="empty">The breakdown wasn't stored for check #{last.run_id} (made before QC kept it). The next check will have it.</p>
@@ -179,10 +179,10 @@ function DimRow({ name, d, pagesTotal }: { name: string; d: Dim; pagesTotal: num
         <HealthMeter score={d.score} className="score-dim-meter" />
         <span className="score-dim-lost">{d.fixes ? <>−<span className="num">{d.points_lost.toFixed(1)}</span> points{d.capped ? " (floored at 0)" : ""}</> : <span className="faint">no points lost</span>}</span>
       </div>
-      {d.fixes === 0 ? <p className="faint m-0!">Nothing open counts here.</p> : (
+      {d.fixes === 0 ? <p className="faint m-0">Nothing open counts here.</p> : (
         <>
           <ol className="plain score-fixes" aria-label={`${name}: costliest open fixes`}>
-            {listed.map((t, i) => <li key={t.fix_id ?? i}><Sev s={t.severity} /> {t.fix_id ? <a href={`#/fixes?fix=${t.fix_id}`} className="text-inherit!">{t.title || t.rule}</a> : (t.title || t.rule)} <span className="faint">
+            {listed.map((t, i) => <li key={t.fix_id ?? i}><Sev s={t.severity} /> {t.fix_id ? <a href={`#/fixes?fix=${t.fix_id}`} className="text-inherit">{t.title || t.rule}</a> : (t.title || t.rule)} <span className="faint">
               {count(t.pages_affected)} of {count(pagesTotal)} pages{t.fix_id ? ` (${t.counts ? (t.counts.count_method === "projected"
                 ? `projected from ${count(t.counts.pages_found)}${t.counts.pages_checked !== null ? ` of ${count(t.counts.pages_checked)} checked` : ""}`
                 : "measured") : unrecordedLabel(t.counts_status)})` : ""}, −{t.points.toFixed(1)}</span></li>)}
@@ -326,7 +326,7 @@ function SeverityBars({ items }: { items: Insights["backlog"]["by_severity"] }) 
 
 export function Visits({ v }: { v: Insights["visits"] }) {
   const ok = v.by_status.ok || 0, total = v.total || 0;
-  if (!total) return <p className="empty py-4! px-0!">No visits in the latest check.</p>;
+  if (!total) return <p className="empty py-4 px-0">No visits in the latest check.</p>;
   return (
     <>
       <div className="hero num">{Math.round((ok / total) * 100)}<span>% loaded fine</span></div>
@@ -337,7 +337,7 @@ export function Visits({ v }: { v: Insights["visits"] }) {
         <div className="fact"><b className="num">{v.by_status.skipped || 0}</b><span>skipped</span></div>
       </div>
       {v.reasons.length > 0 && <>
-        <p className="section-label mt-3.5!">Why visits failed</p>
+        <p className="section-label mt-3.5">Why visits failed</p>
         <ul className="reasons">{v.reasons.map((r) => <li key={r.reason}><span>{r.reason}</span><b className="num">{r.visits}</b></li>)}</ul>
       </>}
       <p className="basis">{v.basis}</p>
@@ -380,7 +380,7 @@ export function Vitals({ items }: { items: VitalRow[] }) {
   ];
   return <>
     <DataTable caption="Speed and stability by page type" flat columns={cols} rows={items} rowKey={(v) => `${v.template_id}-${v.device}`} />
-    <p className="faint text-[12px]! mb-0!">Main content shown: Largest Contentful Paint. Layout shift: Cumulative Layout Shift. Reacts to a tap: Interaction to Next Paint, estimated from one scripted key press. First byte: Time to First Byte.</p>
+    <p className="faint text-[12px] mb-0">Main content shown: Largest Contentful Paint. Layout shift: Cumulative Layout Shift. Reacts to a tap: Interaction to Next Paint, estimated from one scripted key press. First byte: Time to First Byte.</p>
   </>;
 }
 
