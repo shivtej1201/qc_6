@@ -20,6 +20,10 @@ PRIORITY = {"critical": "P1 - Critical", "high": "P2 - High", "medium": "P3 - Me
 SEV_RANK = {"critical": 0, "high": 1, "medium": 2, "low": 3}
 LISTED = 20                  # addresses / pages written into the ticket text; the attachment has all of them
 OPEN = "f.status NOT IN ('verified','wont_fix','superseded')"
+# One finding of a fix: the oldest (lowest id), so two reads of the same data agree. "+ 0" keeps Postgres on the
+# findings_fix (fix_id, run_id) index; a bare "ORDER BY fd.id LIMIT 1" makes it walk the primary key instead
+# (measured at 10K: 8.5 ms per fix instead of 0.2 ms).
+FIRST_FINDING = "ORDER BY fd.id + 0 LIMIT 1"
 
 # one name per issue type, as people would write it on a ticket
 GROUP_NAMES = {
@@ -279,7 +283,7 @@ async def _details_of_run(pool, site_id: int, run_id: int, keys: List[str], mode
         SELECT gkey, subject, detail, pages, example FROM (
           SELECT {gk} AS gkey, f.subject, COALESCE(fc.pages_counted, f.pages_affected) AS pages,
                  (SELECT MIN(fd.page_url) FROM findings fd WHERE fd.fix_id = f.id AND fd.run_id = $3) AS example,
-                 (SELECT fd.evidence->>'detail' FROM findings fd WHERE fd.fix_id = f.id AND fd.run_id = $3 ORDER BY fd.id LIMIT 1) AS detail,
+                 (SELECT fd.evidence->>'detail' FROM findings fd WHERE fd.fix_id = f.id AND fd.run_id = $3 {FIRST_FINDING}) AS detail,
                  ROW_NUMBER() OVER (PARTITION BY {gk} ORDER BY COALESCE(fc.pages_counted, f.pages_affected) DESC, f.subject, f.id) AS rn
             FROM fixes f LEFT JOIN fix_counts fc ON fc.fix_id = f.id AND fc.run_id = $3
            WHERE f.site_id = $1 AND {gk} = ANY($2::text[]) AND f.subject ~ '{_ADDR}'
@@ -347,7 +351,7 @@ async def _details(pool, site_id: int, keys: List[str], mode: str = "issue_type"
     lst = await pool.fetch(f"""
         SELECT gkey, subject, detail, pages, example FROM (
           SELECT {group_key_sql('f', mode)} AS gkey, f.subject, f.pages_affected AS pages, f.example_url AS example,
-                 (SELECT fd.evidence->>'detail' FROM findings fd WHERE fd.fix_id = f.id AND fd.run_id = f.last_seen_run ORDER BY fd.id LIMIT 1) AS detail,
+                 (SELECT fd.evidence->>'detail' FROM findings fd WHERE fd.fix_id = f.id AND fd.run_id = f.last_seen_run {FIRST_FINDING}) AS detail,
                  ROW_NUMBER() OVER (PARTITION BY {group_key_sql('f', mode)} ORDER BY f.pages_affected DESC, f.subject, f.id) AS rn
             FROM fixes f WHERE f.site_id = $1 AND {group_key_sql('f', mode)} = ANY($2::text[]) AND {OPEN} AND f.subject ~ '{_ADDR}') x
          WHERE rn <= {LISTED} ORDER BY gkey, rn""", site_id, keys)
@@ -417,9 +421,9 @@ async def attachment_rows(pool, site_id: int, group_key: str):
     addrs = await pool.fetch(f"""
         SELECT f.id, f.subject, f.severity, f.pages_affected, f.example_url, t.name AS page_type, f.texts->>'title' AS title,
                f.texts->>'fix' AS fix_text,
-               (SELECT fd.evidence->>'detail' FROM findings fd WHERE fd.fix_id = f.id AND fd.run_id = f.last_seen_run ORDER BY fd.id LIMIT 1) AS detail,
-               (SELECT fd.evidence->>'status' FROM findings fd WHERE fd.fix_id = f.id AND fd.run_id = f.last_seen_run ORDER BY fd.id LIMIT 1) AS final_status,
-               (SELECT fd.evidence->>'value' FROM findings fd WHERE fd.fix_id = f.id AND fd.run_id = f.last_seen_run ORDER BY fd.id LIMIT 1) AS value
+               (SELECT fd.evidence->>'detail' FROM findings fd WHERE fd.fix_id = f.id AND fd.run_id = f.last_seen_run {FIRST_FINDING}) AS detail,
+               (SELECT fd.evidence->>'status' FROM findings fd WHERE fd.fix_id = f.id AND fd.run_id = f.last_seen_run {FIRST_FINDING}) AS final_status,
+               (SELECT fd.evidence->>'value' FROM findings fd WHERE fd.fix_id = f.id AND fd.run_id = f.last_seen_run {FIRST_FINDING}) AS value
           FROM fixes f LEFT JOIN templates t ON t.id = f.template_id
          WHERE f.site_id = $1 AND {group_key_sql('f', mode)} = $2 AND {cond}
          ORDER BY f.pages_affected DESC, f.subject, f.id""", site_id, group_key)
