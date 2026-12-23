@@ -606,6 +606,19 @@ async def convert_recording(site_id: int, body: RecordingIn, me=Depends(current_
 
 
 # ------------------------------------------------------------------ today
+_RUN_SEED_LISTS = ("_urls", "_sm_idx")    # the seed list and each seed's sitemap number: one entry per page
+
+
+def _client_run(row) -> Dict[str, Any]:
+    """A check as the screens get it: the whole row, without the two per-page lists the worker keeps in its options
+    (_RUN_SEED_LISTS). They stay in the database for the worker and a resume; on a 10K check they are ~360 KB, sent
+    again on every poll of the check screen and every visit to Today, and no screen reads them."""
+    run = dict(row)
+    if isinstance(run.get("options"), dict):
+        run["options"] = {k: v for k, v in run["options"].items() if k not in _RUN_SEED_LISTS}
+    return run
+
+
 def _ago_sentence(run) -> str:
     if not run:
         return "No checks yet."
@@ -664,7 +677,7 @@ async def today(site_id: int, me=Depends(current_member)):
     return {"greeting": f"Hello, {first}" if first else "Hello", "lede": lede, "cards": cards[:5], "kpis": kpis, "flow": flow,
             "score": scores[0]["score"] if scores else None,
             "trend": [{"score": r["score"], "at": r["created_at"]} for r in reversed(scores)],
-            "checked": _ago_sentence(done), "last_run": dict(last) if last else None, "fixes": dict(counts),
+            "checked": _ago_sentence(done), "last_run": _client_run(last) if last else None, "fixes": dict(counts),
             "site": public_site(s)}
 
 
@@ -1231,7 +1244,7 @@ async def run(run_id: int, me=Depends(current_member)):
         raise problem(404, "Run not found")
     visits = await repo.list_visits_for_run(pool, run_id)
     found = await repo.list_findings_for_run(pool, run_id)
-    return {"run": dict(r), "recent_visits": [dict(v) for v in visits], "found": [dict(x) for x in found]}
+    return {"run": _client_run(r), "recent_visits": [dict(v) for v in visits], "found": [dict(x) for x in found]}
 
 
 async def _run_transition(run_id: int, me, src: tuple, dst: str, title: str, detail: str):
