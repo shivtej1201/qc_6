@@ -272,7 +272,7 @@ settings). No new service, engine, database or infrastructure.
   so the 7 pages of zeros shrink without hiding a rule.
 - The SEO executive report gets the same foundation and the grouped top problems (fixes V7).
 
-**D. Frontend** (small): SEO and menu PDF downloads through the existing `MadeOnRequest` pattern, so progress and
+**D. Frontend** (small, optional; could move to the Report Centre, 3.5): SEO and menu PDF downloads through the existing `MadeOnRequest` pattern, so progress and
 errors show in the app. Same URLs, no API change.
 
 **E. Performance (3.2.5)** — measure first, then decide
@@ -308,7 +308,7 @@ One PR, `report/p3-2-pdf`, as the brief asks, with one commit per step so each c
 6. Tests (F), written alongside each step and completed here.
 7. Benchmark (10K before/after, data prep vs render, Chromium memory) and before/after page samples in the PR.
 
-Out of scope: Excel compression (3.5), Report Centre (3.4), workbook presentation (3.3), any change to scores,
+Out of scope (numbering as in the owner's Phase 3.3–3.5 briefs): workbook presentation (3.3), Excel compression (3.4), Report Centre (3.5), any change to scores,
 weights, severities, rules, crawl, fix identity, report data contracts (`seo/summary` JSON stays as it is), routes or
 API responses.
 
