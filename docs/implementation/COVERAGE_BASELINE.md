@@ -23,7 +23,7 @@ Run locally: `cd web && npm run test:coverage` (writes `web/coverage/`, ignored 
 
 ## Backend (pytest, `qc6/`)
 
-Measured once, locally, not in CI: coverage tracing would push the CI test job (24 min of 40) closer to its limit.
+Measured once, locally, not in CI. Tracing cost almost nothing here (24 min 17 s against 24 min 23 s without it, Python 3.13), so CI could run it, but that adds the `coverage` package to CI's Python dependencies: a separate decision.
 
 | Measure | Covered | Total | % |
 |---|---|---|---|
