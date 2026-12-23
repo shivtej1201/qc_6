@@ -537,4 +537,5 @@ def urls_xlsx(rows: List[List[Any]], label: str) -> str:
         write(ws, i, row)
     st.autofilter(ws, 0, len(rows), len(HEAD))
     wb.close()
+    X.compact(path, "url_list")                          # Phase 3.4: only when the setting enables this kind
     return path

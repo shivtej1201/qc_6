@@ -544,3 +544,4 @@ def write_xlsx(path: str, site: Dict[str, Any], summ: Dict[str, Any], db_path: s
           _relation_rows(db_path, "hreflang"), [60, 10, 60, 14, 12, 14],
           empty=EMPTY_RELATION["hreflang"] if recorded else NOT_RECORDED)
     wb.close()
+    X.compact(path, "seo")                               # Phase 3.4: only when the setting enables this kind

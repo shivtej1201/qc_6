@@ -450,6 +450,7 @@ def _write_xlsx(source: Iterable[List[Any]], site: Dict[str, Any], run_id: int) 
         ch.set_size({"width": 520, "height": 240})
         ws.insert_chart(2, 5, ch, {"x_offset": 10, "y_offset": 4, "object_position": 3})
     wb.close()
+    xlsx_style.compact(path, "one_sheet")                # Phase 3.4: only when the setting enables this kind
     return path
 
 

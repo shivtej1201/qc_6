@@ -39,7 +39,7 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence
 
 from qc6.components import component
 from qc6.settings import settings
-from qc6 import sheet_safe, xlsx_style
+from qc6 import sheet_safe, xlsx_compact, xlsx_style
 from qc6.sqlite_ro import ro_uri
 
 log = logging.getLogger("qc6.report_package")
@@ -69,8 +69,9 @@ class _Xlsx:
     stay as written), severity colours, print settings, and links on the address column of sheets with at most
     xlsx_style.LINK_MAX_ROWS rows."""
 
-    def __init__(self, path: str, props: Optional[Dict[str, str]] = None):
+    def __init__(self, path: str, props: Optional[Dict[str, str]] = None, kind: str = "package"):
         import xlsxwriter
+        self.path, self.kind = path, kind
         self.wb = xlsxwriter.Workbook(path, {"constant_memory": True, "strings_to_urls": False,
                                              "strings_to_formulas": False, "strings_to_numbers": False})
         self.st = xlsx_style.XwStyle(self.wb)
@@ -178,6 +179,7 @@ class _Xlsx:
             for i, name in enumerate(w.name for w in self.wb.worksheets_objs if w is not ws):
                 ws.write(r + i, 1, name)
         self.wb.close()
+        xlsx_compact.compact(self.path, self.kind)       # Phase 3.4: only when the setting enables this kind
 
 
 def _props(title: str, host: str, run_id: int) -> Dict[str, Any]:
