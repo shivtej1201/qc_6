@@ -3565,7 +3565,7 @@ async def save_server_settings(body: ServerSettingsBody, me=Depends(current_memb
     return {"saved": saved, "settings": await runtime_config.listing(pool)}
 
 
-REPORT_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+REPORT_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
 
 
 @app.get("/api/v2/sites/{site_id}/report.{fmt}")
@@ -3581,14 +3581,15 @@ async def report(site_id: int, fmt: str, run: Optional[int] = Query(None, ge=1),
     if not await repo.value_runs_for_report(pool, site_id):
         raise problem(404, "No finished check yet", "The report needs at least one finished check.")
     try:
-        doc = rep.render_html(await rep.gather(pool, s, run_id=run))
+        data = await rep.gather(pool, s, run_id=run)
     except ValueError:
         raise problem(404, "No such check", "Reports are made for completed whole-site checks of this site.")
+    doc = rep.render_html(data)
     name = re.sub(r"[^a-z0-9.-]+", "-", s["primary_host"].lower()) + (f"-check-{run}" if run else "")
     if fmt == "html":
         return HTMLResponse(doc, headers={"Content-Security-Policy": REPORT_CSP})
     try:
-        pdf = await rep.to_pdf(doc)
+        pdf = await rep.to_pdf(doc, rep.running(data))
     except Exception as e:                              # Chromium missing or failed: say so, offer the HTML
         raise problem(503, "The PDF couldn't be made", f"Chromium isn't available on the server ({type(e).__name__}). "
                       "The same report is at report.html; your browser can print it to PDF.")
@@ -3676,11 +3677,15 @@ async def seo_report_file(run_id: int, fmt: str, audience: str = Query("executiv
         await services.log(pool, me["workspace_id"], me["id"], "seo_report.xlsx", f"run:{run_id}", {})
         return Response(body, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                         headers={"Content-Disposition": f'attachment; filename="{_seo_name(site, run_id, "seo-workbook", "xlsx")}"'})
-    doc = await asyncio.to_thread(RR.render_site_html, site, summ, audience)
+    # Phase 3.2: the report groups every SEO problem by rule (the detail summary, cached with the check) and adds the
+    # check's own stored score, indexability and non-SEO problems; the summary JSON is unchanged
+    full = await _seo_summary(run, detail=True)
+    extra = await SR.report_extra(pool, run, full, technical=audience == "technical")
+    doc = await asyncio.to_thread(RR.render_site_html, site, full, audience, extra)
     if fmt == "html":
         return HTMLResponse(doc, headers={"Content-Security-Policy": REPORT_CSP})
     try:
-        pdf = await rep.to_pdf(doc)
+        pdf = await rep.to_pdf(doc, RR.running(site, run_id, "SEO report" if audience == "executive" else "Technical SEO report"))
     except Exception as e:
         raise problem(503, "The PDF couldn't be made", f"Chromium isn't available on the server ({type(e).__name__}). "
                       "The same report is at report.html; your browser can print it to PDF.")
@@ -3706,7 +3711,7 @@ async def seo_page_report(run_id: int, fmt: str, url: str = Query(..., min_lengt
     if fmt == "html":
         return HTMLResponse(doc, headers={"Content-Security-Policy": REPORT_CSP})
     try:
-        pdf = await rep.to_pdf(doc)
+        pdf = await rep.to_pdf(doc, RR.running(site, run_id, "Page SEO report"))
     except Exception as e:
         raise problem(503, "The PDF couldn't be made", f"Chromium isn't available on the server ({type(e).__name__}).")
     return Response(pdf, media_type="application/pdf",
