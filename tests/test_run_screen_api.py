@@ -1,7 +1,8 @@
 """The check screen and Today, as the browser gets them.
 
-P2: a check's options reach the browser without the worker's "_" bookkeeping (a 10K check's seed list and sitemap
-numbers, ~360 KB), and with everything else exactly as stored; the database keeps it all for the worker.
+P2: a check's options reach the browser without the worker's two per-page lists (_urls, the seed list, and _sm_idx,
+each seed's sitemap number: ~360 KB on a 10K check), and with everything else exactly as stored, the small "_" keys
+included; the database keeps it all for the worker.
 
 P3: the check screen's "found" list (the 12 problems a check found most recently, with how many pages each is on)
 counts pages for those 12 only. The rows must be exactly what the old query gave: it is kept here as the oracle and
@@ -125,8 +126,9 @@ def test_check_screen_answers_the_same_found_list(world):
     assert r.json()["found"] == [{"id": x["id"], "title": x["title"], "severity": x["severity"], "pages": x["pages"]} for x in old]
 
 
-# ------------------------------------------------------------------ P2: options without the worker's bookkeeping
-ASKED = {"pages", "spider", "max_depth", "imported_from", "v5_job", "spot"}
+# ------------------------------------------------------------------ P2: options without the per-page seed lists
+LEFT_OUT = {"_urls", "_sm_idx"}
+SENT = {"pages", "spider", "max_depth", "imported_from", "v5_job", "spot", "_sitemaps", "_crawl_delay", "_truncated"}
 
 
 def _old_run(world, rid):
@@ -134,21 +136,21 @@ def _old_run(world, rid):
     return _db(world, lambda pool: pool.fetchrow("SELECT * FROM runs WHERE id = $1", rid))
 
 
-def test_check_screen_options_leave_out_the_bookkeeping_only(world):
+def test_check_screen_options_leave_out_the_seed_lists_only(world):
     from qc6.api.app import app
     rid = world["runs"]["opts"]
     with TestClient(app) as c:
         r = c.get(f"/api/v2/runs/{rid}", headers=OWNER)
     assert r.status_code == 200, r.text
     run = r.json()["run"]
-    assert set(run["options"]) == ASKED
-    assert run["options"] == {k: v for k, v in world["stored"].items() if k in ASKED}
+    assert set(run["options"]) == SENT and not LEFT_OUT & set(run["options"])
+    assert run["options"] == {k: v for k, v in world["stored"].items() if k not in LEFT_OUT}
     old = _old_run(world, rid)
     assert set(run) == set(dict(old))                                            # every column is still there
     assert len(r.content) < 20_000                                               # was ~300 KB with the seed list
 
 
-def test_today_last_run_leaves_out_the_bookkeeping_only(world):
+def test_today_last_run_leaves_out_the_seed_lists_only(world):
     from qc6.api.app import app
     rid = world["runs"]["opts"]                                                  # the newest check of the site
     with TestClient(app) as c:
@@ -156,11 +158,12 @@ def test_today_last_run_leaves_out_the_bookkeeping_only(world):
     assert r.status_code == 200, r.text
     last = r.json()["last_run"]
     assert last["id"] == rid and last["status"] == "running"
-    assert last["options"] == {k: v for k, v in world["stored"].items() if k in ASKED}
+    assert set(last["options"]) == SENT
+    assert last["options"] == {k: v for k, v in world["stored"].items() if k not in LEFT_OUT}
     assert len(r.content) < 20_000
 
 
-def test_the_database_keeps_the_bookkeeping_for_the_worker(world):
+def test_the_database_keeps_the_seed_lists_for_the_worker(world):
     from qc6.api.app import app
     rid = world["runs"]["opts"]
     with TestClient(app) as c:

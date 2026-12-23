@@ -606,14 +606,16 @@ async def convert_recording(site_id: int, body: RecordingIn, me=Depends(current_
 
 
 # ------------------------------------------------------------------ today
+_RUN_SEED_LISTS = ("_urls", "_sm_idx")    # the seed list and each seed's sitemap number: one entry per page
+
+
 def _client_run(row) -> Dict[str, Any]:
-    """A check as the screens get it. Its options keep what was asked for (pages, spider, spot, imported_from...); the
-    keys starting with "_" are the worker's own bookkeeping (the seed list, each page's sitemap number, the crawl delay)
-    and stay in the database, as a crawl file leaves them out (qc6/crawl_file.py). On a 10K check they are ~360 KB, sent
-    again on every poll of the check screen and every visit to Today."""
+    """A check as the screens get it: the whole row, without the two per-page lists the worker keeps in its options
+    (_RUN_SEED_LISTS). They stay in the database for the worker and a resume; on a 10K check they are ~360 KB, sent
+    again on every poll of the check screen and every visit to Today, and no screen reads them."""
     run = dict(row)
     if isinstance(run.get("options"), dict):
-        run["options"] = {k: v for k, v in run["options"].items() if not k.startswith("_")}
+        run["options"] = {k: v for k, v in run["options"].items() if k not in _RUN_SEED_LISTS}
     return run
 
 
