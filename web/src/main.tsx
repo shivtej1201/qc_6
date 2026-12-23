@@ -3,17 +3,13 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createHashRouter, useLocation, useRouteError } from "react-router-dom";
 import { createRoot } from "react-dom/client";
 import "./styles/tokens.css";               // first: the design tokens and self-hosted fonts
-import "./styles/tailwind.css";
-import "./styles/app.css";
-import "./styles/components.css";           // the design-system components (src/components/ui)
-import "./styles/responsive.css";            // last: the responsive foundation (UI-F) wins
+import "./styles/tailwind.css";             // the app's stylesheets in layer "components", then Tailwind utilities
 import { api, type Site } from "./api";
 import { queryClient } from "./query";
 import { useApp } from "./store";
 import { WAKE_TEXT, useScreenAwake } from "./wakeLock";
-import { ErrorBox, Icon, ToastProvider, useLoad } from "./ui";
+import { ErrorBox, Icon, ToastProvider, count, useLoad } from "./ui";
 import { Palette, type Screen } from "./palette";
-import { AccountView, ResetPassword, SignIn, VerifySignup } from "./views/Account";
 import { StartView } from "./views/Start";
 import { TodayView } from "./views/Today";
 import { Breadcrumbs, MenuButton, SiteSwitcher, Skeleton, type Crumb } from "./components/ui";
@@ -23,6 +19,11 @@ import { Breadcrumbs, MenuButton, SiteSwitcher, Skeleton, type Crumb } from "./c
 const named = <M extends Record<K, ComponentType<any>>, K extends keyof M>(load: () => Promise<M>, name: K) =>
   lazy(() => load().then((m) => ({ default: m[name] })));
 const InsightsView = named(() => import("./views/Insights"), "InsightsView");
+// QC's own sign-in screens (QC6_AUTH=local) are a chunk of their own too: they carry the form libraries (Phase 1 budget)
+const AccountView = named(() => import("./views/Account"), "AccountView");
+const SignIn = named(() => import("./views/Account"), "SignIn");
+const ResetPassword = named(() => import("./views/Account"), "ResetPassword");
+const VerifySignup = named(() => import("./views/Account"), "VerifySignup");
 const PerformanceView = named(() => import("./views/Performance"), "PerformanceView");
 const ReportsView = named(() => import("./views/Reports"), "ReportsView");
 const SeoReportView = named(() => import("./views/SeoReport"), "SeoReportView");
@@ -329,7 +330,7 @@ function App({ local }: { local: boolean }) {
                   <a key={it.id} className="nav" href={`#/${hrefOf(it, site)}`} data-tip={it.label}
                     aria-current={current === it.id ? "page" : undefined}>
                     <Icon name={it.icon} /><span className="nav-text">{it.label}</span>
-                    {it.id === "fixes" && site?.open_fixes ? <span className="count" aria-label={`${site.open_fixes} open`}>{site.open_fixes}</span> : null}
+                    {it.id === "fixes" && site?.open_fixes ? <span className="count" aria-label={`${count(site.open_fixes)} open`}>{count(site.open_fixes)}</span> : null}
                   </a>
                 ))}
               </div>
@@ -374,9 +375,9 @@ function Root() {
   if (mode.error) return <main id="main" className="signin"><ErrorBox text={mode.error} onRetry={mode.reload} /></main>;
   if (!mode.data) return null;
   const local = mode.data.mode === "local";
-  if (local && r.view === "reset" && r.params.get("token")) return <ResetPassword token={r.params.get("token")!} />;
-  if (local && r.view === "verify" && r.params.get("token")) return <VerifySignup token={r.params.get("token")!} />;
-  if (local && !mode.data.signed_in) return <SignIn onDone={() => window.location.reload()} signupDomains={mode.data.signup ? mode.data.signup_domains || [] : []} />;
+  if (local && r.view === "reset" && r.params.get("token")) return <Suspense fallback={null}><ResetPassword token={r.params.get("token")!} /></Suspense>;
+  if (local && r.view === "verify" && r.params.get("token")) return <Suspense fallback={null}><VerifySignup token={r.params.get("token")!} /></Suspense>;
+  if (local && !mode.data.signed_in) return <Suspense fallback={null}><SignIn onDone={() => window.location.reload()} signupDomains={mode.data.signup ? mode.data.signup_domains || [] : []} /></Suspense>;
   return <App local={local} />;
 }
 

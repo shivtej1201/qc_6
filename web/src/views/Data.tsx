@@ -95,7 +95,7 @@ export function DataView({ site }: { site: Site; params: URLSearchParams }) {
             <textarea id="ex-sql" ref={box} className="mono sql" rows={8} spellCheck={false} value={sql}
               onChange={(e) => setSql(e.target.value)}
               onKeyDown={(e) => { if ((e.ctrlKey || e.metaKey) && e.key === "Enter") { e.preventDefault(); execute(sql, 0); } }} />
-            <div className="row flex-wrap! mt-2!">
+            <div className="row flex-wrap mt-2">
               <button className="btn primary" disabled={busy || !run} onClick={() => execute(sql, 0)}><Icon name="play" />{busy ? "Running…" : "Run query"}</button>
               <button className="btn quiet" disabled={busy} onClick={clear}><Icon name="close" />Clear</button>
               <button className="btn" disabled={!ran || exporting} onClick={exportCsv}><Icon name="page" />{exporting ? "Exporting…" : "Export CSV"}</button>

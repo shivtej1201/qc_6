@@ -106,7 +106,7 @@ function Detail({ site, c, toast }: { site: Site; c: ReportCheck; toast: (m: str
       ) : (<>
         <Panel title="Summary for people" actions={<span className="faint">score, what changed, top problems</span>}>
           {c.can.summary ? (
-            <div className="row flex-wrap!">
+            <div className="row flex-wrap">
               <a className="btn" href={`/api/v2/sites/${site.id}/report.html?run=${c.id}`} target="_blank" rel="noopener noreferrer">
                 <Icon name="search" />Preview<span className="sr-only"> (opens in a new tab)</span></a>
               <MadeOnRequest url={`/api/v2/sites/${site.id}/report.pdf?run=${c.id}`} label="PDF summary" text="Download PDF" />

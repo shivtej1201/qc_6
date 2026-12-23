@@ -35,12 +35,12 @@ export function GscOverview({ site, onSetup, onQueries }: { site: Site; onSetup:
   );
   const s = x.last_sync;
   const head = (
-    <div className="row justify-between! mb-3.5! flex-wrap! gap-2.5!" data-reveal>
+    <div className="row justify-between mb-3.5 flex-wrap gap-2.5" data-reveal>
       <span className="dim">
         {x.period ? <>{x.period.start} to {x.period.end} ({x.period.days} days){x.period.prev_start ? <> against {x.period.prev_start} to {x.period.prev_end}</> : null}. </> : null}
         {s?.synced_at ? `Synced ${ago(s.synced_at)}.` : "Not synced yet."}
-        {s?.error && <> <b className="text-critical!">Last sync failed: {s.error}</b></>}
-        {x.detail_error && <> <b className="text-critical!">The detail couldn't be fetched: {x.detail_error}</b></>}
+        {s?.error && <> <b className="text-critical">Last sync failed: {s.error}</b></>}
+        {x.detail_error && <> <b className="text-critical">The detail couldn't be fetched: {x.detail_error}</b></>}
       </span>
       <button className="btn primary" disabled={busy} onClick={sync}>{busy ? "Syncing…" : "Sync now"}</button>
     </div>
@@ -63,7 +63,7 @@ export function GscOverview({ site, onSetup, onQueries }: { site: Site; onSetup:
         {x.churn && <Tile label="Queries" value={count(x.churn.queries)} sub={{ text: `${count(x.churn.new)} new, ${count(x.churn.lost)} gone` }} />}
       </div>
       <Trend x={x} />
-      <div className="grid g-2 gap-4! mt-4!">
+      <div className="grid g-2 gap-4 mt-4">
         <DimTable title="Devices" rows={x.devices || []} names={DEVICE} />
         <DimTable title="Search type" rows={x.types || []} names={TYPE} />
         <DimTable title="Countries" rows={x.countries || []} names={COUNTRY} note="The top 15 by clicks." />
@@ -77,13 +77,13 @@ export function GscOverview({ site, onSetup, onQueries }: { site: Site; onSetup:
         </Panel>
       </div>
       <Brand x={x} />
-      <div className="grid g-2 gap-4! mt-4!">
+      <div className="grid g-2 gap-4 mt-4">
         <Movers title="Queries gaining clicks" rows={x.movers?.queries_up || []} />
         <Movers title="Queries losing clicks" rows={x.movers?.queries_down || []} />
         <Movers title="Pages gaining clicks" rows={x.movers?.pages_up || []} page />
         <Movers title="Pages losing clicks" rows={x.movers?.pages_down || []} page />
       </div>
-      <div className="row mt-2.5!"><button className="btn" onClick={onQueries}>See every query</button></div>
+      <div className="row mt-2.5"><button className="btn" onClick={onQueries}>See every query</button></div>
       <Sitemaps x={x} />
       <p className="basis">{x.basis}</p>
     </>
@@ -147,7 +147,7 @@ function Trend({ x }: { x: SearchOverview }) {
     <Panel title={`${label} day by day`} labelledBy="gsc-trend"
       actions={<SegmentedControl<Metric> label="Measure" value={metric} onChange={setMetric} options={METRICS.map(([value, label]) => ({ value, label }))} />}>
       <div className="legend"><span><svg width="18" height="4" aria-hidden="true"><line x1="0" x2="18" y1="2" y2="2" stroke="var(--viz-done)" strokeWidth="2" /></svg>This period</span>
-        {prev.length > 0 && <span><svg width="18" height="4" aria-hidden="true"><line x1="0" x2="18" y1="2" y2="2" stroke="var(--ink-3)" strokeWidth="2" strokeDasharray="4 3" /></svg>The period before</span>}
+        {prev.length > 0 && <span><svg width="18" height="4" aria-hidden="true"><line x1="0" x2="18" y1="2" y2="2" stroke="var(--text-3)" strokeWidth="2" strokeDasharray="4 3" /></svg>The period before</span>}
         {invert && <span className="faint">Higher on the chart is better (position 1 at the top)</span>}</div>
       <div className="viz" onMouseLeave={() => setHover(null)}>
         <svg viewBox={`0 0 ${W} ${H}`} role="img" onMouseMove={move}
@@ -156,7 +156,7 @@ function Trend({ x }: { x: SearchOverview }) {
             <text x={PAD.l - 6} y={Y(tv) + 4} textAnchor="end" className="axis">{fmt(tv)}</text></g>)}
           <text x={PAD.l} y={H - 6} className="axis">{cur[0].day}</text>
           <text x={W - PAD.r} y={H - 6} textAnchor="end" className="axis">{cur[cur.length - 1].day}</text>
-          {prev.length > 1 && <path d={line(prev)} fill="none" stroke="var(--ink-3)" strokeWidth="2" strokeDasharray="4 3" strokeLinejoin="round" />}
+          {prev.length > 1 && <path d={line(prev)} fill="none" stroke="var(--text-3)" strokeWidth="2" strokeDasharray="4 3" strokeLinejoin="round" />}
           <path d={line(cur)} fill="none" stroke="var(--viz-done)" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
           {h != null && <line x1={X(h)} x2={X(h)} y1={PAD.t} y2={PAD.t + ih} className="crosshair" />}
           {h != null && cur[h] && <circle cx={X(h)} cy={Y(val(cur[h]))} r={4.5} fill="var(--viz-done)" stroke="var(--surface)" strokeWidth="2" />}
@@ -213,7 +213,7 @@ function Brand({ x }: { x: SearchOverview }) {
   const cur = (k: BrandRow["k"]) => b.cur?.[k] || { clicks: 0, impressions: 0, queries: 0 };
   const prev = (k: BrandRow["k"]) => b.prev?.[k];
   return (
-    <Panel title="Branded and other queries" className="mt-4!" actions={<span className="faint text-[13px]!">Brand terms: {x.brand_terms.join(", ")}</span>}>
+    <Panel title="Branded and other queries" className="mt-4" actions={<span className="faint text-[13px]">Brand terms: {x.brand_terms.join(", ")}</span>}>
       <DataTable<BrandRow> caption="Branded and other queries" flat rowKey={(r) => r.k}
         rows={[{ k: "branded", label: "Branded" }, { k: "other", label: "Other (non-branded)" }]} columns={[
           { key: "q", header: "Queries", cell: (r) => r.label },
@@ -241,14 +241,14 @@ function Movers({ title, rows, page }: { title: string; rows: Mover[]; page?: bo
 type Sitemap = NonNullable<SearchOverview["sitemaps"]>[number];
 function Sitemaps({ x }: { x: SearchOverview }) {
   return (
-    <Panel title="Sitemaps in Search Console" className="mt-4!">
+    <Panel title="Sitemaps in Search Console" className="mt-4">
       <DataTable<Sitemap> caption="Sitemaps in Search Console" flat rows={x.sitemaps || []} rowKey={(r) => r.path}
         empty={{ title: "No sitemap found", body: "No sitemap submitted in Search Console (or the service account can't see them)." }} columns={[
           { key: "path", header: "Sitemap", className: "title", cell: (r) => <><span className="mono">{path(r.path)}</span>{(r.is_index || r.is_pending) &&
             <span className="sub">{[r.is_index && "sitemap index", r.is_pending && "waiting for Google"].filter(Boolean).join(" · ")}</span>}</> },
           { key: "sub", header: "URLs submitted", numeric: true, cell: (r) => (r.submitted == null ? "–" : count(r.submitted)) },
-          { key: "err", header: "Errors", numeric: true, cell: (r) => (r.errors ? <b className="text-critical!">{count(r.errors)}</b> : "0") },
-          { key: "warn", header: "Warnings", numeric: true, cell: (r) => (r.warnings ? <b className="text-[color:var(--medium)]!">{count(r.warnings)}</b> : "0") },
+          { key: "err", header: "Errors", numeric: true, cell: (r) => (r.errors ? <b className="text-critical">{count(r.errors)}</b> : "0") },
+          { key: "warn", header: "Warnings", numeric: true, cell: (r) => (r.warnings ? <b className="text-[color:var(--medium)]">{count(r.warnings)}</b> : "0") },
           { key: "read", header: "Last read by Google", cell: (r) => (r.last_downloaded ? ago(r.last_downloaded) : "Not yet") },
           { key: "when", header: "Submitted", cell: (r) => (r.last_submitted ? ago(r.last_submitted) : "–") }]} />
       <p className="basis">Google no longer reports how many sitemap URLs are indexed; use Growth › All URLs and Ask Google for that.</p>

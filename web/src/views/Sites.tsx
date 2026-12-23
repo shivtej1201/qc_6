@@ -41,7 +41,7 @@ export function SitesView({ onChanged }: { params?: URLSearchParams; onChanged: 
     { key: "site", header: "Site", className: "title", cell: (s) => (
       <a href={`#/site?id=${s.id}`} className="site-cell"><b>{s.primary_host}</b>{s.name !== s.primary_host && <span className="faint">{s.name}</span>}</a>) },
     { key: "last", header: "Last check", cell: (s) => s.last_run
-      ? <span className="row gap-2! flex-wrap!"><RunStatusBadge status={s.last_run.status} /><span className="faint">{ago(s.last_run.finished_at || s.last_run.created_at)}</span></span>
+      ? <span className="row gap-2 flex-wrap"><RunStatusBadge status={s.last_run.status} /><span className="faint">{ago(s.last_run.finished_at || s.last_run.created_at)}</span></span>
       : <span className="faint">No check yet</span>, sortValue: (s) => s.last_run?.finished_at || s.last_run?.created_at || null },
     { key: "score", header: "Health", numeric: true, cell: (s) => <HealthMeter score={s.score} />, sortValue: (s) => s.score ?? null },
     { key: "open", header: "Open problems", numeric: true, cell: (s) => count(s.open_fixes ?? 0), sortValue: (s) => s.open_fixes ?? 0 },
@@ -62,7 +62,7 @@ export function SitesView({ onChanged }: { params?: URLSearchParams; onChanged: 
       <section className="panel" data-reveal aria-labelledby="sites-h">
         <div className="panel-head sites-tools">
           <h2 id="sites-h" className="section-label">{list.data ? siteCount(list.data.sites.filter((x) => matchesState(x, state)).length, list.data.sites.length) : "All sites"}</h2>
-          <div className="row gap-2! flex-wrap!">
+          <div className="row gap-2 flex-wrap">
             <label className="sr-only" htmlFor="sites-q">Find a site</label>
             <input id="sites-q" className="input" type="search" placeholder="Find by address or name" value={typed} onChange={(e) => setTyped(e.target.value)} />
             <label className="sr-only" htmlFor="sites-state">Last check</label>

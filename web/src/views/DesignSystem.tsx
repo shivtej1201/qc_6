@@ -12,8 +12,8 @@ import { Icon } from "../ui";
    The sample rows are labelled as samples on the page: this screen shows components, not site data. */
 
 const COLOURS: [string, string][] = [
-  ["--ground", "Page"], ["--surface", "Panel"], ["--surface-2", "Raised"], ["--line", "Lines"], ["--ink", "Text"],
-  ["--ink-2", "Secondary text"], ["--ink-3", "Quiet text"], ["--measure", "Primary (teal)"], ["--marker", "Accent (amber)"],
+  ["--ground", "Page"], ["--surface", "Panel"], ["--surface-2", "Raised"], ["--line", "Lines"], ["--text", "Text"],
+  ["--text-2", "Secondary text"], ["--text-3", "Quiet text"], ["--signal", "Primary (teal)"], ["--marker", "Accent (amber)"],
   ["--critical", "Critical"], ["--high", "High"], ["--medium", "Medium"], ["--low", "Low"], ["--good", "Good"],
 ];
 const TYPE: [string, string][] = [["--fs-xs", "12 px · captions, table labels"], ["--fs-sm", "13 px · secondary text"], ["--fs-md", "14 px · body"],
@@ -137,14 +137,14 @@ export function DesignSystemView() {
                     <Breadcrumbs items={[{ label: "example.com", href: "#/today" }, { label: "Analyze" }, { label: "Problems" }]} />
                   </Spec>
                   <Spec name="Tabs" use="Separate views of one subject, each linkable (this group of components uses them).">
-                    <p className="faint m-0!">Use ← and → to move between the tabs above.</p>
+                    <p className="faint m-0">Use ← and → to move between the tabs above.</p>
                   </Spec>
                   <Spec name="SegmentedControl" use="Two to five ways to show the same list. Arrow keys move and choose.">
                     <SegmentedControl<"list" | "board"> label="Show as (sample)" value={view} onChange={setView}
                       options={[{ value: "list", label: "List", count: 12 }, { value: "board", label: "Board" }]} />
                   </Spec>
                   <Spec name="SectionNav" use="On this page, for long forms and reference pages. Moves focus to the section's heading.">
-                    <p className="faint m-0!">The list beside this page (above it on narrow screens) is a SectionNav.</p>
+                    <p className="faint m-0">The list beside this page (above it on narrow screens) is a SectionNav.</p>
                   </Spec>
                   <Spec name="Pager" use="Previous and next with the position in words, under long lists.">
                     <Pager offset={offset} limit={PAGE} count={Math.min(PAGE, SAMPLE.length - offset)} total={SAMPLE.length} onPage={setOffset} />
@@ -194,11 +194,11 @@ export function DesignSystemView() {
               {tab === "layout" && (
                 <div className="ds-stack">
                   <Spec name="PageHeader" use="The top of every screen: the h1 (the menu's name), one line on what the screen is for, and its main actions.">
-                    <p className="faint m-0!">The top of this page is a PageHeader. There is one per screen, so none is repeated here.</p>
+                    <p className="faint m-0">The top of this page is a PageHeader. There is one per screen, so none is repeated here.</p>
                   </Spec>
                   <Spec name="Panel" use="A titled area of a screen. Its title is an h2 that names the area for screen readers.">
                     <Panel title="Sample panel" actions={<Button size="small" onClick={() => toast("Panel action (sample)")}>Action</Button>}>
-                      <p className="m-0!">Panel content.</p>
+                      <p className="m-0">Panel content.</p>
                     </Panel>
                   </Spec>
                   <Spec name="Drawer" use="Details of one item beside the list it came from. Focus goes in, stays in, and comes back.">
@@ -222,7 +222,7 @@ export function DesignSystemView() {
       {confirm && (
         <ConfirmDialog title="Delete the sample?" confirmText="Delete the sample" onClose={() => setConfirm(false)}
           onConfirm={() => { setConfirm(false); toast("Nothing was deleted: this is a sample."); }}>
-          <p className="m-0!">This is a sample: nothing is deleted.</p>
+          <p className="m-0">This is a sample: nothing is deleted.</p>
         </ConfirmDialog>
       )}
     </div>

@@ -76,18 +76,18 @@ function Opps({ site }: { site: Site }) {
   return (
     <>
       {missing.length > 0 && (
-        <div className="panel mb-4!" data-reveal>
-          <p className="m-0!">Ranked on {Math.round(x.confidence * 100)}% of the model: {missing.join(" and ")} {missing.length > 1 ? "aren't" : "isn't"} connected,
+        <div className="panel mb-4" data-reveal>
+          <p className="m-0">Ranked on {Math.round(x.confidence * 100)}% of the model: {missing.join(" and ")} {missing.length > 1 ? "aren't" : "isn't"} connected,
             so search demand{x.data.ga4 ? "" : " and visits"} aren't counted yet. </p>
           <GoogleIds site={site} onSaved={() => window.location.reload()} />
         </div>
       )}
-      <div className="filters-row mb-3.5!" data-reveal>
+      <div className="filters-row mb-3.5" data-reveal>
         <SegmentedControl<ReviewStatus | "all"> label="Decision" value={review || "all"}
           onChange={(k) => { setReview(k === "all" ? "" : k); setOffset(0); }}
           options={([["open", "To decide"], ["accepted", "Accepted"], ["done", "Done"], ["dismissed", "Dismissed"], ["all", "All"]] as [ReviewStatus | "all", string][]).map(([k, l]) => ({
             value: k, label: l, count: k !== "all" && x.review_counts ? count(x.review_counts[k] || 0) : undefined }))} />
-        <label className="grid gap-1!">What to do
+        <label className="grid gap-1">What to do
           <select className="input" value={bucket} onChange={(e) => { setBucket(e.target.value); setOffset(0); }}>
             <option value="">All</option>
             {x.buckets.filter((b) => b.pages > 0 || b.id === bucket).map((b) => <option key={b.id} value={b.id}>{b.label} ({count(b.pages)})</option>)}
@@ -99,7 +99,7 @@ function Opps({ site }: { site: Site }) {
           empty={{ title: "No pages in this group", body: "Pick another decision or kind of work above." }}
           footer={x.total > 50 ? <Pager offset={offset} limit={50} count={x.pages.length} total={x.total} onPage={setOffset} /> : undefined} />
       </div>
-      <p className="basis mt-3!">{x.basis}</p>
+      <p className="basis mt-3">{x.basis}</p>
     </>
   );
 }
@@ -131,13 +131,13 @@ function Search({ site }: { site: Site }) {
   const s = x.last_sync;
   return (
     <>
-      <div className="row justify-between! mb-3.5!" data-reveal>
+      <div className="row justify-between mb-3.5" data-reveal>
         <span className="dim">{s && s.synced_at ? `${s.start_date} to ${s.end_date}, synced ${ago(s.synced_at)}: ${count(s.gsc_rows)} query rows${s.truncated ? " (the first 200,000)" : ""}.` : "Not synced yet."}
-          {s?.error && <> <b className="text-critical!">Last sync failed: {s.error}</b></>}</span>
+          {s?.error && <> <b className="text-critical">Last sync failed: {s.error}</b></>}</span>
         <button className="btn primary" disabled={busy} onClick={sync}>{busy ? "Syncing…" : "Sync now"}</button>
       </div>
-      <Panel title="Close to page one" className="mb-4!"
-        actions={<span className="faint text-[13px]!">Position 4–15, at least {count(x.thresholds.striking_min_impressions)} impressions</span>}>
+      <Panel title="Close to page one" className="mb-4"
+        actions={<span className="faint text-[13px]">Position 4–15, at least {count(x.thresholds.striking_min_impressions)} impressions</span>}>
         <DataTable<Striking> caption="Queries close to page one" flat wrapClassName="rt" rows={x.striking} rowKey={(r) => r.query + r.page}
           empty={{ title: "No query qualifies yet" }} columns={[
             { key: "q", header: "Query", className: "title", bare: true, cell: (r) => r.query },
@@ -150,7 +150,7 @@ function Search({ site }: { site: Site }) {
         <p className="basis">"Clicks at position 3" uses the usual click-through rate for that position (about 11%): the size of the prize, not a promise.</p>
       </Panel>
       <Panel title="Pages competing for the same query"
-        actions={<span className="faint text-[13px]!">Two or more pages in the top 20, at least {count(x.thresholds.cannibal_min_impressions)} impressions</span>}>
+        actions={<span className="faint text-[13px]">Two or more pages in the top 20, at least {count(x.thresholds.cannibal_min_impressions)} impressions</span>}>
         {x.cannibalisation.length === 0 ? <EmptyState title="None found">Each query has one clear page.</EmptyState> : (
           <ul className="cannibal">{x.cannibalisation.map((q) => (
             <li key={q.query}><b>{q.query}</b> <span className="faint">{count(q.impressions)} impressions, {q.pages_top20} pages</span>
@@ -182,13 +182,13 @@ function GoogleIds({ site, onSaved }: { site: Site; onSaved: () => void }) {
     catch (x: any) { setMsg(x.detail || x.title || x.message); }
   };
   return (
-    <form className="row google-ids flex-wrap! mt-2.5!" onSubmit={save}>
-      <label className="grid gap-1!">Search Console property
+    <form className="row google-ids flex-wrap mt-2.5" onSubmit={save}>
+      <label className="grid gap-1">Search Console property
         <input className="input" value={gsc} onChange={(e) => setGsc(e.target.value)} placeholder={`sc-domain:${site.primary_host.replace(/^www\./, "")}`} /></label>
-      <label className="grid gap-1!">GA4 property id (optional)
+      <label className="grid gap-1">GA4 property id (optional)
         <input className="input" inputMode="numeric" value={ga4} onChange={(e) => setGa4(e.target.value)} placeholder="123456789" /></label>
-      <button className="btn [align-self:end]!" type="submit">Save</button>
-      {msg && <span className="faint [align-self:end]!" role="status">{msg}</span>}
+      <button className="btn [align-self:end]" type="submit">Save</button>
+      {msg && <span className="faint [align-self:end]" role="status">{msg}</span>}
     </form>
   );
 }

@@ -21,10 +21,10 @@ const PAGE = 100;
 
 function columns(dataset: "links" | "images"): Column<Row>[] {
   return [
-    { key: "page", header: "On page", className: "mono wrap-anywhere! max-w-[280px]!", cell: (r) => <a href={`#/page?url=${encodeURIComponent(r.source_page_url)}`}>{path(r.source_page_url)}</a> },
-    { key: "url", header: dataset === "links" ? "Links to" : "Image", className: "mono wrap-anywhere! max-w-[340px]!",
+    { key: "page", header: "On page", className: "mono wrap-anywhere max-w-[280px]", cell: (r) => <a href={`#/page?url=${encodeURIComponent(r.source_page_url)}`}>{path(r.source_page_url)}</a> },
+    { key: "url", header: dataset === "links" ? "Links to" : "Image", className: "mono wrap-anywhere max-w-[340px]",
       cell: (r) => <>{r.url}{r.final_url && r.final_url !== r.url ? <span className="sub">→ {r.final_url}</span> : null}</> },
-    { key: "text", header: dataset === "links" ? "Text" : "Description (alt)", className: "wrap-anywhere! max-w-[220px]!",
+    { key: "text", header: dataset === "links" ? "Text" : "Description (alt)", className: "wrap-anywhere max-w-[220px]",
       cell: (r) => (dataset === "links" ? r.anchor_text || <span className="faint">no text</span>
         : r.alt_present ? r.alt_text || <span className="faint">empty</span> : <StatusBadge tone="warn" label="Missing" />) },
     { key: "status", header: "Status", cell: (r) => <HttpStatus code={r.http_status} /> },
@@ -83,7 +83,7 @@ function AnchorReport({ runId }: { runId: number }) {
   const x: Anchors | null = a.data;
   if (!x) return <Skeleton lines={6} label="Loading anchor text…" />;
   return (
-    <div className="grid gap-4!" data-reveal>
+    <div className="grid gap-4" data-reveal>
       <div className="stat-row">
         <div className="stat"><b>{count(x.internal_links)}</b><span className="stat-label">Internal links</span></div>
         <div className="stat"><b className={x.generic_share >= 5 ? "down" : ""}>{x.generic_share}%</b><span className="stat-label">Generic text</span>
@@ -95,13 +95,13 @@ function AnchorReport({ runId }: { runId: number }) {
       </div>
       <div className="grid g-2">
         <div className="panel">
-          <div className="panel-head"><h2>Generic anchor text</h2><span className="faint text-[13px]!">says nothing about the target</span></div>
+          <div className="panel-head"><h2>Generic anchor text</h2><span className="faint text-[13px]">says nothing about the target</span></div>
           {x.generic.length === 0 ? <p className="empty">None. Every link says where it goes.</p> : (
             <DataTable caption="Generic anchor text" flat rows={x.generic} rowKey={(g) => g.anchor} columns={[
               { key: "anchor", header: "Text", sortValue: (g) => g.anchor, cell: (g) => `"${g.anchor}"` },
               { key: "links", header: "Links", numeric: true, sortValue: (g) => g.links, cell: (g) => count(g.links) },
               { key: "pages", header: "Pages", numeric: true, sortValue: (g) => g.pages, cell: (g) => count(g.pages) },
-              { key: "example", header: "For example", className: "mono max-w-[260px]! wrap-anywhere!",
+              { key: "example", header: "For example", className: "mono max-w-[260px] wrap-anywhere",
                 cell: (g) => <><a href={`#/page?url=${encodeURIComponent(g.example_page)}`}>{path(g.example_page)}</a> → {path(g.example_target)}</> }]} />
           )}
         </div>
@@ -116,12 +116,12 @@ function AnchorReport({ runId }: { runId: number }) {
       {(x.same_everywhere.length > 0 || x.scattered.length > 0) && (
         <div className="grid g-2">
           <div className="panel">
-            <div className="panel-head"><h2>Same text every time</h2><span className="faint text-[13px]!">95%+ of links: fine for menus, odd for content</span></div>
+            <div className="panel-head"><h2>Same text every time</h2><span className="faint text-[13px]">95%+ of links: fine for menus, odd for content</span></div>
             {x.same_everywhere.length === 0 ? <p className="empty">None.</p> : <ul className="plain">{x.same_everywhere.slice(0, 12).map((r) =>
               <li key={r.url}><span className="mono">{path(r.url)}</span> <span className="faint">"{r.anchor}", {r.share}% of {count(r.links)} links</span></li>)}</ul>}
           </div>
           <div className="panel">
-            <div className="panel-head"><h2>Different text almost every time</h2><span className="faint text-[13px]!">no clear name for the page</span></div>
+            <div className="panel-head"><h2>Different text almost every time</h2><span className="faint text-[13px]">no clear name for the page</span></div>
             {x.scattered.length === 0 ? <p className="empty">None.</p> : <ul className="plain">{x.scattered.slice(0, 12).map((r) =>
               <li key={r.url}><span className="mono">{path(r.url)}</span> <span className="faint">{r.variants} different texts across {count(r.links)} links</span></li>)}</ul>}
           </div>

@@ -186,8 +186,8 @@ export function useLoad<T>(fn: () => Promise<T>, deps: unknown[], share?: string
 export function ErrorBox({ text, onRetry }: { text: string; onRetry?: () => void }) {
   return (
     <div className="error-box" role="alert">
-      <p className="m-0!">{text}</p>
-      {onRetry && <button type="button" className="btn mt-2.5!" onClick={onRetry}>Try again</button>}
+      <p className="m-0">{text}</p>
+      {onRetry && <button type="button" className="btn mt-2.5" onClick={onRetry}>Try again</button>}
     </div>
   );
 }
@@ -205,9 +205,9 @@ export function Spark({ values }: { values: number[] }) {
   return (
     <svg className="spark" viewBox="0 0 300 56" preserveAspectRatio="none" role="img"
       aria-label={`Health score trend from ${Math.round(values[0])} to ${Math.round(values[values.length - 1])}`}>
-      <path d={`${d} L300 56 L0 56 Z`} fill="var(--measure-soft)" />
-      <path d={d} fill="none" stroke="var(--measure)" strokeWidth="2" vectorEffect="non-scaling-stroke" />
-      <circle cx={last[0]} cy={last[1]} r="3.5" fill="var(--measure)" />
+      <path d={`${d} L300 56 L0 56 Z`} fill="var(--signal-soft)" />
+      <path d={d} fill="none" stroke="var(--signal)" strokeWidth="2" vectorEffect="non-scaling-stroke" />
+      <circle cx={last[0]} cy={last[1]} r="3.5" fill="var(--signal)" />
     </svg>
   );
 }
@@ -283,12 +283,12 @@ export function Confirm({ title, children, confirmText, onConfirm, onClose, type
       <div className="palette-back" onClick={onClose} />
       <div className="dialog" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title" aria-describedby="confirm-body" ref={box}>
         <h2 id="confirm-title">{title}</h2>
-        <div id="confirm-body" className="dim mt-2! mx-0! mb-3.5!">{children}</div>
+        <div id="confirm-body" className="dim mt-2 mx-0 mb-3.5">{children}</div>
         {typeToConfirm && (
-          <label className="grid gap-1! mb-3.5!"><span>Type <b>{typeToConfirm}</b> to confirm</span>
+          <label className="grid gap-1 mb-3.5"><span>Type <b>{typeToConfirm}</b> to confirm</span>
             <input className="input" value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" /></label>
         )}
-        {err && <div className="error-box mb-3!">{err}</div>}
+        {err && <div className="error-box mb-3">{err}</div>}
         <div className="row">
           <button className="btn danger" disabled={!ok || busy} onClick={async () => {
             setBusy(true); setErr(null);

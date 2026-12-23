@@ -58,7 +58,7 @@ export function SnippetsPanel({ site, onSaved }: { site: Site; onSaved?: () => v
   const d = res.data;
   return (<>
     <form className="panel mail-form" onSubmit={(e) => { e.preventDefault(); save(); }} aria-label="JavaScript snippets">
-      <p className="faint mt-0!">Runs in a real browser after the page loads. Write the body of a function and
+      <p className="faint mt-0">Runs in a real browser after the page loads. Write the body of a function and
         <code> return</code> the answer; each snippet gets 5 seconds. With <b>Flag as a problem</b>, a true answer (or a non-empty list)
         is listed under Problems. <b>Act on the page first</b> runs before the others, for a click, a scroll or closing a banner; it
         needs no answer.</p>
@@ -97,12 +97,12 @@ export function SnippetsPanel({ site, onSaved }: { site: Site; onSaved?: () => v
         <button className="btn primary" disabled={busy || !changed}>{busy ? "Saving…" : "Save"}</button>
       </div>
     </form>
-    <section className="panel mt-4.5!" aria-label="JavaScript results">
+    <section className="panel mt-4.5" aria-label="JavaScript results">
       <div className="panel-head"><h2>Results{d?.run_id ? ` · check ${d.run_id}` : ""}</h2>
         {d?.run_id && <a className="btn small" href={api.customJsCsv(site.id)} download><Icon name="layers" />Download CSV</a>}</div>
       {!d ? <Skeleton lines={4} label="Loading snippet results…" /> : !d.run_id
         ? <EmptyState title="No results yet">Save snippets, then run a check (a full check, or any check when they run on every page).</EmptyState> : <>
-        <p className="faint text-[13px]!">{d.names.map((n) => `${n}: ${count(d.flagged[n] || 0)} flagged, ${count(d.errors[n] || 0)} errors`).join(" · ")}
+        <p className="faint text-[13px]">{d.names.map((n) => `${n}: ${count(d.flagged[n] || 0)} flagged, ${count(d.errors[n] || 0)} errors`).join(" · ")}
           {" "}· {count(d.total)} pages</p>
         <DataTable<JsRow> caption="Snippet answers per page" flat wrapClassName="rt" rows={d.rows} rowKey={(r) => r.url + r.device}
           empty={{ title: "No pages answered yet" }}

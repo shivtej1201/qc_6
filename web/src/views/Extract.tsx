@@ -55,7 +55,7 @@ export function ExtractPanel({ site, onSaved }: { site: Site; onSaved?: () => vo
 
   return (<>
     <form className="panel mail-form" onSubmit={(e) => { e.preventDefault(); save(); }} aria-label="Extraction rules">
-      <p className="faint mt-0!">Pull values out of every page: prices, authors, dates, SKUs, breadcrumbs, tag IDs.
+      <p className="faint mt-0">Pull values out of every page: prices, authors, dates, SKUs, breadcrumbs, tag IDs.
         Each rule keeps up to 10 matches per page.</p>
       {rules.length === 0 && <p className="faint">No extraction rules yet. Add one, or start from examples.</p>}
       {rules.map((r, i) => (
@@ -86,7 +86,7 @@ export function ExtractPanel({ site, onSaved }: { site: Site; onSaved?: () => vo
         <label className="grow">Try on a page<input className="input" type="url" value={testUrl} onChange={(e) => setTestUrl(e.target.value)} /></label>
         <button type="button" className="btn" disabled={!!busy || !testUrl.trim()} onClick={tryIt}>{busy === "test" ? "Fetching…" : "Try"}</button>
       </div>}
-      {test && <p className="faint text-[13px]!">Tried on {test.url} (status {test.status ?? "—"}).</p>}
+      {test && <p className="faint text-[13px]">Tried on {test.url} (status {test.status ?? "—"}).</p>}
       {err && <div className="error-box" role="alert"><b>{err.title}</b><p>{err.detail}</p></div>}
       <div className="row">
         <button type="button" className="btn" disabled={rules.length >= MAX}
@@ -96,13 +96,13 @@ export function ExtractPanel({ site, onSaved }: { site: Site; onSaved?: () => vo
       </div>
     </form>
 
-    <section className="panel mt-4.5!" aria-label="Extracted data">
+    <section className="panel mt-4.5" aria-label="Extracted data">
       <div className="panel-head"><h2>Extracted data{d?.run_id ? ` · check ${d.run_id}` : ""}</h2>
         {d?.run_id && <a className="btn small" href={api.extractCsvUrl(site.id, d.run_id)} download><Icon name="layers" />Download CSV</a>}</div>
       {!d ? <Skeleton lines={4} label="Loading extracted data…" /> : !d.run_id
         ? <EmptyState title="Nothing extracted yet">Save rules, then run a check.</EmptyState> : <>
-        <p className="faint text-[13px]!">{names.map((n) => `${n}: ${count(d.filled[n] || 0)} of ${count(d.pages || 0)} pages`).join(" · ")}</p>
-        <form className="row mb-2.5!" onSubmit={(e) => { e.preventDefault(); setOffset(0); setQuery(q); }} role="search">
+        <p className="faint text-[13px]">{names.map((n) => `${n}: ${count(d.filled[n] || 0)} of ${count(d.pages || 0)} pages`).join(" · ")}</p>
+        <form className="row mb-2.5" onSubmit={(e) => { e.preventDefault(); setOffset(0); setQuery(q); }} role="search">
           <label className="sr-only" htmlFor="ex-q">Search the extracted data</label>
           <input id="ex-q" className="input grow" type="search" value={q} placeholder="Find a page or a value" onChange={(e) => setQ(e.target.value)} />
           <button className="btn">Find</button>

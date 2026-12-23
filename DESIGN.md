@@ -1,10 +1,10 @@
 # CrawlPulse design system
 
-> **Status: proposal (UI-0), awaiting owner approval.** It describes the target for UI-1 … UI-5. The code today follows the R1 system (`docs/revamp/DESIGN_SYSTEM.md`, `web/src/styles/tokens.css`); this document evolves that system. It is not a fresh start, so nothing built in R1 is thrown away.
+> **Status: approved by the owner on 23 December 2026 (Phase 0 review).** It is the standard for every screen. UI-1 … UI-4 implemented it on top of the R1 system (`docs/revamp/DESIGN_SYSTEM.md`); Phase 1 removed the last R1 token aliases and fixed the cascade (below). Changes to this document need the owner's approval.
 
 **Product:** CrawlPulse — Unified SEO Intelligence & Website Quality Platform. QC5 and QC6 capabilities live in one product, one navigation and one visual language.
 
-**Where it will live:**
+**Where it lives:**
 
 | What | Where |
 |---|---|
@@ -34,7 +34,9 @@ What this rules out (from the brief): generic AI-dashboard looks, gradients, gla
 
 ## 2. Tokens
 
-**Naming.** Tokens are semantic (role), never literal (`--blue-500`). The R1 names stay as aliases for one release, so no screen breaks during migration: `--measure` → `--signal`, `--ink-2` → `--text-2`, and so on.
+**Naming.** Tokens are semantic (role), never literal (`--blue-500`). The R1 aliases (`--ink*`, `--measure*`, `--shadow`, `--display`, `--body`) were removed in Phase 1; use `--text*`, `--signal*`, `--e-2` and `--sans`.
+
+**Cascade.** The app's stylesheets (`app.css`, `components.css`, `responsive.css`, in that order) sit in the CSS layer `components`, below Tailwind's `utilities` layer (`web/src/styles/tailwind.css`). A utility class therefore wins over a hand-written rule without `!`; do not add `!` (important) to utilities.
 
 ### 2.1 Colour: light theme (dark is designed separately, §2.2)
 
@@ -224,10 +226,10 @@ Follows the dataviz method (`validate_palette.js` for colours).
 
 ## 7. Performance budgets
 
-| Budget | Target | Today (audit) |
+| Budget | Target | Measured (Phase 1, 23 Dec 2026) |
 |---|---|---|
-| Initial JS (gzip) | ≤ 150 KB | 255 KB, every screen in one 848 KB chunk |
-| Route code | lazy-loaded per screen (`React.lazy`) | only the 3D link map is lazy |
-| Tables | ≤ 100 rows rendered without paging or virtualisation | Problems caps at 100 with no pager; Links renders every placement |
-| Fetching | one cache key per endpoint and parameters, shared between components | `useLoad` keys include `useId()`, so two components never share a cache entry |
-| Animation | CSS transitions; gsap only where it already exists, or removed | gsap is used; `motion` is declared but never imported |
+| Initial JS (gzip) | ≤ 150 KB | 126 kB (394 kB raw). GSAP (28 kB) loads after the page's load event; the sign-in screens are their own chunk |
+| Route code | lazy-loaded per screen (`React.lazy`) | every screen except New check and the Command Center, which are the start-up screens |
+| Tables | ≤ 100 rows rendered without paging or virtualisation | Problems shows 50 a page with a pager; Links and Crawl queue page by 100. The Problems board still loads 500 fixes (Phase 2) |
+| Fetching | one cache key per endpoint and parameters, shared between components | `useLoad` can share a key (8 calls do); most screens still use a per-mount key with `staleTime: 0` |
+| Animation | CSS transitions; gsap only where it already exists, or removed | GSAP for screen entrances and counters only, never for people who prefer reduced motion |

@@ -153,7 +153,7 @@ export function SchedulesView(_: { site: Site; params: URLSearchParams }) {
             </select></label>
           <label>Name (optional)<input value={d.label} maxLength={200} onChange={(e) => set("label", e.target.value)} placeholder="e.g. Daily product pages" /></label>
         </div>
-        <p className="faint text-[13px]!">Only one check of a site runs at a time: if another is running, this one waits and starts when it finishes.</p>
+        <p className="faint text-[13px]">Only one check of a site runs at a time: if another is running, this one waits and starts when it finishes.</p>
       </fieldset>
       <fieldset>
         <legend>E-mail</legend>

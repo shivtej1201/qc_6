@@ -2,7 +2,7 @@
    DESIGN.md explains each group. Evolves R1 ("Survey instrument"): the same teal signal colour, amber marker, severity
    and chart colours (all contrast-validated), on a cooler neutral ground, with one sans and one mono, self-hosted.
    Light and dark are chosen, not flipped: dark follows the OS unless the person picks a theme ([data-theme]).
-   The R1 names (--ink, --measure, --display, ...) stay as aliases so every screen keeps working while it migrates. */
+   The R1 alias names (ink, measure, shadow, display, body) are gone: every screen uses the names below (Phase 1). */
 
 /* Fonts: self-hosted (no request to Google; works offline). SIL Open Font License, files and licences in ./fonts. */
 @font-face { font-family: "Instrument Sans"; font-style: normal; font-display: swap; font-weight: 400 700;
@@ -51,18 +51,10 @@
   --viz-new: #C98500; --viz-done: #17A69B; --viz-back: #9085E9;
   --e-1: 0 1px 2px rgb(0 0 0 / 0.4); --e-2: 0 12px 32px -12px rgb(0 0 0 / 0.7); color-scheme: dark; }
 
-/* R1 names, kept as aliases while screens migrate (removed in UI-5 once nothing uses them). */
-:root {
-  --ink: var(--text); --ink-2: var(--text-2); --ink-3: var(--text-3);
-  --measure: var(--signal); --measure-ink: var(--signal-ink); --measure-soft: var(--signal-soft);
-  --shadow: var(--e-2);
-}
-
 /* Scales: the same in both themes. */
 :root {
   --sans: "Instrument Sans", "Segoe UI", system-ui, sans-serif;
   --mono: "JetBrains Mono", ui-monospace, Menlo, monospace;
-  --body: var(--sans); --display: var(--sans);   /* one sans: the R1 display face (Bricolage Grotesque) is retired */
   /* spacing, 4 px steps */
   --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px; --sp-5: 20px; --sp-6: 24px; --sp-7: 32px; --sp-8: 48px;
   /* radius: tighter than R1 */
@@ -76,8 +68,8 @@
   /* density and widths */
   --row-h: 36px; --rail-w: 240px; --rail-compact: 72px;
   /* status: the five SEO states and run states, each a text label plus this colour, never colour alone */
-  --st-pass: var(--good); --st-warn: var(--medium); --st-fail: var(--critical); --st-nt: var(--ink-3); --st-na: var(--ink-3);
-  --st-run: var(--measure); --st-info: var(--low);
+  --st-pass: var(--good); --st-warn: var(--medium); --st-fail: var(--critical); --st-nt: var(--text-3); --st-na: var(--text-3);
+  --st-run: var(--signal); --st-info: var(--low);
   --focus-ring: 2px solid var(--signal);
 }
 @media (prefers-reduced-motion: reduce) { :root { --t-fast: 0s; --t-med: 0s; } }

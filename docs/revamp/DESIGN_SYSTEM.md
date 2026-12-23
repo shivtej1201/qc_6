@@ -1,5 +1,7 @@
 # CrawlPulse QC V6 design system (revamp R1)
 
+> **Historical (R1).** The current, approved standard is [`DESIGN.md`](../../DESIGN.md) ("Signal"). The R1 token names below were removed in Phase 1: `--ink*` is now `--text*`, `--measure*` is `--signal*`, `--shadow` is `--e-2`, `--display` and `--body` are `--sans`.
+
 **Where it lives:**
 - tokens: `web/src/styles/tokens.css`;
 - components: `web/src/components/ui/` (import from `components/ui`);

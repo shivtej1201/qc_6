@@ -71,7 +71,7 @@ export function QueueView({ site, params }: { site: Site; params: URLSearchParam
           <div><dt>Completed</dt><dd>{count(c!.COMPLETED)}</dd></div>
           <div className={c!.FAILED ? "bad" : ""}><dt>Failed / blocked / timed out</dt><dd>{count(c!.FAILED)}</dd></div>
         </dl>
-        <div className="progress-line my-2.5! mx-0!" role="progressbar" aria-label="Pages done" aria-valuemin={0} aria-valuemax={c!.TOTAL} aria-valuenow={done}
+        <div className="progress-line my-2.5 mx-0" role="progressbar" aria-label="Pages done" aria-valuemin={0} aria-valuemax={c!.TOTAL} aria-valuenow={done}
          ><i style={{ width: `${c!.TOTAL ? (100 * done / c!.TOTAL).toFixed(1) : 0}%` }} /></div>
         <div className="toolbar" data-reveal>
           <SegmentedControl label="State" value={state} onChange={(k) => { setState(k); setOffset(0); }}
