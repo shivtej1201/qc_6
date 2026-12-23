@@ -19,8 +19,7 @@ Owner approval: D1–D5 approved on 23 December 2026, with these decisions:
 
 ## 2. Main CI on `63de2b1` (run 51378100895)
 
-Recorded in section 10, filled in when the run finishes. Code changes start only after all three jobs (test, wheels,
-macOS) have a result. At the time of writing: wheels **success**; test **in progress**; macOS **queued**.
+test **success**, wheels **success**, macOS **cancelled for lack of a runner** (details at the end of this document).
 
 ## 3. Documents read
 
@@ -187,4 +186,10 @@ Commit order: (1) shared module, (2) workbook-specific formatting, (3) condition
 
 ### CI result (to be filled)
 
-Run 51378100895 on `63de2b1`: test —, wheels success, macOS —.
+Run 51378100895 on `63de2b1` (https://github.com/shivtej1201/qc_6/actions/runs/51378100895):
+
+- test: **success**
+- wheels: **success** (16:13 UTC)
+- macOS: **cancelled, never started**. GitHub: "The job was not acquired by Runner of type hosted even after
+  multiple attempts … capacity constraints". Not retried, per the standing macOS rule. The same tree passed macOS in
+  PR run 51334836054: `63de2b1`'s tree is identical to the tested head `edc1fae`.
