@@ -25,7 +25,7 @@ from qc6 import seo_status as S
 from qc6.domain.score_scope import scored
 from qc6.settings import settings
 
-VERSION = 2                                    # 2: keyed on the fix rows too; `inputs`
+VERSION = 3                                    # 2: keyed on the fix rows too; `inputs`. 3: each check's own titles (033)
 FINISHED = ("completed", "failed", "cancelled")
 NOT_FINISHED = ("queued", "running", "pausing", "paused", "cancelling")
 TOP_ISSUES = 20

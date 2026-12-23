@@ -69,7 +69,9 @@ def test_csv_one_sheet_all_sections(two):
     rows = _csv(loop, pool, _site(loop, pool, sid), r2)
     assert rows[0] == ["QC site quality report"]
     labels = [r[0] for r in rows if r]
-    assert "Health score (qcv6-health-1.0)" in labels and "PROBLEMS" in labels and "PAGES AND PROBLEMS" in labels
+    from qc6.domain.score import FORMULA                # Phase 3.1 (D2): the check's stored formula, not "qcv6-health-1.0"
+    assert f"Health score ({FORMULA})" in labels and "PROBLEMS" in labels and "PAGES AND PROBLEMS" in labels
+    assert not any("qcv6-health-1.0" in x for x in labels)
     d = rows.index(["PAGES AND PROBLEMS"])
     detail = [r for r in rows[d + 2:] if r]
     assert rows[d + 1] == ex.DETAIL_HEADER

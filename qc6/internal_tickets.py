@@ -239,34 +239,89 @@ async def _ensure_numbers(pool, site_id: int, mode: str = "issue_type") -> None:
                            ON CONFLICT (site_id, group_key) DO NOTHING""", site_id)
 
 
+# One check's tickets (Phase 3.1): the groups found in that check, with every figure taken from that check alone, so a
+# report of check N reads the same after later checks and status changes. A fix belongs to check N when it has findings
+# in N (the same test the ticket list always used). Its pages are that check's fix_counts record; a check from before
+# fix_counts (migration 032) has none, so the fix's stored count is used, as the problem rows of that check do.
+# Ticket numbers, "raised as" and the page-type names stay as they are now: they name the ticket, they are not counts.
+RUN_GROUPS_SQL = """
+  WITH fx AS (SELECT f.*, __GKEY__ AS gkey FROM fixes f
+               WHERE f.site_id = $1 AND EXISTS (SELECT 1 FROM findings fd WHERE fd.fix_id = f.id AND fd.run_id = $2)),
+  g AS (SELECT gkey, COUNT(*) AS fixes, COUNT(*) AS open_fixes,
+               MIN(CASE f.severity WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 ELSE 3 END) AS sev,
+               MIN(f.first_seen_run) AS first_run, $2::bigint AS last_run,
+               BOOL_OR(EXISTS (SELECT 1 FROM fix_events e WHERE e.fix_id = f.id AND e.kind = 'regressed' AND e.run_id = $2)) AS regressed,
+               MIN(f.dimension) AS dimension, ARRAY_AGG(DISTINCT t.name) FILTER (WHERE t.name IS NOT NULL) AS page_types,
+               SUM(COALESCE(fc.pages_counted, f.pages_affected)) AS pages_sum
+          FROM fx f LEFT JOIN templates t ON t.id = f.template_id
+          LEFT JOIN fix_counts fc ON fc.fix_id = f.id AND fc.run_id = $2 GROUP BY gkey)"""
+
+
+async def _details_of_run(pool, site_id: int, run_id: int, keys: List[str], mode: str) -> Dict[str, Dict[str, Any]]:
+    """_details() for one check: addresses, pages, listed addresses and example page from that check's findings."""
+    out: Dict[str, Dict[str, Any]] = {k: {"urls": 0, "pages": 0, "list": [], "example": "", "fix": "", "why": "", "text": ""} for k in keys}
+    gk = group_key_sql('f', mode)
+    rows = await pool.fetch(f"""
+        WITH fx AS (SELECT f.*, {gk} AS gkey FROM fixes f
+                     WHERE f.site_id = $1 AND {gk} = ANY($2::text[])
+                       AND EXISTS (SELECT 1 FROM findings fd WHERE fd.fix_id = f.id AND fd.run_id = $3))
+        SELECT x.gkey, COUNT(DISTINCT CASE WHEN x.subject ~ '{_ADDR}' THEN x.subject END) AS urls,
+               (SELECT COUNT(DISTINCT fd.page_url) FROM findings fd JOIN fx x2 ON x2.id = fd.fix_id
+                 WHERE fd.run_id = $3 AND x2.gkey = x.gkey) AS pages,
+               (SELECT MIN(fd.page_url) FROM findings fd JOIN fx x2 ON x2.id = fd.fix_id
+                 WHERE fd.run_id = $3 AND x2.gkey = x.gkey) AS example,
+               (ARRAY_AGG(x.texts ORDER BY x.pages_affected DESC))[1] AS texts
+          FROM fx x GROUP BY x.gkey""", site_id, keys, int(run_id))
+    for r in rows:
+        out[r["gkey"]].update(urls=int(r["urls"] or 0), pages=int(r["pages"] or 0), example=r["example"] or "",
+                              texts=r["texts"] or {})
+    lst = await pool.fetch(f"""
+        SELECT gkey, subject, detail, pages, example FROM (
+          SELECT {gk} AS gkey, f.subject, COALESCE(fc.pages_counted, f.pages_affected) AS pages,
+                 (SELECT MIN(fd.page_url) FROM findings fd WHERE fd.fix_id = f.id AND fd.run_id = $3) AS example,
+                 (SELECT fd.evidence->>'detail' FROM findings fd WHERE fd.fix_id = f.id AND fd.run_id = $3 LIMIT 1) AS detail,
+                 ROW_NUMBER() OVER (PARTITION BY {gk} ORDER BY COALESCE(fc.pages_counted, f.pages_affected) DESC, f.subject) AS rn
+            FROM fixes f LEFT JOIN fix_counts fc ON fc.fix_id = f.id AND fc.run_id = $3
+           WHERE f.site_id = $1 AND {gk} = ANY($2::text[]) AND f.subject ~ '{_ADDR}'
+             AND EXISTS (SELECT 1 FROM findings fd WHERE fd.fix_id = f.id AND fd.run_id = $3)) x
+         WHERE rn <= {LISTED}""", site_id, keys, int(run_id))
+    for r in lst:
+        out[r["gkey"]]["list"].append({"url": r["subject"], "detail": r["detail"] or "", "pages": r["pages"], "example": r["example"] or ""})
+    return out
+
+
 async def list_for_site(pool, site: Dict[str, Any], view: str = "to_raise", q: str = "", base_link: str = "",
                         run_id: Optional[int] = None) -> Dict[str, Any]:
-    """Every issue ticket of the site (or only the issues one check found), with its text from the template."""
+    """Every issue ticket of the site as it is now, or, with run_id, the tickets of one check as that check found them
+    (RUN_GROUPS_SQL): reports of a past check don't change when later checks run or fixes change status."""
     mode = await grouping(pool, site)
     await _ensure_numbers(pool, site["id"], mode)
     tpl = template_of(site.get("settings"))
-    args: List[Any] = [site["id"]]
-    where = VIEWS[view]
     if run_id:
-        args.append(int(run_id))
-        where += f""" AND EXISTS (SELECT 1 FROM fixes f2 JOIN findings fd ON fd.fix_id = f2.id
-                                  WHERE f2.site_id = $1 AND {group_key_sql('f2', mode)} = g.gkey AND fd.run_id = ${len(args)})"""
-    rows = await pool.fetch(f"""{groups_sql(mode)}
+        head, args = RUN_GROUPS_SQL.replace("__GKEY__", group_key_sql("f", mode)), [site["id"], int(run_id)]
+    else:
+        head, args = groups_sql(mode), [site["id"]]
+    rows = await pool.fetch(f"""{head}
         SELECT g.*, it.id AS tid, it.raised_ref, it.raised_at, r1.created_at AS first_found, r2.created_at AS last_seen
           FROM g JOIN issue_tickets it ON it.site_id = $1 AND it.group_key = g.gkey
           LEFT JOIN runs r1 ON r1.id = g.first_run LEFT JOIN runs r2 ON r2.id = g.last_run
-         WHERE {where} ORDER BY (g.open_fixes = 0), g.regressed DESC, g.sev, g.pages_sum DESC, it.id""", *args)
+         WHERE {VIEWS[view]} ORDER BY (g.open_fixes = 0), g.regressed DESC, g.sev, g.pages_sum DESC, it.id""", *args)
     keys = [r["gkey"] for r in rows]
-    detail = await _details(pool, site["id"], keys, mode) if keys else {}
+    if not keys:
+        detail = {}
+    elif run_id:
+        detail = await _details_of_run(pool, site["id"], int(run_id), keys, mode)
+    else:
+        detail = await _details(pool, site["id"], keys, mode)
     tickets = []
     for r in rows:
         t = build(dict(r), site, tpl, detail.get(r["gkey"], {}), base_link)
         if q and q.lower() not in f"{t['ticket_id']} {t['issue']} {t['raised_ref'] or ''} {t['title']}".lower():
             continue
         tickets.append(t)
-    counts = dict(await pool.fetchrow(f"""{groups_sql(mode)}
+    counts = dict(await pool.fetchrow(f"""{head}
         SELECT {', '.join(f"COUNT(*) FILTER (WHERE {v}) AS {k}" for k, v in VIEWS.items())}
-          FROM g JOIN issue_tickets it ON it.site_id = $1 AND it.group_key = g.gkey""", site["id"]))
+          FROM g JOIN issue_tickets it ON it.site_id = $1 AND it.group_key = g.gkey""", *args))
     return {"tickets": tickets, "counts": counts, "template": tpl, "grouping": mode,
             "placeholders": [{"name": k, "means": v} for k, v in PLACEHOLDERS.items()]}
 

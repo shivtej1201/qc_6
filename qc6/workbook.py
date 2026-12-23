@@ -18,6 +18,7 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 from qc6.sqlite_ro import ro_uri
 from qc6.settings import settings
+from qc6 import sheet_dates
 
 EXCEL_MAX_ROWS = 1_048_576
 BROKEN_SQL = ("(c.status_bucket IN ('4xx','5xx','Timeout','DNS/Network','SSL','Robots blocked','WAF blocked','Other errors') "
@@ -81,6 +82,17 @@ class _Book:
             out.append(c)
         return out
 
+    def _value(self, ws, v: Any, date_column: bool = False) -> Any:
+        """A cell value; a date (a datetime, or ISO text in a date column) as a real Excel date cell (qc6.sheet_dates)."""
+        if isinstance(v, datetime) or (date_column and isinstance(v, str)):
+            dt = sheet_dates.to_excel(v)
+            if dt is not None:
+                from openpyxl.cell import WriteOnlyCell
+                c = WriteOnlyCell(ws, value=dt)
+                c.number_format = sheet_dates.DATE_FORMAT
+                return c
+        return _cell(v)
+
     def table(self, name: str, header: Sequence[str], rows: Iterable[Sequence[Any]], widths: Optional[Sequence[int]] = None,
               note_if_empty: str = "Nothing to report.") -> int:
         ws = self.wb.create_sheet(name[:31])
@@ -89,12 +101,13 @@ class _Book:
         ws.freeze_panes = "A2"
         ws.row_dimensions[1].height = 30
         ws.append(self._cells(ws, header, self.bold, self.fill, head=True))
+        dates = {i for i, h in enumerate(header) if h in DATE_COLUMNS}
         n = 0
         for r in rows:
             if n >= EXCEL_MAX_ROWS - 2:
                 ws.append([f"Excel stops at {EXCEL_MAX_ROWS:,} rows; the rest are in the CSV / ZIP download."])
                 break
-            ws.append([_cell(v) for v in r])
+            ws.append([self._value(ws, v, i in dates) for i, v in enumerate(r)])
             n += 1
         if n == 0:
             ws.append([note_if_empty])
@@ -110,11 +123,11 @@ class _Book:
         ws.row_dimensions[1].height = 32
         ws.append(self._cells(ws, [title, ""], self.title_font, self.title_fill))
         for k, v in head:
-            ws.append([k, _cell(v)])
+            ws.append([k, self._value(ws, v)])
         ws.append([])
         ws.append(self._cells(ws, ["Metric", "Measured Value"], self.bold, self.fill, head=True))
         for k, v in metrics:
-            ws.append(self._cells(ws, [k], self.bold) if v is None else [k, _cell(v)])
+            ws.append(self._cells(ws, [k], self.bold) if v is None else [k, self._value(ws, v)])
 
     def save(self) -> str:
         fd, path = tempfile.mkstemp(suffix=".xlsx")
@@ -129,6 +142,9 @@ def _col(i: int) -> str:
         i, r = divmod(i - 1, 26)
         s = chr(65 + r) + s
     return s
+
+
+DATE_COLUMNS = {"checked_at"}            # columns of ISO text dates read from the crawl file; written as date cells
 
 
 def _cell(v: Any) -> Any:
@@ -422,10 +438,9 @@ def _with_meaning(r: Sequence[Any], first: int, final: int, bucket: int, at: int
 
 
 def _head(run: Dict[str, Any], state: Optional[str] = None) -> List[Tuple[str, Any]]:
-    return [("Snapshot Timestamp (UTC)", datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")),
+    return [("Snapshot Timestamp (UTC)", datetime.now(timezone.utc)),            # date cells (qc6.sheet_dates)
             ("Check ID", f"#{run['id']}"), ("Crawl State", state or run["status"].upper()),
-            ("Started (UTC)", run["started_at"].strftime("%Y-%m-%d %H:%M") if run.get("started_at") else ""),
-            ("Finished (UTC)", run["finished_at"].strftime("%Y-%m-%d %H:%M") if run.get("finished_at") else "")]
+            ("Started (UTC)", run.get("started_at") or ""), ("Finished (UTC)", run.get("finished_at") or "")]
 
 
 def _qc_metrics(run: Dict[str, Any], extra: Dict[str, Any]) -> List[Tuple[str, Any]]:

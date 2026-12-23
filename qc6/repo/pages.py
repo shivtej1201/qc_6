@@ -147,7 +147,7 @@ async def list_findings_for_seo_report(db, run_id):
 async def list_issues_for_seo_report(db, run_id, examples):
     """Used by seo_report.summary: each fix found in one check, with its pages (counted where a count was recorded) and
     a few example pages with their stored evidence detail."""
-    return await db.fetch("""SELECT f.id AS fix_id, f.rule, f.subject, f.severity, f.title, f.texts,
+    return await db.fetch("""SELECT f.id AS fix_id, f.rule, f.subject, f.severity, COALESCE(max(c.title), f.title) AS title, f.texts,
                                     count(DISTINCT fd.page_url) AS pages, max(c.pages_counted) AS pages_counted,
                                     (array_agg(fd.page_url ORDER BY fd.page_url))[1:$2] AS example_pages,
                                     (array_agg(coalesce(fd.evidence->>'detail', fd.evidence->>'explanation', '')
