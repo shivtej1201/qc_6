@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { keyPart } from "./query";
-import type { CountsStatus, Fix, FixCounts, FixStatus, Severity } from "./api";
+import { getFile, type CountsStatus, type Fix, type FixCounts, type FixStatus, type Severity } from "./api";
 
 // ------------------------------------------------------------------ formatting (design spec §2)
 export function count(n: number | null | undefined, system: "in" | "intl" = "in"): string {
@@ -225,6 +225,39 @@ export function fitToScreen(el: HTMLElement, gap = 12) {
   if (r.left < gap) el.style.left = `${parseFloat(el.style.left || "0") + (gap - r.left)}px`;
 }
 
+/* A file the server makes while you wait (Excel, PDF): fetched with the app's headers, one at a time, with the seconds
+   so far, then saved under the server's file name; a failure is kept as words. Shared by the Reports screen and the
+   "Download report" menu (Phase 5, F2), so both behave the same. */
+export function useMadeOnRequest() {
+  const toast = useToast();
+  const [url, setUrl] = useState<string | null>(null);
+  const [since, setSince] = useState<number | null>(null);
+  const [secs, setSecs] = useState(0);
+  const [err, setErr] = useState<{ url: string; text: string } | null>(null);
+  useEffect(() => {
+    if (since == null) return;
+    const t = window.setInterval(() => setSecs(Math.round((Date.now() - since) / 1000)), 1000);
+    return () => window.clearInterval(t);
+  }, [since]);
+  const get = async (u: string) => {
+    if (since != null) return;                          // one at a time
+    setErr(null); setSecs(0); setUrl(u); setSince(Date.now());
+    try {
+      const { blob, name } = await getFile(u);
+      const href = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = href; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+      window.setTimeout(() => URL.revokeObjectURL(href), 10000);
+      toast(`Downloaded ${name}`);
+    } catch (e: any) { setErr({ url: u, text: e.detail || e.title || e.message }); }
+    finally { setSince(null); setUrl(null); }
+  };
+  return { get, busy: since != null, url, secs, err };
+}
+
+/* Files streamed or already stored start at once and stay plain links; the rest are made while you wait. */
+const AT_ONCE = /\/export\.csv|\/report\.zip|\/crawl-file/;
+
 export function DownloadMenu({ siteId, run }: { siteId: number; run?: number | null }) {
   const q = run ? `?run=${run}` : "";
   const items: [string, string, string][] = [
@@ -241,13 +274,22 @@ export function DownloadMenu({ siteId, run }: { siteId: number; run?: number | n
     ...(run ? [[`/api/v2/sites/${siteId}/runs/${run}/crawl-file`, "Crawl file (.qccrawl)", "the whole check in one file, to keep or open again in QC (All pages › Structure)"] as [string, string, string]] : []),
   ];
   const list = useRef<HTMLUListElement>(null);
+  const made = useMadeOnRequest();
   return (
     <details className="menu" onToggle={(e) => (e.currentTarget as HTMLDetailsElement).open && list.current && fitToScreen(list.current)}>
       <summary className="btn"><Icon name="page" />Download report</summary>
       <ul role="list" ref={list}>
-        {items.map(([u, l, d]) => (
+        {items.map(([u, l, d]) => AT_ONCE.test(u) ? (
           <li key={u}><a href={u} download><b>{l}</b><span>{d}</span></a></li>
+        ) : (
+          <li key={u}>
+            <button type="button" className="menu-file" onClick={() => made.get(u)} disabled={made.busy} aria-label={`Download ${l}`}>
+              <b>{l}</b><span>{made.url === u ? <><span className="spinner" aria-hidden="true" />Preparing… {made.secs} s</> : d}</span>
+            </button>
+            {made.err?.url === u && <span className="menu-err" role="alert">{made.err.text}</span>}
+          </li>
         ))}
+        <li className="sr-only" role="status">{made.busy ? "Preparing the file" : ""}</li>
         <li><a href={`#/reports${run ? `?run=${run}` : ""}`}><b>All reports</b><span>every report of every check, with previews and history</span></a></li>
       </ul>
     </details>
