@@ -418,31 +418,92 @@ def _relation_rows(db_path: str, kind: str) -> Iterable[List[Any]]:
         c.close()
 
 
+def _relations_recorded(db_path: str) -> bool:
+    """Whether this check stored canonical / mobile / hreflang relationships at all (qc_seo_relations exists)."""
+    from qc6.sqlite_ro import ro_uri
+    if not os.path.exists(db_path):
+        return False
+    c = sqlite3.connect(ro_uri(db_path), uri=True, timeout=5)
+    try:
+        return bool(c.execute("SELECT 1 FROM sqlite_master WHERE name = 'qc_seo_relations'").fetchone())
+    finally:
+        c.close()
+
+
+NOT_RECORDED = ("Not tested: this check has no relationship data (its crawl file is missing, or the check was made "
+                "before canonical, mobile and hreflang comparison existed).")
+EMPTY_RELATION = {
+    "canonical": "No page in this check names another page as its canonical (each is self-canonical or has none), so there "
+                 "is nothing to compare.",
+    "mobile": "No page in this check names a separate mobile version (rel=alternate with a media query), so there is "
+              "nothing to compare.",
+    "hreflang": "No page in this check has hreflang annotations, so there is nothing to compare.",
+}
+
+
+CHART_STATE_COLOURS = {S.FAIL: "#B3261E", S.WARNING: "#C98A00", S.NOT_TESTED: "#55626C", S.PASS: "#1B6650",
+                       S.NOT_APPLICABLE: "#B8C2C8"}
+
+
+def _state_chart(wb: Any, ws: Any, categories: List[Dict[str, Any]]) -> bool:
+    """D4: one stacked bar per element from the Elements sheet's own cells (results by state). Drawn only when there is
+    something to show: at least one element and at least one counted result. Placed right of the table."""
+    n = len(categories)
+    if not n or not any(c["counts"][s] for c in categories for s in S.STATES):
+        return False
+    ch = wb.add_chart({"type": "bar", "subtype": "stacked"})
+    for i, s in enumerate(S.STATES, start=1):
+        ch.add_series({"name": ["Elements", 0, i], "categories": ["Elements", 1, 0, n, 0], "values": ["Elements", 1, i, n, i],
+                       "fill": {"color": CHART_STATE_COLOURS[s]}, "border": {"none": True}, "gap": 60})
+    ch.set_title({"name": "Results by element (rule checks per page)", "name_font": {"size": 11, "bold": True}})
+    ch.set_x_axis({"name": "Rule results", "num_format": "#,##0", "major_gridlines": {"visible": True, "line": {"color": "#D3DCE1"}}})
+    ch.set_y_axis({"reverse": True})
+    ch.set_legend({"position": "bottom"})
+    ch.set_size({"width": 640, "height": max(260, 26 * n + 120)})
+    ws.insert_chart(1, 7, ch, {"x_offset": 12, "y_offset": 4, "object_position": 3})
+    return True
+
+
 def write_xlsx(path: str, site: Dict[str, Any], summ: Dict[str, Any], db_path: str) -> None:
+    import itertools
     import xlsxwriter
+    from qc6 import xlsx_style as X
     wb = xlsxwriter.Workbook(path, {"constant_memory": True, "strings_to_urls": False, "strings_to_formulas": False,
                                     "strings_to_numbers": False})
-    bold = wb.add_format({"bold": True})
-    date_fmt = wb.add_format({"num_format": sheet_dates.DATE_FORMAT, "align": "left"})     # D4: date cells, one format
+    st = X.XwStyle(wb)                                   # Phase 3.3: the shared look (qc6.xlsx_style)
+    date_fmt = st.date                                   # D4 (Phase 3.1): date cells, one format
+    sheets: Dict[str, Any] = {}
 
-    def sheet(name: str, header: List[str], rows: Iterable[List[Any]], widths: Optional[List[int]] = None) -> None:
+    def sheet(name: str, header: List[str], rows: Iterable[List[Any]], widths: Optional[List[int]] = None,
+              empty: str = "", palettes: Optional[Dict[int, Dict[str, Any]]] = None) -> int:
         ws = wb.add_worksheet(name)
-        for i, w in enumerate(widths or []):
-            ws.set_column(i, i, w)
-        ws.write_row(0, 0, header, bold)
-        ws.freeze_panes(1, 0)
+        sheets[name] = ws
+        st.list_sheet(ws, header, widths)
+        kv = name == "Summary"
+        lc = X.link_column(header)
+        first: List[List[Any]] = []
+        rest: Iterable[List[Any]] = rows
+        small = False
+        if lc is not None:                               # D5: links only on sheets with at most LINK_MAX_ROWS rows
+            first, rest, small = X.peek(rows)
+        write = st.row_writer(header, lc if small else None, kv=kv)
         r = 0
-        for r, row in enumerate(rows, start=1):
-            for i, v in enumerate(row):
-                dt = sheet_dates.to_excel(v) if name == "Summary" and i == 1 else None   # ISO text dates of the check
-                if dt is not None:
-                    ws.write_datetime(r, i, dt, date_fmt)
-                else:
-                    ws.write(r, i, cell(v))
+        for r, row in enumerate(itertools.chain(first, rest), start=1):
+            dt = sheet_dates.to_excel(row[1]) if kv and len(row) > 1 else None   # ISO text dates of the check
+            if dt is not None:
+                ws.write(r, 0, cell(row[0]))
+                ws.write_datetime(r, 1, dt, date_fmt)
+            else:
+                write(ws, r, [cell(v) for v in row])
             if not r % YIELD_ROWS:
                 time.sleep(YIELD_S)
-        if r:
-            ws.autofilter(0, 0, r, len(header) - 1)
+        if r and not kv:
+            st.autofilter(ws, 0, r, len(header))
+        for col, palette in (palettes or {}).items():
+            st.rules(ws, 1, r, col, palette)
+        if not r and empty:
+            st.empty_state(ws, 1, empty)
+        return r
 
     ch, cv = summ["check"], summ["coverage"]
     info = [("Site", site["name"]), ("Address", site.get("base_url")), ("Check", ch["id"]), ("Kind", ch["kind"]), ("Status", ch["status"]),
@@ -453,9 +514,13 @@ def write_xlsx(path: str, site: Dict[str, Any], summ: Dict[str, Any], db_path: s
             ("Whole site", (ch.get("record") or {}).get("whole")), ("Pages", cv["pages"]),
             ("Pages with a conclusive answer", cv["pages_with_answer"]), ("HTML pages extracted", cv["pages_extracted"]),
             ("SEO problems found", summ["issue_count"])] + [(f"Element results: {STATE_LABEL[s]}", summ["totals"][s]) for s in S.STATES]
+    st.set_properties(X.properties(f"SEO workbook - {site.get('name') or ''} - check #{ch['id']}", str(site.get("name") or ""),
+                                   ch["id"], "SEO workbook"))
+    recorded = _relations_recorded(db_path)
     sheet("Summary", ["Item", "Value"], [list(x) for x in info], [34, 60])
     sheet("Elements", ["Element", *[STATE_LABEL[s] for s in S.STATES]],
           ([c["label"], *[c["counts"][s] for s in S.STATES]] for c in summ["categories"]), [22] + [14] * 5)
+    _state_chart(wb, sheets["Elements"], summ["categories"])
     sheet("Rules", ["Element", "Rule", "Scored", *[STATE_LABEL[s] for s in S.STATES], "Not tested: reasons"],
           ([c["label"], r["rule"], "yes" if r["scored"] else "no", *[r["counts"][s] for s in S.STATES],
             "; ".join(f"{k} {v}" for k, v in sorted(r["not_tested_reasons"].items(), key=lambda kv: -kv[1]))]
@@ -463,14 +528,19 @@ def write_xlsx(path: str, site: Dict[str, Any], summ: Dict[str, Any], db_path: s
     examples = {t["fix_id"]: " | ".join(x["page_url"] for x in t["examples"]) for t in summ["top_issues"]}
     sheet("SEO problems", ["Severity", "Problem", "Rule", "Element", "Pages", "Scored", "Fix", "Why", "Example pages"],
           ([t["severity"], t["title"], t["rule"], t["category"], t["pages"], "yes" if t["scored"] else "no", t["recommendation"], t["why"],
-            examples.get(t["fix_id"], "")] for t in summ["issues"]), [10, 50, 30, 14, 8, 8, 60, 60, 60])
+            examples.get(t["fix_id"], "")] for t in summ["issues"]), [10, 50, 30, 14, 8, 8, 60, 60, 60],
+          empty="No SEO problems were found in this check.", palettes={0: X.SEVERITY})
     labels = [c["label"] for c in summ["categories"]]
     sheet("Pages", ["Page", "HTTP status", *labels],
-          ([p[0], p[1], *[STATE_LABEL[s] for s in p[2:]]] for p in summ["pages"]), [70, 10] + [14] * len(labels))
+          ([p[0], p[1], *[STATE_LABEL[s] for s in p[2:]]] for p in summ["pages"]), [70, 10] + [14] * len(labels),
+          empty="No pages in this check.", palettes={2 + i: X.SEO_STATE for i in range(len(labels))})
     sheet("Canonical", ["Page", "Canonical target", "Verdict", "Why", "Page title", "Target title", "Title similarity",
-                        "H1 similarity", "Text distance (bits)", "Pages sharing it"], _relation_rows(db_path, "canonical"), [60, 60, 12, 60])
+                        "H1 similarity", "Text distance (bits)", "Pages sharing it"], _relation_rows(db_path, "canonical"), [60, 60, 12, 60],
+          empty=EMPTY_RELATION["canonical"] if recorded else NOT_RECORDED)
     sheet("Mobile", ["Desktop page", "Mobile page", "Verdict", "Why", "Media", "Other host", "Differences"],
-          _relation_rows(db_path, "mobile"), [60, 60, 14, 60, 30, 10, 40])
+          _relation_rows(db_path, "mobile"), [60, 60, 14, 60, 30, 10, 40],
+          empty=EMPTY_RELATION["mobile"] if recorded else NOT_RECORDED)
     sheet("Hreflang", ["Page", "hreflang", "Target", "Verdict", "Target's lang", "Versions named"],
-          _relation_rows(db_path, "hreflang"), [60, 10, 60, 14, 12, 14])
+          _relation_rows(db_path, "hreflang"), [60, 10, 60, 14, 12, 14],
+          empty=EMPTY_RELATION["hreflang"] if recorded else NOT_RECORDED)
     wb.close()

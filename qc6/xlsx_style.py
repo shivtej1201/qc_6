@@ -19,6 +19,8 @@ What the helpers do, and what they never do:
 """
 from __future__ import annotations
 
+import copy
+import os
 import re
 from typing import Any, Dict, Iterable, Iterator, List, Optional, Sequence, Tuple
 
@@ -26,6 +28,7 @@ from qc6 import sheet_dates
 
 # ------------------------------------------------------------------ tokens
 LINK_MAX_ROWS = 10_000          # owner decision 23 Dec 2026: links only on sheets with at most this many data rows
+LINK_ENV = "QC6_XLSX_LINK_MAX_ROWS"   # optional override (0 turns links off); clamped to 0..EXCEL_LINK_LIMIT
 EXCEL_LINK_LIMIT = 65_530       # Excel's own limit of hyperlinks on one worksheet
 URL_MAX_CHARS = 2_079           # the longest address Excel keeps as a hyperlink
 MAX_WIDTH = 80
@@ -134,10 +137,24 @@ def link_column(header: Sequence[Any]) -> Optional[int]:
     return None
 
 
-def peek(rows: Iterable[Sequence[Any]], limit: int = LINK_MAX_ROWS) -> Tuple[List[Sequence[Any]], Iterator[Sequence[Any]], bool]:
-    """Reads at most limit + 1 rows to learn whether a streamed sheet is small enough for links.
-    Returns (first rows, the rest of the iterator, small). Memory is bounded by limit + 1 rows."""
+def link_max_rows() -> int:
+    """The link threshold: LINK_MAX_ROWS, or the QC6_XLSX_LINK_MAX_ROWS setting when it is a whole number. Never above
+    Excel's per-sheet hyperlink limit; 0 means no links."""
+    raw = os.environ.get(LINK_ENV, "").strip()
+    try:
+        n = int(raw) if raw else LINK_MAX_ROWS
+    except ValueError:
+        n = LINK_MAX_ROWS
+    return max(0, min(n, EXCEL_LINK_LIMIT))
+
+
+def peek(rows: Iterable[Sequence[Any]], limit: Optional[int] = None) -> Tuple[List[Sequence[Any]], Iterator[Sequence[Any]], bool]:
+    """Reads at most limit + 1 rows (default: link_max_rows()) to learn whether a streamed sheet is small enough for
+    links. Returns (first rows, the rest of the iterator, small). Memory is bounded by limit + 1 rows."""
+    limit = link_max_rows() if limit is None else limit
     it = iter(rows)
+    if limit <= 0:
+        return [], it, False
     head: List[Sequence[Any]] = []
     for r in it:
         head.append(r)
@@ -296,6 +313,22 @@ class OpStyle:
         self.key_font = Font(name=FONT, size=SIZE, bold=True, color=_rgb(INK))
         self.note_font = Font(italic=True, color=_rgb(MUTED))
         self.link_font = Font(color=_rgb(LINK_INK), underline="single")
+        self._styles: Dict[Tuple[int, str], Tuple[Any, Any]] = {}
+
+    def _style(self, ws: Any, key: str) -> Any:
+        """The style array of a count or link cell, built once per workbook and copied onto each cell: the same result
+        as setting the format on every cell, without the per-cell style lookup (long sheets)."""
+        wb = ws.parent
+        hit = self._styles.get((id(wb), key))
+        if hit is None or hit[0] is not wb:
+            from openpyxl.cell import WriteOnlyCell
+            t = WriteOnlyCell(ws)
+            if key == "count":
+                t.number_format = COUNT
+            else:
+                t.font = self.link_font
+            hit = self._styles[(id(wb), key)] = (wb, t._style)
+        return hit[1]
 
     def head_cells(self, ws: Any, values: Sequence[Any]) -> List[Any]:
         from openpyxl.cell import WriteOnlyCell
@@ -312,11 +345,10 @@ class OpStyle:
         c.font = self.note_font
         return c
 
-    @staticmethod
-    def count_cell(ws: Any, value: int) -> Any:
+    def count_cell(self, ws: Any, value: int) -> Any:
         from openpyxl.cell import WriteOnlyCell
         c = WriteOnlyCell(ws, value=value)
-        c.number_format = COUNT
+        c._style = copy.copy(self._style(ws, "count"))
         return c
 
     def link_cell(self, ws: Any, text: str, target: Optional[str] = None, location: Optional[str] = None) -> Any:
@@ -325,7 +357,7 @@ class OpStyle:
         from openpyxl.worksheet.hyperlink import Hyperlink
         c = WriteOnlyCell(ws, value=text)
         c.hyperlink = Hyperlink(ref="", location=location) if location else target
-        c.font = self.link_font
+        c._style = copy.copy(self._style(ws, "link"))
         return c
 
     def list_sheet(self, ws: Any, header: Sequence[Any], widths: Optional[Sequence[int]] = None, freeze: bool = True) -> List[float]:

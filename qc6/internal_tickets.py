@@ -432,52 +432,67 @@ async def attachment_rows(pool, site_id: int, group_key: str):
     return addrs, pairs
 
 
+def _goes_to(a: Dict[str, Any]) -> str:
+    m = re.search(r"straight at (\S+?)\.?$", a["fix_text"] or "")
+    return m.group(1) if m else ""
+
+
 def write_attachment(ticket: Dict[str, Any], addrs, pairs) -> str:
-    """The Excel file to attach to the Ops ticket: About, Affected addresses (or pages), Where found."""
+    """The Excel file to attach to the Ops ticket: About, Affected addresses (or pages), Where found.
+    Styled by qc6.xlsx_style (Phase 3.3): shared header, widths, frozen header, filter, counts in #,##0, and links on the
+    address column of sheets with at most xlsx_style.LINK_MAX_ROWS rows."""
     import openpyxl
-    from openpyxl.styles import Font, PatternFill
+    from qc6 import xlsx_style as X
     from qc6.sheet_safe import xlsx_row
     wb = openpyxl.Workbook(write_only=True)
-    bold, fill = Font(bold=True), PatternFill("solid", fgColor="DDF1EF")
+    st = X.OpStyle()
+    st.set_properties(wb, X.properties(f"Ticket {ticket['ticket_id']} attachment - {ticket.get('site') or ''}".rstrip(" -"),
+                                       str(ticket.get("site") or ""), None, "Ticket attachment"))
 
-    def head(ws, cols, widths):
-        from openpyxl.cell import WriteOnlyCell
-        for i, w in enumerate(widths):
-            ws.column_dimensions[chr(65 + i)].width = w
-        cells = []
-        for c in cols:
-            x = WriteOnlyCell(ws, value=c)
-            x.font, x.fill = bold, fill
-            cells.append(x)
-        ws.append(cells)
-        ws.freeze_panes = "A2"
+    def table(ws, cols, widths, n: int, rows) -> None:
+        st.list_sheet(ws, cols, widths)
+        lc = X.link_column(cols) if n <= X.link_max_rows() else None       # D5: per sheet, at most LINK_MAX_ROWS rows
+        counts = {i for i, h in enumerate(cols) if not X.plain_int(h)}
+        for row in rows:
+            cells = xlsx_row(ws, row)                    # SEC-1B: text cells are never formulas
+            for i, v in enumerate(row):
+                if i == lc and X.link_target(v):
+                    cells[i] = st.link_cell(ws, v, target=v)
+                elif i in counts and type(v) is int:
+                    cells[i] = st.count_cell(ws, v)
+            ws.append(cells)
+        if n:
+            st.autofilter(ws, len(cols), n)
+        else:
+            ws.append([st.note_cell(ws, "No rows for this ticket in its latest check.")])
 
     ws = wb.create_sheet("About")
     ws.column_dimensions["A"].width = 22
     ws.column_dimensions["B"].width = 110
+    st.print_setup(ws, repeat_header=False)
     for k, v in (("Ticket", ticket["ticket_id"]), ("Issue", ticket["issue"]), ("Priority", ticket["priority"]),
                  ("Affected", ticket["affected"]), ("Type", ticket["type"]), ("Title", ticket["title"])):
-        ws.append(xlsx_row(ws, [k, v]))                 # SEC-1B: text cells are never formulas
+        row = xlsx_row(ws, [k, v])                       # SEC-1B: text cells are never formulas
+        if not isinstance(row[0], str):
+            row[0].font = st.key_font
+        ws.append(row)
     ws.append([])
     for line in ticket["text"].split("\n"):
         ws.append(xlsx_row(ws, ["", line]))
     address = any((a["subject"] or "").startswith(("http://", "https://", "/")) for a in addrs)
     if address:
         ws = wb.create_sheet("Affected addresses")
-        head(ws, ["#", "Address", "Status / detail", "Goes to", "Found on (pages)", "Example page", "Page type"], [6, 80, 30, 70, 16, 80, 22])
-        for i, a in enumerate(addrs, 1):
-            m = re.search(r"straight at (\S+?)\.?$", a["fix_text"] or "")
-            ws.append(xlsx_row(ws, [i, a["subject"], a["detail"] or a["value"] or "", m.group(1) if m else "",
-                                    a["pages_affected"], a["example_url"] or "", a["page_type"] or ""]))
+        table(ws, ["#", "Address", "Status / detail", "Goes to", "Found on (pages)", "Example page", "Page type"],
+              [6, 80, 30, 70, 16, 80, 22], len(addrs),
+              ([i, a["subject"], a["detail"] or a["value"] or "", _goes_to(a), a["pages_affected"], a["example_url"] or "",
+                a["page_type"] or ""] for i, a in enumerate(addrs, 1)))
         ws = wb.create_sheet("Where found")
-        head(ws, ["Page", "Address on it", "Status / detail"], [80, 80, 34])
-        for p in pairs:
-            ws.append(xlsx_row(ws, [p["page_url"], p["subject"], p["detail"] or ""]))
+        table(ws, ["Page", "Address on it", "Status / detail"], [80, 80, 34], len(pairs),
+              ([p["page_url"], p["subject"], p["detail"] or ""] for p in pairs))
     else:
         ws = wb.create_sheet("Affected pages")
-        head(ws, ["#", "Page", "Page type", "Detail"], [6, 90, 24, 50])
-        for i, p in enumerate(pairs, 1):
-            ws.append(xlsx_row(ws, [i, p["page_url"], p["page_type"] or "", p["detail"] or ""]))
+        table(ws, ["#", "Page", "Page type", "Detail"], [6, 90, 24, 50], len(pairs),
+              ([i, p["page_url"], p["page_type"] or "", p["detail"] or ""] for i, p in enumerate(pairs, 1)))
     fd, path = tempfile.mkstemp(suffix=".xlsx")
     os.close(fd)
     wb.save(path)

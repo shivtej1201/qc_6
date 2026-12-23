@@ -236,14 +236,14 @@ def write_report(run_id: int, site: Dict[str, Any], templates: Dict[str, str], p
     """Non_Domain_URL_Audit.xlsx (blocking; run in a thread). Returns counts per classification and issue rows.
     Excel lists every row for QA / UAT / dev / subdomain hosts and external URLs grouped by URL x component (a social
     link in every footer is one row, not one per page); csv_path, when given, gets every page -> URL row."""
-    from qc6.report_package import EXAMPLES, _Xlsx
+    from qc6.report_package import EXAMPLES, _Xlsx, _props
     pol = pol or policy_for(site)
     db = os.path.join(settings.data_dir, "runs", str(int(run_id)), "coverage.db")
     job = f"RUN{run_id}"
     counts: Dict[str, int] = {}
     hosts: Dict[Tuple[str, str], Dict[str, Any]] = {}
     issues: Dict[Tuple[str, str, str, str], Dict[str, Any]] = {}
-    x = _Xlsx(path)
+    x = _Xlsx(path, _props("Non-domain URL audit", str(site.get("primary_host") or pol.domain), run_id))
     if not os.path.exists(db):
         x.sheet("Summary", ["Item", "Value"], [["Primary domain", pol.domain], ["Note", "This check has no crawl data."]], [30, 80])
         x.close()
