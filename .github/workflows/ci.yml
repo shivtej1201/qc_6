@@ -26,6 +26,9 @@ jobs:
       - name: Web app (type-check + build)
         working-directory: web
         run: npm ci && npm run build
+      - name: Web app unit tests (Vitest, with a coverage report; no threshold)
+        working-directory: web
+        run: npm run test:coverage
       - run: python -m pytest -q
 
   wheels:

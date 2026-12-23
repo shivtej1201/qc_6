@@ -6,5 +6,10 @@ import react from "@vitejs/plugin-react";
 export default defineConfig({
   plugins: [react()],
   resolve: { alias: { "@": path.resolve(__dirname, "./src") } },
-  test: { environment: "jsdom", include: ["src/**/*.test.tsx"], css: false },
+  test: {
+    environment: "jsdom", include: ["src/**/*.test.tsx"], css: false,
+    // coverage: report only, no threshold (Phase 1 baseline; docs/implementation/COVERAGE_BASELINE.md)
+    coverage: { provider: "v8", include: ["src/**/*.{ts,tsx}"], exclude: ["src/**/__tests__/**", "src/**/*.d.ts"],
+      reporter: ["text-summary", "json-summary"], reportsDirectory: "coverage" },
+  },
 });
