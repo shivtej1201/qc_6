@@ -206,8 +206,9 @@ def compact(path: str, kind: str, force: bool = False, level: int = LEVEL) -> Re
                 for info in infos:
                     new = zipfile.ZipInfo(info.filename, date_time=info.date_time)
                     new.compress_type, new.external_attr = zipfile.ZIP_DEFLATED, info.external_attr
-                    new.compress_level = level               # Python 3.13+ name
-                    new._compresslevel = level               # older Pythons read this one
+                    # the per-entry level: "compress_level" from Python 3.13, "_compresslevel" before (3.11, 3.12);
+                    # ZipInfo has __slots__, so only the name this Python defines can be set
+                    setattr(new, "compress_level" if hasattr(new, "compress_level") else "_compresslevel", level)
                     if _SHEET.match(info.filename):
                         w = _Walker(rewrite=True)
                         with zin.open(info) as src, zout.open(new, "w", force_zip64=info.file_size > 0x7FFF0000) as dst:
