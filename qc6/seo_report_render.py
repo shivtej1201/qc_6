@@ -6,7 +6,6 @@ prefixed with an apostrophe (as in qc6.export).
 """
 from __future__ import annotations
 
-import html
 import json
 import os
 import sqlite3
@@ -14,6 +13,7 @@ import time
 from datetime import datetime, timezone
 from typing import Any, Dict, Iterable, List, Optional
 
+from qc6 import pdf_style as ST
 from qc6 import seo_status as S
 from qc6 import sheet_dates
 
@@ -24,58 +24,32 @@ YIELD_ROWS = 200                     # measured at 10K pages: no loop delay over
 YIELD_S = 0.001
 STATE_LABEL = {S.FAIL: "Fail", S.WARNING: "Warning", S.NOT_TESTED: "Not tested", S.PASS: "Pass", S.NOT_APPLICABLE: "Not applicable"}
 STATE_COLOR = {S.FAIL: "#B42318", S.WARNING: "#B54708", S.NOT_TESTED: "#8A969C", S.PASS: "#067647", S.NOT_APPLICABLE: "#C9D2D0"}
-SEV_COLOR = {"critical": "#B42318", "high": "#C4320A", "medium": "#B54708", "low": "#3E6A8A"}
+SEV_COLOR = ST.SEV_COLOR
 STATUS_TEXT = {"completed": "", "failed": "This check did not finish (it failed). Pages it didn't answer for read Not tested.",
                "cancelled": "This check was cancelled before it finished. Pages it didn't answer for read Not tested."}
 
 
-def e(v: Any) -> str:
-    return html.escape("" if v is None else str(v), quote=True)
-
-
-def n(v: Any) -> str:
-    if v is None:
-        return "—"
-    try:
-        return f"{int(v):,}"
-    except (TypeError, ValueError):
-        return e(v)
+e = ST.e
+n = ST.n
 
 
 def _when(iso: Optional[str]) -> str:
-    if not iso:
-        return "—"
-    try:
-        return datetime.fromisoformat(iso).astimezone(timezone.utc).strftime("%d %b %Y, %H:%M UTC")
-    except ValueError:
-        return e(iso)
+    return ST.when(iso)
 
 
+# the SEO reports' own pieces on top of the shared PDF look (qc6.pdf_style)
 CSS = """
-@page { size: A4; margin: 16mm 14mm; }
-* { box-sizing: border-box; }
-body { font: 10.5pt/1.45 "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif; color: #14212B; margin: 0; background: #fff; }
-header { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; border-bottom: 2px solid #008C83; padding-bottom: 10px; margin-bottom: 14px; }
-h1 { font-size: 20pt; margin: 0; line-height: 1.1; } h2 { font-size: 12.5pt; margin: 0 0 8px; } h3 { font-size: 10.5pt; margin: 10px 0 4px; }
-.kicker { text-transform: uppercase; letter-spacing: .08em; font-size: 8pt; color: #5E6D74; margin: 0 0 4px; }
-.sub, .muted { color: #4A5A63; font-size: 9pt; margin: 4px 0 0; }
-.banner { border: 1px solid #B54708; background: #FFFAEB; padding: 8px 10px; border-radius: 6px; margin: 0 0 12px; font-size: 9.5pt; }
-.score { text-align: right; } .score b { display: block; font-size: 30pt; line-height: 1; color: #008C83; } .score span { font-size: 8.5pt; color: #4A5A63; }
-section { margin: 0 0 16px; }
-table { border-collapse: collapse; width: 100%; }
-.grid th { text-align: left; font-size: 8pt; text-transform: uppercase; letter-spacing: .05em; color: #5E6D74; border-bottom: 1px solid #D8E0DE; padding: 4px 6px; }
-.grid td { border-bottom: 1px solid #EEF2F1; padding: 4px 6px; vertical-align: top; }
-.grid tr { page-break-inside: avoid; }
-.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.mono { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 8.5pt; word-break: break-all; }
-.bar { display: flex; gap: 2px; height: 8px; min-width: 120px; }
-.bar i { display: block; height: 8px; border-radius: 2px; }
-.key { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 8.5pt; color: #4A5A63; margin: 0 0 6px; }
-.key i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 5px; }
-.tag { font-size: 8pt; border: 1px solid #C9D2D0; border-radius: 10px; padding: 0 6px; color: #4A5A63; white-space: nowrap; }
-.facts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
-.facts div { border: 1px solid #D8E0DE; border-radius: 6px; padding: 8px; } .facts b { display: block; font-size: 14pt; } .facts span { font-size: 8.5pt; color: #4A5A63; }
-footer { border-top: 1px solid #D8E0DE; padding-top: 8px; color: #5E6D74; font-size: 8pt; }
+.bar { display: flex; gap: 2px; height: 7pt; min-width: 90pt; }
+.bar i { display: block; height: 7pt; border-radius: 2px; }
+.key { display: flex; flex-wrap: wrap; gap: 3pt 12pt; font-size: 7.8pt; color: #45545E; margin: 0 0 5pt; }
+.key i { display: inline-block; width: 7pt; height: 7pt; border-radius: 2px; margin-right: 4pt; vertical-align: -0.5pt; }
+.issue { border-top: 1px solid #DCE2E6; padding: 5pt 0 6pt; break-inside: avoid; page-break-inside: avoid; }
+.issue .top { display: flex; justify-content: space-between; gap: 10pt; }
+.issue .top b { font-size: 9.5pt; }
+.issue .nums { white-space: nowrap; text-align: right; font-variant-numeric: tabular-nums; font-size: 8.5pt; }
+.issue p { margin: 2pt 0 0; font-size: 8.5pt; }
+.passed { font-size: 7.8pt; color: #45545E; }
+.passed b { color: #121C24; font-weight: 600; }
 """
 
 
@@ -93,16 +67,31 @@ def _counts_cells(c: Dict[str, int]) -> str:
     return "".join(f"<td class='num'>{n(c.get(s, 0))}</td>" for s in S.STATES)
 
 
-def _head(site: Dict[str, Any], summ: Dict[str, Any], audience: str) -> str:
-    ch, now = summ["check"], datetime.now(timezone.utc).strftime("%d %b %Y, %H:%M UTC")
+def _state_heads() -> str:
+    return "".join(f"<th class='num'>{STATE_LABEL[s]}</th>" for s in S.STATES)
+
+
+def _sev(sev: str) -> str:
+    return f"<span class='sev' style='color:{SEV_COLOR.get(sev, ST.INK)}'>{e(sev.title())}</span>"
+
+
+def _head(site: Dict[str, Any], summ: Dict[str, Any], audience: str, extra: Optional[Dict[str, Any]] = None) -> str:
+    ch = summ["check"]
     rec = ch.get("record") or {}
-    score = ch.get("score")
+    sc = (extra or {}).get("score")
+    score = sc["score"] if sc else ch.get("score")
     title = "SEO report" if audience == "executive" else "Technical SEO report"
-    out = [f"""<header><div><p class="kicker">{title}</p><h1>{e(site['name'])}</h1>
-      <p class="sub">{e(site.get('base_url'))} · check #{e(ch['id'])} ({e(ch['kind'])}, {e(ch['status'])}),
-      started {_when(ch.get('started_at'))}, finished {_when(ch.get('finished_at'))}</p>
-      <p class="sub">Report made {e(now)} from that check's stored data. It shows the site as it was at that check.</p></div>
-      <div class="score"><b>{round(score) if isinstance(score, (int, float)) else '—'}</b><span>health score of the check</span></div></header>"""]
+    meta = [("Website", e(site.get("base_url"))),
+            ("Check", f"#{e(ch['id'])}, {ST.kind_word(ch.get('kind'), bool(ch.get('spot')))}, {e(ch['status'])}"),
+            ("Started", _when(ch.get("started_at"))), ("Finished", _when(ch.get("finished_at"))),
+            ("Report made", f"{ST.now()}, from that check's stored data"),
+            ("Score formula", e(sc["formula"]) if sc else ("not stored with this check" if score is not None else "this check has no health score")),
+            ("Shows", "the site as it was at that check")]
+    out = [f"""<header class="cover"><div class="who"><p class="kicker">{title}</p><h1>{e(site['name'])}</h1>
+      <dl class="meta">{''.join(f'<dt>{k}</dt><dd>{v}</dd>' for k, v in meta)}</dl>
+      <p class="sub">Made from check #{e(ch['id'])}; it shows the site as it was at that check.</p></div>
+      <div class="score"><b>{round(score) if isinstance(score, (int, float)) else '—'}</b><span>health score of the check</span>
+      {f"<small>{e(sc['formula'])}</small>" if sc else ''}</div></header>"""]
     notes = []
     if STATUS_TEXT.get(ch["status"]):
         notes.append(STATUS_TEXT[ch["status"]])
@@ -119,103 +108,249 @@ def _head(site: Dict[str, Any], summ: Dict[str, Any], audience: str) -> str:
     return "".join(out)
 
 
-def _coverage(summ: Dict[str, Any]) -> str:
+def _areas(extra: Optional[Dict[str, Any]]) -> str:
+    sc = (extra or {}).get("score")
+    if not sc or not sc.get("dimensions"):
+        return ""
+    dims, w = sc["dimensions"], sc.get("weights") or {}
+    order = sorted(dims, key=lambda k: (-(w.get(k) or 0), k))
+    rows = "".join(f"<tr><td>{e(k.title())}</td><td class='num'>{(str(round(w[k] * 100)) + '%') if w.get(k) is not None else '—'}</td>"
+                   f"<td class='num'><b>{n(dims[k])}</b></td><td style='width:45%'>{ST.bar(dims[k])}</td></tr>" for k in order)
+    return ("<section class='keep'><h2>Health score by area</h2><table class='grid' aria-label='Area scores'><thead><tr><th>Area</th>"
+            "<th class='num'>Weight</th><th class='num'>Score</th><th>0 to 100</th></tr></thead><tbody>" + rows + "</tbody></table>"
+            f"<p class='note'>The check's health score {n(sc['score'])} is the areas' weighted mean, as stored with the check "
+            f"(formula {e(sc['formula'])}). It covers every problem of the check, not only the SEO elements below.</p></section>")
+
+
+def _coverage(summ: Dict[str, Any], technical: bool = False) -> str:
     cv, t = summ["coverage"], summ["totals"]
-    return ("<section><h2>Coverage</h2><div class='facts'>"
-            f"<div><b>{n(cv['pages'])}</b><span>pages in the check</span></div>"
-            f"<div><b>{n(cv['pages_with_answer'])}</b><span>pages read with a conclusive answer</span></div>"
-            f"<div><b>{n(cv['pages_extracted'])}</b><span>HTML pages with SEO elements extracted</span></div>"
-            f"<div><b>{n(summ['issue_count'])}</b><span>SEO problems found</span></div></div>"
-            "<p class='muted'>Pages without a conclusive answer: "
-            + (", ".join(f"{e(k.replace('_', ' '))} {n(v)}" for k, v in cv["outcomes"].items() if k != "inspected") or "none")
-            + f". Element results over all pages: {', '.join(f'{STATE_LABEL[s]} {n(t[s])}' for s in S.STATES)}.</p></section>")
+    out = ("<section class='keep'><h2>" + ("Crawl overview" if technical else "Coverage") + "</h2><div class='facts'>"
+           f"<div><b>{n(cv['pages'])}</b><span>pages in the check</span></div>"
+           f"<div><b>{n(cv['pages_with_answer'])}</b><span>pages read with a conclusive answer</span></div>"
+           f"<div><b>{n(cv['pages_extracted'])}</b><span>HTML pages with SEO elements extracted</span></div>"
+           f"<div><b>{n(summ['issue_count'])}</b><span>SEO problems found (each problem: one rule on one subject)</span></div></div>"
+           "<p class='note'>Pages without a conclusive answer: "
+           + (", ".join(f"{e(k.replace('_', ' '))} {n(v)}" for k, v in cv["outcomes"].items() if k != "inspected") or "none")
+           + f". Element results over all pages: {', '.join(f'{STATE_LABEL[s]} {n(t[s])}' for s in S.STATES)}.</p>")
+    if technical and summ.get("pages"):
+        st: Dict[Any, int] = {}
+        for p in summ["pages"]:
+            st[p[1]] = st.get(p[1], 0) + 1
+        top = max(st.values())
+        rows = "".join(f"<tr><td>{e(k) if k not in (None, '') else 'no answer'}</td><td class='num'>{n(v)}</td>"
+                       f"<td style='width:55%'>{ST.bar(v, top)}</td></tr>"
+                       for k, v in sorted(st.items(), key=lambda kv: (-kv[1], str(kv[0]))))
+        out += ("<h3>HTTP status of the pages</h3><table class='grid' aria-label='HTTP status distribution'><thead><tr><th>Status</th>"
+                "<th class='num'>Pages</th><th></th></tr></thead><tbody>" + rows + "</tbody></table>")
+    return out + "</section>"
+
+
+def _indexability(extra: Optional[Dict[str, Any]]) -> str:
+    ix = (extra or {}).get("indexability")
+    if not ix or not ix["total"] or ix["by_status"].get("not_recorded", 0) >= ix["total"]:
+        return ""
+    bs, bc = ix["by_status"], ix.get("by_crawlability") or {}
+    why = [r for r in ix["reasons"] if r["reason"] != "INDEXABLE"]
+    return ("<section class='keep'><h2>Indexability and crawlability</h2><div class='facts'>"
+            f"<div><b>{n(bs.get('indexable', 0))}</b><span>indexable pages</span></div>"
+            f"<div><b>{n(bs.get('non_indexable', 0))}</b><span>non-indexable</span></div>"
+            f"<div><b>{n(bs.get('unknown', 0))}</b><span>unknown (not fetched or no answer)</span></div>"
+            f"<div><b>{n(bc.get('robots_blocked', 0))}</b><span>blocked by robots.txt (indexability unknown)</span></div></div>"
+            + ("<table class='grid'><thead><tr><th>Why not indexable or unknown</th><th class='num'>Pages</th></tr></thead><tbody>"
+               + "".join(f"<tr><td>{e(r['label'])}</td><td class='num'>{n(r['pages'])}</td></tr>" for r in why) + "</tbody></table>"
+               if why else "<p class='note'>Every page with an answer is indexable.</p>")
+            + f"<p class='note'>Crawlability: {n(bc.get('crawled', 0))} crawled, {n(bc.get('fetch_failed', 0))} fetch failed, "
+            f"{n(bc.get('pending', 0))} not fetched yet.</p></section>")
 
 
 def _elements(summ: Dict[str, Any]) -> str:
     rows = "".join(f"<tr><td>{e(c['label'])}</td><td>{_bar(c['counts'])}</td>{_counts_cells(c['counts'])}</tr>" for c in summ["categories"])
-    return ("<section><h2>SEO elements: pages in each state</h2>" + _key()
-            + "<table class='grid'><tr><th>Element</th><th>Spread</th>" + "".join(f"<th class='num'>{STATE_LABEL[s]}</th>" for s in S.STATES)
-            + "</tr>" + rows + "</table><p class='muted'>Each page's element takes its worst rule's state; the page screen shows the same.</p></section>")
+    return ("<section class='keep'><h2>SEO elements: pages in each state</h2>" + _key()
+            + "<table class='grid' aria-label='Pages in each state per SEO element'><thead><tr><th>Element</th><th>Spread</th>"
+            + _state_heads() + "</tr></thead><tbody>" + rows + "</tbody></table><p class='note'>Each page's element takes its "
+            "worst rule's state; the page screen shows the same.</p></section>")
 
 
-def _top(summ: Dict[str, Any], technical: bool) -> str:
-    if not summ["top_issues"]:
-        return "<section><h2>Top SEO problems</h2><p class='muted'>No SEO problem was found in this check.</p></section>"
-    rows = []
-    for t in summ["top_issues"]:
-        ex = ""
-        if technical and t["examples"]:
-            ex = "<br>" + "".join(f"<span class='mono'>{e(x['page_url'])}</span>" + (f" <span class='muted'>{e(x['detail'])}</span>" if x["detail"] else "") + "<br>"
-                                  for x in t["examples"])
-        rows.append(f"<tr><td><b style='color:{SEV_COLOR.get(t['severity'], '#14212B')}'>{e(t['severity'].title())}</b></td>"
-                    f"<td><b>{e(t['title'])}</b>{'' if t['scored'] else ' <span class=tag>Not scored</span>'}"
-                    f"<br><span class='muted'>{e(t['recommendation'][:240])}</span>{ex}</td>"
-                    f"<td class='num'>{n(t['pages'])}</td><td class='mono'>{e(t['rule'])}</td></tr>")
-    more = summ["issue_count"] - len(summ["top_issues"])
-    return ("<section><h2>Top SEO problems</h2><table class='grid'><tr><th>Severity</th><th>Problem and fix</th><th class='num'>Pages</th><th>Rule</th></tr>"
-            + "".join(rows) + "</table>" + (f"<p class='muted'>{n(more)} more in the workbook.</p>" if more > 0 else "") + "</section>")
+def _groups(summ: Dict[str, Any], extra: Optional[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    from qc6 import seo_report as SR
+    gs = (extra or {}).get("groups") or SR.by_rule(summ)
+    more = (extra or {}).get("examples") or {}
+    for g in gs:
+        if not g["examples"]:
+            g["examples"] = more.get(g["fix_id"], [])
+    return gs
 
 
-def _recs(summ: Dict[str, Any]) -> str:
-    if not summ["recommendations"]:
+def _top(summ: Dict[str, Any], technical: bool, extra: Optional[Dict[str, Any]] = None) -> str:
+    """Executive: every SEO rule with a problem, one row each (problems and distinct pages). Technical: the same as an
+    issue register with the evidence (examples), the explanation and the fix."""
+    gs = _groups(summ, extra)
+    if not gs:
+        return "<section><h2>" + ("Prioritised issue register" if technical else "Top SEO problems") + \
+               "</h2><p class='muted'>No SEO problem was found in this check.</p></section>"
+    basis = summ.get("issues") is not None
+    urls = bool((extra or {}).get("urls"))
+    unit = "URLs" if urls else "Pages"
+    tail = ("<p class='note'>" + ("URLs: distinct URLs listed with a problem of the rule, each URL once (a URL can be a page "
+                                  "the check knows of without crawling it). " if urls else
+                                  "Pages: distinct pages whose state for the rule is Fail or Warning, each page once (as on "
+                                  "the page screen). ")
+            + "Problems: how many problems of that rule (one per subject, e.g. one per broken target). "
+            + (f"All {n(summ['issue_count'])} problems are grouped here." if basis else
+               f"Grouped from the top {n(len(summ['top_issues']))} problems.")
+            + " Every problem and every page is in the SEO workbook (Excel).</p>")
+    if not technical:
+        rows = []
+        for g in gs:
+            more = g["problems"] - 1
+            rows.append(f"<tr><td>{_sev(g['severity'])}</td><td><b>{e(g['title'])}</b>"
+                        + (f" <span class='muted'>and {n(more)} more of this kind</span>" if more > 0 else "")
+                        + ("" if g["scored"] else " <span class='tag'>Not scored</span>")
+                        + f"<br><span class='muted'>{e((g['recommendation'] or '')[:240])}</span></td>"
+                        f"<td class='num'>{n(g['problems'])}</td><td class='num'>{n(g['pages'])}</td><td>{ST.code(g['rule'])}</td></tr>")
+        return ("<section><h2>Top SEO problems</h2><table class='grid fixed' aria-label='SEO problems by rule'><thead><tr>"
+                "<th style='width:10%'>Severity</th><th>Problem and fix</th><th class='num' style='width:12%'>Problems</th>"
+                f"<th class='num' style='width:9%'>{unit}</th><th style='width:25%'>Rule</th></tr></thead><tbody>" + "".join(rows)
+                + "</tbody></table>" + tail + "</section>")
+    blocks = []
+    for k, g in enumerate(gs, 1):
+        more = g["problems"] - 1
+        ex = "".join(f"<li><span class='mono'>{e(x['page_url'])}</span>" + (f" <span class='muted'>{e(x['detail'])}</span>" if x.get("detail") else "")
+                     + "</li>" for x in g["examples"])
+        blocks.append(f"<div class='issue'><div class='top'><div>{k}. {_sev(g['severity'])} · {ST.code(g['rule'])} · "
+                      f"<span class='muted'>{e(g['category'])}</span>" + ("" if g["scored"] else " <span class='tag'>Not scored</span>")
+                      + f"<br><b>{e(g['title'])}</b>" + (f" <span class='muted'>and {n(more)} more of this kind</span>" if more > 0 else "")
+                      + f"</div><div class='nums'><b>{n(g['pages'])}</b> {('URL' if urls else 'page') + ('' if g['pages'] == 1 else 's')}<br>"
+                      f"{n(g['problems'])} problem{'' if g['problems'] == 1 else 's'}</div></div>"
+                      + (f"<p><b>Why it matters.</b> {e(g['why'])}</p>" if g.get("why") else "")
+                      + (f"<p><b>Fix.</b> {e(g['recommendation'])}</p>" if g.get("recommendation") else "")
+                      + (f"<p><b>Examples</b> (up to {len(g['examples'])} of {n(g['pages'])}):</p><ul class='ex'>{ex}</ul>" if ex else "")
+                      + "</div>")
+    return ("<section><h2>Prioritised issue register</h2><p class='note'>Every SEO rule with a problem in this check, most "
+            "severe and widest first. Examples: up to 3 per rule, from the rule's first problem.</p>" + "".join(blocks) + tail + "</section>")
+
+
+def _recs(summ: Dict[str, Any], extra: Optional[Dict[str, Any]] = None) -> str:
+    urls = bool((extra or {}).get("urls"))
+    recs: List[Dict[str, Any]] = []
+    for g in _groups(summ, extra):                    # the problems' own texts, worst first; never new text
+        if g["recommendation"] and all(g["recommendation"] != r["recommendation"] for r in recs):
+            recs.append(g)
+        if len(recs) == 5:
+            break
+    if not recs:
         return ""
-    return ("<section><h2>What to do first</h2><ol>" + "".join(f"<li><b>{e(r['text'])}</b><br><span class='muted'>{e(r['why'])}</span></li>"
-                                                               for r in summ["recommendations"]) + "</ol>"
-            "<p class='muted'>The fixes' own advice, most severe first.</p></section>")
+    return ("<section class='keep'><h2>What to do first</h2><ol class='recs'>"
+            + "".join(f"<li><b>{e(r['recommendation'])}</b><br><span class='muted'>{e(r['why'])} "
+                      f"({n(r['pages'])} {'URL' if urls else 'page'}{'' if r['pages'] == 1 else 's'}, {n(r['problems'])} problem{'' if r['problems'] == 1 else 's'}, "
+                      f"rule {e(r['rule'])})</span></li>" for r in recs)
+            + "</ol><p class='note'>The problems' own advice, one per rule, most severe first.</p></section>")
+
+
+def _other(extra: Optional[Dict[str, Any]]) -> str:
+    """The check's problems outside the 12 SEO elements (security headers, HTTPS, performance, ...), by rule."""
+    o = (extra or {}).get("other")
+    if o is None:
+        return ""
+    gs = o["groups"]
+    if not gs:
+        return ("<section><h2>Other problems in this check</h2><p class='muted'>Every problem of this check is an SEO element "
+                "problem (above).</p></section>")
+    rows = []
+    for g in gs:
+        more = g["problems"] - 1
+        ex = g["examples"][0]["page_url"] if g["examples"] else None
+        rows.append(f"<tr><td>{_sev(g['severity'])}</td><td><b>{e(g['title'])}</b>"
+                    + (f" <span class='muted'>and {n(more)} more of this kind</span>" if more > 0 else "")
+                    + (f"<br><span class='muted'>{e(g['how'][:240])}</span>" if g["how"] else "")
+                    + (f"<br><span class='mono'>{e(ex)}</span>" if ex else "") + f"</td><td>{e((g['dimension'] or '').title())}</td>"
+                    f"<td class='num'>{n(g['problems'])}</td><td class='num'>{ST.at_least(g['pages'], g['capped'])}</td>"
+                    f"<td>{ST.code(g['rule'])}</td></tr>")
+    return ("<section><h2>Other problems in this check</h2><p class='note'>Problems outside the 12 SEO elements, such as "
+            "performance, security and HTTPS, grouped by rule. They count in the health score.</p>"
+            "<table class='grid fixed' aria-label='Other problems by rule'><thead><tr><th style='width:10%'>Severity</th><th>Problem</th>"
+            "<th style='width:12%'>Area</th><th class='num' style='width:11%'>Problems</th><th class='num' style='width:9%'>URLs</th>"
+            "<th style='width:22%'>Rule</th></tr></thead><tbody>" + "".join(rows) + "</tbody></table><p class='note'>URLs: distinct "
+            "URLs listed with the problem (\"at least\" where a problem lists only examples of its pages).</p></section>")
 
 
 def _patterns(summ: Dict[str, Any]) -> str:
     c, m, h = summ["canonical"], summ["mobile"], summ["hreflang"]
     cp = c["pages"]
     rel = c["relations"]
-    return ("<section><h2>Canonical, mobile and language patterns</h2><table class='grid'>"
-            f"<tr><td>Canonical tags</td><td>none {n(cp['none'])} · names itself {n(cp['self'])} · another page on this host {n(cp['same_host'])} · another host {n(cp['other_host'])}</td></tr>"
+    return ("<section class='keep'><h2>Canonical, mobile and language patterns</h2><table class='grid fixed'><tbody>"
+            f"<tr><td style='width:24%'>Canonical tags</td><td>none {n(cp['none'])} · names itself {n(cp['self'])} · another page on this host {n(cp['same_host'])} · another host {n(cp['other_host'])}</td></tr>"
             f"<tr><td>Canonical targets compared</td><td>same {n(rel.get('same', 0))} · variant {n(rel.get('variant', 0))} · clearly different {n(rel.get('mismatch', 0))} · "
             f"mixed signals {n(rel.get('review', 0))} · target not checked {n(rel.get('not_tested', 0))} · target unusable {n(rel.get('target_unusable', 0))} · mobile pair {n(rel.get('mobile_pair', 0))}</td></tr>"
             f"<tr><td>Loops and shared canonicals</td><td>{n(c['loop_pages'])} pages in canonical loops · {n(c['shared_groups'])} canonicals shared by many unrelated pages</td></tr>"
             f"<tr><td>Mobile versions</td><td>pairs confirmed {n(m.get('pair_ok', 0))} · pairs that differ {n(m.get('pair_mismatch', 0))} · "
             f"canonical doesn't point back {n(m.get('not_reciprocal', 0))} · mobile page not checked {n(m.get('not_tested', 0))}</td></tr>"
             f"<tr><td>Language versions (hreflang)</td><td>{n(h['pages'])} pages name {n(h['annotations'])} versions · {n(h['mismatched'])} declare another language · "
-            f"{n(h['not_tested'])} not checked</td></tr></table></section>")
+            f"{n(h['not_tested'])} not checked</td></tr></tbody></table></section>")
 
 
 def _rules(summ: Dict[str, Any]) -> str:
-    rows = []
+    """Every SEO rule: those with a Fail, Warning or Not tested page in full; the rules that passed or don't apply on
+    every page as one list per element (nothing is left out)."""
+    rows, quiet = [], []
     for c in summ["categories"]:
+        ok = []
         for r in c["rules"]:
+            cnt = r["counts"]
+            if not (cnt.get(S.FAIL) or cnt.get(S.WARNING) or cnt.get(S.NOT_TESTED)):
+                ok.append(e(r["rule"]) + ("" if r["scored"] else " (not scored)"))
+                continue
             nt = r["not_tested_reasons"]
             why = ", ".join(f"{e(S.REASONS.get(k, k))[:60]} ({n(v)})" for k, v in sorted(nt.items(), key=lambda kv: -kv[1])[:2])
-            rows.append(f"<tr><td>{e(c['label'])}</td><td class='mono'>{e(r['rule'])}{'' if r['scored'] else ' <span class=tag>Not scored</span>'}</td>"
-                        f"{_counts_cells(r['counts'])}<td class='muted'>{why}</td></tr>")
-    return ("<section><h2>Every SEO rule</h2><table class='grid'><tr><th>Element</th><th>Rule</th>"
-            + "".join(f"<th class='num'>{STATE_LABEL[s]}</th>" for s in S.STATES) + "<th>Main reasons for Not tested</th></tr>"
-            + "".join(rows) + "</table></section>")
+            rows.append(f"<tr><td>{e(c['label'])}</td><td>{ST.code(r['rule'])}{'' if r['scored'] else ' <span class=tag>Not scored</span>'}</td>"
+                        f"{_counts_cells(cnt)}<td class='muted'>{why}</td></tr>")
+        if ok:
+            quiet.append(f"<p class='passed'><b>{e(c['label'])}:</b> {', '.join(ok)}.</p>")
+    table = ("<table class='grid fixed' aria-label='SEO rules with a problem or without evidence'><thead><tr><th style='width:13%'>Element</th>"
+             "<th style='width:22%'>Rule</th>" + _state_heads() + "<th style='width:24%'>Main reasons for Not tested</th></tr></thead><tbody>" + "".join(rows) + "</tbody></table>"
+             if rows else "<p class='muted'>Every rule passed or doesn't apply on every page.</p>")
+    return ("<section><h2>Every SEO rule</h2><p class='note'>Rules with a page in Fail, Warning or Not tested, with their page "
+            "counts.</p>" + table + ("<h3>Rules that passed or don't apply on every page</h3>" + "".join(quiet) if quiet else "")
+            + "</section>")
 
 
-def render_site_html(site: Dict[str, Any], summ: Dict[str, Any], audience: str = "executive") -> str:
+def render_site_html(site: Dict[str, Any], summ: Dict[str, Any], audience: str = "executive",
+                     extra: Optional[Dict[str, Any]] = None) -> str:
+    """The SEO executive or technical report. extra: seo_report.report_extra() (score snapshot, indexability, examples,
+    groups, other problems); without it, the report is made from the summary alone."""
     technical = audience == "technical"
-    parts = [_head(site, summ, audience), _coverage(summ), _elements(summ), _top(summ, technical), _recs(summ)]
+    parts = [_head(site, summ, audience, extra), _coverage(summ, technical), _areas(extra)]
     if technical:
-        parts += [_patterns(summ), _rules(summ)]
-    parts.append("<footer>Made by CrawlPulse QC from the check's own stored data; no page was fetched again. Rules marked "
-                 "Not scored are shown but don't change the health score. Not tested means the check had no conclusive evidence.</footer>")
-    return (f"<!doctype html><html lang='en'><head><meta charset='utf-8'><title>{e(site['name'])} SEO report, check {e(summ['check']['id'])}</title>"
-            f"<style>{CSS}</style></head><body>{''.join(parts)}</body></html>")
+        parts.append(_indexability(extra))
+    parts += [_elements(summ), _top(summ, technical, extra), _recs(summ, extra)]
+    if technical:
+        parts += [_other(extra), _patterns(summ), _rules(summ)]
+    parts.append("<p class='end'>Made by CrawlPulse QC from the check's own stored data; no page was fetched again. Rules marked "
+                 "Not scored are shown but don't change the health score. Not tested means the check had no conclusive evidence. "
+                 "Every problem and every page is in the SEO workbook (Excel).</p>")
+    return ST.document(f"{site['name']} SEO report, check {summ['check']['id']}", "".join(p for p in parts if p), CSS)
+
+
+def running(site: Dict[str, Any], check_id: Any, what: str) -> tuple:
+    return ST.page_templates(f"{site['name']} · {what} · check #{check_id}", f"Made {ST.now()}",
+                             f"{site.get('base_url') or ''} · CrawlPulse QC")
 
 
 def render_page_html(site: Dict[str, Any], ps: Dict[str, Any], check: Dict[str, Any]) -> str:
     """One page's SEO report: its 12 elements, rules, findings with the fixes' advice, and its related pages."""
-    now = datetime.now(timezone.utc).strftime("%d %b %Y, %H:%M UTC")
-    parts = [f"""<header><div><p class="kicker">Page SEO report</p><h1 class="mono" style="font-size:13pt">{e(ps['url'])}</h1>
-      <p class="sub">{e(site['name'])} · check #{e(check['id'])} ({e(check['status'])}), finished {_when(check.get('finished_at'))} · made {e(now)}</p></div></header>"""]
+    parts = [f"""<header class="cover"><div class="who"><p class="kicker">Page SEO report</p><h1 class="mono" style="font-size:12pt;font-weight:400">{e(ps['url'])}</h1>
+      <dl class="meta"><dt>Website</dt><dd>{e(site['name'])} · {e(site.get('base_url'))}</dd><dt>Check</dt><dd>#{e(check['id'])} ({e(check['status'])}),
+      finished {_when(check.get('finished_at'))}</dd><dt>Report made</dt><dd>{ST.now()}</dd></dl>
+      <p class="sub">{e(site['name'])} · check #{e(check['id'])}</p></div></header>"""]
     if STATUS_TEXT.get(check["status"]):
         parts.append(f"<p class='banner'>{STATUS_TEXT[check['status']]}</p>")
     if not ps.get("recorded"):
         parts.append("<p class='banner'>This check has no SEO record for this page: rules without a finding read Not tested.</p>")
-    parts.append("<section><h2>Elements</h2>" + _key() + "<table class='grid'><tr><th>Element</th><th>State</th><th>What the page has</th></tr>"
+    parts.append("<section><h2>Elements</h2>" + _key() + "<table class='grid fixed'><thead><tr><th style='width:22%'>Element</th>"
+                 "<th style='width:14%'>State</th><th>What the page has</th></tr></thead><tbody>"
                  + "".join(f"<tr><td>{e(c['label'])}</td><td><b style='color:{STATE_COLOR[c['state']]}'>{STATE_LABEL[c['state']]}</b></td>"
                            f"<td class='muted'>{'; '.join(e(a['label']) + ': ' + e(a['value']) for a in c['actual'])}</td></tr>" for c in ps["categories"])
-                 + "</table></section>")
+                 + "</tbody></table></section>")
     rows = []
     for c in ps["categories"]:
         for r in c["rules"]:
@@ -223,10 +358,11 @@ def render_page_html(site: Dict[str, Any], ps: Dict[str, Any], check: Dict[str, 
                 continue
             fx = "".join(f"<br><b>{e(f['title'])}</b> <span class='muted'>{e(f['detail'])}</span><br><span class='muted'>{e(f['recommendation'])}</span>"
                          for f in r["findings"])
-            rows.append(f"<tr><td>{e(c['label'])}</td><td class='mono'>{e(r['rule'])}{'' if r['scored'] else ' <span class=tag>Not scored</span>'}</td>"
+            rows.append(f"<tr><td>{e(c['label'])}</td><td>{ST.code(r['rule'], wrap=False)}{'' if r['scored'] else ' <span class=tag>Not scored</span>'}</td>"
                         f"<td><b style='color:{STATE_COLOR[r['state']]}'>{STATE_LABEL[r['state']]}</b>"
                         f"{(' — ' + e(r['reason_text'])) if r['reason_text'] else ''}{fx}</td></tr>")
-    parts.append("<section><h2>Rules that didn't pass</h2>" + ("<table class='grid'><tr><th>Element</th><th>Rule</th><th>State and evidence</th></tr>" + "".join(rows) + "</table>"
+    parts.append("<section><h2>Rules that didn't pass</h2>" + ("<table class='grid'><thead><tr><th>Element</th><th>Rule</th><th>State and evidence</th></tr></thead><tbody>"
+                                                               + "".join(rows) + "</tbody></table>"
                                                                if rows else "<p class='muted'>Every rule passed or doesn't apply to this page.</p>") + "</section>")
     rel = ps.get("relations") or {}
     rl = []
@@ -234,15 +370,16 @@ def render_page_html(site: Dict[str, Any], ps: Dict[str, Any], check: Dict[str, 
         c = rel["canonical"]
         rl.append(f"<tr><td>Canonical target</td><td class='mono'>{e(c['target_url'])}</td><td>{e(c['verdict'])}: {e(c.get('explanation'))}</td></tr>")
     for m in rel.get("mobile") or []:
-        rl.append(f"<tr><td>Mobile version</td><td class='mono'>{e(m['desktop_url'])} → {e(m['mobile_url'])}</td><td>{e(m['verdict'])}: {e(m.get('explanation'))}</td></tr>")
+        rl.append(f"<tr><td>Mobile version</td><td class='mono'>{e(m['desktop_url'])} to {e(m['mobile_url'])}</td><td>{e(m['verdict'])}: {e(m.get('explanation'))}</td></tr>")
     for h in rel.get("hreflang") or []:
         rl.append(f"<tr><td>hreflang {e(h['lang'])}</td><td class='mono'>{e(h['target_url'])}</td><td>{e(h['verdict'])}: {e(h.get('explanation'))} (page says lang={e(h.get('target_lang') or '—')})</td></tr>")
     if rel.get("named_by_count"):
         rl.append(f"<tr><td>Named as canonical by</td><td colspan='2'>{n(rel['named_by_count'])} pages</td></tr>")
-    parts.append("<section><h2>Related pages</h2>" + ("<table class='grid'>" + "".join(rl) + "</table>" if rl else "<p class='muted'>None recorded.</p>") + "</section>")
-    parts.append("<footer>From the check's stored data. Not tested means the check had no conclusive evidence for that rule on this page.</footer>")
-    return (f"<!doctype html><html lang='en'><head><meta charset='utf-8'><title>Page SEO report</title><style>{CSS}</style></head>"
-            f"<body>{''.join(parts)}</body></html>")
+    parts.append("<section><h2>Related pages</h2>" + ("<table class='grid fixed'><thead><tr><th style='width:20%'>Relation</th><th style='width:40%'>Page</th>"
+                                                      "<th>Verdict</th></tr></thead><tbody>" + "".join(rl) + "</tbody></table>"
+                                                      if rl else "<p class='muted'>None recorded.</p>") + "</section>")
+    parts.append("<p class='end'>From the check's stored data. Not tested means the check had no conclusive evidence for that rule on this page.</p>")
+    return ST.document("Page SEO report", "".join(parts), CSS)
 
 
 # ------------------------------------------------------------------ Excel

@@ -357,3 +357,76 @@ def compare(a: Dict[str, Any], b: Dict[str, Any]) -> Dict[str, Any]:
             "categories": [{"key": c["key"], "label": c["label"], "a": ca.get(c["key"]), "b": c["counts"]} for c in b["categories"]],
             "totals": {"a": a["totals"], "b": b["totals"]},
             "rules": sorted(rules, key=lambda r: (-(abs(r["change"]) if r["change"] is not None else 0), r["rule"]))}
+
+
+# ------------------------------------------------------------------ Phase 3.2: what the SEO PDFs add to the summary
+
+def by_rule(summ: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """The check's SEO problems grouped by rule, worst first: the problems' count, the DISTINCT pages whose state for
+    the rule is Fail or Warning (the page screen's own states, counted in `categories`), and the first problem's title,
+    advice and examples. Every rule with a problem has a group; nothing is cut. Uses `issues` (the detail summary) when
+    present, else the top problems only."""
+    counts = {r["rule"]: r["counts"] for c in summ["categories"] for r in c["rules"]}
+    label = {c["key"]: c["label"] for c in summ["categories"]}
+    ex = {t["fix_id"]: t.get("examples") or [] for t in summ.get("top_issues") or []}
+    groups: Dict[str, Dict[str, Any]] = {}
+    for t in summ.get("issues") or summ.get("top_issues") or []:       # already worst first, widest first
+        g = groups.get(t["rule"])
+        if g is None:
+            c = counts.get(t["rule"])
+            pages = (c[S.FAIL] + c[S.WARNING]) if c else int(t["pages"] or 0)
+            g = groups[t["rule"]] = {"rule": t["rule"], "severity": t["severity"], "category": label.get(t["category"], t["category"]),
+                                     "scored": t["scored"], "problems": 0, "pages": pages, "title": t["title"],
+                                     "recommendation": t["recommendation"], "why": t["why"], "fix_id": t["fix_id"],
+                                     "examples": ex.get(t["fix_id"], [])}
+        g["problems"] += 1
+    return sorted(groups.values(), key=lambda g: (SEV_RANK.get(g["severity"], 9), -g["pages"], -g["problems"], g["rule"]))
+
+
+async def report_extra(pool, run: Dict[str, Any], summ: Dict[str, Any], technical: bool = True) -> Dict[str, Any]:
+    """Stored data the SEO PDFs show next to the summary (Phase 3.2), read for the check itself: its score snapshot
+    (formula, areas, weights), indexability, examples for the rule groups beyond the top problems, and every problem of
+    the check that isn't an SEO element problem (security, HTTPS, performance, ...), grouped by rule. The executive
+    report (technical=False) shows none of the last three, so they aren't read for it. The summary JSON and its cache
+    are unchanged."""
+    from qc6 import indexability, report
+    from qc6.domain import score as SC
+    rid = int(run["id"])
+    snap = await pool.fetchrow("""SELECT score, formula, dimensions, explain FROM score_snapshots WHERE run_id = $1
+                                  ORDER BY id DESC LIMIT 1""", rid)
+    score = None
+    if snap and snap["score"] is not None:
+        ex = (snap["explain"] or {}).get("dimensions") or {}
+        weights = {k: v.get("weight") for k, v in ex.items()} or (dict(SC.WEIGHTS) if snap["formula"] == SC.FORMULA else {})
+        score = {"score": snap["score"], "formula": snap["formula"], "dimensions": snap["dimensions"] or {}, "weights": weights}
+    has_pages = bool(await pool.fetchval("SELECT EXISTS (SELECT 1 FROM pages WHERE run_id = $1)", rid))
+    groups = by_rule(summ)
+    # distinct URLs per rule, from the check's findings (a problem can list a URL the check knows of but didn't crawl,
+    # which the page states can't show): the same basis as the summary report's rule groups
+    items = summ.get("issues") or []
+    urls: Dict[str, int] = {}
+    if items:
+        rows = await pool.fetch("""SELECT m.rule, count(DISTINCT fd.page_url) AS urls
+                                   FROM unnest($2::bigint[], $3::text[]) AS m(fix_id, rule)
+                                   JOIN findings fd ON fd.run_id = $1 AND fd.fix_id = m.fix_id GROUP BY m.rule""",
+                                rid, [t["fix_id"] for t in items], [t["rule"] for t in items])
+        urls = {r["rule"]: int(r["urls"]) for r in rows}
+        for g in groups:
+            g["pages"] = urls.get(g["rule"], 0)
+        groups.sort(key=lambda g: (SEV_RANK.get(g["severity"], 9), -g["pages"], -g["problems"], g["rule"]))
+    if not technical:
+        return {"score": score, "indexability": None, "examples": {}, "groups": groups, "other": None, "urls": bool(urls)}
+    need = [g["fix_id"] for g in groups if not g["examples"]]
+    rows = await pool.fetch("""SELECT fix_id, page_url, detail FROM (
+                                   SELECT fix_id, page_url, coalesce(evidence->>'detail', evidence->>'explanation', '') AS detail,
+                                          row_number() OVER (PARTITION BY fix_id ORDER BY page_url) AS k
+                                   FROM findings WHERE run_id = $1 AND fix_id = ANY($2::bigint[])) x
+                               WHERE k <= $3 ORDER BY fix_id, page_url""", rid, need, EXAMPLES) if need else []
+    examples: Dict[int, List[Dict[str, Any]]] = {}
+    for r in rows:
+        examples.setdefault(r["fix_id"], []).append({"page_url": r["page_url"], "detail": str(r["detail"] or "")[:300]})
+    seo_ids = [t["fix_id"] for t in summ.get("issues") or summ.get("top_issues") or []]
+    other = (await report.check_problems(pool, rid, exclude=seo_ids, examples=EXAMPLES)) \
+        if has_pages and summ.get("issues") is not None else None          # only with every SEO problem known
+    return {"score": score, "indexability": (await indexability.summary(pool, rid)) if has_pages else None,
+            "examples": examples, "groups": groups, "other": other, "urls": bool(urls)}
