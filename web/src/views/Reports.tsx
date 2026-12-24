@@ -1,16 +1,19 @@
 import { useEffect, useState } from "react";
-import { api, getFile, type ReportCheck, type Site } from "../api";
+import { api, getFile, type ReportCheck, type ReportKind, type RunReport, type Site } from "../api";
 import { go } from "../main";
 import { useViewMotion } from "../motion";
 import { Icon, ago, count, useLoad, useToast } from "../ui";
-import { EmptyState, ErrorBox, PageHeader, Pager, Panel, RunStatusBadge, Skeleton } from "../components/ui";
+import { EmptyState, ErrorBox, PageHeader, Pager, Panel, RunStatusBadge, Skeleton, StatusBadge, type Tone } from "../components/ui";
 import { ReportPackage } from "./Start";
 
 /* Reports (UI-4, from PR #72 U-Reports): every report of every check of the site in one place. Pick a check from the
    history (newest first, ten at a time); see what it can give: the summary for people (preview, PDF), the stored
    complete report and the Excel and data files. It reads GET /api/v2/sites/{id}/reports (read-only) and downloads from
    the existing report, export and package endpoints; nothing is generated here. Files the server makes on request
-   show "Preparing… N s" and can't be asked for twice at once. */
+   show "Preparing… N s" and can't be asked for twice at once.
+   Report Centre (Phase 3.5): the same Excel and PDF reports can instead be built by the worker in the background and
+   kept with the check (POST /runs/{id}/reports {kind}); each shows waiting / building / ready / failed, its size and
+   build time, a retry, and its earlier builds. */
 
 const KIND: Record<string, string> = { full: "Full check", coverage: "Page check", visit: "Real-browser visits", journey: "Journeys" };
 const LIVE = ["running", "queued", "pausing", "cancelling"];
@@ -90,6 +93,92 @@ function Files({ site, c }: { site: Site; c: ReportCheck }) {
   );
 }
 
+/* Report Centre (Phase 3.5): reports the worker builds in the background and keeps with the check. */
+const CENTRE: { kind: ReportKind; label: string; need: "summary" | "page_reports" }[] = [
+  { kind: "management", label: "Management report (Excel)", need: "page_reports" },
+  { kind: "full_audit", label: "Full audit workbook (Excel)", need: "page_reports" },
+  { kind: "one_sheet", label: "Excel, one sheet", need: "page_reports" },
+  { kind: "non_domain", label: "Non-domain URL audit (Excel)", need: "page_reports" },
+  { kind: "seo_workbook", label: "SEO workbook (Excel)", need: "page_reports" },
+  { kind: "summary_pdf", label: "Summary for people (PDF)", need: "summary" },
+];
+const JOB: Record<RunReport["status"], { tone: Tone; label: string }> = {
+  queued: { tone: "nt", label: "Waiting" }, building: { tone: "run", label: "Building" }, ready: { tone: "pass", label: "Ready" },
+  failed: { tone: "fail", label: "Failed" }, replaced: { tone: "na", label: "Replaced" },
+};
+const waiting = (r: RunReport) => r.status === "queued" || r.status === "building";
+
+function jobFacts(r: RunReport) {
+  const bits = [r.size_bytes != null ? mb(r.size_bytes) : "", r.seconds != null ? `built in ${r.seconds} s` : "",
+    r.finished_at ? ago(r.finished_at) : r.created_at ? `asked ${ago(r.created_at)}` : ""];
+  return bits.filter(Boolean).join(" · ");
+}
+
+export function ReportCentre({ c, toast }: { c: ReportCheck; toast: (m: string) => void }) {
+  const [nonce, setNonce] = useState(0);
+  const [asking, setAsking] = useState<ReportKind | null>(null);
+  const reps = useLoad(() => api.runReports(c.id), [c.id, nonce]);
+  const jobs = (reps.data?.reports || []).filter((r) => r.kind && r.kind !== "package");
+  const busy = jobs.some(waiting);
+  useEffect(() => {                                     // a report on its way: look again every 3 s until it is done
+    if (!busy) return;
+    const t = window.setTimeout(() => setNonce((n) => n + 1), 3000);
+    return () => window.clearTimeout(t);
+  }, [busy, nonce]);
+  const rows = CENTRE.filter((x) => c.can[x.need]);
+  if (!rows.length) return null;
+  const build = async (kind: ReportKind, label: string) => {
+    setAsking(kind);
+    try { await api.buildReport(c.id, kind); toast(`${label}: building in the background`); setNonce((n) => n + 1); }
+    catch (e: any) { toast(e.detail || e.title || e.message); }
+    finally { setAsking(null); }
+  };
+  return (
+    <Panel title="Report Centre" className="rep-centre" actions={<span className="faint">built in the background and kept with the check</span>}>
+      {reps.error ? <ErrorBox text={reps.error} onRetry={reps.reload} /> : !reps.data ? <Skeleton lines={3} label="Loading the Report Centre…" /> : (
+        <ul className="rep-jobs" role="list">
+          {rows.map(({ kind, label }) => {
+            const mine = jobs.filter((r) => r.kind === kind);             // newest first
+            const pending = mine.find(waiting);
+            const ready = mine.find((r) => r.status === "ready");
+            const last = mine[0];
+            const shown = pending || last;
+            const earlier = mine.filter((r) => r !== shown && r !== ready);
+            return (
+              <li key={kind} data-kind={kind}>
+                <div>
+                  <b>{label}</b>
+                  {!shown ? <span className="faint">Not built yet</span> : (
+                    <span className="faint rep-state">
+                      <StatusBadge tone={JOB[shown.status].tone} label={JOB[shown.status].label} />
+                      {shown.status === "failed" ? <span className="rep-job-err" role="alert">{shown.error || "It couldn't be built."}</span>
+                        : waiting(shown) ? <span>{shown.status === "queued" ? "waiting for the worker" : "the worker is building it"}{ready ? " · the earlier copy stays downloadable" : ""}</span>
+                        : <span>{jobFacts(shown)}</span>}
+                    </span>)}
+                  {earlier.length > 0 && (
+                    <details className="rep-hist"><summary>Earlier builds ({earlier.length})</summary>
+                      <ul role="list">{earlier.map((r) => (
+                        <li key={r.id}><StatusBadge tone={JOB[r.status].tone} label={JOB[r.status].label} />
+                          <span className="faint">{r.status === "failed" ? r.error : jobFacts(r)}</span></li>))}</ul>
+                    </details>)}
+                </div>
+                <span className="rep-get">
+                  <span className="row flex-wrap">
+                    {ready?.download && <a className="btn small" href={ready.download} download aria-label={`Download the kept ${label}`}><Icon name="page" />Download</a>}
+                    <button type="button" className="btn small quiet" disabled={!!pending || asking === kind} onClick={() => build(kind, label)}
+                      aria-label={`${pending ? "Building" : shown?.status === "failed" ? "Try again:" : ready ? "Rebuild" : "Build"} ${label} in the background`}>
+                      {pending ? <><span className="spinner" aria-hidden="true" />{JOB[pending.status].label}…</>
+                        : shown?.status === "failed" ? "Try again" : ready ? "Rebuild" : "Build"}
+                    </button>
+                  </span>
+                </span>
+              </li>);
+          })}
+        </ul>)}
+    </Panel>
+  );
+}
+
 function Detail({ site, c, toast }: { site: Site; c: ReportCheck; toast: (m: string) => void }) {
   const live = LIVE.includes(c.status);
   return (
@@ -114,6 +203,7 @@ function Detail({ site, c, toast }: { site: Site; c: ReportCheck; toast: (m: str
           ) : <p className="faint">{c.spot ? "Spot checks have no summary of their own; their pages are in the files below." : "Made for completed checks only."}</p>}
         </Panel>
         {c.can.package && <ReportPackage key={c.id} runId={c.id} toast={toast} />}
+        <ReportCentre key={`centre-${c.id}`} c={c} toast={toast} />
         {c.can.page_reports ? <Files site={site} c={c} />
           : <p className="panel faint">This check has no page list, so there are no Excel or data files for it.</p>}
       </>)}

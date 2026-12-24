@@ -2871,8 +2871,11 @@ async def _run_site(run_id: int, me) -> Dict[str, Any]:
 
 
 def _report_out(r: Dict[str, Any]) -> Dict[str, Any]:
+    from qc6.report_centre import KINDS
     d = r.get("detail") or {}
-    return {"id": r["id"], "run_id": r["run_id"], "file_name": r["file_name"], "status": r["status"], "size_bytes": r["size_bytes"],
+    kind = r.get("kind") or "package"
+    return {"id": r["id"], "run_id": r["run_id"], "kind": kind, "label": KINDS.get(kind, {}).get("label", kind),
+            "file_name": r["file_name"], "status": r["status"], "size_bytes": r["size_bytes"],
             "files": r["files"], "rows": d.get("rows") or {}, "seconds": d.get("seconds"), "error": r["error"],
             "downloads": r["downloads"], "created_at": r["created_at"].isoformat() if r["created_at"] else None,
             "finished_at": r["finished_at"].isoformat() if r["finished_at"] else None,
@@ -2881,25 +2884,43 @@ def _report_out(r: Dict[str, Any]) -> Dict[str, Any]:
 
 @app.get("/api/v2/runs/{run_id}/reports")
 async def run_reports(run_id: int, me=Depends(current_member)):
-    """The stored report packages of a check (newest first) with their files, size and status."""
+    """The stored reports of a check (newest first) with their files, size and status: report packages and, since
+    Phase 3.5, the Excel and PDF reports built in the Report Centre (each has `kind`; packages are kind 'package')."""
     await _run_site(run_id, me)
     rows = await repo.list_reports_for_run_reports(await get_pool(), run_id)
     return {"reports": [_report_out(dict(r)) for r in rows]}
 
 
+class BuildReportBody(BaseModel):
+    kind: str = Field("package", max_length=40)
+
+
 @app.post("/api/v2/runs/{run_id}/reports", status_code=202)
-async def build_run_report(run_id: int, me=Depends(current_member)):
-    """(Re)build the complete report package of a check: queued for the worker's report loop."""
+async def build_run_report(run_id: int, body: Optional[BuildReportBody] = None, me=Depends(current_member)):
+    """(Re)build a report of a check, queued for the worker's report loop. Without a body: the complete report package
+    (as before). {"kind": ...} (Phase 3.5, Report Centre): one of the Excel or PDF reports; asking again while one
+    waits returns the same job."""
+    from qc6 import report_centre
     can_edit(me)
     site = await _run_site(run_id, me)
     pool = await get_pool()
-    st = await repo.value_runs_for_build_run_report(pool, run_id)
-    if st not in ("completed", "cancelled", "paused", "failed"):
-        raise problem(409, "The check is still running", "The report package is made when it finishes.")
-    from qc6 import report_package
-    await report_package.enqueue(pool, run_id, site)          # built by the worker's report loop
-    await services.log(pool, me["workspace_id"], me["id"], "report.build", f"run:{run_id}", {})
-    return {"building": True}
+    kind = body.kind if body else "package"
+    if kind not in report_centre.KINDS:
+        raise problem(400, "Unknown report", f"Use one of: {', '.join(report_centre.KINDS)}.")
+    if kind == "package":
+        st = await repo.value_runs_for_build_run_report(pool, run_id)
+        if st not in ("completed", "cancelled", "paused", "failed"):
+            raise problem(409, "The check is still running", "The report package is made when it finishes.")
+        from qc6 import report_package
+        await report_package.enqueue(pool, run_id, site)          # built by the worker's report loop
+        await services.log(pool, me["workspace_id"], me["id"], "report.build", f"run:{run_id}", {})
+        return {"building": True}
+    why = await report_centre.why_not(pool, run_id, kind)
+    if why:
+        raise problem(409, "This check can't give that report", why)
+    rid = await report_centre.enqueue(pool, run_id, site, kind, me["id"])
+    await services.log(pool, me["workspace_id"], me["id"], "report.build", f"run:{run_id}", {"kind": kind, "report": rid})
+    return {"building": True, "id": rid, "kind": kind}
 
 
 @app.get("/api/v2/sites/{site_id}/reports")
@@ -2945,9 +2966,13 @@ async def download_report(report_id: int, me=Depends(current_member)):
     base = os.path.realpath(os.path.join(settings.data_dir, "runs", str(r["run_id"])))
     if not os.path.realpath(r["path"]).startswith(base + os.sep) or not os.path.exists(r["path"]):
         raise problem(404, "The report file is missing", "Build it again from the check.")
+    from qc6.report_centre import KINDS
     await repo.update_reports_for_download_report(pool, report_id)
     await services.log(pool, me["workspace_id"], me["id"], "report.download", f"report:{report_id}", {})
-    return FileResponse(r["path"], filename=r["file_name"], media_type="application/zip")
+    # the type comes from the kind (a fixed list), never from the stored row; the name was made from the host only
+    media = KINDS.get(r["kind"], {}).get("type", "application/octet-stream")
+    return FileResponse(r["path"], filename=r["file_name"], media_type=media,
+                        headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "private, no-store"})
 
 
 @app.get("/api/v2/runs/{run_id}/report.zip")
