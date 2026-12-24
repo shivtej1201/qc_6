@@ -2,7 +2,8 @@
 
 **Status:** approved by the owner on 24 Dec 2026 with the recommended decisions (table at the end). Workstreams are
 delivered one PR at a time, in order. P7.1: `docs/implementation/PHASE_7_1_FIX_DRAWER.md` (what changed against this
-plan, and why). The Stage 0 findings below describe `main` at `62cc034`, before Phase 7.
+plan, and why). The Stage 0 findings below describe `main` at `62cc034`, before Phase 7. Since then PR #113 and
+PR #114 have been merged (`main` `bb4a2b7`); neither touches the files of any Phase 7 workstream.
 
 Evidence labels:
 - **Verified**: checked on main `62cc034` on 24 Dec 2026, by code reading, a command run, or a live browser probe.
