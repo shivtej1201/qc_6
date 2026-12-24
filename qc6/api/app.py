@@ -1589,11 +1589,12 @@ async def list_sheet(lid: int, fmt: str, me=Depends(current_member)):
 @app.get("/api/v2/worker")
 async def worker_status(me=Depends(current_member)):
     """Is a QC worker running? Checks wait in the queue until one is."""
-    from qc6.workers.runner import recover_stale, worker_alive
+    from qc6.workers.runner import recover_stale, worker_alive, worker_counts
     pool = await get_pool()
     await recover_stale(pool)
     return {"alive": await worker_alive(pool),
-            "waiting": await repo.count_runs_for_worker_status(pool, me["workspace_id"])}
+            "waiting": await repo.count_runs_for_worker_status(pool, me["workspace_id"]),
+            "workers": await worker_counts(pool)}
 
 
 # ------------------------------------------------------------------ built-in sign-in (QC6_AUTH=local)
