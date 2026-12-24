@@ -547,8 +547,10 @@ AUDIT_JS = r"""(phone) => {
       const n = 'text spills ' + name(el);
       if (!seen.has(n)) { seen.add(n); out.push(n + ' (' + el.scrollWidth + ' > ' + el.clientWidth + ')'); }
     }
+    // 24 px less float noise: layout sizes come in 1/64 px steps, so a real size under 24 px is at most 23.984 px; a
+    // 24 px button deep in a long page, in the last frame of a reveal (translateY 0.01 px), measures 23.9998 px (P7.1)
     if (phone && el.matches('button, a.btn, select, input:not([type=hidden]):not([type=checkbox]):not([type=radio]), [role=tab]')
-        && (r.height < 24 || r.width < 24)) {
+        && (r.height < 24 - 1 / 128 || r.width < 24 - 1 / 128)) {
       const n = 'small target ' + name(el);
       if (!seen.has(n)) { seen.add(n); out.push(n + ' (' + Math.round(r.width) + 'x' + Math.round(r.height) + ')'); }
     }
