@@ -767,6 +767,91 @@ def test_schedules_screen(app_url):
     asyncio.run(go())
 
 
+FRAMES_START_JS = """() => { window.__frames = []; const t0 = performance.now();
+    const f = () => { window.__frames.push(document.documentElement.scrollWidth - document.documentElement.clientWidth);
+                      if (performance.now() - t0 < 1000) requestAnimationFrame(f); };
+    requestAnimationFrame(f); }"""
+
+
+def test_drawers_never_widen_or_leave_the_page(app_url):
+    """P7.1: opening a drawer never makes the page scroll sideways, in any animation frame, on a fast or a slow (6x CPU
+    throttled, like a busy CI runner) machine; and a drawer stays put when the page behind it is scrolled. The fix
+    drawer used to be positioned against the page: its entrance slide widened the page by up to 24 px for 0.25-0.6 s
+    (the intermittent macOS failure of the responsive test) and a wheel scroll over its backdrop moved it off screen.
+    The schedule and ticket drawers (the shared Drawer) are held to the same rules. Also: no entrance animation with
+    reduced motion, and the fix drawer is inert behind the quick jump like the page."""
+    from playwright.async_api import async_playwright
+    fix = ("fixes", "tr[data-fix]", lambda p: p.locator("tr[data-fix]").first.click(), "[role=dialog][aria-labelledby=fix-title]")
+    sched = ("schedules", "h1:has-text('Schedules')", lambda p: p.get_by_role("button", name="New schedule").click(), ".drawer[role=dialog]")
+    ticket = ("tickets", "main table tr.click", lambda p: p.locator("main table tr.click").first.click(), ".drawer[role=dialog]")
+    cases = [(fix, w, cpu) for w in (320, 390, 768, 1024, 1440) for cpu in (1, 6)] + [(d, w, 6) for d in (sched, ticket) for w in (390, 1024)]
+
+    async def go():
+        bad = {}
+        async with async_playwright() as p:
+            b = await p.chromium.launch()
+            for (route, ready, open_, panel), w, cpu in cases:
+                ctx = await b.new_context(viewport={"width": w, "height": 500})
+                page = await ctx.new_page()
+                cdp = await ctx.new_cdp_session(page)
+                await page.goto(f"{app_url}/#/{route}")
+                await page.wait_for_selector(ready)
+                await page.mouse.move(w - 10, 490)          # off the rail, which opens on hover between 901 and 1200 px
+                await page.wait_for_timeout(500)            # GSAP has loaded, as for someone who has been on the screen
+                await cdp.send("Emulation.setCPUThrottlingRate", {"rate": cpu})
+                await page.evaluate(FRAMES_START_JS)
+                await open_(page)
+                await page.wait_for_selector(panel)
+                await page.wait_for_timeout(1200)
+                frames = await page.evaluate("window.__frames")
+                key = f"{route} {w}px cpu x{cpu}"
+                if len(frames) < 10 or max(frames) > 0:
+                    bad[key] = f"sideways overflow per frame: max {max(frames)} px over {len(frames)} frames"
+                if not await page.evaluate(f"document.querySelector({panel!r}).contains(document.activeElement)"):
+                    bad[key + " focus"] = "focus is not in the drawer"
+                await cdp.send("Emulation.setCPUThrottlingRate", {"rate": 1})
+                # a page taller than the window, so that a wheel scroll over the backdrop really scrolls it
+                await page.evaluate("""() => { if (document.documentElement.scrollHeight <= innerHeight + 600) {
+                    const d = document.createElement('div'); d.style.height = '1500px'; document.body.appendChild(d); } }""")
+                await page.mouse.move(8, 250)
+                await page.mouse.wheel(0, 600)
+                await page.wait_for_timeout(300)
+                top, scrolled = await page.evaluate(f"[document.querySelector({panel!r}).getBoundingClientRect().top, scrollY]")
+                if round(top) != 0:
+                    bad[key + " wheel"] = f"drawer moved with the page: top {round(top)} px after the page scrolled {round(scrolled)} px"
+                await page.keyboard.press("Escape")
+                await page.wait_for_selector(panel, state="detached")
+                await ctx.close()
+
+            # reduced motion: no entrance animation, in place at once
+            ctx = await b.new_context(viewport={"width": 1024, "height": 700}, reduced_motion="reduce")
+            page = await ctx.new_page()
+            await page.goto(f"{app_url}/#/fixes")
+            await page.wait_for_selector("tr[data-fix]")
+            await page.evaluate(FRAMES_START_JS)
+            await page.locator("tr[data-fix]").first.click()
+            await page.wait_for_selector(fix[3])
+            reduced = await page.evaluate(f"""() => {{ const e = document.querySelector({fix[3]!r}); const c = getComputedStyle(e);
+                return {{ anim: c.animationName, right: Math.round(innerWidth - e.getBoundingClientRect().right), opacity: c.opacity }}; }}""")
+            await page.wait_for_timeout(1100)
+            reduced["max_overflow"] = max(await page.evaluate("window.__frames"))
+
+            # the quick jump over an open fix drawer: the drawer goes inert with the page, and back afterwards
+            await page.keyboard.press("Control+k")
+            await page.wait_for_selector("[role=dialog][aria-label='Quick jump']")
+            inert_open = await page.evaluate("(() => { const l = document.querySelector('.drawer-layer'); return l ? l.hasAttribute('inert') : 'no drawer layer'; })()")
+            await page.keyboard.press("Escape")
+            await page.wait_for_selector("[role=dialog][aria-label='Quick jump']", state="detached")
+            inert_after = await page.evaluate("document.querySelectorAll('[inert]').length")
+            await b.close()
+        return bad, reduced, inert_open, inert_after
+
+    bad, reduced, inert_open, inert_after = asyncio.run(go())
+    assert bad == {}, bad
+    assert reduced == {"anim": "none", "right": 0, "opacity": "1", "max_overflow": 0}, reduced
+    assert inert_open is True and inert_after == 0, (inert_open, inert_after)
+
+
 def test_every_screen_is_responsive(app_url):
     """Every screen at 320-1440 px: nothing off screen (outside a scroll area), no text spilling out of its box, no
     sideways page scroll; on phones, nothing to tap smaller than 24 px (WCAG 2.2 target size)."""
