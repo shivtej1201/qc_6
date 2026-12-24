@@ -22,6 +22,7 @@ import tempfile
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
+from qc6 import xlsx_style
 from qc6.sqlite_ro import ro_uri
 from qc6.workbook import db_path
 
@@ -233,8 +234,9 @@ def build(run: Dict[str, Any], site: Dict[str, Any], d: Dict[str, Any], tickets:
     fd, path = tempfile.mkstemp(suffix=".xlsx")
     os.close(fd)
     wb = xlsxwriter.Workbook(path, {"strings_to_urls": False, "strings_to_numbers": False, "strings_to_formulas": False})
-    wb.set_properties({"title": f"QC report - {site['primary_host']} - check #{run['id']}", "author": "QC V6",
-                       "comments": "Management report: dashboard, pivot summary, non-200 links, tickets"})
+    props = xlsx_style.properties(f"QC report - {site['primary_host']} - check #{run['id']}", site["primary_host"], run["id"],
+                                  "Management report")
+    wb.set_properties({**props, "comments": "Management report: dashboard, pivot summary, non-200 links, tickets"})
     F = _formats(wb)
     k = d["kpi"]
     dash = wb.add_worksheet("Dashboard")
@@ -544,6 +546,7 @@ def _table_sheet(ws, F, header, widths, rows_iter, link_cols=(), cat_col=None, n
     else:
         ws.write(1, 0, note_empty, F["note"])
     ws.freeze_panes(1, 0)
+    xlsx_style.XwStyle.print_setup(ws, 0)            # Phase 3.3: landscape, one page wide, header repeated, page footer
     return n
 
 

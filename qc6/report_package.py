@@ -25,6 +25,7 @@ Excel's row limit (…_2, …_3). Built after the check completes (in the worker
 from __future__ import annotations
 
 import csv
+import itertools
 import json
 import logging
 import os
@@ -38,7 +39,7 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence
 
 from qc6.components import component
 from qc6.settings import settings
-from qc6 import sheet_safe
+from qc6 import sheet_safe, xlsx_style
 from qc6.sqlite_ro import ro_uri
 
 log = logging.getLogger("qc6.report_package")
@@ -63,36 +64,80 @@ def _safe(name: str) -> str:
 
 # ------------------------------------------------------------------ writers
 class _Xlsx:
-    def __init__(self, path: str):
+    """One package workbook in XlsxWriter's constant-memory mode, styled by qc6.xlsx_style (Phase 3.3): the shared
+    header, a width for every column, frozen header, a filter over the rows written, counts in #,##0 (codes and numbers
+    stay as written), severity colours, print settings, and links on the address column of sheets with at most
+    xlsx_style.LINK_MAX_ROWS rows."""
+
+    def __init__(self, path: str, props: Optional[Dict[str, str]] = None):
         import xlsxwriter
         self.wb = xlsxwriter.Workbook(path, {"constant_memory": True, "strings_to_urls": False,
                                              "strings_to_formulas": False, "strings_to_numbers": False})
-        self.head = self.wb.add_format({"bold": True, "bg_color": "#DDF1EF", "border": 1, "text_wrap": True})
+        self.st = xlsx_style.XwStyle(self.wb)
+        self.head = self.st.head
+        self.props = props
+        if props:
+            self.st.set_properties({k: v for k, v in props.items() if k != "meta"})
         self.rows = 0
+        self.links = 0
+        self.sheets: Dict[str, Any] = {}
+
+    def bar_chart(self, sheet: str, cat_col: int, val_col: int, n: int, title: str, axis: str, at_col: int) -> bool:
+        """D4: a bar chart from a sheet's own cells (rows 1..n), right of its table. Only with at least two rows and a
+        value above zero: no chart of nothing."""
+        ws = self.sheets.get(sheet)
+        if ws is None or n < 2:
+            return False
+        ch = self.wb.add_chart({"type": "bar"})
+        ch.add_series({"name": title, "categories": [ws.name, 1, cat_col, n, cat_col], "values": [ws.name, 1, val_col, n, val_col],
+                       "fill": {"color": xlsx_style.INK}, "border": {"none": True}, "gap": 60, "data_labels": {"value": True,
+                       "num_format": "#,##0"}})
+        ch.set_title({"name": title, "name_font": {"size": 11, "bold": True}})
+        ch.set_x_axis({"name": axis, "num_format": "#,##0", "major_gridlines": {"visible": True, "line": {"color": xlsx_style.LINE}}})
+        ch.set_y_axis({"reverse": True})
+        ch.set_legend({"none": True})
+        ch.set_size({"width": 620, "height": max(240, 24 * min(n, 30) + 110)})
+        ws.insert_chart(1, at_col, ch, {"x_offset": 12, "y_offset": 4, "object_position": 3})
+        return True
 
     def sheet(self, name: str, header: Sequence[str], rows: Iterable[Sequence[Any]], widths: Sequence[int],
               empty_note: str = "") -> int:
-        """Writes rows, starting a new sheet (name_2, name_3...) at Excel's limit. Returns the number of rows."""
-        part, n, total, ws = 1, 0, 0, None
+        """Writes rows, starting a new sheet (name_2, name_3...) at Excel's limit. Returns the number of rows.
+        A two-column Item / Value sheet is a key-value list: no filter, and each value is formatted by its own label."""
+        header = list(header)
+        kv = header == ["Item", "Value"]
+        lc = xlsx_style.link_column(header)
+        first: List[Sequence[Any]] = []
+        rest: Iterable[Sequence[Any]] = rows
+        small = False
+        if lc is not None:                               # D5: links only when the whole sheet has <= LINK_MAX_ROWS rows
+            first, rest, small = xlsx_style.peek(rows)
+        write = self.st.row_writer(header, lc if small else None, kv=kv)
+        sev = [i for i, h in enumerate(header) if h in ("Severity", "Priority")]
+        parts: List[List[Any]] = []                      # [worksheet, rows written]
 
         def new(p: int):
             w = self.wb.add_worksheet((name if p == 1 else f"{name[:27]}_{p}")[:31])
-            for i, wd in enumerate(widths):
-                w.set_column(i, i, wd)
-            w.write_row(0, 0, list(header), self.head)
-            w.freeze_panes(1, 0)
-            w.autofilter(0, 0, 0, len(header) - 1)
+            self.st.list_sheet(w, header, widths)
+            parts.append([w, 0])
+            self.sheets.setdefault(name, w)
             return w
         ws = new(1)
-        for row in rows:
+        n = total = 0
+        for row in itertools.chain(first, rest):
             if n >= XL_MAX:
-                part += 1
-                ws, n = new(part), 0
+                ws, n = new(len(parts) + 1), 0
             n += 1
             total += 1
-            ws.write_row(n, 0, ["" if v is None else (v if isinstance(v, (int, float)) else str(v)[:32000]) for v in row])
+            parts[-1][1] = n
+            self.links += write(ws, n, ["" if v is None else (v if isinstance(v, (int, float)) else str(v)[:32000]) for v in row])
+        for w, k in parts:
+            if not kv:
+                self.st.autofilter(w, 0, k, len(header))
+            for col in sev:
+                self.st.rules(w, 1, k, col, xlsx_style.SEVERITY)
         if total == 0 and empty_note:
-            ws.write(1, 0, empty_note)
+            self.st.empty_state(ws, 1, empty_note)
         self.rows += total
         return total
 
@@ -108,7 +153,39 @@ class _Xlsx:
             front[0].activate()
 
     def close(self) -> None:
+        """An About sheet, last, in a book with no Summary of its own: which site, which check, what is inside, so a
+        forwarded file keeps its context (Phase 3.3). The other sheets keep their order."""
+        if self.props and "Summary" not in self.sheets:
+            ws = self.wb.add_worksheet("About")
+            ws.set_column(0, 0, 22)
+            ws.set_column(1, 1, 90)
+            ws.hide_gridlines(2)
+            ws.write(0, 0, self.props["title"], self.st.title)
+            ws.write(0, 1, "", self.st.title)
+            ws.set_row(0, 28)
+            meta = self.props.get("meta") or {}
+            rows = [("Site", meta.get("site", "")), ("Check", meta.get("check", "")), ("Made by", "QC V6")]
+            left = self.wb.add_format({"align": "left"})
+            for i, (k, v) in enumerate(rows, start=2):
+                ws.write(i, 0, k, self.st.key)
+                ws.write(i, 1, v, left)                  # the check number reads as a label here, not a quantity
+            if meta.get("made") is not None:
+                ws.write(len(rows) + 2, 0, "Made (UTC)", self.st.key)
+                ws.write_datetime(len(rows) + 2, 1, meta["made"], self.wb.add_format({"num_format": xlsx_style.DATE,
+                                                                                       "align": "left"}))
+            r = len(rows) + 4
+            ws.write(r, 0, "Sheets", self.st.key)
+            for i, name in enumerate(w.name for w in self.wb.worksheets_objs if w is not ws):
+                ws.write(r + i, 1, name)
         self.wb.close()
+
+
+def _props(title: str, host: str, run_id: int) -> Dict[str, Any]:
+    """Document properties of a package workbook: which site and which check it belongs to (Phase 3.3)."""
+    from datetime import datetime, timezone
+    p: Dict[str, Any] = xlsx_style.properties(f"{title} - {host} - check #{run_id}", host, run_id, "QC report package")
+    p["meta"] = {"site": host, "check": run_id, "made": datetime.now(timezone.utc).replace(tzinfo=None, microsecond=0)}
+    return p
 
 
 def _csv(path: str, header: Sequence[str], rows: Iterable[Sequence[Any]]) -> int:
@@ -200,7 +277,7 @@ def build_files(run_id: int, host: str, templates: Dict[str, str], out_dir: str,
                             a["ex_pages"].append(page)
         sev_rank = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "LOW": 3, "INFO": 4}
         rows = sorted(agg.items(), key=lambda kv: (sev_rank.get(str(kv[1]["sev"]).upper(), 9), -len(kv[1]["pages"])))
-        x = _Xlsx(os.path.join(out_dir, "Issue_Summary.xlsx"))
+        x = _Xlsx(os.path.join(out_dir, "Issue_Summary.xlsx"), _props("Issue summary", host, run_id))
         files["Issue_Summary.xlsx"] = x.sheet(
             "Template-wise issues", ["Template", "Component", "Issue", "Rule", "Severity", "Category", "Affected pages",
                                      "Occurrences", "Different URLs"] + [f"Example page {i}" for i in range(1, EXAMPLES + 1)]
@@ -221,11 +298,13 @@ def build_files(run_id: int, host: str, templates: Dict[str, str], out_dir: str,
                   ", ".join(sorted(v["comp"]))[:500]]
                  for r, v in sorted(by_rule.items(), key=lambda kv: (sev_rank.get(str(kv[1]["sev"]).upper(), 9), -len(kv[1]["pages"])))),
                 [34, 26, 10, 14, 14, 12, 50, 50], "No issues found.")
+        if len(by_rule) <= 30 and any(v["pages"] for v in by_rule.values()):   # D4: readable, real data only
+            x.bar_chart("Issues by type", 0, 4, len(by_rule), "Affected pages by issue type", "Affected pages", 9)
         x.close()
         del agg, by_rule
 
         # ---------------- URL_Audit.xlsx
-        x = _Xlsx(os.path.join(out_dir, "URL_Audit.xlsx"))
+        x = _Xlsx(os.path.join(out_dir, "URL_Audit.xlsx"), _props("URL audit", host, run_id))
         files["URL_Audit.xlsx"] = x.sheet(
             "Unique URLs", ["URL", "Scope", "First status", "Final status", "Status bucket", "Final URL", "Redirects",
                             "Remark", "Error", "Response ms", "Robots", "Found on (pages)", "First found on", "Checked"],
@@ -253,7 +332,7 @@ def build_files(run_id: int, host: str, templates: Dict[str, str], out_dir: str,
         x.close()
 
         # ---------------- Image_Audit.xlsx
-        x = _Xlsx(os.path.join(out_dir, "Image_Audit.xlsx"))
+        x = _Xlsx(os.path.join(out_dir, "Image_Audit.xlsx"), _props("Image audit", host, run_id))
         img_ok = has("on_page_image_validation_cache")
         files["Image_Audit.xlsx"] = x.sheet(
             "Unique images", ["Image URL", "Type", "Scope", "First status", "Final status", "Status bucket", "Content type",
@@ -284,7 +363,7 @@ def build_files(run_id: int, host: str, templates: Dict[str, str], out_dir: str,
         x.close()
 
         # ---------------- Schema_Audit.xlsx (per page)
-        x = _Xlsx(os.path.join(out_dir, "Schema_Audit.xlsx"))
+        x = _Xlsx(os.path.join(out_dir, "Schema_Audit.xlsx"), _props("Schema audit", host, run_id))
         if has("on_page_seo_pages"):
             cols = {r[1] for r in c.execute("PRAGMA table_info(on_page_seo_pages)")}
             want = [("title", "Title"), ("title_length", "Title length"), ("meta_description_length", "Description length"),
@@ -326,7 +405,7 @@ def build_files(run_id: int, host: str, templates: Dict[str, str], out_dir: str,
                                      ON s.job_id = w.job_id AND s.source_page_url = w.page_url
                                    LEFT JOIN temp.tpl t ON t.url = w.page_url WHERE w.job_id = ?
                                   ORDER BY w.total_bytes DESC""", (job,)).fetchall()
-            x = _Xlsx(os.path.join(out_dir, "Page_Weight_Audit.xlsx"))
+            x = _Xlsx(os.path.join(out_dir, "Page_Weight_Audit.xlsx"), _props("Page weight audit", host, run_id))
             by: Dict[str, List[Any]] = {}
             for r in rows:
                 by.setdefault(r[1], []).append(r)

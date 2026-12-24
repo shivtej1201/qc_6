@@ -372,7 +372,8 @@ def test_full_workbook_like_the_v5_sample(env):
     assert all(x[ic["found_on_pages"]] >= 1 and x[ic["first_found_on"]] for x in img[1:])
     assert rows("Image Issues")[0][0] == "source_page_url"
     # simple sheets first, readable in a minute; CSS / JS never checked
-    assert names[:6] == ["Summary", "Ops Ticket", "Broken Links", "Broken Images", "Redirects", "Pages Not OK"], names
+    # Phase 3.3 (owner decision): Contents first, with a link to every sheet; then the simple sheets in their order
+    assert names[:7] == ["Contents", "Summary", "Ops Ticket", "Broken Links", "Broken Images", "Redirects", "Pages Not OK"], names
     bl = rows("Broken Links")
     assert bl[0][:4] == ["Broken link", "Status", "Link goes to", "Found on (pages)"]
     assert any(x[0].endswith("/gone") and x[1] == "404 Not Found" and x[3] >= 1 and x[5] for x in bl[1:])

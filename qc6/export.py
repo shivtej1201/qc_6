@@ -18,6 +18,7 @@ import tempfile
 from datetime import datetime, timezone
 from typing import Any, AsyncIterator, Dict, Iterable, List, Optional, Tuple
 
+from qc6 import xlsx_style
 from qc6 import sheet_dates
 from qc6.history import remark
 
@@ -240,9 +241,8 @@ async def csv_stream(pool, site: Dict[str, Any], run_id: int) -> AsyncIterator[b
     yield buf.getvalue().encode()
 
 
-SEV_COLOURS = {"Critical": ("#F8D7D0", "#8A1F11"), "High": ("#FBE1CF", "#8A3A0C"), "Medium": ("#F7EBC6", "#6B4700"),
-               "Low": ("#D6E8F5", "#1D5578")}
-INK, MIST, LINE = "#14202A", "#E6ECEF", "#D3DCE1"
+SEV_COLOURS = {k: v for k, v in xlsx_style.SEVERITY.items() if k != "Info"}     # Phase 3.3: the shared tokens
+INK, MIST, LINE = xlsx_style.INK, xlsx_style.HEAD_FILL, xlsx_style.LINE
 
 
 # ------------------------------------------------------------------ R2/R3: read live rows once, write off the event loop
@@ -332,14 +332,15 @@ def _write_xlsx(source: Iterable[List[Any]], site: Dict[str, Any], run_id: int) 
     os.close(fd)
     wb = xlsxwriter.Workbook(path, {"constant_memory": True, "strings_to_urls": False, "strings_to_formulas": False,
                                     "strings_to_numbers": False})
-    wb.set_properties({"title": f"QC report: {site.get('name') or ''}", "subject": f"Check #{run_id}", "company": "QC V6",
-                       "comments": "Made by QC V6"})
+    wb.set_properties(xlsx_style.properties(f"QC report: {site.get('name') or ''}", str(site.get("name") or ""), run_id,
+                                            "One-sheet report"))
     ws = wb.add_worksheet("QC report")
     ncol = 10
     widths = (60, 14, 22, 12, 12, 50, 30, 30, 60, 40)
     for i, w in enumerate(widths):
         ws.set_column(i, i, w)
     ws.hide_gridlines(2)
+    ws.freeze_panes(0, 1)       # Phase 3.3: the page / item column stays in view (the tables start far below row 1)
     ws.set_landscape()
     ws.set_paper(9)
     ws.fit_to_pages(1, 0)

@@ -521,15 +521,20 @@ def urls_csv(rows: List[List[Any]]):
 
 
 def urls_xlsx(rows: List[List[Any]], label: str) -> str:
+    """The URL list as Excel, styled by qc6.xlsx_style (Phase 3.3): shared header, frozen, filtered, links on the URL
+    column when the list has at most xlsx_style.LINK_MAX_ROWS rows."""
     import xlsxwriter
+    from qc6 import xlsx_style as X
     fd, path = tempfile.mkstemp(suffix=".xlsx")
     os.close(fd)
     wb = xlsxwriter.Workbook(path, {"constant_memory": True, "strings_to_urls": False, "strings_to_formulas": False})
+    st = X.XwStyle(wb)
+    st.set_properties(X.properties(f"URL list - {label}", "", None, "URL list"))
     ws = wb.add_worksheet("URLs")
-    for i, w in enumerate((8, 100, 40, 50)):
-        ws.set_column(i, i, w)
-    ws.write_row(0, 0, HEAD, wb.add_format({"bold": True}))
+    st.list_sheet(ws, HEAD, [8, 100, 40, 50])
+    write = st.row_writer(HEAD, X.link_column(HEAD) if len(rows) <= X.link_max_rows() else None)
     for i, row in enumerate(rows, 1):
-        ws.write_row(i, 0, row)
+        write(ws, i, row)
+    st.autofilter(ws, 0, len(rows), len(HEAD))
     wb.close()
     return path
