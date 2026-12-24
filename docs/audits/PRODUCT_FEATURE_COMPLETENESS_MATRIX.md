@@ -37,10 +37,10 @@ Companion to `POST_REPORTING_PRODUCT_AUDIT.md`.
 | 15 | Technical SEO (indexability, canonical, hreflang, mobile, robots, sitemaps) | SEO report, Problems, page detail | `indexability.py`, `seo_relations.py`, `robots_check.py`, `seo_checks.py`, `tech_checks.py` | `test_indexability` 56, `test_seo_relations` 62, `test_tech_seo` 8, `test_seo_checks` 7 | ✓ | Requires additional testing | 50 of 199 rule codes are named in no test, e.g. `PAGE_SERVER_ERROR`, `HREFLANG_*`, `SITEMAP_*` (A-11) |
 | 16 | Internal-link analysis (graph, depth, orphans, near-duplicates, topics) | Links, SEO report | `linkgraph.py`, `semantic.py`, `site_checks.py` | `test_linkgraph` 3, `test_site_checks` 6, `test_seo_relations` 62 | ✓ (319,906 edges) | Complete and verified | |
 | 17 | Link audit | `#/links` | `facts.py`, `repo/explorer.py` | `test_facts` 1, `test_export` 4 | ✓ (`facts/links` 119 ms) | Complete and verified | |
-| 18 | Image audit | `#/links?d=images` | `page_checks.py`, `facts.py` | `test_spider_extras` 7, `test_extras` 4 | ✓ (empty: fixture has 0 images) | Implemented but incomplete (live) | Data path not exercised at 10K; rests on tests |
+| 18 | Image audit | `#/links?d=images` | `page_checks.py`, `facts.py` | `test_spider_extras` 7, `test_extras` 4 | ✓ (empty: fixture has 0 images) | Complete and tested; live limited by fixture | Data path not exercised at 10K; rests on tests |
 | 19 | Problems and fix verification | `#/fixes` | `domain/fixes.py`, `repo/fixes.py`, `fix_counts.py`, `remap.py` | `test_fix_verification` 162, `test_fix_counts` 20, `test_remap_identity` 17, `test_v5_map` 899 | ✓ | Implemented but unreliable (UI only) | Data correct. The fix drawer overflows by up to 24 px during its 0.2 s entrance (A-01); intermittent macOS CI failure |
 | 20 | Tickets (internal, ops ticket, template, attachment) | `#/tickets` | `internal_tickets.py`, `ops_ticket.py`, `tickets.py` | `test_ticket_determinism` 2, `test_jobs` (part), `test_sheet_safe` 28 | ✓ (222 ms) | Complete and verified | |
-| 21 | Health and trends (Insights) | `#/insights` | `insights.py` | `test_insights` 7 | ✓ (one-check empty state) | Implemented but incomplete (live) | The trend was not exercised live with 2+ checks |
+| 21 | Health and trends (Insights) | `#/insights` | `insights.py` | `test_insights` 7 | ✓ (one-check empty state) | Complete and tested; live limited by fixture | The trend was not exercised live with 2+ checks |
 | 22 | Performance | `#/performance` | `insights.py`, `workers/visit*.py`, `metrics` | `test_visits` 2, `test_speed_accuracy` 4 | ✓ (no visits in the check) | Requires additional testing | Real-browser visits not exercised live |
 | 23 | SEO report screen (+ executive / technical PDF, SEO workbook) | `#/seo` | `seo_report.py`, `seo_report_render.py`, `report.py` | `test_seo_report` 19, `test_pdf_reports` 8, `test_e2e_seo_report` 1 | ✓ | Complete and verified | |
 | 24 | Reports screen + Report Centre | `#/reports` | `report_centre.py`, `report_package.py`, `report_cache.py` | `test_report_centre` 8, `test_reports_screen` 12, `test_report_cache` 10, `test_report_correctness` 35 | ✓ | Implemented but incomplete | No SEO PDFs on Reports or in the Centre's kinds; label mismatch with the menu (A-12) |
@@ -66,7 +66,7 @@ Companion to `POST_REPORTING_PRODUCT_AUDIT.md`.
 | Classification | Rows |
 |---|---|
 | Complete and verified | 1, 2, 3, 4, 5, 6, 7, 10, 12, 13, 16, 17, 20, 23, 25, 28, 30, 33, 34, 35, 36, 37 (22) |
-| Complete, tested; live on 10K limited by the fixture | 18 (no images), 21 (one check) (2) |
+| Complete and tested; live limited by fixture | 18 (no images), 21 (one check) (2) |
 | Implemented but incomplete | 24 (1) |
 | Implemented but unreliable | 19 (UI animation overflow only; data correct) (1) |
 | UI exists, backend missing | **none** (0) |

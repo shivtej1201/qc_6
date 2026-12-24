@@ -236,9 +236,14 @@ order does.
 
 - **Problem.** There is no single check that the API, database, migrations and worker are ready. Only `/metrics` and
   `/api/v2/worker` exist.
+- **Evidence.** The route list in `qc6/api/app.py` has no `/health` or `/ready`. `GET /api/v2/worker` answers
+  `{"alive":true,"waiting":0}` (Measured). The launcher checks only that the port is free (`qc6/launcher.py:209-232`).
+- **Impact.** When something is wrong (PostgreSQL stopped, worker given up), a user or a monitor has no one place to
+  see which part failed.
 - **Solution.** `GET /api/v2/health`: database reachable, migrations current, worker seen within 45 s, data folder
   writable, free disk. It returns 200 / 503 with plain reasons. The launcher waits on it before opening the browser.
   No auth details are leaked.
+- **Dependencies.** None. R2-3 can reuse the same checks for its diagnostics bundle.
 - **Risk.** Low.
 - **Effort.** S.
 - **Acceptance.** It returns 503 with a reason when PostgreSQL is stopped or the worker is killed, and 200 when
@@ -252,9 +257,15 @@ order does.
   - `sites.settings.check_schedule` (`scheduler.py:64`) and the `check_schedules` table (`schedules.py`) both start
     checks.
   - The first has no UI and starts `full` checks.
+- **Evidence.** Seen in code:
+  - Both are ticked every minute by the worker (`qc6/workers/runner.py:549, 556-560`).
+  - `check_schedule` is accepted by `PATCH /sites/{id}` (`qc6/api/app.py:389, 425`).
+  - No reference to it in `web/src`.
+- **Impact.** A schedule set through the API runs checks that the Schedules screen doesn't show, and two code paths
+  must be kept correct for one concept.
 - **Solution.**
-  - **No removal.** Show any site `check_schedule` on the Schedules screen as read-only "set through the API", with an
-    owner-approved conversion to a `check_schedules` row.
+  - **No removal.** Show any site `check_schedule` on the Schedules screen as read-only "set through the API".
+  - Converting it to a `check_schedules` row happens only if the owner approves.
   - Journey schedules stay as they are.
 - **Dependencies.** Owner decision on conversion.
 - **Risk.** Medium: duplicate runs if converted without disabling the old path. Covered by a test.
@@ -265,10 +276,15 @@ order does.
 
 ### R2-6 Time-zone default (A-06)
 
-- **Problem.** `Asia/Kolkata` is hard-coded as the default in 7 modules.
+- **Problem.** `Asia/Kolkata` is hard-coded as the default in 7 places.
+- **Evidence.** `grep -rln "Asia/Kolkata" qc6` (Measured) finds:
+  - `scheduler.py`, `schedules.py`, `services.py`, `ops_ticket.py`, `workers/journey.py`, `workers/visit.py`;
+  - migration `022_check_schedules.sql`.
+- **Impact.** A user outside India gets schedules and times in IST unless they change each one.
 - **Solution.** One `settings.default_timezone`: the `QC6_TIMEZONE` env, else the machine's local zone (`tzlocal`
   logic via `datetime.now().astimezone()`, no new dependency), else UTC. Existing rows keep their stored zone, and
   the migration default is unchanged.
+- **Dependencies.** None. Do it before or with R2-5.
 - **Risk.** Low.
 - **Effort.** S.
 - **Acceptance.** A new schedule on a machine in another zone defaults to that zone. DST transitions fire once.
@@ -277,10 +293,14 @@ order does.
 
 ### R2-7 Seed list out of `runs.options` (A-08)
 
-- **Problem.** The full seed URL list is kept in `runs.options._urls` (47,724 bytes at 10K, linear) and read with
-  every `SELECT * FROM runs` of that check.
+- **Problem.** The full seed URL list is kept in `runs.options._urls` and read with every `SELECT * FROM runs` of
+  that check.
+- **Evidence.** `pg_column_size(options)` = 47,724 bytes for the 10K check (Measured). The list is written by
+  `qc6/workers/runner.py:377-378`, and its size grows linearly with the number of pages.
+- **Impact.** Heavier run-row reads for large checks. Above 10K: **Unverified** (not benchmarked, per the rules).
 - **Solution.** Keep it in `<data>/runs/<id>/seeds.json.gz`, as `sitemap_alternates.json.gz` already is
   (`runner.py:376`). Keep reading `_urls` for old checks. **No migration.**
+- **Dependencies.** None.
 - **Risk.** Low to medium (resume path).
 - **Effort.** S–M.
 - **Acceptance.**
@@ -294,9 +314,15 @@ order does.
 
 - **Problem.** The package build runs in a thread of the crawling worker process. GIL contention could slow the next
   crawl. **Unmeasured.**
+- **Evidence.** Seen in code:
+  - The report loop runs in the worker's event loop (`qc6/workers/runner.py:520-534`).
+  - `build_files` runs in a thread (`qc6/report_package.py:670`).
+  - The package takes about 17 s of CPU at 10K (PR #113 benchmark).
+- **Impact.** **Unverified**: possibly slower crawls while a report builds.
 - **Solution.** Measurement first: crawl throughput on the 10K fixture with and without a concurrent package build
   (5 rounds). Only if the effect is above about 10%, propose a separate report process under the same supervisor. No
   new queue technology.
+- **Dependencies.** None.
 - **Risk.** None (measurement).
 - **Effort.** S.
 - **Acceptance.** Numbers published. A decision record.
@@ -307,10 +333,18 @@ order does.
 
 - **Problem.**
   - The Excel settings are environment-only.
-  - 10 `QC6_*` names are undocumented: `QC6_DB_HOST`, `QC6_DB_NAME`, `QC6_DB_PORT`, `QC6_LOG`, `QC6_NO_BROWSER`,
-    `QC6_OWNER_EMAIL`, `QC6_OWNER_NAME`, `QC6_PORT`, `QC6_SMTP_STARTTLS`, `QC6_WORKSPACE`.
+  - 10 `QC6_*` names are undocumented.
+- **Evidence.**
+  - The settings are read in `qc6/xlsx_style.py:31` and `qc6/xlsx_compact.py:37`, and are absent from
+    `qc6/runtime_config.py`.
+  - Scan of `QC6_*` names in the code against the docs (Measured). Undocumented: `QC6_DB_HOST`, `QC6_DB_NAME`,
+    `QC6_DB_PORT`, `QC6_LOG`, `QC6_NO_BROWSER`, `QC6_OWNER_EMAIL`, `QC6_OWNER_NAME`, `QC6_PORT`,
+    `QC6_SMTP_STARTTLS`, `QC6_WORKSPACE`.
+- **Impact.** Admins need shell access and a restart to change the Excel settings, and some settings can only be
+  found by reading code.
 - **Solution.** Add `QC6_XLSX_LINK_MAX_ROWS` and `QC6_XLSX_COMPACT` to the runtime registry, admins only, same
   defaults (compression stays off). Document all names in README "Configuration".
+- **Dependencies.** R1-7 decides whether compaction is ever switched on; this item doesn't change the default.
 - **Risk.** Low.
 - **Effort.** S.
 - **Acceptance.** Changing either setting in Settings takes effect within a minute, as for other settings. A docs
@@ -324,10 +358,14 @@ order does.
   - "10,000 **P pages** link to …": a template name in front of "pages".
   - The Reports detail shows the date twice in two formats.
   - `#/account` in dev mode renders New check silently.
+- **Evidence.** Live-sweep screenshots `1440-today.png` and `390-reports.png` (Measured). The `#/account` sweep entry
+  showed the New check empty state.
+- **Impact.** Small polish and trust cost. No wrong data.
 - **Solution.**
   - Quote or label the template name ("pages of the *P* template").
   - Use one date formatter (`lib` number/date formatter).
   - Show a short "Sign-in is off (dev mode)" note on `#/account`.
+- **Dependencies.** None.
 - **Risk.** Low.
 - **Effort.** S.
 - **Acceptance.** Screenshots at 1440 and 390 px. Vitest for the formatter.
@@ -337,42 +375,80 @@ order does.
 
 ### R3-1 Phase 4 owner decisions and cross-links (A-18)
 
-Still open from Phase 4:
-- F6: one home for the score.
-- F8: e-mail features cross-linked.
-- F10: Design system page out of the main menu.
-- F11: Data explorer ↔ Custom search.
-- F13: Live ↔ Queue.
-
-Each is S. All are UI and need owner decisions.
+- **Problem.** Five Phase 4 items are still open:
+  - F6: one home for the score.
+  - F8: e-mail features cross-linked.
+  - F10: Design system page out of the main menu.
+  - F11: Data explorer ↔ Custom search.
+  - F13: Live ↔ Queue.
+- **Evidence.** `docs/audits/PHASE_4_PRODUCT_CONSOLIDATION_AUDIT.md` §6. Re-checked on `62cc034`:
+  - The score is still on Command Center, Health and trends, and Performance.
+  - "Design system" is still in `NAV_GROUPS` (`web/src/main.tsx:103`).
+- **Impact.** Some repetition and navigation noise. No functional gap.
+- **Solution.** The owner decides F6 and F10. Then add cross-links (no merging of screens).
+- **Dependencies.** Owner decisions.
+- **Risk.** Low.
+- **Effort.** S each.
+- **Acceptance.** Each decision recorded. Links present at all widths, with the responsive test passing.
+- **Tests.** Vitest + e2e navigation steps.
+- **Separate approval.** Yes (UI and owner decisions).
 
 ### R3-2 Code health (A-19, TD-03 / 05 / 06)
 
-- Add `pyflakes` to CI. Remove the 60 unused imports (no behaviour change).
-- Split `qc6/api/app.py` (4,015 lines, 167 routes) into `APIRouter` modules **without changing a single path or
-  response**, one router per PR, with the existing tests as the guard.
-- M–L.
-- Separate approval: yes (large diff, zero behaviour change).
+- **Problem.** No linter in CI; 60 unused imports; one 4,015-line API module with 167 routes.
+- **Evidence.** `pyflakes qc6 engine`: 81 warnings (Measured). `wc -l qc6/api/app.py` and the route count (Measured).
+- **Impact.** Slower review, merge conflicts, and dead imports that hide real ones.
+- **Solution.**
+  - Add `pyflakes` to CI and remove the 60 unused imports (no behaviour change).
+  - Split `qc6/api/app.py` into `APIRouter` modules **without changing a single path or response**, one router per
+    PR, with the existing tests as the guard.
+- **Dependencies.** None. Best after R1-3, so every platform checks the split.
+- **Risk.** Medium for the split (large diffs). Mitigated by one router per PR and the full suite.
+- **Effort.** M–L.
+- **Acceptance.** pyflakes is clean in CI. The OpenAPI path list is identical before and after each split PR. The
+  full suite passes.
+- **Tests.** Existing suite, plus an OpenAPI path-list snapshot test.
+- **Separate approval.** Yes (large diff, zero behaviour change).
 
 ### R3-3 Live verification of multi-check features
 
-- Run two checks on a mixed fixture site (redirects, 404s, images, hreflang).
-- Then sweep Compare, the trends, the Image audit and the Performance screen with visits.
-- Test-only. S.
+- **Problem.** Compare, the trends, the Image audit and the Performance screen with visits were not exercised live:
+  the 10K data has one uniform check.
+- **Evidence.** Matrix rows 11, 18, 21 and 22. The 10K check has 0 images, all pages are 200, and there are no visits
+  (Measured).
+- **Impact.** Volume or multi-check regressions in those screens could go unseen.
+- **Solution.** Run two checks on a mixed fixture site (redirects, 404s, images, hreflang), ≤ 10K pages, then sweep
+  those screens.
+- **Dependencies.** None. TD-19 (a mixed fixture) helps.
+- **Risk.** None (test-only).
+- **Effort.** S.
+- **Acceptance.** A sweep report with 0 API or console errors and the expected counts on those screens.
+- **Tests.** The sweep script, optionally as an e2e test.
+- **Separate approval.** No for a manual run. Yes if added to CI.
 
 ### R3-4 Operations docs
 
-- `/metrics` alert examples.
-- The Looker / Sheets feed.
-- The legacy `package.zip` (F12).
-- S.
+- **Problem.** Three things are not explained in the README:
+  - `/metrics` alerts;
+  - the Looker / Sheets feed;
+  - the legacy `package.zip` (Phase 4 F12).
+- **Evidence.** All three routes have no UI reference (contract scan, Measured). README "Operations" lists
+  `/metrics` without alert examples.
+- **Impact.** Operators and integrators must read code.
+- **Solution.** A README section with examples. No code.
+- **Dependencies.** None.
+- **Risk.** None.
+- **Effort.** S.
+- **Acceptance.** Each route documented with an example request.
+- **Tests.** None (docs).
+- **Separate approval.** No (documentation).
 
 ## Recommended next phase
 
-**Phase 7: reliability and operations hardening.** It is no-migration and scoring-neutral, and all of it can be
-tested in CI.
+**Phase 7: reliability and operations hardening (proposed, not approved).** It is no-migration and scoring-neutral,
+and all of it can be tested in CI.
 
-**In scope:**
+**Proposed scope:**
 1. **R1-1**: fix-drawer overflow (unblocks a green macOS CI).
 2. **R1-3**: Python 3.11 + Windows CI.
 3. **R1-2**: backup and restore.
@@ -383,4 +459,4 @@ tested in CI.
 **Order and decisions:**
 - Before Phase 7: the owner's decision on PR #113 (review: PASS WITH FOLLOW-UPS).
 - In parallel with Phase 7: R1-7 (the owner's Excel check).
-- Separately approved, one PR per upgrade: R1-4 (#77) and R1-6 (dependency upgrades).
+- Each needs its own approval, one PR per change: R1-4 (#77) and R1-6 (each dependency upgrade).
