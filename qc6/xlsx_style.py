@@ -273,38 +273,41 @@ class XwStyle:
                 return 0
             return write_kv
 
-        # Columns that need their own call (a count format, the link column); everything else is written in runs with
-        # one write_row call per run, which is what the writers did before Phase 3.3 (one call per row, not per cell).
-        n = len(header)
-        special = [i for i in range(n) if counts[i] is not None or i == link_col]
-        runs, start = [], 0
-        for i in special:
-            if i > start:
-                runs.append((start, i))
-            start = i + 1
-        tail = start                                     # values past the header (none in practice) go in the last run
+        # Only two kinds of cell need their own call: an integer in a count column (it carries the COUNT format) and a
+        # linkable address in the link column. Which cells those are depends on the values, so it is decided per row:
+        # every other cell, including text or blanks in a count column, goes into runs written with one write_row call
+        # each. The cells written are exactly those of writing each value on its own (same value, same format), so the
+        # sheet is unchanged; what changes is the number of XlsxWriter calls (one write_row per run, not one per cell).
+        special = [i for i in range(len(header)) if counts[i] is not None or i == link_col]
+
+        def run(ws: Any, r: int, c: int, values: Sequence[Any]) -> None:
+            if ws.write_row(r, c, values):               # write_row stops at a cell it reports (e.g. a string over
+                for k, v in enumerate(values):           # Excel's limit): write the run cell by cell, so none is dropped
+                    ws.write(r, c + k, v)
 
         def write(ws: Any, r: int, values: Sequence[Any]) -> int:
             links = 0
-            for a, b in runs:
-                if a < len(values):
-                    ws.write_row(r, a, values[a:b])
-            if tail < len(values):
-                ws.write_row(r, tail, values[tail:])
+            start, m = 0, len(values)
             for i in special:
-                if i >= len(values):
+                if i >= m:
                     break
                 v = values[i]
                 if i == link_col:
                     target = link_target(v)
                     if target is not None:
+                        if i > start:
+                            run(ws, r, start, values[start:i])
                         ws.write_url(r, i, target, link_fmt, v)
                         links += 1
+                        start = i + 1
                         continue
                 if type(v) is int and counts[i] is not None:
+                    if i > start:
+                        run(ws, r, start, values[start:i])
                     ws.write_number(r, i, v, count_fmt)
-                else:
-                    ws.write(r, i, v)
+                    start = i + 1
+            if start < m:
+                run(ws, r, start, values[start:] if start else values)
             return links
         return write
 
