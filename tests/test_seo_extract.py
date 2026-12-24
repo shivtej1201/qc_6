@@ -389,7 +389,6 @@ asyncio.run(main())
 def test_killed_worker_resumes_with_identical_elements(migrated, pg_pool, tmp_path, monkeypatch):
     """Interrupted, not paused: the worker is SIGKILLed mid-crawl (no cleanup), the check is queued again as
     recover_stale does, and its qc_seo_elements equal an uninterrupted check's: no page missing, none twice."""
-    import signal
     import subprocess
     import sys
     import time
@@ -428,7 +427,7 @@ def test_killed_worker_resumes_with_identical_elements(migrated, pg_pool, tmp_pa
                 pass
             time.sleep(0.05)
         assert p.poll() is None, "the crawl finished before it could be killed"
-        os.kill(p.pid, signal.SIGKILL)
+        p.kill()                # SIGKILL on POSIX, TerminateProcess on Windows: no cleanup (P7.2)
         p.wait()
         c = sqlite3.connect(db)
         assert not c.execute("SELECT 1 FROM sqlite_master WHERE name = 'qc_seo_elements'").fetchone()   # nothing half-written
