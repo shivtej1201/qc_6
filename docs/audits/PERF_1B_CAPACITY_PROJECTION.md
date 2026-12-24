@@ -73,7 +73,8 @@ latency, the mixed workload (1M mixed pages at 15.6 pages/s ≈ 17.8 h of crawl 
 
 1. **Lifecycle step: remove the per-fix union** (PERF-1F). Measured 244 of 279 s at 100K; quadratic.
 2. **Progress scan off the event loop** (PERF-1C). Grows with every page; ≈ 0.13 s per 2-second tick at 79K.
-3. **Parsing:** one tokenization for three passes (PERF-1D; light −15%, heavy −20% in micro-benchmarks), then a
+3. **Parsing:** one tokenization for three passes (PERF-1D; measured end to end: heavy pages −13% parse p50, typical
+   pages no measurable change), then a
    process-pool design for real multi-core parsing.
 4. **Import memory:** stream pages and findings into PostgreSQL in batches instead of building the whole check in
    memory; the import peak is 2.8× the crawl's RSS at 100K.
