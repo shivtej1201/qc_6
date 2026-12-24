@@ -2707,13 +2707,14 @@ async def crawl_graph(site_id: int, run: Optional[int] = None, nodes: int = Quer
         rid = await _inventory_run(site_id, run, pool)
     except HTTPException:
         return {"run_id": None, "root": None, "nodes": [], "edges": [], "total_pages": 0}
-    rows = await repo.list_pages_for_crawl_graph(pool, rid, site_id)
-    ranked = sorted(rows, key=lambda r: (r["depth"] != 0, -(r["authority"] or 0), -(r["inlinks"] or 0), r["depth"] if r["depth"] is not None else 99, r["url"]))
-    chosen = ranked[:nodes]
+    # PERF-1G: the ranking, the page count and the redirect map come from the database, and only the links that start
+    # on a chosen page are read, instead of every page and every link of the check (a million of each at 1M pages).
+    chosen = await repo.list_top_pages_for_crawl_graph(pool, rid, site_id, nodes)
+    total_pages = await repo.count_pages_for_crawl_graph(pool, rid)
     index = {r["url"]: i for i, r in enumerate(chosen)}
-    final_of = {r["url"]: r["final_url"] for r in rows if r["final_url"]}
+    final_of = await repo.redirects_for_crawl_graph(pool, rid)
     links = os.path.join(facts_mod.facts_dir(rid), "links.parquet")
-    src, dst = await asyncio.to_thread(linkgraph.load_edges, links, index, final_of)
+    src, dst = await asyncio.to_thread(linkgraph.load_edges, links, index, final_of, True)
     edges = [[int(a), int(b)] for a, b in zip(src.tolist(), dst.tolist())]
     # The crawl tree: breadth first from the home page along the links between the pages shown, so each page hangs
     # under a page that links to it, one step closer to the root. Without the home page in the check, the root is the
@@ -2741,7 +2742,7 @@ async def crawl_graph(site_id: int, run: Optional[int] = None, nodes: int = Quer
     out = [{"id": i, "url": r["url"], "path": r["path"], "status": r["http_status"], "template": r["template"],
             "depth": r["depth"], "authority": r["authority"], "inlinks": r["inlinks"], "problems": r["problems"],
             "topic": r["topic"], "parent": parent.get(i)} for i, r in enumerate(chosen)]
-    return {"run_id": rid, "root": root, "nodes": out, "edges": edges[:4000], "total_pages": len(rows), "total_edges": len(edges)}
+    return {"run_id": rid, "root": root, "nodes": out, "edges": edges[:4000], "total_pages": total_pages, "total_edges": len(edges)}
 
 
 @app.get("/api/v2/sites/{site_id}/sitemap.xml")

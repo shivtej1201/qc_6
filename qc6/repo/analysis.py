@@ -167,6 +167,42 @@ async def list_pages_for_crawl_graph(db, rid, site_id):
         WHERE p.run_id = $1""", rid, site_id)
 
 
+async def list_top_pages_for_crawl_graph(db, rid, site_id, limit):
+    """Used by crawl_graph: the `limit` pages it shows, in the order list_pages_for_crawl_graph's rows used to be sorted
+    in Python - home page first (depth 0), then authority, internal links in (missing counts as 0), depth (missing
+    last), and the address in code-point order (COLLATE "C": UTF-8 byte order is code-point order). Open problems are
+    counted for those pages only."""
+    return await db.fetch(f"""
+        WITH top AS (
+            SELECT p.url, p.path, p.final_url, p.http_status, p.template_id, (p.facts->>'depth')::int AS depth,
+                   (p.facts->>'authority')::float AS authority, (p.facts->>'inlinks')::int AS inlinks, p.facts->>'topic' AS topic
+              FROM pages p WHERE p.run_id = $1
+             ORDER BY ((p.facts->>'depth')::int IS DISTINCT FROM 0), coalesce((p.facts->>'authority')::float, 0) DESC,
+                      coalesce((p.facts->>'inlinks')::int, 0) DESC, coalesce((p.facts->>'depth')::int, 99), p.url COLLATE "C"
+             LIMIT $3)
+        SELECT top.url, top.path, top.final_url, top.http_status, t.name AS template, top.depth, top.authority, top.inlinks,
+               (SELECT count(DISTINCT fd.fix_id) FROM findings fd JOIN fixes x ON x.id = fd.fix_id
+                 WHERE fd.run_id = $1 AND fd.page_url = top.url AND x.site_id = $2 AND x.status IN {OPEN}) AS problems,
+               top.topic
+          FROM top LEFT JOIN templates t ON t.id = top.template_id
+         ORDER BY (top.depth IS DISTINCT FROM 0), coalesce(top.authority, 0) DESC, coalesce(top.inlinks, 0) DESC,
+                  coalesce(top.depth, 99), top.url COLLATE "C"
+        """, rid, site_id, limit)
+
+
+async def count_pages_for_crawl_graph(db, rid):
+    """Used by crawl_graph."""
+    return await db.fetchval("SELECT count(*) FROM pages WHERE run_id = $1", rid)
+
+
+async def redirects_for_crawl_graph(db, rid):
+    """Used by crawl_graph: pages that landed somewhere else. A page whose final address is itself adds nothing to
+    linkgraph.load_edges' redirect lookup (that address was already looked up), so only real redirects are read."""
+    rows = await db.fetch("SELECT url, final_url FROM pages WHERE run_id = $1 AND final_url IS NOT NULL AND final_url <> '' "
+                          "AND final_url <> url", rid)
+    return {r["url"]: r["final_url"] for r in rows}
+
+
 async def list_pages_for_generate_sitemap(db, rid):
     """Used by generate_sitemap."""
     return await db.fetch("""SELECT url, http_status, final_url, coalesce(facts->>'noindex', '0') IN ('1', 'true') AS noindex,
