@@ -86,7 +86,7 @@ again. The Reports screen already did this properly ("Preparing… N s", one at 
 the Excel and PDF items are buttons that fetch the file with the app's headers. While one is made, every made-on-request
 item is disabled, the item shows "Preparing… N s" (and a screen-reader status), and the file is saved under the
 server's name. A failure is shown in words under that item. Streamed or stored files (CSV, complete report ZIP, crawl
-file) stay plain links. The menu's look is unchanged (same rows, same hover).
+file) stay plain links. The rows and hover look the same as before.
 
 **Tests.** `web/src/views/__tests__/download-menu.test.tsx` (2):
 - links stay links; one at a time; "Preparing… 0 s"; everything disabled, then enabled again;
@@ -95,7 +95,25 @@ file) stay plain links. The menu's look is unchanged (same rows, same hover).
 The existing Reports e2e test (made on request, "Preparing…", the PDF, a failure in words, "All reports" from the
 menu) and the responsive test (every menu opened at every width) run against the shared hook.
 
-Results: in PR 5B (`reliability/p5-download-menu-feedback`), which fills this section.
+**Also fixed: a layout flaw in the same menu.** responsive.css's touch-target rule (`main li > a[href]`,
+`display: inline-flex`) outranks `.menu li a { display: grid }`. So every link in this menu ran its name into its
+description ("CSVthe same, as plain text"); on `main` that is every item. `.menu li > a[href]` restores the menu's
+own layout for the four links that remain (CSV, complete report, crawl file, All reports). The 24 px minimum height
+still applies, and the responsive test checks it.
+
+![Download report menu at 10K: the management report says "Preparing… 3 s", the other made-on-request items are
+dimmed, CSV and ZIP stay ready](phase-5/download-menu-preparing-10k.png)
+
+**Tests** (commit `892ac32`, this branch's code and rebuilt `web/dist`; only this document comes after it):
+
+| Suite | Result | Category |
+|---|---|---|
+| `download-menu.test.tsx` (new, 2) and the rest of Vitest | 79 / 79 passed | Tested locally |
+| `tsc`, `npm run build` (committed `web/dist` rebuilt) | passed | Tested locally |
+| `test_e2e_reports.py`, `test_e2e_responsive.py` (every menu at every width, 24 px targets), `test_e2e_ui.py` | 23 passed | Tested locally |
+| Full backend suite (Postgres 16, Playwright UI tests included) | **2,070 passed, 0 failed** (24 min 54 s) | Tested locally |
+| 10K, in the browser | "Preparing… N s", one at a time, other items disabled, file saved; links show name above description | Tested locally |
+| CI on the PR | pending | — |
 
 ## Not done
 

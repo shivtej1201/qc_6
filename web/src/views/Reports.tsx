@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
-import { api, getFile, type ReportCheck, type ReportKind, type RunReport, type Site } from "../api";
+import { api, type ReportCheck, type ReportKind, type RunReport, type Site } from "../api";
 import { go } from "../main";
 import { useViewMotion } from "../motion";
-import { Icon, ago, count, useLoad, useToast } from "../ui";
+import { Icon, ago, count, useLoad, useMadeOnRequest, useToast } from "../ui";
 import { EmptyState, ErrorBox, PageHeader, Pager, Panel, RunStatusBadge, Skeleton, StatusBadge, type Tone } from "../components/ui";
 import { ReportPackage } from "./Start";
 
@@ -33,36 +33,17 @@ function packageText(x: ReportCheck) {
     : LIVE.includes(x.status) ? "Reports when it finishes" : "Complete report: not built";
 }
 
-/* A download the server builds on request: one at a time, with a visible "Preparing… 12 s". */
+/* A download the server builds on request: one at a time, with a visible "Preparing… 12 s" (ui.useMadeOnRequest). */
 function MadeOnRequest({ url, label, text = "Download" }: { url: string; label: string; text?: string }) {
-  const toast = useToast();
-  const [since, setSince] = useState<number | null>(null);
-  const [secs, setSecs] = useState(0);
-  const [err, setErr] = useState<string | null>(null);
-  useEffect(() => {
-    if (since == null) return;
-    const t = window.setInterval(() => setSecs(Math.round((Date.now() - since) / 1000)), 1000);
-    return () => window.clearInterval(t);
-  }, [since]);
-  const get = async () => {
-    setErr(null); setSecs(0); setSince(Date.now());
-    try {
-      const { blob, name } = await getFile(url);
-      const href = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = href; a.download = name; document.body.appendChild(a); a.click(); a.remove();
-      window.setTimeout(() => URL.revokeObjectURL(href), 10000);
-      toast(`Downloaded ${name}`);
-    } catch (e: any) { setErr(e.detail || e.title || e.message); }
-    finally { setSince(null); }
-  };
+  const made = useMadeOnRequest();
+  const busy = made.busy;
   return (
     <span className="rep-get">
-      <button type="button" className="btn small" onClick={get} disabled={since != null} aria-label={`Download ${label}`}>
-        {since != null ? <><span className="spinner" aria-hidden="true" />Preparing… {secs} s</> : <><Icon name="page" />{text}</>}
+      <button type="button" className="btn small" onClick={() => made.get(url)} disabled={busy} aria-label={`Download ${label}`}>
+        {busy ? <><span className="spinner" aria-hidden="true" />Preparing… {made.secs} s</> : <><Icon name="page" />{text}</>}
       </button>
-      <span className="sr-only" role="status">{since != null ? `Preparing ${label}` : ""}</span>
-      {err && <span className="rep-err" role="alert">{err}</span>}
+      <span className="sr-only" role="status">{busy ? `Preparing ${label}` : ""}</span>
+      {made.err && <span className="rep-err" role="alert">{made.err.text}</span>}
     </span>
   );
 }
