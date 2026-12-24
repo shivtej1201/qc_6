@@ -534,30 +534,22 @@ async def run_coverage(pool, run_id: int, site: Dict[str, Any], urls: List[str],
         await conn.execute("UPDATE runs SET progress = progress || $2::jsonb WHERE id = $1", run_id, prog)
         await notify(conn, run_id, "progress", **prog)
     steps = _Steps()
+    pkg = await asyncio.to_thread(build_on_page_csv_package, db_path, job, os.path.join(run_dir, "reports"),
+                                  package_name="QC_V6_COVERAGE", project_id=host,
+                                  make_zip=False, full_integrity_check=False)   # zipped once, into the report ZIP
+    steps.done("report_package")
     from qc6 import facts
+    fact_counts = await asyncio.to_thread(facts.export, db_path, job, run_id)
+    steps.done("link_facts")
+    weight = None
     from qc6 import page_weight
-
-    async def _package():
-        return await asyncio.to_thread(build_on_page_csv_package, db_path, job, os.path.join(run_dir, "reports"),
-                                       package_name="QC_V6_COVERAGE", project_id=host,
-                                       make_zip=False, full_integrity_check=False)   # zipped once, into the report ZIP
-
-    async def _facts():
-        return await asyncio.to_thread(facts.export, db_path, job, run_id)
-
-    async def _weight():
-        try:                                           # bytes per page: HTML + images + CSS / JS / fonts (measured once)
-            return await page_weight.run(db_path, job, site, {u: r.get("html_bytes") or 0 for u, r in eng.page_checks.items()},
-                                         crawl_delay=float(opts.get("_crawl_delay") or 0.0))
+    if page_weight.cfg(site)["check"]:                 # bytes per page: HTML + images + CSS / JS / fonts (measured once)
+        try:
+            weight = await page_weight.run(db_path, job, site, {u: r.get("html_bytes") or 0 for u, r in eng.page_checks.items()},
+                                           crawl_delay=float(opts.get("_crawl_delay") or 0.0))
         except Exception:
             log.warning("page weight not measured (the check goes on): %s", traceback.format_exc())
-            return None
-
-    jobs = [("report_package", _package), ("link_facts", _facts)]
-    if page_weight.cfg(site)["check"]:
-        jobs.append(("page_weight", _weight))
-    got = await _independent_steps(jobs, steps, POSTCRAWL_OVERLAP)
-    pkg, fact_counts, weight = got["report_package"], got["link_facts"], got.get("page_weight")
+        steps.done("page_weight")
     out = await import_coverage(pool, run_id, site, db_path, job, eng.fingerprints, stats, pkg, text_fps=eng.text_fps,
                                 products=eng.products, steps=steps, schema=eng.schema, page_scans=eng.page_checks,
                                 robots_raw=_primary_robots(eng, site), weight=weight)
@@ -588,46 +580,10 @@ def _store_schema(db_path: str, job: str, schema: Dict[str, Any]) -> None:
         c.close()
 
 
-# PERF-1F: the first three post-crawl steps (the V5 CSV package, the link facts in Parquet, the page weight sample) read
-# the finished crawl and write nothing the others read: they run at the same time. QC6_POSTCRAWL_OVERLAP=0: one by one.
-POSTCRAWL_OVERLAP = os.environ.get("QC6_POSTCRAWL_OVERLAP", "1").strip() != "0"
-
-
-async def _independent_steps(jobs, steps: "_Steps", overlap: bool) -> Dict[str, Any]:
-    """Run (name, coroutine function) steps that do not depend on each other; each step's own seconds go to
-    steps.out[name] as before. Together: every step finishes (a thread cannot be stopped halfway) before the first
-    failure, in the listed order, is raised, so nothing is left running when the check stops."""
-    out: Dict[str, Any] = {}
-    if not overlap:
-        for name, fn in jobs:
-            out[name] = await fn()
-            steps.done(name)
-        return out
-
-    async def timed(name, fn):
-        t0 = time.perf_counter()
-        try:
-            return await fn()
-        finally:
-            steps.record(name, time.perf_counter() - t0)
-    res = await asyncio.gather(*(timed(n, f) for n, f in jobs), return_exceptions=True)
-    steps.t = time.perf_counter()
-    for (name, _), r in zip(jobs, res):
-        if isinstance(r, BaseException):
-            raise r
-        out[name] = r
-    return out
-
-
 class _Steps:
     """Seconds each post-crawl step took: printed to the worker log and kept in the run summary (timings)."""
     def __init__(self):
         self.t, self.out = time.perf_counter(), {}
-
-    def record(self, name: str, seconds: float) -> None:
-        """A step timed on its own (it ran beside others)."""
-        self.out[name] = round(seconds, 2)
-        print(f"[QC6] step {name}: {self.out[name]:.2f} s (alongside other steps)", flush=True)
 
     def done(self, name: str) -> None:
         now = time.perf_counter()
