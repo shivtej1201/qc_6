@@ -72,9 +72,29 @@ The ticket and schedule drawers were 0 px and 0 drift before and after, in all 2
 
 - **New test, on `main`'s build:** fails, with "sideways overflow per frame: max 24 px" at every width. On this
   branch it passes.
-- **Repeat runs:** the new test and the existing `test_every_screen_is_responsive` (unchanged, including its 400 ms
-  sample) run together 10 times in a row on this branch. Results are in the PR.
+- **Repeat runs:** the new test and the existing `test_every_screen_is_responsive` run together 10 times in a row on
+  this branch. The responsive test keeps its 400 ms drawer sample. Results are in the PR.
 - **Full suites:** the full backend suite, Vitest, type-check and build ran on the final commit. Results are in the PR.
+
+### A second intermittent failure in the responsive test (on `main` too), fixed in the test
+
+The first repeat runs exposed another intermittent failure in `test_every_screen_is_responsive`, unrelated to the
+drawer: at 320 px on Insights, with the download menu open, "small target `th-sort` (52x24)".
+
+- **It happens on `main`.** Run on its own: `main` failed 1 of 3 times, this branch 3 of 3. Together with the new
+  test, this branch failed 6 of 9 runs. The higher rate on the branch in this small sample is **not explained**:
+  nothing in this change touches Insights, its table or GSAP's reveal.
+- **Cause, measured.**
+  - The buttons are 24 px tall (`min-height: 24px`).
+  - The audit can run during the last frame of the screen's GSAP reveal (`translateY(0.012px)`, opacity 0.9988).
+  - About 4,095 px down the page, `getBoundingClientRect` then returns **23.999756 px**, which the check compared
+    with a strict `< 24`.
+- **Fix: the threshold is now 24 − 1/128 px.** Layout sizes come in 1/64 px steps, so a real size under 24 px is at
+  most 23.984 px.
+  - Checked: a 23 px and a 23.984 px button are still flagged; 24 px is not.
+  - The 23.9998 px case is no longer flagged.
+
+  This is a precision fix, not a looser rule.
 
 ## Not changed / limitations
 
