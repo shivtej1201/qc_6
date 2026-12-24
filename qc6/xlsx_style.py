@@ -137,6 +137,12 @@ def link_column(header: Sequence[Any]) -> Optional[int]:
     return None
 
 
+def compact(path: str, kind: str) -> Any:
+    """Phase 3.4: hand a finished workbook to qc6.xlsx_compact (does nothing unless QC6_XLSX_COMPACT enables kind)."""
+    from qc6 import xlsx_compact
+    return xlsx_compact.compact(path, kind)
+
+
 def link_max_rows() -> int:
     """The link threshold: LINK_MAX_ROWS, or the QC6_XLSX_LINK_MAX_ROWS setting when it is a whole number. Never above
     Excel's per-sheet hyperlink limit; 0 means no links."""

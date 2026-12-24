@@ -496,4 +496,5 @@ def write_attachment(ticket: Dict[str, Any], addrs, pairs) -> str:
     fd, path = tempfile.mkstemp(suffix=".xlsx")
     os.close(fd)
     wb.save(path)
+    X.compact(path, "ticket")                            # Phase 3.4: only when the setting enables this kind
     return path

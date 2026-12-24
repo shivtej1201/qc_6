@@ -346,13 +346,15 @@ ABOUT = {
 
 def _finish(book: "_Book", run: Dict[str, Any], site: Dict[str, Any]) -> str:
     """Contents first and the document properties, then save (Phase 3.3)."""
-    from qc6 import xlsx_style
+    from qc6 import xlsx_compact, xlsx_style
     host = site.get("primary_host") or ""
     title = f"QC V6 full audit workbook - {host} - check #{run['id']}"
     book.contents(title, f"{len(book.toc)} sheets after this one. Rows: data rows of each sheet (— for key/value sheets). "
                          "Open goes to the sheet.", ABOUT)
     book.st.set_properties(book.wb, xlsx_style.properties(title, host, run["id"], "Full audit workbook"))
-    return book.save()
+    path = book.save()
+    xlsx_compact.compact(path, "full_audit")             # Phase 3.4: only when the setting enables this kind
+    return path
 
 
 def _tickets_sheet(book: "_Book", extra: Dict[str, Any]) -> None:

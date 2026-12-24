@@ -243,7 +243,7 @@ def write_report(run_id: int, site: Dict[str, Any], templates: Dict[str, str], p
     counts: Dict[str, int] = {}
     hosts: Dict[Tuple[str, str], Dict[str, Any]] = {}
     issues: Dict[Tuple[str, str, str, str], Dict[str, Any]] = {}
-    x = _Xlsx(path, _props("Non-domain URL audit", str(site.get("primary_host") or pol.domain), run_id))
+    x = _Xlsx(path, _props("Non-domain URL audit", str(site.get("primary_host") or pol.domain), run_id), kind="non_domain")
     if not os.path.exists(db):
         x.sheet("Summary", ["Item", "Value"], [["Primary domain", pol.domain], ["Note", "This check has no crawl data."]], [30, 80])
         x.close()

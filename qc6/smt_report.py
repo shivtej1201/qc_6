@@ -252,6 +252,7 @@ def build(run: Dict[str, Any], site: Dict[str, Any], d: Dict[str, Any], tickets:
     _dashboard(wb, dash, F, d, run, site, tickets, prev, prev_run, score, pos, source)
     dash.activate()
     wb.close()
+    xlsx_style.compact(path, "management")               # Phase 3.4: only when the setting enables this kind
     return path
 
 
