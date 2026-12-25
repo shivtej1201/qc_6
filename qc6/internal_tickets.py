@@ -269,35 +269,42 @@ async def _details_of_run(pool, site_id: int, run_id: int, keys: List[str], mode
         WITH fx AS (SELECT f.*, {gk} AS gkey FROM fixes f
                      WHERE f.site_id = $1 AND {gk} = ANY($2::text[])
                        AND EXISTS (SELECT 1 FROM findings fd WHERE fd.fix_id = f.id AND fd.run_id = $3))
+        ,
+        -- FU-03: each group's pages in one grouped pass (was a subquery per group over every group's findings)
+        pg AS (SELECT x2.gkey, COUNT(DISTINCT fd.page_url) AS pages, MIN(fd.page_url) AS example
+                 FROM fx x2 JOIN findings fd ON fd.fix_id = x2.id AND fd.run_id = $3 GROUP BY x2.gkey)
         SELECT x.gkey, COUNT(DISTINCT CASE WHEN x.subject ~ '{_ADDR}' THEN x.subject END) AS urls,
-               (SELECT COUNT(DISTINCT fd.page_url) FROM findings fd JOIN fx x2 ON x2.id = fd.fix_id
-                 WHERE fd.run_id = $3 AND x2.gkey = x.gkey) AS pages,
-               (SELECT MIN(fd.page_url) FROM findings fd JOIN fx x2 ON x2.id = fd.fix_id
-                 WHERE fd.run_id = $3 AND x2.gkey = x.gkey) AS example,
+               COALESCE(MIN(pg.pages), 0) AS pages, MIN(pg.example) AS example,
                (ARRAY_AGG(x.texts ORDER BY x.pages_affected DESC, x.id))[1] AS texts
-          FROM fx x GROUP BY x.gkey""", site_id, keys, int(run_id))
+          FROM fx x LEFT JOIN pg ON pg.gkey = x.gkey GROUP BY x.gkey""", site_id, keys, int(run_id))
     for r in rows:
         out[r["gkey"]].update(urls=int(r["urls"] or 0), pages=int(r["pages"] or 0), example=r["example"] or "",
                               texts=r["texts"] or {})
     lst = await pool.fetch(f"""
-        SELECT gkey, subject, detail, pages, example FROM (
-          SELECT {gk} AS gkey, f.subject, COALESCE(fc.pages_counted, f.pages_affected) AS pages,
-                 (SELECT MIN(fd.page_url) FROM findings fd WHERE fd.fix_id = f.id AND fd.run_id = $3) AS example,
-                 (SELECT fd.evidence->>'detail' FROM findings fd WHERE fd.fix_id = f.id AND fd.run_id = $3 {FIRST_FINDING}) AS detail,
+        SELECT gkey, subject, pages,
+               (SELECT MIN(fd.page_url) FROM findings fd WHERE fd.fix_id = x.id AND fd.run_id = $3) AS example,
+               (SELECT fd.evidence->>'detail' FROM findings fd WHERE fd.fix_id = x.id AND fd.run_id = $3 {FIRST_FINDING}) AS detail
+          FROM (
+          SELECT {gk} AS gkey, f.id, f.subject, COALESCE(fc.pages_counted, f.pages_affected) AS pages,
                  ROW_NUMBER() OVER (PARTITION BY {gk} ORDER BY COALESCE(fc.pages_counted, f.pages_affected) DESC, f.subject, f.id) AS rn
             FROM fixes f LEFT JOIN fix_counts fc ON fc.fix_id = f.id AND fc.run_id = $3
            WHERE f.site_id = $1 AND {gk} = ANY($2::text[]) AND f.subject ~ '{_ADDR}'
              AND EXISTS (SELECT 1 FROM findings fd WHERE fd.fix_id = f.id AND fd.run_id = $3)) x
-         WHERE rn <= {LISTED} ORDER BY gkey, rn""", site_id, keys, int(run_id))
+         WHERE rn <= {LISTED} ORDER BY gkey, rn""", site_id, keys, int(run_id))       # FU-03: lookups for listed rows only
     for r in lst:
         out[r["gkey"]]["list"].append({"url": r["subject"], "detail": r["detail"] or "", "pages": r["pages"], "example": r["example"] or ""})
     return out
 
 
 async def list_for_site(pool, site: Dict[str, Any], view: str = "to_raise", q: str = "", base_link: str = "",
-                        run_id: Optional[int] = None) -> Dict[str, Any]:
+                        run_id: Optional[int] = None, limit: Optional[int] = None, offset: int = 0,
+                        tid: Optional[int] = None) -> Dict[str, Any]:
     """Every issue ticket of the site as it is now, or, with run_id, the tickets of one check as that check found them
-    (RUN_GROUPS_SQL): reports of a past check don't change when later checks run or fixes change status."""
+    (RUN_GROUPS_SQL): reports of a past check don't change when later checks run or fixes change status.
+
+    FU-03: limit / offset return one page of the same list in the same order (total: how many match); tid, one ticket.
+    Each ticket is the same as in the whole list. Without them the answer is the whole list, as before. A page without
+    a search works out only its own tickets' details; a search reads the tickets' text, so it works out all of them."""
     mode = await grouping(pool, site)
     await _ensure_numbers(pool, site["id"], mode)
     tpl = template_of(site.get("settings"))
@@ -310,6 +317,12 @@ async def list_for_site(pool, site: Dict[str, Any], view: str = "to_raise", q: s
           FROM g JOIN issue_tickets it ON it.site_id = $1 AND it.group_key = g.gkey
           LEFT JOIN runs r1 ON r1.id = g.first_run LEFT JOIN runs r2 ON r2.id = g.last_run
          WHERE {VIEWS[view]} ORDER BY (g.open_fixes = 0), g.regressed DESC, g.sev, g.pages_sum DESC, it.id""", *args)
+    if tid is not None:
+        rows = [r for r in rows if r["tid"] == tid]
+    total = len(rows)
+    paged = limit is not None and not q
+    if paged:
+        rows = rows[max(0, offset):max(0, offset) + max(0, limit)]
     keys = [r["gkey"] for r in rows]
     if not keys:
         detail = {}
@@ -323,11 +336,18 @@ async def list_for_site(pool, site: Dict[str, Any], view: str = "to_raise", q: s
         if q and q.lower() not in f"{t['ticket_id']} {t['issue']} {t['raised_ref'] or ''} {t['title']}".lower():
             continue
         tickets.append(t)
+    if q:
+        total = len(tickets)
+        if limit is not None:
+            tickets = tickets[max(0, offset):max(0, offset) + max(0, limit)]
     counts = dict(await pool.fetchrow(f"""{head}
         SELECT {', '.join(f"COUNT(*) FILTER (WHERE {v}) AS {k}" for k, v in VIEWS.items())}
           FROM g JOIN issue_tickets it ON it.site_id = $1 AND it.group_key = g.gkey""", *args))
-    return {"tickets": tickets, "counts": counts, "template": tpl, "grouping": mode,
-            "placeholders": [{"name": k, "means": v} for k, v in PLACEHOLDERS.items()]}
+    out = {"tickets": tickets, "counts": counts, "template": tpl, "grouping": mode,
+           "placeholders": [{"name": k, "means": v} for k, v in PLACEHOLDERS.items()]}
+    if limit is not None:
+        out.update(total=total, offset=max(0, offset), limit=limit)
+    return out
 
 
 async def _details(pool, site_id: int, keys: List[str], mode: str = "issue_type") -> Dict[str, Dict[str, Any]]:
@@ -338,23 +358,27 @@ async def _details(pool, site_id: int, keys: List[str], mode: str = "issue_type"
         WITH fx AS (SELECT f.*, {group_key_sql('f', mode)} AS gkey,
                            BOOL_OR({OPEN}) OVER (PARTITION BY {group_key_sql('f', mode)}) AS group_open
                       FROM fixes f WHERE f.site_id = $1),
-        live AS (SELECT * FROM fx WHERE gkey = ANY($2::text[]) AND ({OPEN.replace('f.', 'fx.')} OR NOT group_open))
+        live AS (SELECT * FROM fx WHERE gkey = ANY($2::text[]) AND ({OPEN.replace('f.', 'fx.')} OR NOT group_open)),
+        -- FU-03: each group's pages in one grouped pass (was a subquery per group over every group's findings:
+        -- 14.7 s of 15.3 s for 1,553 tickets of a 50,000-page check)
+        pg AS (SELECT l2.gkey, COUNT(DISTINCT fd.page_url) AS pages
+                 FROM live l2 JOIN findings fd ON fd.fix_id = l2.id AND fd.run_id = l2.last_seen_run GROUP BY l2.gkey)
         SELECT l.gkey, COUNT(DISTINCT l.id) AS fixes,
                COUNT(DISTINCT CASE WHEN l.subject ~ '{_ADDR}' THEN l.subject END) AS urls,
-               (SELECT COUNT(DISTINCT fd.page_url) FROM findings fd JOIN live l2 ON l2.id = fd.fix_id AND fd.run_id = l2.last_seen_run
-                 WHERE l2.gkey = l.gkey) AS pages,
+               COALESCE(MIN(pg.pages), 0) AS pages,
                MIN(l.example_url) AS example, (ARRAY_AGG(l.texts ORDER BY l.pages_affected DESC, l.id))[1] AS texts
-          FROM live l GROUP BY l.gkey""", site_id, keys)
+          FROM live l LEFT JOIN pg ON pg.gkey = l.gkey GROUP BY l.gkey""", site_id, keys)
     for r in rows:
         d = out[r["gkey"]]
         d.update(urls=int(r["urls"] or 0), pages=int(r["pages"] or 0), example=r["example"] or "", texts=r["texts"] or {})
     lst = await pool.fetch(f"""
-        SELECT gkey, subject, detail, pages, example FROM (
-          SELECT {group_key_sql('f', mode)} AS gkey, f.subject, f.pages_affected AS pages, f.example_url AS example,
-                 (SELECT fd.evidence->>'detail' FROM findings fd WHERE fd.fix_id = f.id AND fd.run_id = f.last_seen_run {FIRST_FINDING}) AS detail,
+        SELECT gkey, subject, pages, example,
+               (SELECT fd.evidence->>'detail' FROM findings fd WHERE fd.fix_id = x.id AND fd.run_id = x.last_seen_run {FIRST_FINDING}) AS detail
+          FROM (
+          SELECT {group_key_sql('f', mode)} AS gkey, f.id, f.last_seen_run, f.subject, f.pages_affected AS pages, f.example_url AS example,
                  ROW_NUMBER() OVER (PARTITION BY {group_key_sql('f', mode)} ORDER BY f.pages_affected DESC, f.subject, f.id) AS rn
             FROM fixes f WHERE f.site_id = $1 AND {group_key_sql('f', mode)} = ANY($2::text[]) AND {OPEN} AND f.subject ~ '{_ADDR}') x
-         WHERE rn <= {LISTED} ORDER BY gkey, rn""", site_id, keys)
+         WHERE rn <= {LISTED} ORDER BY gkey, rn""", site_id, keys)                  # FU-03: lookups for listed rows only
     for r in lst:
         out[r["gkey"]]["list"].append({"url": r["subject"], "detail": r["detail"] or "", "pages": r["pages"], "example": r["example"] or ""})
     return out
