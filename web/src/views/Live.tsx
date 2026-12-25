@@ -17,6 +17,14 @@ export function duration(sec: number): string {
   return h ? `${h} h ${m % 60} min` : `${m} min ${s % 60} s`;
 }
 
+/** Seconds left at the average speed so far (pages a minute), or null when there is no honest estimate: not running,
+ *  not fetching pages, a spider crawl (its total grows), no speed yet, or nothing left. */
+export function timeLeft(live: boolean, stage: string | undefined, spider: boolean | undefined, perMinute: number | null,
+                         done: number, total: number): number | null {
+  if (!live || stage !== "coverage" || spider !== false || !perMinute || !(total > done)) return null;
+  return (total - done) / perMinute * 60;
+}
+
 type Lane = { url: string; device: string; status: string; steps: string[] };
 
 export function LiveView({ site, params }: { site: Site; params: URLSearchParams }) {
@@ -101,6 +109,9 @@ export function LiveView({ site, params }: { site: Site; params: URLSearchParams
   const endMs = live ? now : run.finished_at ? Date.parse(run.finished_at) : null;
   const elapsed = startMs != null && endMs != null && endMs >= startMs ? (endMs - startMs) / 1000 : null;
   const rate = elapsed && elapsed >= 30 && pagesDone ? pagesDone / (elapsed / 60) : null;
+  // PERF-1G: time left, an estimate from the average speed so far, only while the pages of a fixed list are being
+  // fetched (a spider crawl keeps finding pages, so its total is not final), after 30 s. Labelled as an estimate.
+  const left = timeLeft(live, p.stage, p.spider, rate, pagesDone, pagesTotal);
   const frac = p.stage === "visits" ? (visitsTotal ? visitsDone / visitsTotal : 0) : (pagesTotal ? pagesDone / pagesTotal : 0);
   const sentence = live
     ? (p.stage === "visits" ? `Visitors have checked ${count(visitsDone)} of ${count(visitsTotal)} sample pages in a real browser.`
@@ -140,6 +151,7 @@ export function LiveView({ site, params }: { site: Site; params: URLSearchParams
         <div><dt>Pages</dt><dd className="num">{count(pagesDone)}{pagesTotal ? <small> of {count(pagesTotal)}</small> : null}</dd></div>
         {visitsTotal > 0 && <div><dt>Real-browser visits</dt><dd className="num">{count(visitsDone)}<small> of {count(visitsTotal)}</small></dd></div>}
         <div><dt>{live ? "Running for" : "Took"}</dt><dd className="num">{elapsed == null ? "—" : duration(elapsed)}</dd></div>
+        {left != null && <div><dt>Time left (estimate)</dt><dd className="num">about {duration(left)}</dd></div>}
         <div><dt>Average speed</dt><dd className="num">{rate == null ? "—" : <>{rate < 10 ? rate.toFixed(1) : count(Math.round(rate))}<small> pages a minute</small></>}</dd></div>
       </dl>
       {run.status === "failed" && <div className="error-box" role="alert"><b>Why it stopped</b><p>{run.error || "The check didn't say why."}</p></div>}
@@ -153,7 +165,7 @@ export function LiveView({ site, params }: { site: Site; params: URLSearchParams
         V5 kept no page HTML, so page types come from URL patterns; there were no real-browser visits.</p>}
       {live && <div className="progress-line" aria-hidden="true"><i style={{ width: `${(frac * 100).toFixed(1)}%` }} /></div>}
       <p className="faint text-[13px] mt-0 mx-0 mb-5">
-        Stage: {run.status === "paused" ? `paused after ${(p.stages_done || []).length ? (p.stages_done || []).join(", ") : "part of the page check"}` : p.stage === "visits" ? "real-visitor checks" : p.stage === "coverage" ? "every page and link" : live ? "starting" : "finished"} ·
+        Stage: {run.status === "paused" ? `paused after ${(p.stages_done || []).length ? (p.stages_done || []).join(", ") : "part of the page check"}` : p.stage === "visits" ? "real-visitor checks" : p.stage === "coverage" ? "every page and link" : p.stage === "analysing" ? "working out problems and scores" : live ? "starting" : "finished"} ·
         Each visitor reads one page at a time and pauses like a person.
       </p>
       {p.urls_discovered != null && (
