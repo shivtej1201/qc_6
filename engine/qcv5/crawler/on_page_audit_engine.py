@@ -14,7 +14,7 @@ import urllib.parse
 import uuid
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
 import httpx
 import psutil
@@ -230,6 +230,8 @@ def extract_on_page_urls(
     final_source_url: str,
     html: str,
     rules: Optional[UrlRules] = None,
+    listeners: Sequence[Any] = (),
+    closers: Sequence[Any] = (),
 ) -> Tuple[int, List[Dict[str, Any]], Parser]:
     """
     Parse HTML with existing QC V5 Parser and return:
@@ -240,7 +242,12 @@ def extract_on_page_urls(
     """
     base_url = final_source_url or source_page_url
     parser = Parser(base_url)
-    if html:
+    if html and listeners:
+        # PERF-1D: one tokenization for the V5 Parser and the caller's other parsers (html_tee.TeeParser); a V5 handler
+        # error stops only the V5 Parser, as before. The listeners' own errors are in parser.tee.errors.
+        from qcv5.crawler.html_tee import TeeParser
+        parser.tee = TeeParser([parser, *listeners]).run(html, closers)
+    elif html:
         try:
             parser.feed(html)
         except Exception:
@@ -248,12 +255,19 @@ def extract_on_page_urls(
 
     rules = rules or URL_RULES_DEFAULT
     all_elements = parser.get_all_on_page_urls()
+    resolved_of: Dict[str, str] = {}
+    meta_of: Dict[str, Dict[str, Any]] = {}
     excluded: Dict[Tuple[str, str], Dict[str, Any]] = {}
     raw_elements = []
     for el in all_elements:              # every URL found is reported or excluded with a reason: nothing disappears
         href = (el.get("href") or "").strip()
         ut = el.get("url_type", "ANCHOR")
-        resolved = _resolve(parser.final_base_href, href) if href else ""
+        if href:                         # PERF-1D: urljoin once per distinct href on this page (pure)
+            resolved = resolved_of.get(href)
+            if resolved is None:
+                resolved = resolved_of[href] = _resolve(parser.final_base_href, href)
+        else:
+            resolved = ""
         reason = rules.classify(href, ut, resolved) if href else "Empty URL"
         if reason:
             _exclude(excluded, href, resolved if resolved.lower().startswith(("http://", "https://")) else "", ut, reason,
@@ -268,7 +282,9 @@ def extract_on_page_urls(
         raw_href = (el.get("href") or "").strip()
         if not raw_href:
             continue
-        meta = classify_and_normalize_discovered_url(raw_href, parser.final_base_href, source_host)
+        meta = meta_of.get(raw_href)      # PERF-1D: once per distinct href on this page (pure; read-only below)
+        if meta is None:
+            meta = meta_of[raw_href] = classify_and_normalize_discovered_url(raw_href, parser.final_base_href, source_host)
         if not meta["valid"] or not meta["normalized_url"]:
             _exclude(excluded, raw_href, "", el.get("url_type", "ANCHOR"), "Invalid URL", el.get("component") or "")
             continue
@@ -3122,7 +3138,8 @@ class OnPageAuditEngine:
             pass
         raise _Stopped()
 
-    def _parse_and_classify(self, src_url: str, final_url: str, html: str, seo_ctx: Optional[Tuple[str, str]] = None):
+    def _parse_and_classify(self, src_url: str, final_url: str, html: str, seo_ctx: Optional[Tuple[str, str]] = None,
+                            listeners: Sequence[Any] = (), closers: Sequence[Any] = ()):
         """ONE Parser pass per page: links, canonical, hreflang, meta tags, data-pageType, title, images and
         the SEO signals. seo_ctx=(x_robots_tag, checked_at) requests the SEO row (2xx HTML pages only)."""
         rules = getattr(self, "url_rules", None)
@@ -3132,7 +3149,7 @@ class OnPageAuditEngine:
                 sr = self._scoped_rules = _ScopedRules(rules or URL_RULES_DEFAULT, self.spider_hosts, self.spider_filter,
                                                        on_reject=lambda: self._spider_stats.update(scope=1))
             rules = sr
-        raw_occ, rels, parser = extract_on_page_urls(src_url, final_url, html, rules)
+        raw_occ, rels, parser = extract_on_page_urls(src_url, final_url, html, rules, listeners, closers)
         raw_img, img_rels = 0, []
         if self.audit_images:
             source_host = (urllib.parse.urlsplit(final_url or src_url).hostname or "").lower()

@@ -14,6 +14,7 @@ from typing import Dict, Iterable, List, Optional, Tuple
 SKIP = {"script", "style", "noscript", "svg", "path", "br", "wbr", "template"}
 VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"}
 _NUM = re.compile(r"\d+")
+SKELETON_LIMIT = 400_000          # skeleton_paths reads at most this many characters of a page
 
 
 class _Skeleton(HTMLParser):
@@ -55,7 +56,7 @@ def _h64(s: str) -> int:
     return int.from_bytes(hashlib.blake2b(s.encode(), digest_size=8).digest(), "big")
 
 
-def skeleton_paths(html: str, limit: int = 400_000) -> List[str]:
+def skeleton_paths(html: str, limit: int = SKELETON_LIMIT) -> List[str]:
     p = _Skeleton()
     try:
         p.feed(html[:limit])
@@ -64,8 +65,17 @@ def skeleton_paths(html: str, limit: int = 400_000) -> List[str]:
     return p.paths
 
 
+def skeleton() -> "_Skeleton":
+    """A fresh skeleton parser, for a caller that tokenizes the page itself (PERF-1D, qcv5 html_tee): feed it the
+    page's events (never close() it, as skeleton_paths does not), then simhash_of(p.paths)."""
+    return _Skeleton()
+
+
 def simhash(html: str, shingle: int = 3) -> int:
-    paths = skeleton_paths(html)
+    return simhash_of(skeleton_paths(html), shingle)
+
+
+def simhash_of(paths: List[str], shingle: int = 3) -> int:
     if not paths:
         return 0
     # weight each distinct shingle once: repeated list items (100 product tiles) must not swamp the layout
