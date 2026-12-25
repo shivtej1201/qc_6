@@ -1072,11 +1072,18 @@ async def import_coverage(pool, run_id: int, site: Dict[str, Any], db_path: str,
                  for r in pages])
 
     # issues -> findings -> fixes
-    issues = c.execute("SELECT * FROM on_page_issues WHERE job_id = ?", (job,)).fetchall()
+    # PERF-FU-04: the V5 rows are mapped as they are read, never all held at once (174 MB of a 715 MB import high on
+    # the 10K mixed check, kept until the end of the import only for their count)
+    issues_read = [0]
+
+    def _issue_rows():
+        for r in c.execute("SELECT * FROM on_page_issues WHERE job_id = ?", (job,)):
+            issues_read[0] += 1
+            yield r
+    items, unmapped = map_issues(_issue_rows(), lambda u: db_tpl.get(page_tpl.get(u, -1)), site["primary_host"])
     v5_html, return_judged = _v5_html_facts(c, job)      # pages V5 parsed as HTML; hreflang return-link decidable
     orphan_ran = _v5_orphan_ran(c, job)                  # V5 checks orphans only with 2+ pages answering 2xx
     c.close()
-    items, unmapped = map_issues(issues, lambda u: db_tpl.get(page_tpl.get(u, -1)), site["primary_host"])
     if products:                                       # product pages: is the product's data complete?
         from qc6.presets import page_type_label
         from qc6.product import problems as product_problems
@@ -1269,7 +1276,7 @@ async def import_coverage(pool, run_id: int, site: Dict[str, Any], db_path: str,
     # a spot check doesn't speak for the whole site: no health score from it
     sc = await snapshot_score(pool, run_id, site["id"], len(pages)) if spot is None else {"score": None}
     steps.done("lifecycle_and_score")
-    summary = {"pages": len(pages), "templates": len(db_tpl), "issues_v5": len(issues), "unmapped_v5_codes": unmapped, "v5_duplicates_dropped": overlaps, **applied, "lifecycle": moved,
+    summary = {"pages": len(pages), "templates": len(db_tpl), "issues_v5": issues_read[0], "unmapped_v5_codes": unmapped, "v5_duplicates_dropped": overlaps, **applied, "lifecycle": moved,
                "page_weight": {k: weight[k] for k in ("measured", "assets", "seconds")} if weight else None,
                "link_graph": graph,
                "score": sc.get("score"), "trust_gate": pkg.get("final_qc_status"), "zip": pkg.get("zip_path"),
