@@ -828,13 +828,17 @@ async def create_ticket(fix_id: int, request: Request, me=Depends(current_member
 
 # ------------------------------------------------------------------ internal tickets (one per issue type)
 @app.get("/api/v2/sites/{site_id}/internal-tickets")
-async def internal_tickets(site_id: int, request: Request, view: str = "to_raise", q: str = "", me=Depends(current_member)):
-    """One ticket per issue type (all redirecting links, all broken links...), written from the site's ticket template."""
+async def internal_tickets(site_id: int, request: Request, view: str = "to_raise", q: str = "",
+                           limit: Optional[int] = Query(None, ge=1, le=500), offset: int = Query(0, ge=0, le=1_000_000),
+                           me=Depends(current_member)):
+    """One ticket per issue type (all redirecting links, all broken links...), written from the site's ticket template.
+    limit / offset (optional, PERF-FU-03): one page of the list, in the same order, with total; without them, all."""
     from qc6 import internal_tickets as it
     s = await site_for(site_id, me)
     if view not in it.VIEWS:
         raise problem(400, "Unknown view")
-    return await it.list_for_site(await get_pool(), s, view, q.strip()[:200], str(request.base_url).rstrip("/") + "/")
+    return await it.list_for_site(await get_pool(), s, view, q.strip()[:200], str(request.base_url).rstrip("/") + "/",
+                                  limit=limit, offset=offset)
 
 
 async def _issue_ticket(site_id: int, tid: int, me, request: Request):
@@ -844,7 +848,7 @@ async def _issue_ticket(site_id: int, tid: int, me, request: Request):
     key = await repo.value_issue_tickets_for_issue_ticket(pool, tid, site_id)
     if key is None:
         raise problem(404, "Ticket not found")
-    data = await it.list_for_site(pool, s, "all", "", str(request.base_url).rstrip("/") + "/")
+    data = await it.list_for_site(pool, s, "all", "", str(request.base_url).rstrip("/") + "/", tid=tid)   # FU-03: that one
     t = next((x for x in data["tickets"] if x["id"] == tid), None)
     if t is None:
         raise problem(404, "Ticket not found", "This issue is no longer reported.")
