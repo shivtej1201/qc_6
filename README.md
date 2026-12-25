@@ -944,8 +944,12 @@ WAL mode, so a query never blocks a running check. Every query is written to the
   The rate itself (req/s, Crawl-delay, slow-down on 429/5xx) is unchanged: a slow site is not hit harder.
 * **Network failures are retried, then checked a second time.** Connection, DNS and timeout errors are retried at least
   twice with back-off. At the end of the crawl every link or image that still failed for a network reason (or a 502-504)
-  is checked again, calmly (8 at a time, longer timeouts). The remark then says *worked on a second check* (with the
+  is checked again with longer timeouts: each host at most as many at a time as the crawl's own minimum for it (the
+  site: its page concurrency; any other host: its per-host limit), 32 at most in all, and every request still waits for
+  the site's rate / the host's budget and their cool-downs. The remark then says *worked on a second check* (with the
   first error) or *confirmed on a second check*. A busy moment no longer shows a working URL as "DNS / network issue".
+  A check that is resumed after a restart lists again the URLs that failed before it and were not checked twice yet.
+  `QC6_RECHECK_CONCURRENCY=8` with `QC6_RECHECK_PER_HOST=8` is the earlier schedule (8 at a time over all hosts).
 * **Precise remarks**: DNS temporary failure vs host name not found, connection timeout vs response timeout, connection
   refused, connection reset, SSL certificate vs handshake. When QC's own connection pool is full, the request waits and
   is not counted against the website.

@@ -3,6 +3,7 @@ import collections
 import math
 import concurrent.futures
 import heapq
+import itertools
 import json
 import os
 import random
@@ -614,7 +615,15 @@ TRANSIENT_BUCKETS = ("Timeout", "DNS/Network", "SSL")
 NET_RETRIES = 2                 # transport failures (DNS, connect, reset, timeout) are retried at least this often
 CIRCUIT_FAILS = 8              # transport failures in a row before another host's circuit opens
 CIRCUIT_OPEN_SEC = 60.0
-RECHECK_CONCURRENCY = 8         # end-of-crawl second check of transient failures: calm, few at a time
+# End-of-crawl second check of transient failures (PERF-FU-02). It is waiting, not work: a URL that never answers holds
+# its slot for every attempt's long timeout. It used to be 8 at a time over all hosts, so 51 dead URLs took 1,076 s.
+# Now each host gets at most the crawl's own minimum in-flight limit for it (the site: source_concurrency; any other
+# host: per_host_concurrency), and RECHECK_CONCURRENCY over all hosts. Every request still waits for the site's pace /
+# the host's budget and their cooldowns, and the host's in-flight limit, exactly as in the crawl. QC6_RECHECK_CONCURRENCY=8
+# with QC6_RECHECK_PER_HOST=8 is the old schedule.
+RECHECK_CONCURRENCY = max(1, int(os.environ.get("QC6_RECHECK_CONCURRENCY", "32") or 32))
+RECHECK_PER_HOST = max(0, int(os.environ.get("QC6_RECHECK_PER_HOST", "0") or 0))   # 0: the crawl's floor for the host
+RECHECKED_MARK = "on a second check"     # in the remark of a URL already checked twice (kept over a restart)
 
 
 class _Stopped(Exception):
@@ -3006,9 +3015,27 @@ class OnPageAuditEngine:
         tmo = httpx.Timeout(connect=max(15.0, self.connect_timeout * 3), read=max(45.0, self.read_timeout * 3),
                             write=settings.WRITE_TIMEOUT, pool=60.0)
         sem = asyncio.Semaphore(RECHECK_CONCURRENCY)
+        host_sems: Dict[str, asyncio.Semaphore] = {}
+        t0 = time.monotonic()
+
+        def host_of(url: str) -> str:
+            return (urllib.parse.urlsplit(url).hostname or "unknown").lower()
+
+        def host_sem(url: str) -> asyncio.Semaphore:
+            h = host_of(url)
+            if h not in host_sems:
+                if RECHECK_PER_HOST:
+                    cap = RECHECK_PER_HOST
+                elif hasattr(self, "primary_hosts") and self._is_primary_host(url):
+                    cap = getattr(self, "source_concurrency", 8)
+                else:
+                    cap = getattr(self, "per_host_concurrency", 6)
+                host_sems[h] = asyncio.Semaphore(max(1, min(cap, RECHECK_CONCURRENCY)))
+            return host_sems[h]
 
         async def one(kind: str, url: str, old: Dict[str, Any]):
-            async with sem:
+            # the host's slot first, then one of all: a URL waiting for its host holds no slot another host could use
+            async with host_sem(url), sem:
                 if self._stop_requested:
                     return
                 try:
@@ -3033,12 +3060,45 @@ class OnPageAuditEngine:
                 self._img_state[url] = rec["validation_state"]
                 await self._write_q.put(("image", rec))
 
+        # hosts taken in turn, so one host with many dead URLs does not keep the others waiting
+        by_host: Dict[str, List[Tuple[str, str, Dict[str, Any]]]] = defaultdict(list)
+        for (k, u), r in items.items():
+            by_host[host_of(u)].append((k, u, r))
+        order = [x for group in itertools.zip_longest(*by_host.values()) for x in group if x is not None]
         try:
-            await asyncio.gather(*(one(k, u, r) for (k, u), r in items.items()))
+            await asyncio.gather(*(one(k, u, r) for k, u, r in order))
         finally:
             self._rechecking = False
-        print(f"[PIPELINE] Second check: {m.get('recheck_recovered', 0):,} worked, {m.get('recheck_confirmed', 0):,} confirmed",
-              flush=True)
+            m["recheck_s"] = round(time.monotonic() - t0, 1)
+            m["recheck_hosts"] = len(by_host)
+        print(f"[PIPELINE] Second check: {m.get('recheck_recovered', 0):,} worked, {m.get('recheck_confirmed', 0):,} confirmed "
+              f"({len(by_host):,} hosts, {m['recheck_s']:,.1f} s)", flush=True)
+
+    def _reload_recheck_items(self) -> None:
+        """After a restart: the URLs that failed for a network reason before it and have not had their second check
+        yet are listed again (PERF-FU-02: the list was only in memory, so they kept their first answer unchecked).
+        A URL whose remark says it was already checked twice is not checked a third time."""
+        self._recheck_items = []
+        buckets = ",".join("?" * len(TRANSIENT_BUCKETS))
+        mark = f"%{RECHECKED_MARK}%"
+        for table, kind, cols in (("on_page_validation_cache", "dest", "url_scope, '', ''"),
+                                  ("on_page_image_validation_cache", "image", "'', image_type, internal_external")):
+            try:
+                rows = self.conn.execute(
+                    f"SELECT normalized_url, status_bucket, http_status, remark, {cols} FROM {table} "
+                    f"WHERE job_id = ? AND validation_state != 'PENDING' "
+                    f"AND (status_bucket IN ({buckets}) OR http_status IN (502, 503, 504)) "
+                    f"AND COALESCE(remark, '') NOT LIKE ? ORDER BY normalized_url",
+                    (self.job_id, *TRANSIENT_BUCKETS, mark)).fetchall()
+            except sqlite3.OperationalError:          # an older crawl file without the table
+                continue
+            for u, bucket, status, remark, scope, itype, ie in rows:
+                self._recheck_items.append((kind, u, {"normalized_url": u, "status_bucket": bucket, "http_status": status,
+                                                      "remark": remark, "url_scope": scope, "image_type": itype,
+                                                      "internal_external": ie}))
+        if self._recheck_items:
+            print(f"[PIPELINE] Resumed: {len(self._recheck_items):,} links / images that failed for a network reason "
+                  "before the restart wait for their second check", flush=True)
 
     def _img_done(self):
         self._img_outstanding -= 1
@@ -3806,6 +3866,7 @@ class OnPageAuditEngine:
         self._img_rels_discovered = self._img_mirror.get("rel", 0) if self._img_mirror else 0
         if self.spider:
             self._spider_load()
+        self._reload_recheck_items()
         return pending_refs
 
     async def run(self, max_source_pages_this_run: Optional[int] = None) -> Dict[str, Any]:
