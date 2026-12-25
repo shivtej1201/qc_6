@@ -318,7 +318,8 @@ check left "pausing" by a closed worker becomes "paused" by itself instead of bl
   OK"), on how many pages it is, an example page and what to do. After them, the detailed QC V5 layout, one sheet each for Executive
   Summary, Sitemap Progress, Business / Language / Page Type, Destination Status, **Status Codes**, Source Page Issues,
   Destination Issues, Broken / Redirect / External URLs, **All URLs (Unique)**, **Images (Unique)**, **Image Issues**,
-  Validation Cache Reuse, Sitemap Hreflang, QC Problems and QC Problem Pages.
+  Validation Cache Reuse, Sitemap Hreflang, QC Problems and QC Problem Pages. A sheet longer than Excel's 1,048,576 rows
+  goes on over numbered sheets with the same header ("QC Problem Pages_2" ...); Contents gives each part's rows.
   * *Status Codes*: every exact code seen (200, 301, 302, 304, 404, 410, 500, 503, timeouts...) for the pages
     checked, the links found on them and the images, with how many unique addresses answered it, how many times
     they're used, and an example. A redirect shows both ends: "301 Moved Permanently -> 200 OK".
