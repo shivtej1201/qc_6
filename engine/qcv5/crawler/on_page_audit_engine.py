@@ -2499,6 +2499,16 @@ class OnPageAuditEngine:
              st["reused_image_validations"], json.dumps(self.live_metrics(st), default=str), self.job_id),
         )
 
+    def queue_depths(self) -> Dict[str, Any]:
+        """Current depth and capacity of each pipeline queue (worker observability). Read on the event loop; a queue
+        that does not exist (crawl not started, or finished) is left out."""
+        out: Dict[str, Any] = {}
+        for name in ("fetch", "parse", "write", "dest", "img"):
+            q = getattr(self, f"_{name}_q", None)
+            if q is not None:
+                out[name] = {"depth": q.qsize(), "max": q.maxsize}
+        return out
+
     def live_metrics(self, st: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         """Realtime rates/ETA for the UI. Each progress uses ITS OWN population as denominator."""
         m = self.metrics
@@ -3916,6 +3926,7 @@ class OnPageAuditEngine:
 
             fetch_q: asyncio.Queue = asyncio.Queue(maxsize=page_workers * 2)
             parse_q: asyncio.Queue = asyncio.Queue(maxsize=max(4, self.parse_workers * 4))
+            self._fetch_q, self._parse_q = fetch_q, parse_q      # read-only, for the progress figures (queue_depths)
             self._dest_q = asyncio.Queue(maxsize=5000)
             self._write_q = asyncio.Queue(maxsize=2000)
             self._dest_idle = asyncio.Event()
