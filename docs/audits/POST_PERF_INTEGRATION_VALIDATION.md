@@ -58,7 +58,7 @@ own basis). #120 — lifecycle equality is proven on synthetic data and on singl
 | `tsc --noEmit` + `vite build` | OK; a fresh build is byte-identical to the committed `web/dist` (same as #118) |
 | The 9 PRs' own test files under **Python 3.11.18** (pinned requirements, fresh venv) | **875 passed** |
 | Every changed `.py` file / the whole app source, parsed by 3.11.18 and 3.12.3 | no syntax errors |
-| GitHub CI (push run 51784060454) | test ✓, wheels ✓, macOS cancelled (no runner) → rerun requested, see §12 |
+| GitHub CI (push run 51784060454) | test ✓, wheels ✓, macOS ✓ (attempt 3; attempts 1–2 cancelled: no runner) |
 
 ## 4. Data equivalence and memory (benchmarks, measured)
 
@@ -207,7 +207,7 @@ for approval.
 | Platform | Status | Evidence |
 |---|---|---|
 | Linux | **Validated** | full suite 2,969 passed (3.13.18), 875 focused on 3.11.18, CI `test` ✓ on every head and on `2b1f664`; launcher with 2 workers: page 200 in 2 s, 33 migrations on a new database, 2 workers registered with heartbeats, 6 PostgreSQL connections; Ctrl+C (SIGINT to the process group) → everything stopped in 2.2 s, no process or connection left. Application logs go to the console (no log file; run events are stored in PostgreSQL) — existing design. |
-| macOS | **CI only** | every PR head has a passing `macos` job; integration head: <<MACOS>> |
+| macOS | **CI only** | every PR head has a passing `macos` job; integration head `2b1f664`: full suite **passed** on macOS (attempt 3; attempts 1 and 2 were cancelled with "not acquired by Runner") |
 | Windows | **Not validated** | no Windows CI job exists (adding one is P7.2's scope, which is not to be modified) and no Windows machine is available. Windows launcher behaviour: static review only (§10). |
 
 ## 13. Known defects and risks
