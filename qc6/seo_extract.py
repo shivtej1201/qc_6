@@ -293,12 +293,32 @@ class _Parser(HTMLParser):
             self.title_text = _clean("".join(self.title_parts), TEXT["title"])
 
 
-def extract(html: str, page_url: str) -> Dict[str, Any]:
-    """The SEO elements of one page (see the module docstring for the shape)."""
+def extract(html: str, page_url: str, fed: Optional["_Parser"] = None,
+            error: Optional[BaseException] = None) -> Dict[str, Any]:
+    """The SEO elements of one page (see the module docstring for the shape).
+
+    fed (PERF-1D): a parser from parser() that a shared tokenization of this page has already fed (qcv5 html_tee),
+    page events and close-time events; the result is the same as tokenizing the page here. error: what stopped that
+    parser during the shared tokenization; it is raised here, where tokenizing here would have raised it."""
+    if fed is None:
+        p = _Parser(page_url)
+        p.feed(html[:LIMIT_BYTES])
+        p.close()
+        return _elements(p, html)
+    if error is not None:
+        raise error
+    fed.close()                                        # its own tokenizer has nothing left; runs the post-processing
+    return _elements(fed, html)
+
+
+def parser(page_url: str) -> "_Parser":
+    """A fresh SEO-elements parser, for a caller that tokenizes the page itself (PERF-1D, qcv5 html_tee). It must be
+    fed the page's events and its close-time events, then extract(html, page_url, fed=it) gives the page's elements."""
+    return _Parser(page_url)
+
+
+def _elements(p: "_Parser", html: str) -> Dict[str, Any]:
     cut = len(html) > LIMIT_BYTES
-    p = _Parser(page_url)
-    p.feed(html[:LIMIT_BYTES])
-    p.close()
     jsonld: List[Dict[str, Any]] = []
     invalid = 0
     for raw in p.jsonld_raw:

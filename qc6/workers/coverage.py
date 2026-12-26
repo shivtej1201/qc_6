@@ -103,6 +103,12 @@ class PageAnalysisStore:
 BROWSER_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
 
 
+# PERF-1D: one HTML tokenization per page for the V5 links, the layout skeleton and the SEO elements. QC6_SHARED_PARSE=0
+# goes back to three separate passes (same results, slower); pages longer than the skeleton's cut always use them.
+SHARED_PARSE = os.environ.get("QC6_SHARED_PARSE", "1").strip() != "0"
+SHARED_PARSE_MAX = T.SKELETON_LIMIT
+
+
 class FingerprintEngine(OnPageAuditEngine):
     """V5 engine + a SimHash of each parsed page's layout, computed in the existing parse pass."""
 
@@ -126,9 +132,16 @@ class FingerprintEngine(OnPageAuditEngine):
             self.sec_headers[src_url] = dict(fetch_res.get("security_headers") or {})
 
     def _parse_and_classify(self, src_url, final_url, html, seo_ctx=None):
-        out = super()._parse_and_classify(src_url, final_url, html, seo_ctx)
+        sk = sx = None
+        if html and SHARED_PARSE and len(html) <= SHARED_PARSE_MAX:
+            # PERF-1D: the layout skeleton and the SEO elements read the V5 Parser's tokenization (qcv5 html_tee)
+            # instead of tokenizing the page twice more; pages longer than the skeleton's cut keep separate passes.
+            sk, sx = T.skeleton(), seo_extract.parser(final_url or src_url)
+            out = super()._parse_and_classify(src_url, final_url, html, seo_ctx, listeners=(sk, sx), closers=(sx,))
+        else:
+            out = super()._parse_and_classify(src_url, final_url, html, seo_ctx)
         if html:
-            fp = T.simhash(html)
+            fp = T.simhash_of(sk.paths) if sk is not None else T.simhash(html)
             words = main_text_words(html)
             tfp = text_simhash(html, words=words)
             prod = product_extract(html)
@@ -163,7 +176,8 @@ class FingerprintEngine(OnPageAuditEngine):
             except Exception:                          # noqa: BLE001
                 pchk.setdefault("scan_errors", []).append("semantic")
             try:                                       # SEO-1b: the page's SEO elements as evidence (qc6.seo_extract)
-                pchk["el"] = seo_extract.extract(html, final_url or src_url)
+                pchk["el"] = seo_extract.extract(html, final_url or src_url, fed=sx,
+                                                 error=getattr(sx, "tee_error", None) if sx is not None else None)
             except Exception:                          # noqa: BLE001  extraction only: never holds fixes or the crawl
                 pchk["el_error"] = True
             if self.extractor:
