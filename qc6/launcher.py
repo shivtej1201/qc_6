@@ -210,6 +210,50 @@ class WorkerSupervisor:
             proc.wait(timeout=5)
 
 
+MAX_WORKER_PROCESSES = 8   # each worker opens up to 10 PostgreSQL connections: 8 x 10 + the web app's 10 stays under
+                           # PostgreSQL's default max_connections (100)
+
+
+def worker_processes(env=None, cpus=None) -> int:
+    """How many worker processes the launcher starts: QC6_WORKER_PROCESSES, default 1 (one check at a time, as before).
+
+    Each worker process runs one check at a time, and never two checks of the same site (runner.CLAIM_SQL), so more
+    processes only help when checks of different sites are queued; one site's check is limited by its own request
+    rate and by one CPU core. Each running check needs its own memory (about 0.8 GB at 10,000 pages today).
+    Raises ValueError with a plain message for a value that is not a whole number from 1 to MAX_WORKER_PROCESSES, or
+    one above this computer's CPU count unless QC6_WORKER_PROCESSES_OVERRIDE=1 says that is intended."""
+    env = os.environ if env is None else env
+    raw = (env.get("QC6_WORKER_PROCESSES") or "").strip()
+    if not raw:
+        return 1
+    try:
+        n = int(raw)
+    except ValueError:
+        raise ValueError(f"QC6_WORKER_PROCESSES should be a whole number from 1 to {MAX_WORKER_PROCESSES}, not {raw!r}.") from None
+    if not 1 <= n <= MAX_WORKER_PROCESSES:
+        raise ValueError(f"QC6_WORKER_PROCESSES should be from 1 to {MAX_WORKER_PROCESSES}; it is {n}.")
+    cpus = cpus if cpus is not None else (os.cpu_count() or 1)
+    if n > cpus and (env.get("QC6_WORKER_PROCESSES_OVERRIDE") or "").strip() != "1":
+        raise ValueError(f"QC6_WORKER_PROCESSES is {n} but this computer has {cpus} CPU cores. Each running check uses "
+                         "up to one core; set QC6_WORKER_PROCESSES_OVERRIDE=1 to start more anyway.")
+    return n
+
+
+def worker_envs(n: int, base=None) -> list:
+    """One environment per worker process. Every worker needs its own id in the worker registry: the default id is
+    per process ("w-<pid>"); a fixed QC6_WORKER_ID gets "-1", "-2", ... when more than one worker runs."""
+    base = dict(os.environ if base is None else base)
+    if n <= 1:
+        return [base]
+    out = []
+    for k in range(1, n + 1):
+        e = dict(base)
+        if (base.get("QC6_WORKER_ID") or "").strip():
+            e["QC6_WORKER_ID"] = f"{base['QC6_WORKER_ID'].strip()}-{k}"
+        out.append(e)
+    return out
+
+
 def main() -> None:
     if sys.version_info < (3, 11):
         fail(f"QC needs Python 3.11 or newer; this is {sys.version.split()[0]}.")
@@ -220,6 +264,10 @@ def main() -> None:
         fail("PORT should be a number, e.g. 8003.")
     find_database()
     data_dir_and_key()
+    try:
+        n_workers = worker_processes()
+    except ValueError as e:
+        fail(str(e))
     if not port_free(port):
         fail(f"Something is already using port {port} (another QC window?). Close it, or start with another port: "
              + ("set PORT=8004 then start.bat" if _win() else "PORT=8004 ./start.sh"))
@@ -227,9 +275,13 @@ def main() -> None:
 
     # the worker in its own process (same Python, same settings); new process group on Windows so Ctrl+C reaches it
     # through us, in order. Supervised: a worker that dies is started again (WorkerSupervisor).
+    # QC6_WORKER_PROCESSES > 1 starts that many, each with its own supervisor (a crash restarts only that worker).
     kw = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if _win() else {}
-    worker = WorkerSupervisor(popen_kw=kw)
-    worker.start()
+    workers = [WorkerSupervisor(popen_kw=kw, env=e) for e in worker_envs(n_workers)]
+    for w in workers:
+        w.start()
+    if n_workers > 1:
+        say(f"{n_workers} QC workers are running: checks of different sites run at the same time.")
     url = f"http://127.0.0.1:{port}"
     say("")
     say(f"QC V6 is running: {url}   (Ctrl+C or close this window to stop)")
@@ -238,7 +290,8 @@ def main() -> None:
         import uvicorn
         uvicorn.run("qc6.api.app:app", host="127.0.0.1", port=port, log_level="info")
     finally:
-        worker.stop()                                         # hand the check back, then exit
+        for w in workers:                                     # hand each running check back, then exit
+            w.stop()
 
 
 if __name__ == "__main__":

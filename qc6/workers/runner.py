@@ -28,6 +28,35 @@ WHERE id = (
   ORDER BY r.id FOR UPDATE SKIP LOCKED LIMIT 1)
 RETURNING id"""
 
+# Two workers claiming at the same moment: each CLAIM_SQL reads a snapshot taken before the other's claim commits, so
+# both could start a check of the same site. claim_next closes that: after its claim it takes a per-site lock and
+# looks again in a fresh statement; the second claimer of a site sees the first one's check and gives its claim back.
+CLAIM_RECHECK_SQL = """SELECT EXISTS (SELECT 1 FROM runs WHERE site_id = $1 AND id <> $2
+                                       AND status IN ('running', 'pausing', 'cancelling'))"""
+
+
+class _SiteTaken(Exception):
+    pass
+
+
+async def claim_next(pool, worker_id: str) -> Optional[int]:
+    """The next queued check this worker may run (CLAIM_SQL), never one whose site already has a check running, even
+    when several workers claim at once. Returns the run id, or None."""
+    try:
+        async with pool.acquire() as conn:
+            async with conn.transaction():
+                run_id = await conn.fetchval(CLAIM_SQL, worker_id)
+                if run_id is None:
+                    return None
+                site_id = await conn.fetchval("SELECT site_id FROM runs WHERE id = $1", run_id)
+                await conn.execute("SELECT pg_advisory_xact_lock(hashtext('qc6.claim.site'), $1::int)", int(site_id))
+                if await conn.fetchval(CLAIM_RECHECK_SQL, site_id, run_id):
+                    raise _SiteTaken()           # rolls the claim back: the check stays queued for later
+                return run_id
+    except _SiteTaken:
+        return None
+
+
 HEARTBEAT_S = 15
 STALE_S = 90            # no heartbeat for this long: the worker is gone (crash, kill, power loss)
 MAX_ATTEMPTS = 3
@@ -96,6 +125,15 @@ async def prune(pool, days: int = 0) -> Dict[str, int]:
 async def worker_alive(pool) -> bool:
     return bool(await pool.fetchval("SELECT EXISTS (SELECT 1 FROM workers WHERE last_seen > now() - make_interval(secs => $1))",
                                     float(WORKER_QUIET_S)))
+
+
+async def worker_counts(pool) -> Dict[str, int]:
+    """Workers seen in the last WORKER_QUIET_S seconds: total, busy (running a check) and idle. Counts only; the
+    registry's host names and process ids are not passed on."""
+    r = await pool.fetchrow("SELECT count(*) AS total, count(*) FILTER (WHERE run_id IS NOT NULL) AS busy FROM workers "
+                            "WHERE last_seen > now() - make_interval(secs => $1)", float(WORKER_QUIET_S))
+    total, busy = int(r["total"]), int(r["busy"])
+    return {"total": total, "busy": busy, "idle": total - busy}
 
 
 async def _heartbeat(pool, run_id: int) -> None:
@@ -584,7 +622,7 @@ async def worker_loop(poll_s: float = 2.0) -> None:
                 log.warning("run %s lost its worker; now %s", r["id"], r["status"])
         except Exception:
             log.warning("stale-run recovery failed: %s", traceback.format_exc())
-        run_id = await pool.fetchval(CLAIM_SQL, settings.worker_id)
+        run_id = await claim_next(pool, settings.worker_id)
         if run_id is None:
             await asyncio.sleep(poll_s)
             continue

@@ -390,6 +390,34 @@ def crawl_progress(c: sqlite3.Connection, job: str) -> Dict[str, Any]:
     return f
 
 
+def read_progress(db_path: str, job: str) -> Dict[str, Any]:
+    """crawl_progress on its own read-only connection. Run in a worker thread (asyncio.to_thread) during the crawl: the
+    figures scan every page row of the check (about 15 ms at 10,000 pages, growing with the page count), and on the
+    event loop that time would pause every fetch of the check."""
+    c = sqlite3.connect(ro_uri(db_path), uri=True, timeout=1)
+    try:
+        return crawl_progress(c, job)
+    finally:
+        c.close()
+
+
+def pipeline_figures(eng) -> Dict[str, Any]:
+    """Worker observability for the progress line: pipeline queue depths, pages now being fetched, retries so far and
+    the achieved fetch rate. Read-only; a figure the engine cannot give is left out rather than guessed."""
+    out: Dict[str, Any] = {}
+    try:
+        out["queues"] = eng.queue_depths()
+        m = eng.metrics
+        el = max(1e-6, time.monotonic() - m["started_monotonic"])
+        out["retries"] = int(m.get("retries", 0))
+        out["requests_per_sec"] = round(m["http_requests"] / el, 2)
+        out["primary_requests_per_sec"] = round(m["primary_requests"] / el, 2)
+        out["target_rps"] = eng.target_rps
+    except Exception:                                 # noqa: BLE001 - figures only; never fail the crawl over them
+        pass
+    return out
+
+
 def identity_headers(site: Dict[str, Any]) -> Dict[str, str]:
     """How QC introduces itself on every request, to every host: a real browser UA plus 'QC-Audit/6.0'.
     The site's allow-token and staging login are private: see qc6.site_access.httpx_hook."""
@@ -499,17 +527,16 @@ async def run_coverage(pool, run_id: int, site: Dict[str, Any], urls: List[str],
     async def progress_loop():
         while True:
             await asyncio.sleep(2.0)
-            try:
-                c = sqlite3.connect(ro_uri(db_path), uri=True, timeout=1)
-                prog = crawl_progress(c, job)
-                c.close()
+            try:                                      # off the event loop: the figures scan every page row of the check
+                prog = await asyncio.to_thread(read_progress, db_path, job)
             except sqlite3.Error:
                 continue
             try:
                 await record_minute(prog["pages_done"], prog["pages_failed"] + prog["pages_http_error"], prog.pop("_ms"))
             except Exception:
                 log.warning("per-minute figures for run %s not saved", run_id)
-            prog.update(stage="coverage", spider=bool(eng.spider), current_depth=eng._spider_depth_now if eng.spider else None)
+            prog.update(stage="coverage", spider=bool(eng.spider), current_depth=eng._spider_depth_now if eng.spider else None,
+                        pipeline=pipeline_figures(eng))
             async with pool.acquire() as conn:
                 await conn.execute("UPDATE runs SET progress = progress || $2::jsonb WHERE id = $1", run_id, prog)
                 await notify(conn, run_id, "progress", **prog)
