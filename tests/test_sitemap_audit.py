@@ -170,6 +170,7 @@ def test_index_children_loops_failures_and_summary(site):
     assert by["/broken.xml"]["classification"] == "SITEMAP_XML_INVALID"
     assert by["/blocked.xml"]["classification"] in ("SITEMAP_HTTP_403", "BLOCKED_BY_TARGET_OR_WAF")
     assert sum(1 for s in res["sitemap_sources"] if s["sitemap_url"] == f"{b}/sitemap-index.xml") == 1
+    assert by["/moved.xml"]["status"] == "PARSED" and by["/moved.xml"]["redirects"] == 1     # followed (checked) once
 
     sm = summarise(res)
     assert sm["files"] == len(res["sitemap_sources"]) and sm["indexes"] == 2
