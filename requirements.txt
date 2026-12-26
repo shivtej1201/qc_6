@@ -7,7 +7,7 @@ playwright==1.63.0
 pyyaml==6.0.3
 duckdb==2.0.1
 pyarrow==26.0.1
-pillow==12.3.0
+pillow==13.0.0
 cryptography==50.0.1; sys_platform != "darwin" or platform_machine != "x86_64"
 cryptography==48.0.1; sys_platform == "darwin" and platform_machine == "x86_64"   # newest with an Intel-Mac wheel
 pydantic==2.13.5
