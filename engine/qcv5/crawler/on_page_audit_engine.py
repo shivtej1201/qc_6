@@ -3047,8 +3047,9 @@ class OnPageAuditEngine:
                 if self._stop_requested:
                     return
                 try:
+                    # images: keep the first bytes for the verdict; links: the call is exactly as before
                     res = await self.fetch_url_manual_redirects(client, url, need_body=False, kind="recheck", timeout=tmo,
-                                                                sniff_head=kind == "image")
+                                                                **({"sniff_head": True} if kind == "image" else {}))
                 except Exception:
                     return
             still = res["status_bucket"] in TRANSIENT_BUCKETS or res.get("http_status") in (502, 503, 504)

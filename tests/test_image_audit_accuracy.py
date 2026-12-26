@@ -117,6 +117,54 @@ def test_blocked_images_are_unchanged(status, rule):
     assert v5_map.resolve("IMAGE_" + status, "IMAGE").rule == rule
 
 
+def test_second_check_reads_image_bytes_and_keeps_link_calls_unchanged(monkeypatch):
+    """The calm second check of an image that timed out keeps its first bytes too (a recovered image is judged by its
+    bytes); a link's second check is called exactly as before (no new argument)."""
+    import qcv5.crawler.on_page_audit_engine as eng
+
+    async def no_sleep(*a, **k):
+        return None
+    monkeypatch.setattr(eng.asyncio, "sleep", no_sleep)
+    e = object.__new__(OnPageAuditEngine)
+    e.job_id, e.metrics, e._stop_requested = "j", {}, False
+    e._rechecking, e._recheck_items, e._dest_state, e._img_state = False, [], {}, {}
+    e.connect_timeout, e.read_timeout = 5.0, 15.0
+    calls = {}
+    jpeg = encoded("JPEG")
+
+    def res(status, ct, bucket, remark, **extra):
+        return {"terminal_state": "done", "initial_http_status": status, "http_status": status, "final_url": "",
+                "redirect_count": 0, "redirect_chain": [], "response_time_ms": 5, "content_type": ct,
+                "content_length": "", "status_bucket": bucket, "status_classification": bucket, "remark": remark,
+                "error_type": "" if status else bucket, "error_message": "", "robots_status": "", "waf_status": "", **extra}
+
+    async def fetch(client, url, need_body=False, kind="", timeout=None, **kw):
+        calls[url] = kw
+        if url.endswith(".jpg"):
+            return res(200, "application/octet-stream", "2xx", "OK", image_head=jpeg if kw.get("sniff_head") else None)
+        return res(200, "text/html", "2xx", "OK")
+
+    e.fetch_url_manual_redirects = fetch
+    timeout = res(None, "", "Timeout", "Read timeout")
+    e._note_recheck("image", "https://img.example/a.jpg", e._image_record("https://img.example/a.jpg", "content", "external", timeout))
+    e._note_recheck("dest", "https://a.test/page", e._dest_record("https://a.test/page", "external", timeout))
+
+    async def go():
+        e._write_q = asyncio.Queue()
+        await e._recheck_transient(None)
+        out = {}
+        while not e._write_q.empty():
+            kind, rec = e._write_q.get_nowait()
+            out[kind] = rec
+        return out
+    out = asyncio.run(go())
+    assert calls == {"https://img.example/a.jpg": {"sniff_head": True}, "https://a.test/page": {}}
+    img = out["image"]
+    assert img["http_status"] == 200 and "image bytes: JPEG 900x506" in img["remark"]
+    assert "worked on a second check" in img["remark"]
+    assert "image_issue" in img and img["image_issue"] == ""            # octet-stream JPEG: no CONTENT_TYPE_MISMATCH
+
+
 def _row(code, category, el="", target="https://img.example/a.jpg", status=None):
     return {"rule_code": code, "category": category, "element_type": el, "page_url": "https://site.example/p",
             "subject_url": target, "found_url": target, "detail": "", "http_status": status, "location": "",
