@@ -49,7 +49,7 @@ pages per image, reusing the visit stage's Chromium), so a direct HTTP verdict i
 recommended. It adds browser time to checks with broken images and needs its own approval.
 
 ## Tests
-`tests/test_image_audit_accuracy.py` (35): sniffing, the verdict matrix, the mapping (links unchanged), and end to end
+`tests/test_image_audit_accuracy.py` (36): sniffing, the verdict matrix, the mapping (links unchanged), and end to end
 (engine → packager → QC6 findings) on a local site with valid JPEG / PNG / WebP, an octet-stream JPEG, a lazy
 `data-src` image, an HTML 200, garbage bytes, 404, 500, a redirect to a valid image, a robots-blocked image and an
 unreachable host.
