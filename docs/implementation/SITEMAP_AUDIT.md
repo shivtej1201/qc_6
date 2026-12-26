@@ -42,7 +42,7 @@ address; evidence = outcome, parent sitemap, HTTP status, entries, size, the for
 | `SITEMAP_UNAVAILABLE` | 404 / 410 | as before (high) |
 | `SITEMAP_TOO_LARGE` | over 50,000 entries or 50 MB | as before (high) |
 | `SITEMAP_DUPLICATE_URLS` | addresses listed again, here or in an earlier sitemap (V5's definition) | as before (low) |
-| `SITEMAP_FORMAT_INVALID` (new) | unreadable XML / empty / wrong root; missing or wrong namespace; missing, relative or non-http `<loc>`; foreign elements; non-W3C `<lastmod>` | not scored until approved |
+| `SITEMAP_FORMAT_INVALID` (new) | unreadable XML / empty / wrong root; missing or wrong namespace; missing, relative or non-http `<loc>`; foreign elements; non-W3C `<lastmod>` | not scored (severity medium, approved; kept unscored by owner decision) |
 
 * **Never a finding:** 403 / 429 / CDN refusal, 5xx, timeout, DNS / TLS / connection error, another HTTP status. Their
   sitemap's fixes are held (not verified).
@@ -56,8 +56,9 @@ address; evidence = outcome, parent sitemap, HTTP status, entries, size, the for
 * **Storage:** the per-file list goes to `runs/<id>/sitemap_files.json.gz` (like the hreflang alternates), not into the
   check's row. No migration.
 * **Score effect:** sites whose sitemaps return 404, exceed the limits or repeat addresses now get those (already
-  score-included) fixes from V6 checks, as V5 checks did. **Owner decision (2026-12-26): keep them scored.**
-  `SITEMAP_FORMAT_INVALID` stays score-excluded until its severity is approved.
+  score-included) fixes from V6 checks, as V5 checks did. **Owner decisions (2026-12-26):** the three existing rules
+  stay scored; `SITEMAP_FORMAT_INVALID` has severity medium (approved) and stays unscored (`SCORE_EXCLUDED_RULES`).
+  No change to the score formula or weights.
 
 ## Not done
 * Showing the summary in the UI / reports (findings already appear everywhere fixes do).
