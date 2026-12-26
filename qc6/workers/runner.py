@@ -189,8 +189,9 @@ async def discover_urls(site: Dict[str, Any], opts: Dict[str, Any], progress_cal
         res = await ex.extract_all(sitemaps, progress_callback=progress_callback)
     finally:
         await ex.close()
-    from qc6.sitemap_audit import summarise          # the sitemap files themselves: evidence only (no finding, no score)
+    from qc6.sitemap_audit import file_records, summarise     # the sitemap files themselves
     opts["_sitemap_audit"] = summarise(res)
+    opts["_sitemap_files"] = file_records(res)     # every file, for the native findings (saved next to the check)
     if not res.get("unique_urls"):
         if (res.get("hierarchy_summary") or {}).get("blocked_by_waf_or_403"):
             raise RuntimeError(
@@ -238,6 +239,15 @@ def save_alternates(opts: Dict[str, Any], path: str) -> None:
     opts["_alternates_file"] = path
 
 
+def save_sitemap_files(opts: Dict[str, Any], path: str) -> None:
+    """The per-file sitemap list (can be thousands of files) goes in a gzip file next to the check, not in its row;
+    coverage reads it for the native sitemap findings (qc6.sitemap_audit.findings)."""
+    from qc6.sitemap_audit import save_records
+    rec = opts.pop("_sitemap_files", None)
+    if rec is not None:
+        opts["_sitemap_files_file"] = save_records(rec, path)
+
+
 async def journey_stage(pool, browser, run_id: int, site: Dict[str, Any], fast: bool = False,
                         opts: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     from qc6.workers.journey import JourneyRunner
@@ -282,6 +292,7 @@ async def journey_stage(pool, browser, run_id: int, site: Dict[str, Any], fast: 
 async def _keep_sitemap_audit(pool, run_id: int, opts: Dict[str, Any]) -> None:
     """Discovery failed (CDN refusal, no pages): the sitemap summary it built is still the check's evidence, so it is
     saved before the error ends the check (a successful discovery saves it with the seed list)."""
+    opts.pop("_sitemap_files", None)     # findings need a check that ran: nothing to keep from a failed discovery
     if opts.get("_sitemap_audit") is None:
         return
     try:
@@ -392,6 +403,7 @@ async def execute_run(pool, run_id: int, browser=None, fast_journeys: bool = Fal
             if not opts.get("_urls"):                    # remember the seed list so a resume crawls the same pages
                 opts["_urls"] = urls
                 save_alternates(opts, os.path.join(settings.data_dir, "runs", str(run_id), "sitemap_alternates.json.gz"))
+                save_sitemap_files(opts, os.path.join(settings.data_dir, "runs", str(run_id), "sitemap_files.json.gz"))
                 await pool.execute("UPDATE runs SET options = $2 WHERE id = $1", run_id, opts)
             part = await run_coverage(pool, run_id, site, urls, {**opts, "with_visits": kind == "full"}, control)
             if part.get("paused") or control["pause"]:
