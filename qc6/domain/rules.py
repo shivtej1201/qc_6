@@ -906,6 +906,12 @@ _r("SITEMAP_DUPLICATE_URLS", "subject", "low", "technical",
    "Repeats waste the sitemap's limit and suggest the file is built incorrectly ({value}).",
    "List each address once in {subject}.",
    "The next check finds no repeats.")
+_r("SITEMAP_FORMAT_INVALID", "subject", "medium", "technical",
+   "A sitemap doesn't follow the sitemap format",
+   "Search engines may skip entries, or the whole file, when it breaks the sitemaps.org protocol ({value}).",
+   "Fix {subject}: the sitemap namespace on the root, an absolute http(s) <loc> in every entry, W3C dates in "
+   "<lastmod>, and only the elements the protocol allows.",
+   "The next check reads the sitemap without format problems.")
 
 # ---- checks carried over from the V5 page check without a dedicated V6 text yet ------------------------------------
 _r("PAGE_CHECK", "template", "medium", "content",

@@ -64,11 +64,21 @@ CHECKERS: Dict[str, Checker] = {
         "spot / cut check or other source of pages -> unchanged; orphan check not run (fewer than 2 pages answered "
         "2xx) -> ORPHAN_PAGE unchanged, also as a generic PAGE_CHECK; a page failed -> held (site_incomplete); "
         "duplicates while any page is robots-blocked -> held (robots_blocked_pages)"),
+    "sitemap_files": Checker(
+        ("SITEMAP_UNAVAILABLE", "SITEMAP_TOO_LARGE", "SITEMAP_DUPLICATE_URLS", "SITEMAP_FORMAT_INVALID"),
+        "every sitemap file the check's discovery read (qc6.sitemap_audit.findings: whole-site checks that read the "
+        "sitemap; the per-file list is kept in runs/<id>/sitemap_files.json.gz)",
+        "the sitemap file gave the site's own answer (read, 404 / 410, unreadable XML, over the limits); every "
+        "sitemap, also one no longer listed, when the reader saw the whole tree and every file answered; "
+        "SITEMAP_DUPLICATE_URLS not when the reader stopped at a limit",
+        "file refused (403 / 429 / CDN), 5xx, timeout, DNS / TLS / connection error -> unchanged; URL-list, spot or "
+        "resumed-without-list check (sitemap not read) -> unchanged; reader stopped at a limit -> unread files and "
+        "SITEMAP_DUPLICATE_URLS unchanged; a page failed -> held (site_incomplete, cross-page rule)"),
     "v5_sitemap_files": Checker(
-        ("SITEMAP_LASTMOD_INVALID", "SITEMAP_LASTMOD_FUTURE", "SITEMAP_LASTMOD_MISSING", "SITEMAP_UNAVAILABLE",
-         "SITEMAP_TOO_LARGE", "SITEMAP_DUPLICATE_URLS"),
-        "V5's per-sitemap tables, which a V6 check never fills (fixes exist only from imported V5 history, also as a "
-        "generic PAGE_CHECK whose subject is the V5 code: LEGACY_SITEMAP_FILE_SUBJECTS)",
+        ("SITEMAP_LASTMOD_INVALID", "SITEMAP_LASTMOD_FUTURE", "SITEMAP_LASTMOD_MISSING"),
+        "V5's per-sitemap lastmod tables, which a V6 check never fills (fixes exist only from imported V5 history, also "
+        "as a generic PAGE_CHECK whose subject is the V5 code: LEGACY_SITEMAP_FILE_SUBJECTS; invalid dates of a V6 "
+        "check are reported per file by SITEMAP_FORMAT_INVALID)",
         "never in V6: the checker doesn't run",
         "always unchanged, in both forms (fetching the sitemap address as a page decides nothing)"),
     "seo_scan": Checker(
@@ -217,7 +227,8 @@ _PROFILE: Dict[str, Tuple[str, str]] = {
     "v5_links": ("page", "V5 link validation of each linking page's links / images (one answer per target)"),
     "v5_cross_page": ("whole site", "V5 cross-page audit over every stored page (titles, text, links, sitemap list, "
                                     "hreflang)"),
-    "v5_sitemap_files": ("whole site", "none in V6 (V5 per-sitemap tables)"),
+    "sitemap_files": ("whole site", "runs/<id>/sitemap_files.json.gz: each sitemap file's outcome, size, entries, repeats and format problems"),
+    "v5_sitemap_files": ("whole site", "none in V6 (V5 per-sitemap lastmod tables)"),
     "seo_scan": ("page", "parse-hook scan record of the page's HTML"),
     "page_signals": ("page", "parse-hook scan record of the page's HTML"),
     "page_checks": ("page", "parse-hook scan record (pagination: also the rel=next/prev pages' records)"),

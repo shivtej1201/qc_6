@@ -696,6 +696,32 @@ V5_LINK_INCONCLUSIVE = {"NOT_VALIDATED", "RATE_LIMITED", "WAF_BLOCKED", "NETWORK
                         "ROBOTS_BLOCKED", "REDIRECT_UNRESOLVED"}     # the same, still a generic LINK_CHECK row
 
 
+def _sitemap_file_items(rec: Optional[Dict[str, Any]]) -> Tuple[List[Item], Dict[str, set]]:
+    """Findings about the sitemap FILES a whole-site check read (subject and page: the sitemap's address), and the
+    sitemaps each of those rules was judged on. No record (spot check, or the sitemap wasn't read): no finding,
+    nothing judged (their fixes stay as they are)."""
+    from qc6 import sitemap_audit
+    items = [Item(rule, url, "coverage", None, url, {"value": value}, ev)
+             for rule, url, value, ev in sitemap_audit.findings(rec or {})]
+    return items, sitemap_audit.judged(rec)
+
+
+async def _sitemap_reach(pool, site_id: int, rec: Optional[Dict[str, Any]]) -> set:
+    """Sitemap files this check inspected for the native sitemap rules: each file that gave the site's own answer, and,
+    when the reader saw the whole tree with every file answering, the sitemaps of open sitemap-file fixes that are no
+    longer listed anywhere (gone: their fixes are verified)."""
+    from qc6 import sitemap_audit
+    if not rec or not rec.get("files"):
+        return set()
+    out = {f["url"] for f in rec["files"] if f["outcome"] in sitemap_audit.CONCLUSIVE}
+    if sitemap_audit.judged(rec) == {}:
+        out |= {r["page_url"] for r in await pool.fetch(
+            """SELECT DISTINCT fd.page_url FROM fixes f JOIN findings fd ON fd.fix_id = f.id AND fd.run_id = f.last_seen_run
+               WHERE f.site_id = $1 AND f.source = 'coverage' AND f.rule = ANY($2::text[]) AND f.status = ANY($3::text[])""",
+            site_id, list(sitemap_audit.FILE_RULES), list(VERIFIABLE_STATES))}
+    return out
+
+
 def _robots_items(db_path: str, job: str, raw: Dict[str, Any]) -> Tuple[List[Item], bool]:
     """robots.txt problems, and whether the list of CSS / JS files the pages load was complete (False: capped, so
     ROBOTS_TXT_BLOCKS_ASSETS can't be judged)."""
@@ -1152,6 +1178,11 @@ async def import_coverage(pool, run_id: int, site: Dict[str, Any], db_path: str,
         rule_pages["PRODUCT_DATA_MISSING"] = set(with_product)
     rule_pages.update({r: set() for r in NO_V6_PRODUCER})
     run_opts = await pool.fetchval("SELECT options FROM runs WHERE id = $1", run_id) or {}
+    from qc6 import sitemap_audit
+    sm_rec = None if spot is not None else sitemap_audit.load_records(run_opts.get("_sitemap_files_file"))
+    sm_items, sm_judged = _sitemap_file_items(sm_rec)             # native sitemap findings (qc6.sitemap_audit)
+    items.extend(sm_items)
+    rule_pages.update(sm_judged)
     rule_pages.update(sitemap_membership_unjudged(run_opts, bool((stats.get("spider") or {}).get("enabled"))))
     rule_pages["HREFLANG_NO_RETURN_LINK"] = return_judged
     if not orphan_ran:                                 # the orphan check didn't run: no page's orphan state is known
@@ -1257,6 +1288,7 @@ async def import_coverage(pool, run_id: int, site: Dict[str, Any], db_path: str,
                    if (stats.get("spider") or {}).get("enabled") else None)
         cut = truncation(run_opts, stats, deepest)
         reach = await inspected_pages(pool, run_id, robots_raw, run_opts)
+        reach |= await _sitemap_reach(pool, site["id"], sm_rec)
     outcomes = await page_outcomes(pool, run_id)      # failed pages verify nothing (Phase 3.1)
     for u, why in scan_failed.items():                 # the page answered, but its own checks didn't all run
         outcomes.setdefault(u, why)
