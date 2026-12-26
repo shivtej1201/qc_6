@@ -1,6 +1,6 @@
 import { StrictMode, Suspense, lazy, useEffect, useMemo, useRef, useState, type ComponentType } from "react";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { RouterProvider, createHashRouter, useLocation, useRouteError } from "react-router-dom";
+import { RouterProvider, createHashRouter, useLocation, useRouteError } from "react-router";
 import { createRoot } from "react-dom/client";
 import "./styles/tokens.css";               // first: the design tokens and self-hosted fonts
 import "./styles/tailwind.css";             // the app's stylesheets in layer "components", then Tailwind utilities
@@ -387,14 +387,13 @@ function RouteError() {
   return <main id="main" className="signin"><ErrorBox text={`This screen hit a problem: ${e?.message || String(e)}`} onRetry={() => window.location.reload()} /></main>;
 }
 
-const router = createHashRouter([{ path: "*", element: <Root />, errorElement: <RouteError /> }], {
-  future: { v7_relativeSplatPath: true, v7_fetcherPersist: true, v7_normalizeFormMethod: true, v7_partialHydration: true, v7_skipActionErrorRevalidation: true },
-});
+const router = createHashRouter([{ path: "*", element: <Root />, errorElement: <RouteError /> }]);
+// React Router 7: the v7_* future flags QC opted into on 6.x are now the defaults, so none are passed.
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
-      <ToastProvider><RouterProvider router={router} future={{ v7_startTransition: true }} /></ToastProvider>
+      <ToastProvider><RouterProvider router={router} /></ToastProvider>
     </QueryClientProvider>
   </StrictMode>,
 );
