@@ -189,6 +189,8 @@ async def discover_urls(site: Dict[str, Any], opts: Dict[str, Any], progress_cal
         res = await ex.extract_all(sitemaps, progress_callback=progress_callback)
     finally:
         await ex.close()
+    from qc6.sitemap_audit import summarise          # the sitemap files themselves: evidence only (no finding, no score)
+    opts["_sitemap_audit"] = summarise(res)
     if not res.get("unique_urls"):
         if (res.get("hierarchy_summary") or {}).get("blocked_by_waf_or_403"):
             raise RuntimeError(
@@ -275,6 +277,18 @@ async def journey_stage(pool, browser, run_id: int, site: Dict[str, Any], fast: 
     # (journey_ids), disabled or deleted says nothing (Phase 3.1). Journeys never touch page, visit or integration fixes.
     moved = await close_run(pool, run_id, site["id"], ["journey"], complete=True, subjects=ran_ok)
     return {"journeys": len(rows), "journeys_passed": passed, "journey_lifecycle": moved, **{f"journey_{k}": v for k, v in applied.items()}}
+
+
+async def _keep_sitemap_audit(pool, run_id: int, opts: Dict[str, Any]) -> None:
+    """Discovery failed (CDN refusal, no pages): the sitemap summary it built is still the check's evidence, so it is
+    saved before the error ends the check (a successful discovery saves it with the seed list)."""
+    if opts.get("_sitemap_audit") is None:
+        return
+    try:
+        await pool.execute("UPDATE runs SET options = options || $2::jsonb WHERE id = $1", run_id,
+                           {"_sitemap_audit": opts["_sitemap_audit"]})
+    except Exception:                    # never hide the discovery error behind a bookkeeping one
+        log.warning("run %s: could not save the sitemap summary", run_id, exc_info=True)
 
 
 async def execute_run(pool, run_id: int, browser=None, fast_journeys: bool = False) -> Dict[str, Any]:
@@ -367,7 +381,11 @@ async def execute_run(pool, run_id: int, browser=None, fast_journeys: bool = Fal
             try:
                 urls = opts.get("_urls") or await check_seeds(site, opts)
             except NoSeeds as e:
+                await _keep_sitemap_audit(pool, run_id, opts)
                 await events.record(pool, run_id, "no_seeds", str(e), sitemaps=e.tried[:20])
+                raise
+            except Exception:
+                await _keep_sitemap_audit(pool, run_id, opts)       # a refused / empty sitemap: its evidence stays
                 raise
             if not urls:
                 raise RuntimeError("No pages found: the sitemap is empty or could not be read.")
