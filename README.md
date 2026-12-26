@@ -194,6 +194,8 @@ Component tests for the web app's design-system pieces (fast, no browser; Node o
 cd web && npm ci && npm test
 ```
 
+Windows (PowerShell) commands, the test variables, what CI runs and the known platform differences: `docs/TESTING.md`.
+
 ## Design system and navigation (revamp R1)
 
 Every screen is built from one set of design tokens (`web/src/styles/tokens.css`) and components (`web/src/components/ui`):
