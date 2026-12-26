@@ -94,7 +94,10 @@ class Extractor:
             return {}
         html = html[:limit]
         doc = None
-        if any(r["kind"] != "regex" for r, _ in self.rules):
+        # A NUL byte near the start means binary content (a PDF, an image served as a page), not HTML: no CSS/XPath
+        # values. Decided here, not by the parser: libxml2 < 2.14 wraps such text in an implied <p>, 2.14 doesn't,
+        # and the lxml wheels for different platforms bundle different libxml2 versions.
+        if any(r["kind"] != "regex" for r, _ in self.rules) and "\x00" not in html[:8000]:
             import lxml.html
             try:
                 doc = lxml.html.document_fromstring(html.encode("utf-8", "replace"),

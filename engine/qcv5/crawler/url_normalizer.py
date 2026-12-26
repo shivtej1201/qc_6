@@ -19,37 +19,46 @@ _DNS_FAIL_MAX_ENTRIES = 10000
 _dns_fail_until = {}
 _dns_fail_lock = threading.Lock()
 
-def _try_parse_numeric_ip(host: str) -> Optional[ipaddress.IPv4Address]:
-    host = host.strip("[]")
-    # Decimal or hex integer: e.g. "2130706433", "0x7f000001"
-    try:
-        if host.startswith(("0x", "0X")) or (host.isdigit() and len(host) > 4):
-            val = int(host, 16) if host.startswith(("0x", "0X")) else int(host, 10)
-            if 0 <= val <= 0xFFFFFFFF:
-                return ipaddress.IPv4Address(val)
-    except Exception:
-        pass
+def _ipv4_number(part: str) -> Optional[int]:
+    """One part of a numeric IPv4 host, the way browsers read it: 0x.. hex, 0.. octal, else decimal."""
+    if part[:2] in ("0x", "0X"):
+        digits, base = part[2:], 16
+        if digits == "":
+            return 0
+    elif len(part) > 1 and part[0] == "0":
+        digits, base = part[1:], 8
+    else:
+        digits, base = part, 10
+    allowed = {8: "01234567", 10: "0123456789", 16: "0123456789abcdefABCDEF"}[base]
+    if not digits or any(c not in allowed for c in digits):
+        return None
+    return int(digits, base)
 
-    # Dotted quad with decimal, octal, or hex parts: e.g. "0177.0.0.1", "0x7f.0.0.1"
+
+def _try_parse_numeric_ip(host: str) -> Optional[ipaddress.IPv4Address]:
+    """A host written as a number, in any form a browser (WHATWG URL) or inet_aton accepts, else None.
+
+    "2130706433", "0x7f000001", "0177.0.0.1", "0x7f.0.0.1", and the 2- and 3-part shorthands "127.1", "0x7f.1",
+    "127.0.1" (the last part fills the remaining bytes) all mean 127.0.0.1. The shorthands used to be left to the OS
+    resolver: glibc reads them as numbers, Windows does not resolve them at all, and Chromium reads them as numbers,
+    so the check now parses them itself on every platform.
+    """
+    host = host.strip("[]")
     parts = host.split(".")
-    if len(parts) == 4:
-        try:
-            byte_vals = []
-            for p in parts:
-                if p.startswith(("0x", "0X")):
-                    val = int(p, 16)
-                elif len(p) > 1 and p.startswith("0") and p.isdigit():
-                    val = int(p, 8)
-                else:
-                    val = int(p, 10)
-                if 0 <= val <= 255:
-                    byte_vals.append(val)
-                else:
-                    return None
-            return ipaddress.IPv4Address(bytes(byte_vals))
-        except Exception:
-            pass
-    return None
+    if len(parts) > 1 and parts[-1] == "":
+        parts = parts[:-1]                        # one trailing dot is allowed
+    if not 1 <= len(parts) <= 4 or any(p == "" for p in parts):
+        return None
+    nums = [_ipv4_number(p) for p in parts]
+    if any(n is None for n in nums):
+        return None                               # a name, not a number
+    *head, last = nums
+    if any(n > 255 for n in head) or last >= 256 ** (5 - len(nums)):
+        return None
+    val = last
+    for k, n in enumerate(head):
+        val += n << (8 * (3 - k))
+    return ipaddress.IPv4Address(val)
 
 _SHARED = ipaddress.ip_network("100.64.0.0/10")    # carrier-grade NAT: not public, and Python's is_private says False
 

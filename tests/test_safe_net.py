@@ -135,3 +135,33 @@ def test_bad_certificate_becomes_an_ssl_finding():
     err = asyncio.run(go())
     srv.shutdown()
     assert err is not None and classify_request_exception(err) == "SSL Error"
+
+
+def test_numeric_shorthand_hosts_are_parsed_without_dns(monkeypatch):
+    """2- and 3-part numeric hosts ("127.1", "0x7f.1") mean an IPv4 address in browsers and inet_aton. They used to
+    reach the OS resolver: glibc read them as numbers (blocked), Windows failed the lookup (a DNS error, not a block).
+    Now they're parsed here on every platform; the resolver is never asked."""
+    from qcv5.crawler.url_normalizer import URLNormalizer, _try_parse_numeric_ip
+
+    def no_dns(*a, **k):
+        raise AssertionError("resolver called")
+    monkeypatch.setattr(socket, "getaddrinfo", no_dns)
+    forms = {"127.1": "127.0.0.1", "0x7f.1": "127.0.0.1", "127.0.1": "127.0.0.1", "0x7f.0.0.1": "127.0.0.1",
+             "0177.0.0.1": "127.0.0.1", "2130706433": "127.0.0.1", "0x7f000001": "127.0.0.1", "10.1": "10.0.0.1",
+             "169.254.43518": "169.254.169.254", "127.1.": "127.0.0.1", "8.8.8.8": "8.8.8.8"}
+    for host, ip in forms.items():
+        assert str(_try_parse_numeric_ip(host)) == ip, host
+    for name in ("example.com", "1.2.3.4.5", "256.1.1.1", "1.2.3.256", "08.1.1.1", "x.1", "0x7g.1"):
+        assert _try_parse_numeric_ip(name) is None, name
+
+    async def go():
+        out = {}
+        for host in ("127.1", "0x7f.1", "10.1", "169.254.43518"):
+            try:
+                await safe_net.checked_addresses(host, 80)
+                out[host] = "allowed"
+            except safe_net.BlockedAddress:
+                out[host] = "blocked"
+        return out
+    assert set(asyncio.run(go()).values()) == {"blocked"}
+    assert not any(URLNormalizer.is_safe_url(f"http://{h}/") for h in ("127.1", "0x7f.1", "10.1"))
