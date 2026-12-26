@@ -6,7 +6,6 @@ import heapq
 import itertools
 import json
 import os
-import random
 import re
 import sqlite3
 import sys
@@ -15,7 +14,6 @@ import urllib.parse
 import uuid
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
-from email.utils import parsedate_to_datetime
 from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
 import httpx
@@ -80,41 +78,8 @@ def is_skipped_asset(href: str, url_type: str) -> bool:
     return bool(ASSET_EXT_RE.search(path or ""))
 
 
-RETRY_BASE_SEC = 0.5
-RETRY_CAP_SEC = 8.0
-RETRY_AFTER_CAP_SEC = 30.0
-
-
-def retry_delay(attempt: int, retry_after: Optional[str] = None, rng: random.Random = random) -> float:
-    """Bounded exponential backoff with jitter for TRANSIENT failures (timeouts, connection errors, 429, 502-504).
-    attempt=1 -> ~0.5 s, 2 -> ~1 s, 3 -> ~2 s … capped at 8 s, +0-25% jitter so workers don't retry in lockstep.
-    Retry-After (seconds, or an HTTP date) is honored up to 30 s. 4xx (except 429), robots and SSRF are never retried."""
-    delay = min(RETRY_CAP_SEC, RETRY_BASE_SEC * (2 ** max(0, attempt - 1)))
-    wait = retry_after_seconds(retry_after)
-    if wait is not None:
-        delay = max(delay, min(RETRY_AFTER_CAP_SEC, wait))
-    return delay + rng.uniform(0, delay * 0.25)
-
-
-def retry_after_seconds(value: Optional[str], now: Optional[datetime] = None) -> Optional[float]:
-    """Seconds a Retry-After header asks for (RFC 9110: delay-seconds or an HTTP date); None when absent or unreadable.
-    A date in the past means 0."""
-    v = str(value or "").strip()
-    if not v:
-        return None
-    try:
-        return max(0.0, float(v))
-    except ValueError:
-        pass
-    try:
-        when = parsedate_to_datetime(v)
-    except (TypeError, ValueError, IndexError):
-        return None
-    if when is None:
-        return None
-    if when.tzinfo is None:
-        when = when.replace(tzinfo=timezone.utc)
-    return max(0.0, (when - (now or datetime.now(timezone.utc))).total_seconds())
+from qcv5.crawler.retry_policy import (RETRY_AFTER_CAP_SEC, RETRY_BASE_SEC, RETRY_CAP_SEC,  # noqa: E402,F401  (moved; re-exported)
+                                       retry_after_seconds, retry_delay)
 
 
 def utc_now_iso() -> str:

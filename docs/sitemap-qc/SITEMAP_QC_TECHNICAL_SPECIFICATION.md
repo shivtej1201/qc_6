@@ -94,8 +94,8 @@ Rules, in order:
 | Limit or behaviour | Value | Source |
 |---|---|---|
 | Connect / read / write timeout | 5 s / 15 s / 5 s | `httpx.Timeout` in `SitemapExtractor.__init__` |
-| Retries | none: one attempt per file | `_safe_fetch` |
-| Order | breadth-first queue, one file at a time (`queue.pop(0)`, awaited) | `extract_all` |
+| Retries | transient failures only (timeout, failed connection, 429, 502, 503, 504): at most 3 attempts per file, 2 for a timeout; waits 0.5 s, 1 s … (cap 8 s, +0–25 % jitter) or what `Retry-After` asks (seconds or an HTTP date) up to 30 s; a longer `Retry-After` is not waited for; at most 30 s of waiting and retried requests per check. Never retried: 404, 410, 403, other 4xx, 500, invalid XML, an oversized file, DNS or certificate failures, safety refusals | `_fetch_retrying`, `qcv5/crawler/retry_policy.py` (shared with the page crawler) |
+| Order | breadth-first queue, one file at a time (`queue.pop(0)`, awaited); a retry waits in place, so requests never overlap | `extract_all` |
 | Redirects | followed manually, at most 10 hops, safety check on every hop | `_safe_fetch` |
 | Maximum file size | 52,428,800 bytes (50 MB) uncompressed; the download stops at the limit | `max_response_size` |
 | gzip | detected by magic bytes or a `.gz` name; decompressed in 64 KB chunks; stops at the size limit | `_decompress_if_gzip` |
@@ -117,6 +117,7 @@ The reader gives each file a classification. `qc6/sitemap_audit.py` maps it to a
 | `SITEMAP_HTTP_403`, `SITEMAP_HTTP_429`, `BLOCKED_BY_TARGET_OR_WAF` | `blocked` | no | no; fixes held |
 | `SITEMAP_TIMEOUT`, `SITEMAP_DNS_ERROR`, `SITEMAP_SSL_ERROR`, `SITEMAP_CONNECTION_ERROR` | `unreachable` | no | no; fixes held |
 | `SITEMAP_REJECTED` | `rejected` | no | no; fixes held |
+| `SITEMAP_HTTP_<code>` for another HTTP answer (401, 405 …); before this version such answers were labelled `SITEMAP_CONNECTION_ERROR` | `failed` | no | no; fixes held |
 | anything else | `failed` | no | no; fixes held |
 
 ## 5. Validation
@@ -173,10 +174,25 @@ The file holds `{"files": [...], "cut": bool}`. Each file record has:
 - `urls`, `size_bytes`, `duplicates`
 - `format_issues` (each up to 300 characters)
 - `error` (up to 300 characters)
+- added in this version (older records lack them; the inventory shows them as not recorded): `kind` (`index` / `urlset`, read files only), `depth`, `response_time_ms` (last attempt), `content_type`, `redirects`, `final_url` (where the redirects ended), `attempts` and `attempt_log` (up to 5 entries: attempt, HTTP status, ms, result `ok` / `retried` / `final`, reason, wait in seconds)
 
 `cut` is true when the reader stopped early, at the page limit or the index-depth limit.
 
 Measured size: 216–326 bytes for 1 to 6 files, and 1,355 bytes for the 20-file faulty tree.
+
+### 6.3 Sitemap inventory (`GET /api/v2/sites/{id}/sitemap-files`)
+
+`qc6/sitemap_inventory.py` reads the record of §6.2 and the summary of §6.1; nothing is fetched again and no table is added. Parameters: `run` (default: the latest check of the site whose options hold `_sitemap_audit`), `show` (`all`, `problems`, `ok`, `unread`), `q` (part of the address), `offset`, `limit` (at most 1,000). The answer has `checks` (up to 30 checks that read sitemaps), `run`, `state`, `summary`, `counts` per filter, `files`, `total`.
+
+| `state` | Meaning |
+|---|---|
+| `none` | no check of the site read the sitemaps |
+| `not_read` | the chosen check didn't (spot check, URL list, stopped before discovery) |
+| `reading` | the check is under way and the record isn't saved yet |
+| `no_record` | summary only: the record file is missing |
+| `ok` | one row per file |
+
+Each row adds `validation` (`valid`, `issues`, `invalid`, `too_large`, `not_found`, `unread`) and `findings`: the native findings of the file, computed by `sitemap_audit.findings` on the same record, each with the id and status of its fix when one exists. "Last checked" is the check's time: the record has no time per file. The answer holds no data-directory path. A site outside the member's workspace, or a check of another site, answers 404.
 
 ## 7. Findings and verification
 
@@ -284,4 +300,4 @@ No endpoint returns the per-file records. They are read from `runs/<id>/sitemap_
 | Scope | Site setting `scope` | Filters extracted pages. Does not change which sitemaps are read. |
 | `QC6_ALLOW_PRIVATE_TARGETS` | Server environment | Allows private or loopback targets. Test environments only. |
 
-No setting changes the timeouts, the retry count, the 50,000 or 50 MB limits, or the index depth. They are code constants.
+No setting changes the timeouts, the retry limits (3 attempts, 2 for a timeout, 30 s per check), the 50,000 or 50 MB limits, or the index depth. They are code constants.

@@ -1,0 +1,4 @@
+list: 20 rows; summary: Files 20 Indexes 1 Addresses listed 50,038 No clear answer 5 Tree read Partly
+problems filter: 17 rows
+detail: Sitemap file http://faulty-site.test:8765/sitemaps/slow.xml No answer Not judged Timed out, the connection failed, or the name or certificate didn't check out. Listed in http://faulty-site.test:8765/sitemap_index.xml Type Not known: the file wasn't read HTTP No answer · SITEMAP_TIMEOUT Addresses 0 Size None downloaded Response time 15,004 ms Redirects 0 What happened Failed to download sitemap: timeout: no answer within 15 s (ReadTimeout) Attempts Attempt 1: no answer, 15,004 ms · asked again after 0.6 s (timeout) Attempt 2: no answer, 15,004 ms · final (timeout; no retry left (2 attempts at m
+page errors: none

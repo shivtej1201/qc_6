@@ -73,7 +73,7 @@ Sitemap-stage figures for the two real-app sites, from `stage_bench.py`:
 | Summary, file records, findings | < 0.001 s | < 0.001 s |
 | Save file records (gzip) | 0.0005 s (326 bytes) | 0.0007 s (1,355 bytes) |
 | Peak RSS | 65.8 MB | 148.1 MB |
-| Retries | 0 (the reader does not retry) | 0 |
+| Retries | 0 (the reader did not retry when this was measured; it now retries transient failures only, see the technical specification §4) | 0 |
 
 ## 4. Benchmark matrix (sitemap stage)
 

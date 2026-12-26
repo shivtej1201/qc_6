@@ -74,8 +74,8 @@ Run it whenever `sitemap_extractor.py`, `sitemap_audit.py`, `coverage.py` or `ru
 
 These need an owner decision before any work starts:
 
-1. **Per-file sitemap inventory in the app.** The data is saved with each check (`sitemap_files.json.gz`). A screen or workbook sheet could show it. This would be new UI and report scope.
-2. **Retry for transient sitemap failures (5xx, timeout).** Today there is one attempt. A retry would change request behaviour and needs approval under the rate-limit policy.
+1. ~~**Per-file sitemap inventory in the app.**~~ Done: the **Sitemap files** screen and `GET /api/v2/sites/{id}/sitemap-files` (technical specification §6.3). A workbook sheet is still open.
+2. ~~**Retry for transient sitemap failures.**~~ Done as asked in the Sitemap QC functional-completion brief (§4): bounded retries of timeouts, failed connections, 429 and 502–504 only, one file at a time, `Retry-After` honoured up to 30 s, at most 30 s per check (technical specification §4). Request rates, worker counts and concurrency are unchanged.
 3. **Concurrent sitemap fetches.** The reader is sequential, so a slow file delays the rest. This is a behaviour change and needs approval.
 4. ~~**"Check this fix now" on sitemap fixes.**~~ Done: a whole-site fix offers **Check the whole site now**, which starts or joins a whole-site check, and the fix shows its verification state (see the technical specification, *Confirming a fix*).
 5. **Future and missing `<lastmod>` in V6.** The rules exist with V5 texts but have no V6 producer.

@@ -170,3 +170,17 @@ Commands use `curl`, which is available on Windows 10 and later, macOS and Linux
 - **Causes:** The address failed the safety check: a private or internal address, a scheme other than http(s), or a host name that does not resolve. QC records it as `rejected` and does not fetch it.
 - **Diagnosis:** Check the address in the index. Resolve its host name from the QC server.
 - **Resolution:** Use a public `https://` address on a host that resolves. For test sites on a private network, an administrator can enable `QC6_ALLOW_PRIVATE_TARGETS`, in test environments only.
+
+### T-21 A sitemap file shows 2 or 3 attempts
+
+- **Symptoms:** In **Sitemap files**, *Attempts* is above 1 for a file.
+- **Causes:** The first answer was transient: a timeout, a failed connection, 429, 502, 503 or 504. QC asked again, at most 3 times (a timeout twice), one file at a time.
+- **Diagnosis:** Open the file. *Attempts* lists each answer, the wait and why QC stopped (answered, no retry left, the site asked for a wait longer than 30 seconds, or the check's 30 seconds of retry time were used up).
+- **Resolution:** If the last attempt answered, nothing is needed. If not, the file stays *Not judged* and its fixes stay as they are: ask the site owner to check the server or the rate limit, then run a whole-site check.
+
+### T-22 Sitemap files says "This check didn't read the sitemaps" or "isn't available"
+
+- **Symptoms:** The screen shows a message instead of the table.
+- **Causes:** The chosen check was a spot check, a URL list or stopped before discovery ("didn't read"); or the check's per-file record is missing ("isn't available"), for example after its data was deleted.
+- **Diagnosis:** The check picker lists only checks that read sitemaps; a check opened by its number from another screen may not have.
+- **Resolution:** Pick another check, or run **Check the site now**.
