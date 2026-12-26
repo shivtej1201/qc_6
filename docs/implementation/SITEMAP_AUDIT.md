@@ -24,7 +24,9 @@ page request is `LINK_NOT_VERIFIED` / held, never "broken".
 3. **Per-check summary** (`qc6/sitemap_audit.summarise`, stored as `runs.options["_sitemap_audit"]`): files read,
    indexes, outcome counts (`ok`, `not_found`, `invalid`, `too_large`, `server_error`, `blocked`, `unreachable`,
    `failed`), URLs listed / extracted, duplicates, rejected, files with format issues, completeness, and details of up
-   to 20 problem files (bounded: about 6 KB at most). Written also when discovery fails (CDN 403, no pages).
+   to 20 problem files (bounded: about 6 KB at most). Saved with the check's seed list, so only when discovery
+   finds pages. **Known gap:** when discovery fails (CDN 403, no pages, NoSeeds) the summary is built but not saved;
+   neither are checks started from a URL list or resumed checks (they don't read the sitemap again).
 
 Evidence only: **no new rule, no finding, no score, no fix-lifecycle change, no migration, no API change** (an additive
 key in a check's options; keys starting with `_` are internal). No extra request: the counts come from bytes already read.
@@ -43,4 +45,5 @@ key in a check's options; keys starting with `_` are internal). No extra request
 `tests/test_sitemap_audit.py` (12): each format check, the 50,000 boundary, malformed XML / wrong root still failing,
 an index with a nested index, a self-loop and a loop back, duplicates within and across files, gzip, 404, invalid XML,
 403 (reported as `blocked`), a redirect to another sitemap, an oversized file (`too_large`), a timeout (`unreachable`,
-never `not_found`), the bounded summary, and `discover_urls` storing it (also when the CDN refuses).
+never `not_found`), the bounded summary, and `discover_urls` returning it in the check's options (also when the CDN
+refuses; saving it in that case is the known gap above).
