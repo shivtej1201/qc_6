@@ -147,7 +147,13 @@ def test_table_headers_repeat_on_every_page():
     r, texts = _read(_pdf(report.render_html(_base(fixes=fixes)), ST.page_templates("Acme", "r", "f")))
     with_rows = [t for t in texts if re.search(r"Problem number \d+", t)]
     assert len(with_rows) >= 3
-    assert all("WHAT'S WRONG" in t or "WHAT’S WRONG" in t for t in with_rows)          # thead repeated (V3)
+    # thead repeated (V3). Compared without spaces and with any apostrophe: how text extraction spaces letter-spaced
+    # capitals (and which apostrophe it reports) depends on the pypdf version and the fonts installed (pypdf 7 on the
+    # CI runner differs from a local run), not on the PDF.
+    def flat(t):
+        return re.sub(r"\s+", "", re.sub("[’ʼ′`´]", "'", t)).upper()
+    missing = [t[:300] for t in with_rows if "WHAT'SWRONG" not in flat(t)]
+    assert not missing, missing
 
 
 def test_history_and_trend_never_compare_formulas():
