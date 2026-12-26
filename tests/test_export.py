@@ -94,13 +94,16 @@ def test_xlsx_single_sheet_and_row_cap(two, monkeypatch):
         wb = openpyxl.load_workbook(path, read_only=True)
         assert wb.sheetnames == ["QC report"]
         vals = [r[0] if r else None for r in wb.active.iter_rows(values_only=True)]
+        wb.close()                    # read-only mode keeps the file open; Windows can't delete an open file
         assert "PAGES AND PROBLEMS" in vals
     finally:
         os.unlink(path)
     monkeypatch.setattr(ex, "EXCEL_MAX_ROWS", 70)                       # pretend Excel's limit is tiny
     path = loop.run_until_complete(ex.xlsx_file(pool, site, r2))
     try:
-        rows = [r for r in openpyxl.load_workbook(path, read_only=True).active.iter_rows(values_only=True)]
+        wb = openpyxl.load_workbook(path, read_only=True)
+        rows = [r for r in wb.active.iter_rows(values_only=True)]
+        wb.close()
         assert str(rows[1][0]).startswith("NOTE: this sheet shows the first") and len(rows) <= 70
     finally:
         os.unlink(path)
