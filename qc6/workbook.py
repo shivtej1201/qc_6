@@ -3,8 +3,9 @@ Language / Page Type summaries, Destination Status, Source Page Issues, Destinat
 External URLs, Validation Cache Reuse) plus QC's own Problems sheet with the 'seen before' remarks.
 
 Everything comes from the check's own crawl database (runs/<id>/coverage.db, the same tables V5 reported from) and
-from Postgres (problems, page types, score). Written in streaming mode; each sheet stops at Excel's row limit and
-says so in its last row. The single-sheet report (qc6/export.py) is still there for a small file.
+from Postgres (problems, page types, score). Written in streaming mode. A table longer than Excel's row limit goes on
+over numbered sheets (name_2, name_3 ..., as the report package does) and the Contents sheet gives each part's rows:
+no row is left out (PERF-FU-01). The single-sheet report (qc6/export.py) is still there for a small file.
 """
 from __future__ import annotations
 
@@ -70,6 +71,8 @@ class _Book:
         self.title_fill = self.st.title_fill
         self.fill = self.st.head_fill
         self.toc: List[Tuple[str, Optional[int]]] = []          # (sheet, data rows or None for key/value sheets)
+        # FU-01: sheet -> (table's first sheet, part, parts, first row, last row, table rows) for a table over several sheets
+        self.splits: Dict[str, Tuple[str, int, int, int, int, int]] = {}
         self.links = 0
 
     def _cells(self, ws, values: Sequence[Any], font=None, fill=None, head: bool = False):
@@ -102,19 +105,29 @@ class _Book:
 
     def table(self, name: str, header: Sequence[str], rows: Iterable[Sequence[Any]], widths: Optional[Sequence[int]] = None,
               note_if_empty: str = "Nothing to report.") -> int:
+        """Writes every row. At Excel's row limit (EXCEL_MAX_ROWS rows a sheet, the header row included) the table goes
+        on over a new sheet with the same header: name_2, name_3 ... (FU-01: before, the rows past the limit were left
+        out). Returns the number of rows written; the parts and their rows are recorded for the Contents sheet."""
         X = self.X
-        ws = self.wb.create_sheet(name[:31])
-        self.st.list_sheet(ws, header, widths)
+        cap = EXCEL_MAX_ROWS - 1                         # data rows one sheet holds under its header row
         dates = {i for i, h in enumerate(header) if h in DATE_COLUMNS}
         counts = {i for i, h in enumerate(header) if not X.plain_int(h)}
         lc = X.link_column(header)
         first, rest, small = X.peek(rows) if lc is not None else ([], iter(rows), False)
         lc = lc if small else None                       # D5: links only on sheets with at most LINK_MAX_ROWS rows
-        n = 0
+        parts: List[List[Any]] = []                      # [worksheet, data rows on it]
+
+        def new_part():
+            k = len(parts) + 1
+            ws = self.wb.create_sheet((name if k == 1 else f"{name[:27]}_{k}")[:31])
+            self.st.list_sheet(ws, header, widths)
+            parts.append([ws, 0])
+            return ws
+        ws = new_part()
+        n = total = 0
         for r in itertools.chain(first, rest):
-            if n >= EXCEL_MAX_ROWS - 2:
-                ws.append([f"Excel stops at {EXCEL_MAX_ROWS:,} rows; the rest are in the CSV / ZIP download."])
-                break
+            if n >= cap:
+                ws, n = new_part(), 0
             out = []
             for i, v in enumerate(r):
                 target = X.link_target(v) if i == lc else None
@@ -125,15 +138,32 @@ class _Book:
                     out.append(self._value(ws, v, i in dates, i in counts))
             ws.append(out)
             n += 1
-        if n == 0:
+            total += 1
+            parts[-1][1] = n
+        if total == 0:
             ws.append([self.st.note_cell(ws, note_if_empty)])
-        elif n < EXCEL_MAX_ROWS - 2:
-            self.st.autofilter(ws, len(header), n)
-            for i, h in enumerate(header):
-                if h in ("Severity", "Priority"):
-                    self.st.rules(ws, i, 2, n + 1, X.PRIORITY if h == "Priority" else X.SEVERITY)
-        self.toc.append((ws.title, n))
-        return n
+        for w, k in parts:
+            if k:
+                self.st.autofilter(w, len(header), k)
+                for i, h in enumerate(header):
+                    if h in ("Severity", "Priority"):
+                        self.st.rules(w, i, 2, k + 1, X.PRIORITY if h == "Priority" else X.SEVERITY)
+        start = 1
+        for i, (w, k) in enumerate(parts, start=1):
+            self.toc.append((w.title, k))
+            if len(parts) > 1:
+                self.splits[w.title] = (parts[0][0].title, i, len(parts), start, start + k - 1, total)
+            start += k
+        return total
+
+    def split_note(self) -> str:
+        """One sentence for the Contents subtitle when a table goes over several sheets (FU-01), else ''."""
+        tables = sorted({v[0] for v in self.splits.values()})
+        if not tables:
+            return ""
+        names = ", ".join(f"'{t}'" for t in tables)
+        return (f" Excel holds {EXCEL_MAX_ROWS - 1:,} rows a sheet: {names} go on over numbered sheets (_2, _3 ...), "
+                "and nothing is left out.")
 
     def key_values(self, name: str, title: str, head: List[Tuple[str, Any]], metrics: List[Tuple[str, Any]]) -> None:
         ws = self.wb.create_sheet(name[:31])
@@ -171,7 +201,12 @@ class _Book:
                 rc.number_format = self.X.COUNT
             where = "'" + name.replace("'", "''") + "'!A1"
             link = self.st.link_cell(ws, "Open", location=where) if name in names else ""
-            ws.append([name, about.get(name, ""), rc, link])
+            sp = self.splits.get(name)
+            what = about.get(sp[0] if sp else name, "")
+            if sp:                                       # FU-01: one part of a table longer than Excel's sheet
+                _, k, m, a, b, total = sp
+                what = (what + " " if what else "") + f"Part {k} of {m}: rows {a:,} to {b:,} of {total:,}."
+            ws.append([name, what, rc, link])
         self.wb._sheets.insert(0, self.wb._sheets.pop())         # Contents first (owner decision)
 
     def save(self) -> str:
@@ -350,7 +385,7 @@ def _finish(book: "_Book", run: Dict[str, Any], site: Dict[str, Any]) -> str:
     host = site.get("primary_host") or ""
     title = f"QC V6 full audit workbook - {host} - check #{run['id']}"
     book.contents(title, f"{len(book.toc)} sheets after this one. Rows: data rows of each sheet (— for key/value sheets). "
-                         "Open goes to the sheet.", ABOUT)
+                         "Open goes to the sheet." + book.split_note(), ABOUT)
     book.st.set_properties(book.wb, xlsx_style.properties(title, host, run["id"], "Full audit workbook"))
     path = book.save()
     xlsx_compact.compact(path, "full_audit")             # Phase 3.4: only when the setting enables this kind

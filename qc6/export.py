@@ -472,23 +472,21 @@ async def _workbook_inputs(pool, site: Dict[str, Any], run_id: int):
     cursor open across threads; whoever builds the workbook deletes it."""
     import csv
     import hashlib
-    from qc6 import internal_tickets, workbook
+    from qc6 import internal_tickets
     run = dict(await pool.fetchrow("SELECT * FROM runs WHERE id = $1", run_id))
     templates = {r["url"]: r["name"] for r in await pool.fetch(
         "SELECT p.url, t.name FROM pages p JOIN templates t ON t.id = p.template_id WHERE p.run_id = $1", run_id)}
     sev = await severity_totals(pool, run_id, await run_counts(pool, run_id))
     fd, tmp = tempfile.mkstemp(suffix=".csv")
     try:
-        n = 0
+        # FU-01: every page row, however many: the workbook goes on over numbered sheets past Excel's row limit (before,
+        # the rows past it were cut here and left out with no notice). The rows wait on disk, not in memory.
         with os.fdopen(fd, "w", encoding="utf-8", newline="") as f:
             w = csv.writer(f)
             async with pool.acquire() as conn:
                 async with conn.transaction():
                     async for r in conn.cursor(DETAIL_SQL, run_id, prefetch=2000):
                         w.writerow([cell(v) for v in _detail(r)])
-                        n += 1
-                        if n >= workbook.EXCEL_MAX_ROWS - 2:
-                            break
         h = hashlib.sha256()
         with open(tmp, "rb") as f:
             for chunk in iter(lambda: f.read(1 << 20), b""):
