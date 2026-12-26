@@ -47,7 +47,7 @@ vi.mock("../../api", async (orig) => {
 
 const { InsightsView } = await import("../Insights");
 const { SeoReportView } = await import("../SeoReport");
-const { duration } = await import("../Live");
+const { duration, timeLeft } = await import("../Live");
 const { ToastProvider } = await import("../../ui");
 const { QueryClient, QueryClientProvider } = await import("@tanstack/react-query");
 const wrap = (n: ReactNode) => render(
@@ -111,5 +111,15 @@ describe("Live", () => {
     expect(duration(42)).toBe("42 s");
     expect(duration(125)).toBe("2 min 5 s");
     expect(duration(3 * 3600 + 7 * 60 + 9)).toBe("3 h 7 min");
+  });
+
+  it("estimates the time left only for a running list crawl with a known speed (PERF-1G)", () => {
+    expect(timeLeft(true, "coverage", false, 600, 4000, 10000)).toBe(600);      // 6,000 pages at 600 a minute: 10 min
+    expect(timeLeft(true, "coverage", true, 600, 4000, 10000)).toBeNull();      // spider: the total keeps growing
+    expect(timeLeft(true, "coverage", undefined, 600, 4000, 10000)).toBeNull(); // not said: no estimate
+    expect(timeLeft(true, "analysing", false, 600, 10000, 10000)).toBeNull();
+    expect(timeLeft(true, "coverage", false, null, 10, 10000)).toBeNull();      // under 30 s: no speed yet
+    expect(timeLeft(false, "coverage", false, 600, 4000, 10000)).toBeNull();
+    expect(timeLeft(true, "coverage", false, 600, 10000, 10000)).toBeNull();
   });
 });

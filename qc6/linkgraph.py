@@ -113,9 +113,12 @@ def near_duplicate_groups(fps: Dict[str, int], bits: int = NEAR_DUP_BITS) -> Lis
 
 
 # ------------------------------------------------------------------ link graph
-def load_edges(links_parquet: str, index: Dict[str, int], final_of: Dict[str, str]) -> Tuple[np.ndarray, np.ndarray]:
+def load_edges(links_parquet: str, index: Dict[str, int], final_of: Dict[str, str],
+               sources_in_index: bool = False) -> Tuple[np.ndarray, np.ndarray]:
     """Internal anchor links between pages of the check, as (source index, target index) arrays, de-duplicated.
-    A link to an address that redirects counts for the page it lands on."""
+    A link to an address that redirects counts for the page it lands on. sources_in_index=True (PERF-1G): only links
+    whose source page is in index are read from the file - the only ones kept below - for a small index (the crawl
+    diagram's few hundred pages) over a large check."""
     if not os.path.exists(links_parquet):
         return np.zeros(0, dtype=np.int64), np.zeros(0, dtype=np.int64)
     import duckdb
@@ -125,9 +128,15 @@ def load_edges(links_parquet: str, index: Dict[str, int], final_of: Dict[str, st
     src, dst = array("q"), array("q")
     con = duckdb.connect()
     try:
-        cur = con.execute(f"""SELECT DISTINCT source_page_url, url, final_url FROM read_parquet('{links_parquet.replace("'", "''")}')
-                              WHERE upper(kind) = 'ANCHOR' AND upper(scope) = 'INTERNAL'""")
-        while True:
+        q = f"""SELECT DISTINCT source_page_url, url, final_url FROM read_parquet('{links_parquet.replace("'", "''")}')
+                 WHERE upper(kind) = 'ANCHOR' AND upper(scope) = 'INTERNAL'"""
+        if sources_in_index:                      # PERF-1G: only links from pages in the index
+            if not index:
+                return np.zeros(0, dtype=np.int64), np.zeros(0, dtype=np.int64)
+            cur = con.execute(q + " AND source_page_url IN (SELECT unnest(?::VARCHAR[]))", [list(index)])
+        else:
+            cur = con.execute(q)
+        while True:                               # PERF-FU-04: a block at a time
             rows = cur.fetchmany(EDGE_BLOCK)
             if not rows:
                 break
