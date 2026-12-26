@@ -56,8 +56,8 @@ address; evidence = outcome, parent sitemap, HTTP status, entries, size, the for
 * **Storage:** the per-file list goes to `runs/<id>/sitemap_files.json.gz` (like the hreflang alternates), not into the
   check's row. No migration.
 * **Score effect:** sites whose sitemaps return 404, exceed the limits or repeat addresses now get those (already
-  score-included) fixes from V6 checks, as V5 checks did. Excluding them too is a one-line change in
-  `qc6/domain/score_scope.py` if the owner prefers.
+  score-included) fixes from V6 checks, as V5 checks did. **Owner decision (2026-12-26): keep them scored.**
+  `SITEMAP_FORMAT_INVALID` stays score-excluded until its severity is approved.
 
 ## Not done
 * Showing the summary in the UI / reports (findings already appear everywhere fixes do).
