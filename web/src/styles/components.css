@@ -83,10 +83,13 @@ th[aria-sort="none"] .th-arrow { opacity: 0.35; }
 .pager .faint { margin-right: auto; }
 
 /* ---- drawer ---- */
-.drawer-layer { position: fixed; inset: 0; z-index: var(--z-drawer); }
+/* the layer is fixed and viewport-sized, and clips: a panel sliding in from the right never widens the page (P7.1) */
+.drawer-layer { position: fixed; inset: 0; z-index: var(--z-drawer); overflow: hidden; }
 .drawer-back { position: absolute; inset: 0; background: color-mix(in srgb, var(--text) 30%, transparent); }
 .drawer { position: absolute; top: 0; right: 0; bottom: 0; width: min(560px, 100%); background: var(--surface); box-shadow: var(--e-2);
-  display: flex; flex-direction: column; border-left: 1px solid var(--line); animation: drawer-in var(--t-med) ease-out; }
+  display: flex; flex-direction: column; border-left: 1px solid var(--line); animation: drawer-in var(--t-med) ease-out;
+  /* from the old app.css .drawer rule, which applied to every drawer (removed in P7.1): same look as before */
+  padding: 22px; gap: 4px; overflow-y: auto; }
 .drawer.wide { width: min(860px, 100%); }
 .drawer:focus { outline: none; }
 .drawer-head { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-3) var(--sp-4) var(--sp-3) var(--sp-5); border-bottom: 1px solid var(--line); }

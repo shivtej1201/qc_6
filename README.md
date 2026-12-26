@@ -318,7 +318,8 @@ check left "pausing" by a closed worker becomes "paused" by itself instead of bl
   OK"), on how many pages it is, an example page and what to do. After them, the detailed QC V5 layout, one sheet each for Executive
   Summary, Sitemap Progress, Business / Language / Page Type, Destination Status, **Status Codes**, Source Page Issues,
   Destination Issues, Broken / Redirect / External URLs, **All URLs (Unique)**, **Images (Unique)**, **Image Issues**,
-  Validation Cache Reuse, Sitemap Hreflang, QC Problems and QC Problem Pages.
+  Validation Cache Reuse, Sitemap Hreflang, QC Problems and QC Problem Pages. A sheet longer than Excel's 1,048,576 rows
+  goes on over numbered sheets with the same header ("QC Problem Pages_2" ...); Contents gives each part's rows.
   * *Status Codes*: every exact code seen (200, 301, 302, 304, 404, 410, 500, 503, timeouts...) for the pages
     checked, the links found on them and the images, with how many unique addresses answered it, how many times
     they're used, and an example. A redirect shows both ends: "301 Moved Permanently -> 200 OK".
@@ -944,8 +945,12 @@ WAL mode, so a query never blocks a running check. Every query is written to the
   The rate itself (req/s, Crawl-delay, slow-down on 429/5xx) is unchanged: a slow site is not hit harder.
 * **Network failures are retried, then checked a second time.** Connection, DNS and timeout errors are retried at least
   twice with back-off. At the end of the crawl every link or image that still failed for a network reason (or a 502-504)
-  is checked again, calmly (8 at a time, longer timeouts). The remark then says *worked on a second check* (with the
+  is checked again with longer timeouts: each host at most as many at a time as the crawl's own minimum for it (the
+  site: its page concurrency; any other host: its per-host limit), 32 at most in all, and every request still waits for
+  the site's rate / the host's budget and their cool-downs. The remark then says *worked on a second check* (with the
   first error) or *confirmed on a second check*. A busy moment no longer shows a working URL as "DNS / network issue".
+  A check that is resumed after a restart lists again the URLs that failed before it and were not checked twice yet.
+  `QC6_RECHECK_CONCURRENCY=8` with `QC6_RECHECK_PER_HOST=8` is the earlier schedule (8 at a time over all hosts).
 * **Precise remarks**: DNS temporary failure vs host name not found, connection timeout vs response timeout, connection
   refused, connection reset, SSL certificate vs handshake. When QC's own connection pool is full, the request waits and
   is not counted against the website.

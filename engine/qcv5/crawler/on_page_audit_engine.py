@@ -3,6 +3,7 @@ import collections
 import math
 import concurrent.futures
 import heapq
+import itertools
 import json
 import os
 import random
@@ -14,6 +15,7 @@ import urllib.parse
 import uuid
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
 import httpx
@@ -86,14 +88,33 @@ RETRY_AFTER_CAP_SEC = 30.0
 def retry_delay(attempt: int, retry_after: Optional[str] = None, rng: random.Random = random) -> float:
     """Bounded exponential backoff with jitter for TRANSIENT failures (timeouts, connection errors, 429, 502-504).
     attempt=1 -> ~0.5 s, 2 -> ~1 s, 3 -> ~2 s … capped at 8 s, +0-25% jitter so workers don't retry in lockstep.
-    A numeric Retry-After (seconds) is honored up to 30 s. 4xx (except 429), robots and SSRF are never retried."""
+    Retry-After (seconds, or an HTTP date) is honored up to 30 s. 4xx (except 429), robots and SSRF are never retried."""
     delay = min(RETRY_CAP_SEC, RETRY_BASE_SEC * (2 ** max(0, attempt - 1)))
-    if retry_after:
-        try:
-            delay = max(delay, min(RETRY_AFTER_CAP_SEC, float(str(retry_after).strip())))
-        except ValueError:
-            pass   # HTTP-date form: fall back to backoff
+    wait = retry_after_seconds(retry_after)
+    if wait is not None:
+        delay = max(delay, min(RETRY_AFTER_CAP_SEC, wait))
     return delay + rng.uniform(0, delay * 0.25)
+
+
+def retry_after_seconds(value: Optional[str], now: Optional[datetime] = None) -> Optional[float]:
+    """Seconds a Retry-After header asks for (RFC 9110: delay-seconds or an HTTP date); None when absent or unreadable.
+    A date in the past means 0."""
+    v = str(value or "").strip()
+    if not v:
+        return None
+    try:
+        return max(0.0, float(v))
+    except ValueError:
+        pass
+    try:
+        when = parsedate_to_datetime(v)
+    except (TypeError, ValueError, IndexError):
+        return None
+    if when is None:
+        return None
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=timezone.utc)
+    return max(0.0, (when - (now or datetime.now(timezone.utc))).total_seconds())
 
 
 def utc_now_iso() -> str:
@@ -339,6 +360,8 @@ def extract_on_page_urls(
     raw_count = sum(r["occurrence_count"] for r in out)          # = found - excluded (checked in the report)
     return raw_count, out, parser
 
+
+from qcv5.audit.image_sniff import IMAGE_SNIFF_BYTES, SNIFFABLE_TYPES, describe as describe_image, sniff as sniff_image  # noqa: E402
 
 IMAGE_EXTENSIONS = (".jpg", ".jpeg", ".png", ".gif", ".webp", ".avif", ".svg", ".bmp", ".ico", ".tif", ".tiff", ".jfif")
 
@@ -630,7 +653,15 @@ TRANSIENT_BUCKETS = ("Timeout", "DNS/Network", "SSL")
 NET_RETRIES = 2                 # transport failures (DNS, connect, reset, timeout) are retried at least this often
 CIRCUIT_FAILS = 8              # transport failures in a row before another host's circuit opens
 CIRCUIT_OPEN_SEC = 60.0
-RECHECK_CONCURRENCY = 8         # end-of-crawl second check of transient failures: calm, few at a time
+# End-of-crawl second check of transient failures (PERF-FU-02). It is waiting, not work: a URL that never answers holds
+# its slot for every attempt's long timeout. It used to be 8 at a time over all hosts, so 51 dead URLs took 1,076 s.
+# Now each host gets at most the crawl's own minimum in-flight limit for it (the site: source_concurrency; any other
+# host: per_host_concurrency), and RECHECK_CONCURRENCY over all hosts. Every request still waits for the site's pace /
+# the host's budget and their cooldowns, and the host's in-flight limit, exactly as in the crawl. QC6_RECHECK_CONCURRENCY=8
+# with QC6_RECHECK_PER_HOST=8 is the old schedule.
+RECHECK_CONCURRENCY = max(1, int(os.environ.get("QC6_RECHECK_CONCURRENCY", "32") or 32))
+RECHECK_PER_HOST = max(0, int(os.environ.get("QC6_RECHECK_PER_HOST", "0") or 0))   # 0: the crawl's floor for the host
+RECHECKED_MARK = "on a second check"     # in the remark of a URL already checked twice (kept over a restart)
 
 
 class _Stopped(Exception):
@@ -1604,6 +1635,7 @@ class OnPageAuditEngine:
         kind: str = "url",
         timeout: Optional[httpx.Timeout] = None,
         discard_limit: Optional[int] = None,
+        sniff_head: Optional[bool] = None,
     ) -> Dict[str, Any]:
         """
         Fetch URL with:
@@ -1675,6 +1707,7 @@ class OnPageAuditEngine:
         attempts = 0
         net_ms = 0.0            # network time of the FINAL attempt only (no rate-limit waits / retry sleeps)
         html_bytes = 0
+        image_head: Optional[bytes] = None
         html_truncated = False
         initial_status: Optional[int] = None
         final_status: Optional[int] = None
@@ -1706,6 +1739,7 @@ class OnPageAuditEngine:
             net_ms = 0.0
             t_req = None
             html_bytes = 0
+            image_head = None
             html_truncated = False
             current_url = url
             redirect_chain = []
@@ -1790,6 +1824,15 @@ class OnPageAuditEngine:
                                             break
                                     html_bytes = len(buf)
                                     raw_bytes = bytes(buf[:limit])
+                                elif (kind == "image" if sniff_head is None else sniff_head) and 200 <= st <= 299:
+                                    # the first bytes say what the image really is (image_sniff): the same 64 KB that
+                                    # used to be drained and dropped, decoded, never more; the rest is not downloaded
+                                    buf = bytearray()
+                                    async for chunk in resp.aiter_bytes():
+                                        buf.extend(chunk)
+                                        if len(buf) >= IMAGE_SNIFF_BYTES:
+                                            break
+                                    image_head = bytes(buf[:IMAGE_SNIFF_BYTES])
                                 else:
                                     await self._discard_body(resp, discard_limit)
                                 net_ms += (time.perf_counter() - t_req) * 1000.0
@@ -1924,6 +1967,7 @@ class OnPageAuditEngine:
             "html_bytes": html_bytes,
             "html_truncated": html_truncated,
             "content_length": int(resp_headers.get("content-length")) if str(resp_headers.get("content-length", "")).isdigit() else None,
+            **({"image_head": image_head} if image_head is not None else {}),
             "x_robots_tag": str(resp_headers.get("x-robots-tag", "") or "")[:300],
             # the response's security headers, for the per-page security checks (names lower-case, values clipped)
             "security_headers": {k: str(resp_headers.get(k))[:500] for k in SECURITY_HEADERS if resp_headers.get(k) is not None},
@@ -2499,6 +2543,16 @@ class OnPageAuditEngine:
              st["reused_image_validations"], json.dumps(self.live_metrics(st), default=str), self.job_id),
         )
 
+    def queue_depths(self) -> Dict[str, Any]:
+        """Current depth and capacity of each pipeline queue (worker observability). Read on the event loop; a queue
+        that does not exist (crawl not started, or finished) is left out."""
+        out: Dict[str, Any] = {}
+        for name in ("fetch", "parse", "write", "dest", "img"):
+            q = getattr(self, f"_{name}_q", None)
+            if q is not None:
+                out[name] = {"depth": q.qsize(), "max": q.maxsize}
+        return out
+
     def live_metrics(self, st: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         """Realtime rates/ETA for the UI. Each progress uses ITS OWN population as denominator."""
         m = self.metrics
@@ -2982,12 +3036,28 @@ class OnPageAuditEngine:
     # -------------------------------- image registry (separate cache, same single-flight rules)
     @staticmethod
     def _image_issue(url: str, res: Dict[str, Any]) -> str:
+        """A 2xx image response that isn't a usable image, or "". The bytes decide when we have them (image_sniff):
+        a real JPEG sent as application/octet-stream is an image, an HTML error page sent as image/jpeg is not.
+        Without bytes (an older record, a reused result) the Content-Type rules apply as before."""
         st = res.get("http_status")
         if res.get("terminal_state") != "VALIDATED" or st is None or not (200 <= st <= 299):
             return ""
         ct = (res.get("content_type") or "").split(";")[0].strip().lower()
         path = urllib.parse.urlsplit(url).path.lower()
         looks_image = path.endswith(IMAGE_EXTENSIONS)
+        head = res.get("image_head")
+        if head is not None:
+            s = sniff_image(head)
+            if s["kind"] == "image":
+                return ""                                   # valid image bytes, whatever the header says
+            if s["kind"] == "empty":
+                return "EMPTY_IMAGE: the response body is empty"
+            if s["kind"] == "html":
+                return f"NOT_AN_IMAGE_CONTENT_TYPE: HTTP {st} returned an HTML page instead of an image (Content-Type '{ct}')"
+            if ct in SNIFFABLE_TYPES:                       # says JPEG / PNG / ... but the bytes are none of them
+                return f"NOT_AN_IMAGE_CONTENT_TYPE: Content-Type is '{ct}' but the bytes are not a valid image"
+            if ct.startswith("image/"):
+                return ""                                   # an image type we can't read (JPEG XL ...): no verdict
         if ct and not ct.startswith("image/"):
             if looks_image:
                 return f"CONTENT_TYPE_MISMATCH: URL looks like an image but Content-Type is '{ct}'"
@@ -3001,6 +3071,10 @@ class OnPageAuditEngine:
         rec.pop("url_scope", None)
         rec.update(image_type=image_type, internal_external=internal_external,
                    content_length=res.get("content_length"), image_issue=self._image_issue(url, res))
+        if res.get("image_head") is not None:               # evidence: what the bytes are ("JPEG 900x506")
+            got = describe_image(sniff_image(res["image_head"]))
+            if got and not rec.get("image_issue"):
+                rec["remark"] = f"{rec.get('remark') or ''}{'; ' if rec.get('remark') else ''}image bytes: {got}"[:500]
         return rec
 
     async def _recheck_transient(self, client: httpx.AsyncClient) -> None:
@@ -3022,13 +3096,33 @@ class OnPageAuditEngine:
         tmo = httpx.Timeout(connect=max(15.0, self.connect_timeout * 3), read=max(45.0, self.read_timeout * 3),
                             write=settings.WRITE_TIMEOUT, pool=60.0)
         sem = asyncio.Semaphore(RECHECK_CONCURRENCY)
+        host_sems: Dict[str, asyncio.Semaphore] = {}
+        t0 = time.monotonic()
+
+        def host_of(url: str) -> str:
+            return (urllib.parse.urlsplit(url).hostname or "unknown").lower()
+
+        def host_sem(url: str) -> asyncio.Semaphore:
+            h = host_of(url)
+            if h not in host_sems:
+                if RECHECK_PER_HOST:
+                    cap = RECHECK_PER_HOST
+                elif hasattr(self, "primary_hosts") and self._is_primary_host(url):
+                    cap = getattr(self, "source_concurrency", 8)
+                else:
+                    cap = getattr(self, "per_host_concurrency", 6)
+                host_sems[h] = asyncio.Semaphore(max(1, min(cap, RECHECK_CONCURRENCY)))
+            return host_sems[h]
 
         async def one(kind: str, url: str, old: Dict[str, Any]):
-            async with sem:
+            # the host's slot first, then one of all: a URL waiting for its host holds no slot another host could use
+            async with host_sem(url), sem:
                 if self._stop_requested:
                     return
                 try:
-                    res = await self.fetch_url_manual_redirects(client, url, need_body=False, kind="recheck", timeout=tmo)
+                    # images: keep the first bytes for the verdict; links: the call is exactly as before
+                    res = await self.fetch_url_manual_redirects(client, url, need_body=False, kind="recheck", timeout=tmo,
+                                                                **({"sniff_head": True} if kind == "image" else {}))
                 except Exception:
                     return
             still = res["status_bucket"] in TRANSIENT_BUCKETS or res.get("http_status") in (502, 503, 504)
@@ -3049,12 +3143,45 @@ class OnPageAuditEngine:
                 self._img_state[url] = rec["validation_state"]
                 await self._write_q.put(("image", rec))
 
+        # hosts taken in turn, so one host with many dead URLs does not keep the others waiting
+        by_host: Dict[str, List[Tuple[str, str, Dict[str, Any]]]] = defaultdict(list)
+        for (k, u), r in items.items():
+            by_host[host_of(u)].append((k, u, r))
+        order = [x for group in itertools.zip_longest(*by_host.values()) for x in group if x is not None]
         try:
-            await asyncio.gather(*(one(k, u, r) for (k, u), r in items.items()))
+            await asyncio.gather(*(one(k, u, r) for k, u, r in order))
         finally:
             self._rechecking = False
-        print(f"[PIPELINE] Second check: {m.get('recheck_recovered', 0):,} worked, {m.get('recheck_confirmed', 0):,} confirmed",
-              flush=True)
+            m["recheck_s"] = round(time.monotonic() - t0, 1)
+            m["recheck_hosts"] = len(by_host)
+        print(f"[PIPELINE] Second check: {m.get('recheck_recovered', 0):,} worked, {m.get('recheck_confirmed', 0):,} confirmed "
+              f"({len(by_host):,} hosts, {m['recheck_s']:,.1f} s)", flush=True)
+
+    def _reload_recheck_items(self) -> None:
+        """After a restart: the URLs that failed for a network reason before it and have not had their second check
+        yet are listed again (PERF-FU-02: the list was only in memory, so they kept their first answer unchecked).
+        A URL whose remark says it was already checked twice is not checked a third time."""
+        self._recheck_items = []
+        buckets = ",".join("?" * len(TRANSIENT_BUCKETS))
+        mark = f"%{RECHECKED_MARK}%"
+        for table, kind, cols in (("on_page_validation_cache", "dest", "url_scope, '', ''"),
+                                  ("on_page_image_validation_cache", "image", "'', image_type, internal_external")):
+            try:
+                rows = self.conn.execute(
+                    f"SELECT normalized_url, status_bucket, http_status, remark, {cols} FROM {table} "
+                    f"WHERE job_id = ? AND validation_state != 'PENDING' "
+                    f"AND (status_bucket IN ({buckets}) OR http_status IN (502, 503, 504)) "
+                    f"AND COALESCE(remark, '') NOT LIKE ? ORDER BY normalized_url",
+                    (self.job_id, *TRANSIENT_BUCKETS, mark)).fetchall()
+            except sqlite3.OperationalError:          # an older crawl file without the table
+                continue
+            for u, bucket, status, remark, scope, itype, ie in rows:
+                self._recheck_items.append((kind, u, {"normalized_url": u, "status_bucket": bucket, "http_status": status,
+                                                      "remark": remark, "url_scope": scope, "image_type": itype,
+                                                      "internal_external": ie}))
+        if self._recheck_items:
+            print(f"[PIPELINE] Resumed: {len(self._recheck_items):,} links / images that failed for a network reason "
+                  "before the restart wait for their second check", flush=True)
 
     def _img_done(self):
         self._img_outstanding -= 1
@@ -3823,6 +3950,7 @@ class OnPageAuditEngine:
         self._img_rels_discovered = self._img_mirror.get("rel", 0) if self._img_mirror else 0
         if self.spider:
             self._spider_load()
+        self._reload_recheck_items()
         return pending_refs
 
     async def run(self, max_source_pages_this_run: Optional[int] = None) -> Dict[str, Any]:
@@ -3916,6 +4044,7 @@ class OnPageAuditEngine:
 
             fetch_q: asyncio.Queue = asyncio.Queue(maxsize=page_workers * 2)
             parse_q: asyncio.Queue = asyncio.Queue(maxsize=max(4, self.parse_workers * 4))
+            self._fetch_q, self._parse_q = fetch_q, parse_q      # read-only, for the progress figures (queue_depths)
             self._dest_q = asyncio.Queue(maxsize=5000)
             self._write_q = asyncio.Queue(maxsize=2000)
             self._dest_idle = asyncio.Event()

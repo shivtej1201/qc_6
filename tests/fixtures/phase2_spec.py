@@ -5,8 +5,10 @@ from __future__ import annotations
 
 SEV = {"HIGH": "high", "MEDIUM": "medium", "LOW": "low", "INFO": "low"}
 NOT_VERIFIED = {"RATE_LIMITED", "WAF_BLOCKED", "NETWORK_ERROR", "VALIDATION_ERROR", "NOT_VALIDATED"}
-IMG_BROKEN = {"NOT_FOUND", "GONE", "CLIENT_ERROR", "SERVER_ERROR", "REDIRECT_TO_BROKEN", "BROKEN_REDIRECT", "DNS_FAILURE",
-              "CONNECTION_FAILED", "SSL_ERROR", "TIMEOUT", "REDIRECT_LOOP", "CONTENT_TYPE_MISMATCH", "NOT_AN_IMAGE", "EMPTY"}
+IMG_BROKEN = {"NOT_FOUND", "GONE", "CLIENT_ERROR", "SERVER_ERROR", "REDIRECT_TO_BROKEN", "BROKEN_REDIRECT",
+              "REDIRECT_LOOP", "CONTENT_TYPE_MISMATCH", "NOT_AN_IMAGE", "EMPTY"}
+# image audit accuracy: an image request with no answer (even after the second check) is not proof the image is gone
+IMG_NOT_VERIFIED = {"DNS_FAILURE", "CONNECTION_FAILED", "SSL_ERROR", "TIMEOUT"}
 
 # new rule -> (scope, severity, dimension)
 NEW = {
@@ -79,6 +81,8 @@ def proposed(r):
     if code.startswith("IMAGE_") and cat == "IMAGE":
         if base in IMG_BROKEN:
             return "BROKEN_IMAGE"
+        if base in IMG_NOT_VERIFIED:
+            return "LINK_NOT_VERIFIED"
         if base == "REDIRECTED":
             return "REDIRECTED_LINK"
     if base in NOT_VERIFIED:

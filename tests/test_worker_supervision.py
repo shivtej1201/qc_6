@@ -196,3 +196,14 @@ def test_launcher_restarts_a_killed_worker_and_stops_cleanly(tmp_path):
     assert not [pid for pid in [first] if psutil.pid_exists(pid) and psutil.Process(pid).status() != psutil.STATUS_ZOMBIE]
     out = open(tmp_path / "launcher.log").read()
     assert out.count("stopped unexpectedly") == 1          # the Ctrl+C stop is not counted as a crash
+
+
+def test_windows_worker_gets_its_own_process_group(monkeypatch):
+    """stop() sends Ctrl+Break on Windows; outside its own process group that reaches the whole console (the CI
+    shell dropped into its debugger). The supervisor adds the flag itself, keeping any flags it was given."""
+    monkeypatch.setattr(launcher, "_win", lambda: True)
+    flag = getattr(launcher.subprocess, "CREATE_NEW_PROCESS_GROUP", 0x200)
+    assert launcher.WorkerSupervisor(cmd=SLEEPER).popen_kw["creationflags"] == flag
+    assert launcher.WorkerSupervisor(cmd=SLEEPER, popen_kw={"creationflags": 0x8}).popen_kw["creationflags"] == flag | 0x8
+    monkeypatch.setattr(launcher, "_win", lambda: False)
+    assert "creationflags" not in launcher.WorkerSupervisor(cmd=SLEEPER).popen_kw
