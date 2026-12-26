@@ -18,10 +18,30 @@ SITEMAP_MAX_URLS = 50_000                       # sitemaps.org per-file limits (
 _LASTMOD_RE = re.compile(r"^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2}))?$")   # W3C Datetime
 
 
+def lastmod_ok(value: str) -> bool:
+    """A W3C Datetime that is also a real date and time: 2026-13-45 or 25:00 have the right shape but are no date."""
+    if not _LASTMOD_RE.match(value):
+        return False
+    import datetime
+    try:
+        datetime.date(int(value[0:4]), int(value[5:7]), int(value[8:10]))
+        if len(value) > 10:
+            hh, mm = int(value[11:13]), int(value[14:16])
+            ss = int(value[17:19]) if len(value) > 16 and value[16] == ":" else 0
+            if hh > 23 or mm > 59 or ss > 59:
+                return False
+    except ValueError:
+        return False
+    return True
+
+
 def format_issues(fmt: Dict[str, Any], kind: str, entries: int) -> List[str]:
     """What breaks the sitemaps.org format in one parsed file (the counts _stream_parse records): plain sentences, empty
     when the file follows the protocol. Reported only: which URLs are extracted doesn't change."""
     out: List[str] = []
+    if fmt.get("malformed"):
+        out.append(f"the file is not well-formed XML ({str(fmt['malformed'])[:120]}); QC read the {entries:,} <loc> "
+                   "addresses it could recover")
     ns = fmt.get("namespace")
     if ns == "":
         out.append(f"the <{kind}> root has no sitemap namespace (expected xmlns=\"{SITEMAP_NS}\")")
@@ -447,6 +467,8 @@ class SitemapExtractor:
 
             except Exception as e:
                 err_str = str(e)
+                if isinstance(e, httpx.TimeoutException):
+                    err_str = f"timeout: no answer within {self.timeout:g} s ({type(e).__name__})"
                 diag = Diagnostics403.classify(
                     status_code=0,
                     headers={},
@@ -491,10 +513,11 @@ class SitemapExtractor:
             if not locs:
                 raise
             join = (lambda l: urllib.parse.urljoin(sitemap_url_or_name, l)) if sitemap_url_or_name else (lambda l: l)
+            fmt = {"malformed": str(e).replace("Malformed XML: ", "")[:200]}      # reported: SITEMAP_FORMAT_INVALID
             if "<sitemapindex" in text_snippet.lower() or "<sitemap>" in text_snippet.lower():
                 return {"is_index": True, "child_sitemaps": [{"loc": join(l), "lastmod": ""} for l in locs], "urls": [],
-                        "recovered_from_malformed_xml": True}
-            return {"is_index": False, "child_sitemaps": [], "recovered_from_malformed_xml": True,
+                        "recovered_from_malformed_xml": True, "format": fmt}
+            return {"is_index": False, "child_sitemaps": [], "recovered_from_malformed_xml": True, "format": fmt,
                     "urls": [{"loc": join(l), "lastmod": "", "changefreq": "", "priority": 0.5} for l in locs]}
 
     def _stream_parse(self, data: bytes, base: str, chunk: int = 64 * 1024, max_depth: int = 50) -> Dict[str, Any]:
@@ -557,7 +580,7 @@ class SitemapExtractor:
                         fmt["relative_loc"] += 1
                     elif scheme not in ("http", "https"):
                         fmt["invalid_loc"] += 1
-                    if fields.get("lastmod") and not _LASTMOD_RE.match(fields["lastmod"]):
+                    if fields.get("lastmod") and not lastmod_ok(fields["lastmod"]):
                         fmt["lastmod_invalid"] += 1
                 if loc:
                     if tag == "sitemap" and root_tag == "sitemapindex":
@@ -656,12 +679,15 @@ class SitemapExtractor:
                     classification = "BLOCKED_BY_TARGET_OR_WAF" if (diag and diag.get("classification") == "CDN_WAF_BLOCKED_OR_CHALLENGED") else "SITEMAP_HTTP_403"
                 elif status_code == 404:
                     classification = "SITEMAP_HTTP_404"
+                elif status_code == 410:                 # Gone: the site's own answer that the file is not there
+                    classification = "SITEMAP_HTTP_410"
                 elif status_code == 429:
                     classification = "SITEMAP_HTTP_429"
                 elif status_code >= 500:
                     classification = "SITEMAP_HTTP_5XX"
                 elif not body and status_code == 200:
                     classification = "SITEMAP_EMPTY"
+                    error_msg = "the sitemap answered HTTP 200 with an empty body"
                 else:
                     err_lower = error_msg.lower()
                     if "size exceeded limit" in err_lower:      # over the 50 MB per-file limit: the site's file, not the network
@@ -748,6 +774,14 @@ class SitemapExtractor:
                     else:
                         rejected_count += 1
                         errors.append(f"Rejected child sitemap URL '{c_loc}' failing SSRF or protocol checks.")
+                        sitemap_sources.append({
+                            "sitemap_url": c_loc, "parent_sitemap_url": current_sitemap, "depth": depth + 1,
+                            "status": "FAILED", "http_status": 0, "urls_found": 0,
+                            "error_message": "not fetched: the address failed the safety check (a private or "
+                                             "disallowed address, a scheme other than http(s), or a host name that "
+                                             "does not resolve)",
+                            "classification": "SITEMAP_REJECTED", "content_type": "", "response_time_ms": 0.0,
+                            "size_bytes": 0, "redirects": 0})
             else:
                 # Process URLs in urlset
                 urls_found = len(parsed["urls"])
@@ -819,7 +853,7 @@ class SitemapExtractor:
         rate_limited_sources = sum(1 for s in sitemap_sources if s.get("classification") == "SITEMAP_HTTP_429")
         server_error_sources = sum(1 for s in sitemap_sources if s.get("classification") == "SITEMAP_HTTP_5XX")
         timeout_sources = sum(1 for s in sitemap_sources if s.get("classification") == "SITEMAP_TIMEOUT")
-        invalid_xml_sources = sum(1 for s in sitemap_sources if s.get("classification") == "SITEMAP_INVALID_XML")
+        invalid_xml_sources = sum(1 for s in sitemap_sources if s.get("classification") in ("SITEMAP_XML_INVALID", "SITEMAP_INVALID_XML"))
 
         extraction_completeness = (
             "COMPLETE" if (len(errors) == 0 and len(sitemap_sources) > 0)

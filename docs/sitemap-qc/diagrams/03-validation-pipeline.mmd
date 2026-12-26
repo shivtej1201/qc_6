@@ -1,0 +1,9 @@
+flowchart LR
+  A[One sitemap file] --> B[Well-formed XML?<br/>recovery reads the loc it can]
+  B --> C[sitemaps.org namespace?]
+  C --> D[Every loc absolute http/https<br/>and not empty?]
+  D --> E[lastmod a real W3C date<br/>or date-time?]
+  E --> F[Only known elements?]
+  F --> G[At most 50,000 addresses<br/>and 50 MB?]
+  G --> H[Address seen before<br/>in this site's sitemaps?]
+  H --> R[File record: outcome,<br/>HTTP status, URLs, bytes,<br/>duplicates, format_issues]

@@ -1,0 +1,17 @@
+flowchart TD
+  Q[(Queue of sitemap addresses<br/>processed one at a time)] --> F[Fetch with redirects followed manually<br/>at most 10 hops, safety check on every hop<br/>read timeout 15 s, no retry]
+  F --> H{HTTP status}
+  H -- 200 --> G{gzip magic bytes<br/>or .gz name?}
+  G -- yes --> Z[Decompress in 64 KB chunks<br/>stop at the 50 MB limit]
+  G -- no --> X[Stream-parse XML]
+  Z --> X
+  H -- 404 / 410 --> NF[not_found]
+  H -- 403 / 429 --> BL[blocked]
+  H -- 5xx --> SE[server_error]
+  F -. timeout, DNS, TLS, connection .-> UR[unreachable]
+  X --> K{Root element}
+  K -- sitemapindex --> I[Each child loc: safety check]
+  I -- passes, depth &le; 5 --> Q
+  I -- fails --> RJ[rejected record<br/>not fetched]
+  K -- urlset --> U[Page addresses + lastmod + hreflang<br/>until max_urls]
+  K -- other / unreadable --> IV[invalid]
