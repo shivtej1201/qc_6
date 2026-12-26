@@ -95,7 +95,7 @@ class SpiderSite:
                 if spec is None or (key == "/sitemap.xml" and not site.sitemap):
                     spec = (404, {"Content-Type": "text/html"}, "<h1>404</h1>")
                 code, headers, body = spec
-                data = body.encode()
+                data = body if isinstance(body, bytes) else body.encode()     # images: raw bytes
                 self.send_response(code)
                 for k, v in headers.items():
                     self.send_header(k, v)

@@ -144,6 +144,8 @@ class Visitor:
             accept_downloads=False,
             java_script_enabled=True, service_workers="block")
         await self.ctx.add_init_script(VITALS_HOOK)
+        from qc6 import image_render
+        await self.ctx.add_init_script(image_render.FIRST_SRC_JS)   # src the HTML gave, kept for the image check
         self._guard = make_route_guard(self.site, self.budget)
         await self.ctx.route("**/*", self._route)
         self.pages_in_ctx = 0
@@ -221,6 +223,12 @@ class Visitor:
             res.a11y = await self._axe(page)
             facts = await page.evaluate(RENDERED_FACTS_JS)
             res.render_diff = self._diff(target.raw, facts)
+            try:                                           # each <img> as the browser shows it (qc6.image_render)
+                from qc6 import image_render
+                imgs = await page.evaluate(image_render.IMAGES_JS, [image_render.MAX_IMAGES, image_render.WAIT_MS])
+                res.render_diff["images_render"] = imgs if isinstance(imgs, list) else []
+            except Exception:                              # noqa: BLE001 - evidence only: a failure changes nothing
+                res.render_diff["images_render_error"] = True
             snippets = (self.site.get("settings") or {}).get("custom_js")
             if snippets and (self.site.get("settings") or {}).get("custom_js_scope") != "all":   # else: every page, own stage                                  # your own JavaScript (qc6.custom_js)
                 from qc6 import custom_js
