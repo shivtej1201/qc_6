@@ -34,8 +34,16 @@ LINK_STATUS: Dict[str, str] = {
 }
 # image statuses that mean the image doesn't load (V5 writes them with an IMAGE_ prefix, category IMAGE)
 IMAGE_BROKEN = frozenset({"NOT_FOUND", "GONE", "CLIENT_ERROR", "SERVER_ERROR", "REDIRECT_TO_BROKEN", "BROKEN_REDIRECT",
-                          "DNS_FAILURE", "CONNECTION_FAILED", "SSL_ERROR", "TIMEOUT", "REDIRECT_LOOP",
-                          "CONTENT_TYPE_MISMATCH", "NOT_AN_IMAGE", "EMPTY"})
+                          "REDIRECT_LOOP", "CONTENT_TYPE_MISMATCH", "NOT_AN_IMAGE", "EMPTY"})
+# image requests that got no answer (timeout, DNS, connection, TLS - even after the calm second check): QC could not
+# verify the image, which is not proof that it is missing, so never "restore the image" (LINK_NOT_VERIFIED, like links
+# that were blocked or rate-limited). Links with these statuses are unchanged (BROKEN_LINK).
+IMAGE_UNVERIFIED = frozenset({"TIMEOUT", "DNS_FAILURE", "CONNECTION_FAILED", "SSL_ERROR"})
+# the image status model (evidence only): what each rule says about the image itself
+IMAGE_STATUS = {"BROKEN_IMAGE": "BROKEN", "REDIRECTED_LINK": "REDIRECTED", "REDIRECT_CHAIN": "REDIRECTED",
+                "REDIRECT_LOOP": "BROKEN", "LINK_NOT_VERIFIED": "BLOCKED_OR_UNVERIFIED",
+                "LINK_ACCESS_DENIED": "BLOCKED_OR_UNVERIFIED", "LINK_BLOCKED_BY_ROBOTS": "BLOCKED_OR_UNVERIFIED",
+                "LINK_TO_PRIVATE_ADDRESS": "BLOCKED_OR_UNVERIFIED", "LINK_REDIRECT_UNRESOLVED": "BLOCKED_OR_UNVERIFIED"}
 
 # code -> rule, whatever the category
 CODES: Dict[str, str] = {
@@ -100,6 +108,8 @@ def _rule_for(code: str, category: str) -> Optional[str]:
     base = code[6:] if code.startswith("IMAGE_") and category == "IMAGE" else code
     if base != code and base in IMAGE_BROKEN:
         return "BROKEN_IMAGE"
+    if base != code and base in IMAGE_UNVERIFIED:
+        return "LINK_NOT_VERIFIED"
     rule = LINK_STATUS.get(base)
     if rule == "LINK_INSECURE_HTTP" and category in SIGNAL_CATEGORIES:
         return "SIGNAL_URL_INSECURE_HTTP"
@@ -142,6 +152,7 @@ def source_codes() -> Dict[str, tuple]:
         out.setdefault(rule, set()).update({base} if base in ("INVALID_URL", "INSECURE_HTTP_LINK") else {base, f"IMAGE_{base}"})
     out.setdefault("SIGNAL_URL_INSECURE_HTTP", set()).add("INSECURE_HTTP_LINK")
     out.setdefault("BROKEN_IMAGE", set()).update(f"IMAGE_{b}" for b in IMAGE_BROKEN)
+    out.setdefault("LINK_NOT_VERIFIED", set()).update(f"IMAGE_{b}" for b in IMAGE_UNVERIFIED)
     return {rule: tuple(sorted(codes)) for rule, codes in out.items()}
 
 

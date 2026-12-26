@@ -254,14 +254,21 @@ def map_issue(r: sqlite3.Row, template_id: Optional[int], host: str) -> Optional
     if code == "REDIRECT_LOOP" and r["category"] != "SOURCE_PAGE" and target:
         return Item("REDIRECT_LOOP", page, "coverage", template_id, target, {"value": (r["detail"] or "a redirect loop")[:120]}, ev)
     if code in ("REDIRECT_CHAIN", "IMAGE_REDIRECT_CHAIN") and target:
+        if code == "IMAGE_REDIRECT_CHAIN":
+            ev["image_status"] = "REDIRECTED"
         hops = r["hop_count"] if "hop_count" in r.keys() and r["hop_count"] else None
         return Item("REDIRECT_CHAIN", page, "coverage", template_id, target,
                     {"value": f"{hops} redirects" if hops else (r["detail"] or "2 or more redirects")[:120],
                      "subject": r["final_url"] or "the final address"}, ev)
     if code in LINK_BROKEN and r["category"] != "SOURCE_PAGE":
-        rule = "BROKEN_IMAGE" if "IMAGE" in el or r["category"] in ("IMAGE", "BROKEN_IMAGE") else "BROKEN_LINK"
+        image = "IMAGE" in el or r["category"] in ("IMAGE", "BROKEN_IMAGE")
+        rule = "BROKEN_LINK" if not image else ("LINK_NOT_VERIFIED" if code in v5_map.IMAGE_UNVERIFIED else "BROKEN_IMAGE")
+        if image:
+            ev["image_status"] = v5_map.IMAGE_STATUS[rule]
         return Item(rule, page, "coverage", template_id, target, {"value": r["http_status"] or code}, ev)
     if code in ("REDIRECTED", "IMAGE_REDIRECTED"):
+        if code == "IMAGE_REDIRECTED":
+            ev["image_status"] = "REDIRECTED"
         return Item("REDIRECTED_LINK", page, "coverage", template_id, target, {"value": r["final_url"] or "the final address"}, ev)
     if code in DIRECT:
         rule = DIRECT[code]
@@ -354,6 +361,8 @@ def _mapped(m: "v5_map.Mapping", r, code: str, page: str, target: str, template_
     else:
         key = fx.legacy_page_key(code, template_id, urllib.parse.urlsplit(page).path or "/")
     ev = {**ev, "target": target} if target and m.subject != "target" else ev
+    if code.startswith("IMAGE_") and m.rule in v5_map.IMAGE_STATUS:     # the image status model, as evidence
+        ev = {**ev, "image_status": v5_map.IMAGE_STATUS[m.rule]}
     if m.rule == "HEAVY_ASSET" and (n := E.bytes_from_text(detail)) is not None:   # V5's image size: crawler estimate
         ev = {**ev, "measurements": E.transfer("file size", n)}
     return Item(m.rule, at, "coverage", template_id if m.template else None, subject, {"value": value}, ev,

@@ -324,6 +324,8 @@ def extract_on_page_urls(
     return raw_count, out, parser
 
 
+from qcv5.audit.image_sniff import IMAGE_SNIFF_BYTES, SNIFFABLE_TYPES, describe as describe_image, sniff as sniff_image  # noqa: E402
+
 IMAGE_EXTENSIONS = (".jpg", ".jpeg", ".png", ".gif", ".webp", ".avif", ".svg", ".bmp", ".ico", ".tif", ".tiff", ".jfif")
 
 
@@ -1588,6 +1590,7 @@ class OnPageAuditEngine:
         kind: str = "url",
         timeout: Optional[httpx.Timeout] = None,
         discard_limit: Optional[int] = None,
+        sniff_head: Optional[bool] = None,
     ) -> Dict[str, Any]:
         """
         Fetch URL with:
@@ -1659,6 +1662,7 @@ class OnPageAuditEngine:
         attempts = 0
         net_ms = 0.0            # network time of the FINAL attempt only (no rate-limit waits / retry sleeps)
         html_bytes = 0
+        image_head: Optional[bytes] = None
         html_truncated = False
         initial_status: Optional[int] = None
         final_status: Optional[int] = None
@@ -1690,6 +1694,7 @@ class OnPageAuditEngine:
             net_ms = 0.0
             t_req = None
             html_bytes = 0
+            image_head = None
             html_truncated = False
             current_url = url
             redirect_chain = []
@@ -1774,6 +1779,15 @@ class OnPageAuditEngine:
                                             break
                                     html_bytes = len(buf)
                                     raw_bytes = bytes(buf[:limit])
+                                elif (kind == "image" if sniff_head is None else sniff_head) and 200 <= st <= 299:
+                                    # the first bytes say what the image really is (image_sniff): the same 64 KB that
+                                    # used to be drained and dropped, decoded, never more; the rest is not downloaded
+                                    buf = bytearray()
+                                    async for chunk in resp.aiter_bytes():
+                                        buf.extend(chunk)
+                                        if len(buf) >= IMAGE_SNIFF_BYTES:
+                                            break
+                                    image_head = bytes(buf[:IMAGE_SNIFF_BYTES])
                                 else:
                                     await self._discard_body(resp, discard_limit)
                                 net_ms += (time.perf_counter() - t_req) * 1000.0
@@ -1908,6 +1922,7 @@ class OnPageAuditEngine:
             "html_bytes": html_bytes,
             "html_truncated": html_truncated,
             "content_length": int(resp_headers.get("content-length")) if str(resp_headers.get("content-length", "")).isdigit() else None,
+            **({"image_head": image_head} if image_head is not None else {}),
             "x_robots_tag": str(resp_headers.get("x-robots-tag", "") or "")[:300],
             # the response's security headers, for the per-page security checks (names lower-case, values clipped)
             "security_headers": {k: str(resp_headers.get(k))[:500] for k in SECURITY_HEADERS if resp_headers.get(k) is not None},
@@ -2966,12 +2981,28 @@ class OnPageAuditEngine:
     # -------------------------------- image registry (separate cache, same single-flight rules)
     @staticmethod
     def _image_issue(url: str, res: Dict[str, Any]) -> str:
+        """A 2xx image response that isn't a usable image, or "". The bytes decide when we have them (image_sniff):
+        a real JPEG sent as application/octet-stream is an image, an HTML error page sent as image/jpeg is not.
+        Without bytes (an older record, a reused result) the Content-Type rules apply as before."""
         st = res.get("http_status")
         if res.get("terminal_state") != "VALIDATED" or st is None or not (200 <= st <= 299):
             return ""
         ct = (res.get("content_type") or "").split(";")[0].strip().lower()
         path = urllib.parse.urlsplit(url).path.lower()
         looks_image = path.endswith(IMAGE_EXTENSIONS)
+        head = res.get("image_head")
+        if head is not None:
+            s = sniff_image(head)
+            if s["kind"] == "image":
+                return ""                                   # valid image bytes, whatever the header says
+            if s["kind"] == "empty":
+                return "EMPTY_IMAGE: the response body is empty"
+            if s["kind"] == "html":
+                return f"NOT_AN_IMAGE_CONTENT_TYPE: HTTP {st} returned an HTML page instead of an image (Content-Type '{ct}')"
+            if ct in SNIFFABLE_TYPES:                       # says JPEG / PNG / ... but the bytes are none of them
+                return f"NOT_AN_IMAGE_CONTENT_TYPE: Content-Type is '{ct}' but the bytes are not a valid image"
+            if ct.startswith("image/"):
+                return ""                                   # an image type we can't read (JPEG XL ...): no verdict
         if ct and not ct.startswith("image/"):
             if looks_image:
                 return f"CONTENT_TYPE_MISMATCH: URL looks like an image but Content-Type is '{ct}'"
@@ -2985,6 +3016,10 @@ class OnPageAuditEngine:
         rec.pop("url_scope", None)
         rec.update(image_type=image_type, internal_external=internal_external,
                    content_length=res.get("content_length"), image_issue=self._image_issue(url, res))
+        if res.get("image_head") is not None:               # evidence: what the bytes are ("JPEG 900x506")
+            got = describe_image(sniff_image(res["image_head"]))
+            if got and not rec.get("image_issue"):
+                rec["remark"] = f"{rec.get('remark') or ''}{'; ' if rec.get('remark') else ''}image bytes: {got}"[:500]
         return rec
 
     async def _recheck_transient(self, client: httpx.AsyncClient) -> None:
@@ -3012,7 +3047,9 @@ class OnPageAuditEngine:
                 if self._stop_requested:
                     return
                 try:
-                    res = await self.fetch_url_manual_redirects(client, url, need_body=False, kind="recheck", timeout=tmo)
+                    # images: keep the first bytes for the verdict; links: the call is exactly as before
+                    res = await self.fetch_url_manual_redirects(client, url, need_body=False, kind="recheck", timeout=tmo,
+                                                                **({"sniff_head": True} if kind == "image" else {}))
                 except Exception:
                     return
             still = res["status_bucket"] in TRANSIENT_BUCKETS or res.get("http_status") in (502, 503, 504)
