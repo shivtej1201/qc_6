@@ -13,6 +13,36 @@ from qcv5.crawler.robots_rules import Robots
 from qcv5.crawler.url_normalizer import URLNormalizer
 from qcv5.crawler.diagnostics_403 import Diagnostics403
 
+SITEMAP_NS = "http://www.sitemaps.org/schemas/sitemap/0.9"
+SITEMAP_MAX_URLS = 50_000                       # sitemaps.org per-file limits (the 50 MB one: max_response_size)
+_LASTMOD_RE = re.compile(r"^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2}))?$")   # W3C Datetime
+
+
+def format_issues(fmt: Dict[str, Any], kind: str, entries: int) -> List[str]:
+    """What breaks the sitemaps.org format in one parsed file (the counts _stream_parse records): plain sentences, empty
+    when the file follows the protocol. Reported only: which URLs are extracted doesn't change."""
+    out: List[str] = []
+    ns = fmt.get("namespace")
+    if ns == "":
+        out.append(f"the <{kind}> root has no sitemap namespace (expected xmlns=\"{SITEMAP_NS}\")")
+    elif ns and ns != SITEMAP_NS:
+        out.append(f"the <{kind}> root uses namespace '{ns[:120]}', not {SITEMAP_NS}")
+    if fmt.get("empty_loc"):
+        out.append(f"{fmt['empty_loc']} entries without a <loc> address (skipped)")
+    if fmt.get("relative_loc"):
+        out.append(f"{fmt['relative_loc']} <loc> addresses are relative, not absolute URLs (read against the sitemap address)")
+    if fmt.get("invalid_loc"):
+        out.append(f"{fmt['invalid_loc']} <loc> addresses are not http(s) URLs (skipped)")
+    if fmt.get("unexpected"):
+        names = ", ".join(f"<{t}>" for t in sorted(fmt.get("unexpected_tags") or [])[:5])
+        out.append(f"{fmt['unexpected']} elements a <{kind}> may not contain ({names}; ignored)")
+    if fmt.get("lastmod_invalid"):
+        out.append(f"{fmt['lastmod_invalid']} <lastmod> values are not W3C dates")
+    if entries > SITEMAP_MAX_URLS:
+        out.append(f"{entries:,} entries: more than the {SITEMAP_MAX_URLS:,} a sitemap file may list")
+    return out
+
+
 def _strip_tag_ns(tag: str) -> str:
     """Strip XML namespace prefix from tag name."""
     if "}" in tag:
@@ -482,6 +512,9 @@ class SitemapExtractor:
         child_sitemaps: List[Dict[str, str]] = []
         urls: List[Dict[str, Any]] = []
         root = None
+        # format checks (reported, never acted on): namespace, entries without / with a bad <loc>, foreign elements
+        fmt: Dict[str, Any] = {"namespace": None, "empty_loc": 0, "relative_loc": 0, "invalid_loc": 0, "unexpected": 0,
+                               "unexpected_tags": set(), "lastmod_invalid": 0}
 
         def absolute(loc: str) -> str:
             return urllib.parse.urljoin(base, loc) if base and not loc.startswith(("http://", "https://")) else loc
@@ -495,6 +528,7 @@ class SitemapExtractor:
                         raise ValueError(f"Excessive XML nesting depth exceeded limit of {max_depth} levels.")
                     if depth == 1:
                         root, root_tag = el, _strip_tag_ns(el.tag).lower()
+                        fmt["namespace"] = el.tag[1:].split("}", 1)[0] if el.tag.startswith("{") else ""
                         if root_tag not in ("sitemapindex", "urlset"):
                             raise ValueError(f"Unrecognized XML sitemap root element '<{el.tag}>'. Expected <urlset> or <sitemapindex>.")
                     continue
@@ -502,6 +536,10 @@ class SitemapExtractor:
                 if depth != 1:
                     continue
                 tag = _strip_tag_ns(el.tag).lower()
+                if tag != {"urlset": "url", "sitemapindex": "sitemap"}[root_tag]:
+                    fmt["unexpected"] += 1
+                    if len(fmt["unexpected_tags"]) < 20:
+                        fmt["unexpected_tags"].add(tag[:40])
                 fields: Dict[str, str] = {}
                 alternates: List[Dict[str, str]] = []
                 for sub in el:
@@ -511,6 +549,16 @@ class SitemapExtractor:
                     elif sub.text:
                         fields.setdefault(st, sub.text.strip())
                 loc = fields.get("loc", "")
+                if tag in ("url", "sitemap") and tag == {"urlset": "url", "sitemapindex": "sitemap"}[root_tag]:
+                    scheme = urllib.parse.urlsplit(loc).scheme.lower() if loc else ""
+                    if not loc:
+                        fmt["empty_loc"] += 1
+                    elif not scheme:
+                        fmt["relative_loc"] += 1
+                    elif scheme not in ("http", "https"):
+                        fmt["invalid_loc"] += 1
+                    if fields.get("lastmod") and not _LASTMOD_RE.match(fields["lastmod"]):
+                        fmt["lastmod_invalid"] += 1
                 if loc:
                     if tag == "sitemap" and root_tag == "sitemapindex":
                         child_sitemaps.append({"loc": absolute(loc), "lastmod": fields.get("lastmod", "")})
@@ -537,9 +585,10 @@ class SitemapExtractor:
             raise ValueError(f"Malformed XML: {e}")
         if not root_tag:
             raise ValueError("Malformed XML: no root element")
+        fmt["unexpected_tags"] = sorted(fmt["unexpected_tags"])
         if root_tag == "sitemapindex":
-            return {"is_index": True, "child_sitemaps": child_sitemaps, "urls": []}
-        return {"is_index": False, "child_sitemaps": [], "urls": urls}
+            return {"is_index": True, "child_sitemaps": child_sitemaps, "urls": [], "format": fmt}
+        return {"is_index": False, "child_sitemaps": [], "urls": urls, "format": fmt}
 
     async def extract_all(
         self,
@@ -615,7 +664,9 @@ class SitemapExtractor:
                     classification = "SITEMAP_EMPTY"
                 else:
                     err_lower = error_msg.lower()
-                    if "timeout" in err_lower:
+                    if "size exceeded limit" in err_lower:      # over the 50 MB per-file limit: the site's file, not the network
+                        classification = "SITEMAP_TOO_LARGE"
+                    elif "timeout" in err_lower:
                         classification = "SITEMAP_TIMEOUT"
                     elif "dns" in err_lower or "name or service not known" in err_lower:
                         classification = "SITEMAP_DNS_ERROR"
@@ -687,6 +738,7 @@ class SitemapExtractor:
                     "error_message": "",
                     "classification": "VALID",
                     "kind": "INDEX", "duplicates": 0, "rejected": 0, "child_sitemap_count": urls_found,
+                    "format_issues": format_issues(parsed.get("format") or {}, "sitemapindex", urls_found),
                     **fetch_meta,
                 })
                 for child in parsed["child_sitemaps"]:
@@ -710,6 +762,7 @@ class SitemapExtractor:
                     "classification": "VALID",
                     # additive per-sitemap hygiene stats (used by the on-page sitemap audit)
                     "kind": "URLSET", "duplicates": 0, "rejected": 0, "child_sitemap_count": 0,
+                    "format_issues": format_issues(parsed.get("format") or {}, "urlset", urls_found),
                     **fetch_meta,
                 }
                 sitemap_sources.append(src_rec)
@@ -860,7 +913,8 @@ class SitemapExtractor:
                 "http_status": 200,
                 "urls_found": len(child_locs),
                 "error_message": "",
-                "classification": "VALID"
+                "classification": "VALID",
+                "format_issues": format_issues(parsed.get("format") or {}, "sitemapindex", len(child_locs)),
             })
             return res
         else:
@@ -911,7 +965,8 @@ class SitemapExtractor:
                     "http_status": 200,
                     "urls_found": len(parsed["urls"]),
                     "error_message": "",
-                    "classification": "VALID"
+                    "classification": "VALID",
+                    "format_issues": format_issues(parsed.get("format") or {}, "urlset", len(parsed["urls"])),
                 }],
                 "diagnostics": [],
                 "errors": [],

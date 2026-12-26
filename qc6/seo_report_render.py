@@ -22,6 +22,7 @@ from qc6 import sheet_dates
 # YIELD_ROWS rows the writer sleeps briefly, which hands the lock to the waiting event loop.
 YIELD_ROWS = 200                     # measured at 10K pages: no loop delay over 50 ms, build about 8 % slower
 YIELD_S = 0.001
+SHEET_MAX_ROWS = 1_048_576           # Excel's rows a sheet, the header row included (FU-01: longer lists go on over _2, _3 ...)
 STATE_LABEL = {S.FAIL: "Fail", S.WARNING: "Warning", S.NOT_TESTED: "Not tested", S.PASS: "Pass", S.NOT_APPLICABLE: "Not applicable"}
 STATE_COLOR = {S.FAIL: "#B42318", S.WARNING: "#B54708", S.NOT_TESTED: "#8A969C", S.PASS: "#067647", S.NOT_APPLICABLE: "#C9D2D0"}
 SEV_COLOR = ST.SEV_COLOR
@@ -473,12 +474,13 @@ def write_xlsx(path: str, site: Dict[str, Any], summ: Dict[str, Any], db_path: s
     st = X.XwStyle(wb)                                   # Phase 3.3: the shared look (qc6.xlsx_style)
     date_fmt = st.date                                   # D4 (Phase 3.1): date cells, one format
     sheets: Dict[str, Any] = {}
+    split: List[Any] = []                                # FU-01: (list, rows, its sheets) for lists over several sheets
+    summary_rows = 0
 
     def sheet(name: str, header: List[str], rows: Iterable[List[Any]], widths: Optional[List[int]] = None,
               empty: str = "", palettes: Optional[Dict[int, Dict[str, Any]]] = None) -> int:
-        ws = wb.add_worksheet(name)
-        sheets[name] = ws
-        st.list_sheet(ws, header, widths)
+        """Writes every row. Past Excel's row limit the list goes on over a new sheet with the same header (name_2,
+        name_3 ..., as the report package does; FU-01: xlsxwriter used to drop those rows without a word)."""
         kv = name == "Summary"
         lc = X.link_column(header)
         first: List[List[Any]] = []
@@ -487,23 +489,42 @@ def write_xlsx(path: str, site: Dict[str, Any], summ: Dict[str, Any], db_path: s
         if lc is not None:                               # D5: links only on sheets with at most LINK_MAX_ROWS rows
             first, rest, small = X.peek(rows)
         write = st.row_writer(header, lc if small else None, kv=kv)
-        r = 0
-        for r, row in enumerate(itertools.chain(first, rest), start=1):
+        parts: List[List[Any]] = []                      # [worksheet, data rows on it]
+
+        def new_part():
+            k = len(parts) + 1
+            w = wb.add_worksheet((name if k == 1 else f"{name[:27]}_{k}")[:31])
+            if k == 1:
+                sheets[name] = w
+            st.list_sheet(w, header, widths)
+            parts.append([w, 0])
+            return w
+        ws = new_part()
+        r = total = 0
+        for row in itertools.chain(first, rest):
+            if r >= SHEET_MAX_ROWS - 1:
+                ws, r = new_part(), 0
+            r += 1
+            total += 1
+            parts[-1][1] = r
             dt = sheet_dates.to_excel(row[1]) if kv and len(row) > 1 else None   # ISO text dates of the check
             if dt is not None:
                 ws.write(r, 0, cell(row[0]))
                 ws.write_datetime(r, 1, dt, date_fmt)
             else:
                 write(ws, r, [cell(v) for v in row])
-            if not r % YIELD_ROWS:
+            if not total % YIELD_ROWS:
                 time.sleep(YIELD_S)
-        if r and not kv:
-            st.autofilter(ws, 0, r, len(header))
-        for col, palette in (palettes or {}).items():
-            st.rules(ws, 1, r, col, palette)
-        if not r and empty:
-            st.empty_state(ws, 1, empty)
-        return r
+        for w, k in parts:
+            if k and not kv:
+                st.autofilter(w, 0, k, len(header))
+            for col, palette in (palettes or {}).items():
+                st.rules(w, 1, k, col, palette)
+        if not total and empty:
+            st.empty_state(parts[0][0], 1, empty)
+        if len(parts) > 1:
+            split.append((name, total, [w.name for w, _ in parts]))
+        return total
 
     ch, cv = summ["check"], summ["coverage"]
     info = [("Site", site["name"]), ("Address", site.get("base_url")), ("Check", ch["id"]), ("Kind", ch["kind"]), ("Status", ch["status"]),
@@ -517,7 +538,7 @@ def write_xlsx(path: str, site: Dict[str, Any], summ: Dict[str, Any], db_path: s
     st.set_properties(X.properties(f"SEO workbook - {site.get('name') or ''} - check #{ch['id']}", str(site.get("name") or ""),
                                    ch["id"], "SEO workbook"))
     recorded = _relations_recorded(db_path)
-    sheet("Summary", ["Item", "Value"], [list(x) for x in info], [34, 60])
+    summary_rows = sheet("Summary", ["Item", "Value"], [list(x) for x in info], [34, 60])
     sheet("Elements", ["Element", *[STATE_LABEL[s] for s in S.STATES]],
           ([c["label"], *[c["counts"][s] for s in S.STATES]] for c in summ["categories"]), [22] + [14] * 5)
     _state_chart(wb, sheets["Elements"], summ["categories"])
@@ -543,5 +564,12 @@ def write_xlsx(path: str, site: Dict[str, Any], summ: Dict[str, Any], db_path: s
     sheet("Hreflang", ["Page", "hreflang", "Target", "Verdict", "Target's lang", "Versions named"],
           _relation_rows(db_path, "hreflang"), [60, 10, 60, 14, 12, 14],
           empty=EMPTY_RELATION["hreflang"] if recorded else NOT_RECORDED)
+    if split:                                            # FU-01: say on the Summary which lists go on over more sheets
+        r = summary_rows + 1
+        for name, total, names in split:
+            r += 1
+            sheets["Summary"].write(r, 0, f"{name}: sheets")
+            sheets["Summary"].write(r, 1, f"{total:,} rows over {len(names)} sheets ({', '.join(names)}): Excel holds "
+                                          f"{SHEET_MAX_ROWS - 1:,} rows a sheet; nothing is left out")
     wb.close()
     X.compact(path, "seo")                               # Phase 3.4: only when the setting enables this kind

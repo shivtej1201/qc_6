@@ -76,6 +76,8 @@ def test_check_that_keeps_dying_is_stopped_and_pausing_becomes_paused(pg_pool):
     assert err.startswith("The worker running this check stopped 3 times")
 
 
+@pytest.mark.skipif(os.name == "nt", reason="sends SIGTERM to the test process, which ends pytest on Windows; there the worker "
+                    "is stopped with Ctrl+Break by launcher.stop() (P7.2)")
 def test_worker_stops_cleanly_and_hands_the_check_back(migrated, tmp_path, monkeypatch):
     """SIGTERM while crawling: the check stops at its checkpoint and goes back in the queue for the next worker."""
     import os

@@ -81,7 +81,7 @@ The **Full audit workbook** (Download report → "Full audit workbook (Excel)") 
 - the same sheets as the sample: Executive Summary, Sitemap Progress, Business / Language / Page Type Summary, Destination Status, Source Page Issues, Destination Issues, External URLs (Unique), Validation Cache Reuse;
 - plus Broken URLs, Redirect URLs, Sitemap Hreflang, QC Problems, and QC Problem Pages with the "seen before" remarks.
 
-Each sheet stops at Excel's row limit and says so. "All data as CSVs (ZIP)" has every link-level file. The one-sheet Excel / CSV / ZIP report is still there for a small file.
+A sheet longer than Excel's row limit (1,048,576 rows) goes on over numbered sheets with the same header ("QC Problem Pages_2" ...), and the Contents sheet gives each part's rows: no row is left out (PERF-FU-01). "All data as CSVs (ZIP)" has every link-level file. The one-sheet Excel / CSV / ZIP report is still there for a small file.
 
 
 ## The CrawlPulse 3 code (second comparison)
