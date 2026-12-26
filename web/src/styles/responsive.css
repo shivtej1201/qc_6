@@ -15,8 +15,9 @@
 /* ---- targets: every control at least 24 px; 44 px for the main controls on touch screens ---- */
 .th-sort { min-height: var(--target); }
 .link-btn { min-height: var(--target); min-width: var(--target); display: inline-flex; align-items: center; justify-content: center; }
-main select { min-height: var(--target); }
-td a[href], main li > a[href], .opp-list a[href], .run-timeline a, ul.plain a, .rail .foot .btn {
+/* .fix-drawer: the Problems fix drawer moved out of <main> onto <body> (P7.1) and keeps the targets it had there */
+main select, .fix-drawer select { min-height: var(--target); }
+td a[href], main li > a[href], .fix-drawer li > a[href], .opp-list a[href], .run-timeline a, ul.plain a, .rail .foot .btn {
   display: inline-flex; align-items: center; min-height: var(--target); }
 @media (pointer: coarse) {
   .btn, .seg button, .seg label, .nav, .jump, .tabbar a, .tabbar button { min-height: var(--target-touch); }

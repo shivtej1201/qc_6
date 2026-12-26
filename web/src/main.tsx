@@ -237,8 +237,9 @@ function App({ local }: { local: boolean }) {
   useEffect(() => { setMenu(false); }, [route.view, route.params.toString(), setMenu]);
   useEffect(() => {                                       // a modal open: everything behind it is inert
     const phoneMenu = menu && window.matchMedia("(max-width: 900px)").matches;
-    const behind = palette ? ["main", ".rail", ".topbar", ".appbar", ".tabbar", ".skip"] : phoneMenu ? ["main", ".topbar", ".appbar", ".tabbar", ".skip"] : [];
-    document.querySelectorAll("main, .rail, .topbar, .appbar, .tabbar, .skip").forEach((el) => el.removeAttribute("inert"));
+    // .drawer-layer: an open drawer sits on <body>, outside <main> (P7.1), and goes inert behind the quick jump as before
+    const behind = palette ? ["main", ".rail", ".topbar", ".appbar", ".tabbar", ".skip", ".drawer-layer"] : phoneMenu ? ["main", ".topbar", ".appbar", ".tabbar", ".skip"] : [];
+    document.querySelectorAll("main, .rail, .topbar, .appbar, .tabbar, .skip, .drawer-layer").forEach((el) => el.removeAttribute("inert"));
     behind.forEach((sel) => document.querySelector(sel)?.setAttribute("inert", ""));
   }, [palette, menu, route.view]);
   const wasOpen = useRef(false);

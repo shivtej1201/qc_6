@@ -28,6 +28,35 @@ WHERE id = (
   ORDER BY r.id FOR UPDATE SKIP LOCKED LIMIT 1)
 RETURNING id"""
 
+# Two workers claiming at the same moment: each CLAIM_SQL reads a snapshot taken before the other's claim commits, so
+# both could start a check of the same site. claim_next closes that: after its claim it takes a per-site lock and
+# looks again in a fresh statement; the second claimer of a site sees the first one's check and gives its claim back.
+CLAIM_RECHECK_SQL = """SELECT EXISTS (SELECT 1 FROM runs WHERE site_id = $1 AND id <> $2
+                                       AND status IN ('running', 'pausing', 'cancelling'))"""
+
+
+class _SiteTaken(Exception):
+    pass
+
+
+async def claim_next(pool, worker_id: str) -> Optional[int]:
+    """The next queued check this worker may run (CLAIM_SQL), never one whose site already has a check running, even
+    when several workers claim at once. Returns the run id, or None."""
+    try:
+        async with pool.acquire() as conn:
+            async with conn.transaction():
+                run_id = await conn.fetchval(CLAIM_SQL, worker_id)
+                if run_id is None:
+                    return None
+                site_id = await conn.fetchval("SELECT site_id FROM runs WHERE id = $1", run_id)
+                await conn.execute("SELECT pg_advisory_xact_lock(hashtext('qc6.claim.site'), $1::int)", int(site_id))
+                if await conn.fetchval(CLAIM_RECHECK_SQL, site_id, run_id):
+                    raise _SiteTaken()           # rolls the claim back: the check stays queued for later
+                return run_id
+    except _SiteTaken:
+        return None
+
+
 HEARTBEAT_S = 15
 STALE_S = 90            # no heartbeat for this long: the worker is gone (crash, kill, power loss)
 MAX_ATTEMPTS = 3
@@ -96,6 +125,15 @@ async def prune(pool, days: int = 0) -> Dict[str, int]:
 async def worker_alive(pool) -> bool:
     return bool(await pool.fetchval("SELECT EXISTS (SELECT 1 FROM workers WHERE last_seen > now() - make_interval(secs => $1))",
                                     float(WORKER_QUIET_S)))
+
+
+async def worker_counts(pool) -> Dict[str, int]:
+    """Workers seen in the last WORKER_QUIET_S seconds: total, busy (running a check) and idle. Counts only; the
+    registry's host names and process ids are not passed on."""
+    r = await pool.fetchrow("SELECT count(*) AS total, count(*) FILTER (WHERE run_id IS NOT NULL) AS busy FROM workers "
+                            "WHERE last_seen > now() - make_interval(secs => $1)", float(WORKER_QUIET_S))
+    total, busy = int(r["total"]), int(r["busy"])
+    return {"total": total, "busy": busy, "idle": total - busy}
 
 
 async def _heartbeat(pool, run_id: int) -> None:
@@ -189,6 +227,8 @@ async def discover_urls(site: Dict[str, Any], opts: Dict[str, Any], progress_cal
         res = await ex.extract_all(sitemaps, progress_callback=progress_callback)
     finally:
         await ex.close()
+    from qc6.sitemap_audit import summarise          # the sitemap files themselves: evidence only (no finding, no score)
+    opts["_sitemap_audit"] = summarise(res)
     if not res.get("unique_urls"):
         if (res.get("hierarchy_summary") or {}).get("blocked_by_waf_or_403"):
             raise RuntimeError(
@@ -275,6 +315,18 @@ async def journey_stage(pool, browser, run_id: int, site: Dict[str, Any], fast: 
     # (journey_ids), disabled or deleted says nothing (Phase 3.1). Journeys never touch page, visit or integration fixes.
     moved = await close_run(pool, run_id, site["id"], ["journey"], complete=True, subjects=ran_ok)
     return {"journeys": len(rows), "journeys_passed": passed, "journey_lifecycle": moved, **{f"journey_{k}": v for k, v in applied.items()}}
+
+
+async def _keep_sitemap_audit(pool, run_id: int, opts: Dict[str, Any]) -> None:
+    """Discovery failed (CDN refusal, no pages): the sitemap summary it built is still the check's evidence, so it is
+    saved before the error ends the check (a successful discovery saves it with the seed list)."""
+    if opts.get("_sitemap_audit") is None:
+        return
+    try:
+        await pool.execute("UPDATE runs SET options = options || $2::jsonb WHERE id = $1", run_id,
+                           {"_sitemap_audit": opts["_sitemap_audit"]})
+    except Exception:                    # never hide the discovery error behind a bookkeeping one
+        log.warning("run %s: could not save the sitemap summary", run_id, exc_info=True)
 
 
 async def execute_run(pool, run_id: int, browser=None, fast_journeys: bool = False) -> Dict[str, Any]:
@@ -367,7 +419,11 @@ async def execute_run(pool, run_id: int, browser=None, fast_journeys: bool = Fal
             try:
                 urls = opts.get("_urls") or await check_seeds(site, opts)
             except NoSeeds as e:
+                await _keep_sitemap_audit(pool, run_id, opts)
                 await events.record(pool, run_id, "no_seeds", str(e), sitemaps=e.tried[:20])
+                raise
+            except Exception:
+                await _keep_sitemap_audit(pool, run_id, opts)       # a refused / empty sitemap: its evidence stays
                 raise
             if not urls:
                 raise RuntimeError("No pages found: the sitemap is empty or could not be read.")
@@ -566,7 +622,7 @@ async def worker_loop(poll_s: float = 2.0) -> None:
                 log.warning("run %s lost its worker; now %s", r["id"], r["status"])
         except Exception:
             log.warning("stale-run recovery failed: %s", traceback.format_exc())
-        run_id = await pool.fetchval(CLAIM_SQL, settings.worker_id)
+        run_id = await claim_next(pool, settings.worker_id)
         if run_id is None:
             await asyncio.sleep(poll_s)
             continue

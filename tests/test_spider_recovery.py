@@ -3,7 +3,6 @@ middle of a spider crawl, then a new engine instance on the same file: no duplic
 before the kill is fetched again, the page limit holds across the restart, and depths equal the shortest path."""
 import asyncio
 import os
-import signal
 import sqlite3
 import subprocess
 import sys
@@ -69,7 +68,7 @@ def test_sigkill_mid_crawl_then_resume_from_sqlite(tmp_path, max_pages):
         while _completed(db) < 40 and time.time() - t0 < 60 and p.poll() is None:
             time.sleep(0.05)
         assert p.poll() is None, "the crawl finished before it could be killed"
-        os.kill(p.pid, signal.SIGKILL)                    # no cleanup, no final flush: a crashed worker
+        p.kill()                # no cleanup, no final flush: a crashed worker (SIGKILL on POSIX, TerminateProcess on Windows)
         p.wait()
         r1 = rows(db)
         done1 = {u for u, x in r1.items() if x["state"] == "COMPLETED"}
