@@ -275,3 +275,167 @@ def test_the_run_payload_keeps_counts_not_file_details():
     assert out["options"]["_sitemap_audit"] == {"files": 30, "outcomes": {"not_found": 30}}
     assert "_urls" not in out["options"] and out["options"]["max_pages"] == 5
     assert big["details"]                               # the stored summary itself is not changed
+
+
+# --- native findings: per-file records -> findings -> judged set ---------------------------------------------------
+from qc6.sitemap_audit import CONCLUSIVE, FILE_RULES, file_records, findings, judged      # noqa: E402
+
+E = "https://www.example.com"
+
+
+def _rec(*files, cut=False):
+    base = {"parent": "", "http_status": 200, "classification": "", "urls": 2, "size_bytes": 300, "duplicates": 0,
+            "format_issues": [], "error": ""}
+    return {"files": [{**base, **f} for f in files], "cut": cut}
+
+
+def test_a_valid_sitemap_raises_nothing_and_judges_every_sitemap():
+    rec = _rec({"url": f"{E}/sitemap.xml", "outcome": "ok"})
+    assert findings(rec) == []
+    assert judged(rec) == {}                  # whole tree read, all conclusive: removed sitemaps verify too
+
+
+def test_each_site_fault_has_its_own_rule_and_evidence():
+    rec = _rec({"url": f"{E}/gone.xml", "outcome": "not_found", "http_status": 404},
+               {"url": f"{E}/broken.xml", "outcome": "invalid", "http_status": 200, "error": "Invalid XML: mismatched tag"},
+               {"url": f"{E}/big.xml", "outcome": "ok", "urls": 50_001},
+               {"url": f"{E}/huge.xml", "outcome": "too_large", "size_bytes": 60 * 1024 * 1024},
+               {"url": f"{E}/dupes.xml", "outcome": "ok", "duplicates": 3},
+               {"url": f"{E}/fmt.xml", "outcome": "ok",
+                "format_issues": ["the <urlset> root has no sitemap namespace (expected xmlns=\"...\")",
+                                  "2 <loc> addresses are relative, not absolute URLs (read against the sitemap address)",
+                                  "1 entries without a <loc> address (skipped)",
+                                  "4 <lastmod> values are not W3C dates",
+                                  "1 elements a <urlset> may not contain (<foo>; ignored)"]})
+    got = {(r, u) for r, u, _v, _e in findings(rec)}
+    assert got == {("SITEMAP_UNAVAILABLE", f"{E}/gone.xml"), ("SITEMAP_FORMAT_INVALID", f"{E}/broken.xml"),
+                   ("SITEMAP_TOO_LARGE", f"{E}/big.xml"), ("SITEMAP_TOO_LARGE", f"{E}/huge.xml"),
+                   ("SITEMAP_DUPLICATE_URLS", f"{E}/dupes.xml"), ("SITEMAP_FORMAT_INVALID", f"{E}/fmt.xml")}
+    by = {(r, u): (v, e) for r, u, v, e in findings(rec)}
+    v, ev = by[("SITEMAP_FORMAT_INVALID", f"{E}/fmt.xml")]
+    assert "namespace" in v and "relative" in v and "W3C dates" in v and len(ev["format_issues"]) == 5
+    assert ev["sitemap"] == f"{E}/fmt.xml" and ev["component"] == "Sitemap" and ev["outcome"] == "ok"
+    assert "404" in by[("SITEMAP_UNAVAILABLE", f"{E}/gone.xml")][0]
+    assert "mismatched tag" in by[("SITEMAP_FORMAT_INVALID", f"{E}/broken.xml")][0]
+
+
+def test_network_and_refusals_never_raise_and_hold_their_sitemap():
+    rec = _rec({"url": f"{E}/a.xml", "outcome": "ok"},
+               {"url": f"{E}/b.xml", "outcome": "blocked", "http_status": 403},
+               {"url": f"{E}/c.xml", "outcome": "unreachable", "http_status": None, "classification": "SITEMAP_TIMEOUT"},
+               {"url": f"{E}/d.xml", "outcome": "server_error", "http_status": 503},
+               {"url": f"{E}/e.xml", "outcome": "failed", "http_status": 401})
+    assert findings(rec) == []                # none of them is "unavailable" or "invalid"
+    j = judged(rec)
+    assert set(j) == set(FILE_RULES) and all(v == {f"{E}/a.xml"} for v in j.values())
+
+
+def test_a_reader_stopped_at_a_limit_judges_only_what_it_read():
+    rec = _rec({"url": f"{E}/a.xml", "outcome": "ok"}, cut=True)
+    j = judged(rec)
+    assert j["SITEMAP_UNAVAILABLE"] == {f"{E}/a.xml"} and j["SITEMAP_DUPLICATE_URLS"] == set()
+
+
+def test_no_record_judges_nothing():
+    assert judged(None) == {r: set() for r in FILE_RULES} == judged({"files": [], "cut": False})
+
+
+def test_the_over_limit_sentence_is_not_reported_twice():
+    rec = _rec({"url": f"{E}/big.xml", "outcome": "ok", "urls": 60_000,
+                "format_issues": ["60,000 entries: more than the 50,000 a sitemap file may list"]})
+    assert [r for r, *_ in findings(rec)] == ["SITEMAP_TOO_LARGE"]
+
+
+def test_file_records_from_a_real_extraction(site):
+    """A nested index with a gzip child, a 404 child and a child with format problems: one record per file."""
+    b = site.base
+    site.pages["/robots.txt"] = (200, {"Content-Type": "text/plain"}, b"User-agent: *\nAllow: /\n")
+    site.xml("/index.xml", (f'<sitemapindex {NS}>' + "".join(f"<sitemap><loc>{b}{c}</loc></sitemap>" for c in
+                            ("/inner.xml", "/gone.xml")) + "</sitemapindex>").encode())
+    site.xml("/inner.xml", (f'<sitemapindex {NS}><sitemap><loc>{b}/pages.xml.gz</loc></sitemap>'
+                            f'<sitemap><loc>{b}/nons.xml</loc></sitemap></sitemapindex>').encode())
+    site.pages["/pages.xml.gz"] = (200, {"Content-Type": "application/x-gzip"}, gzip.compress(urlset([f"{b}/a", f"{b}/b"])))
+    site.xml("/nons.xml", f'<urlset><url><loc>{b}/c</loc><lastmod>yesterday</lastmod></url></urlset>'.encode())
+    rec = file_records(_extract([b + "/index.xml"], max_urls=1000))
+    by = {f["url"].rsplit("/", 1)[-1]: f for f in rec["files"]}
+    assert by["pages.xml.gz"]["outcome"] == "ok" and by["pages.xml.gz"]["urls"] == 2       # gzip read
+    assert by["gone.xml"]["outcome"] == "not_found" and by["inner.xml"]["outcome"] == "ok"  # nested index
+    assert rec["cut"] is False
+    got = {(r, u.rsplit("/", 1)[-1]) for r, u, _v, _e in findings(rec)}
+    assert got == {("SITEMAP_UNAVAILABLE", "gone.xml"), ("SITEMAP_FORMAT_INVALID", "nons.xml")}
+    nons = next(e for r, u, _v, e in findings(rec) if u.endswith("/nons.xml"))
+    assert any("namespace" in x for x in nons["format_issues"]) and any("W3C" in x for x in nons["format_issues"])
+
+
+# --- end to end: real checks on PostgreSQL find, keep and verify the sitemap fixes ------------------------------------
+def _index(base, children):
+    return (200, {"Content-Type": "application/xml"},
+            f'<?xml version="1.0"?><sitemapindex xmlns="{SITEMAP_NS}">'
+            + "".join(f"<sitemap><loc>{base}{c}</loc></sitemap>" for c in children) + "</sitemapindex>")
+
+
+def _urlset(base, body_extra="", ns=True, lastmod="2026-12-01", dup=False):
+    x = f' xmlns="{SITEMAP_NS}"' if ns else ""
+    urls = f"<url><loc>{base}/</loc><lastmod>{lastmod}</lastmod></url><url><loc>{base}/b</loc></url>"
+    if dup:
+        urls += f"<url><loc>{base}/b</loc></url>"
+    return (200, {"Content-Type": "application/xml"}, f'<?xml version="1.0"?><urlset{x}>{urls}{body_extra}</urlset>')
+
+
+def test_real_checks_find_hold_and_verify_sitemap_fixes(pg_pool, tmp_path, monkeypatch):
+    from spider_site import SpiderSite
+    from test_fix_verification import _go
+    from qc6 import services
+    from qc6.settings import settings
+    from qc6.workers.runner import CLAIM_SQL, execute_run
+    monkeypatch.setattr(settings, "data_dir", str(tmp_path))
+    with SpiderSite(sitemap=True) as s:
+        b = s.base
+        other = (200, {"Content-Type": "application/xml"},
+                 f'<?xml version="1.0"?><urlset xmlns="{SITEMAP_NS}"><url><loc>{b}/a</loc></url></urlset>')
+        broken = {"/sitemap.xml": _index(b, ["/sm-other.xml", "/sm-pages.xml", "/sm-gone.xml"]), "/sm-other.xml": other,
+                  "/sm-pages.xml": _urlset(b, ns=False, lastmod="01/12/2026", dup=True),
+                  "/sm-gone.xml": (404, {"Content-Type": "text/html"}, "Not here")}
+
+        async def body(pool):
+            ws = await services.create_workspace(pool, "Example Co", "owner@example.test", "Owner")
+            sid = await services.create_site(pool, ws["workspace_id"], "Example", b, {"rate_rps": 50})
+
+            async def check():
+                rid = await services.start_run(pool, sid, "coverage", {})
+                assert await pool.fetchval(CLAIM_SQL, "w-smf") == rid
+                await execute_run(pool, rid)
+                assert await pool.fetchval("SELECT status FROM runs WHERE id = $1", rid) == "completed"
+                return rid
+
+            async def fixes():
+                rows = await pool.fetch("SELECT rule, subject, status FROM fixes WHERE site_id = $1 AND rule = ANY($2::text[])",
+                                        sid, list(FILE_RULES))
+                return {(r["rule"], r["subject"].rsplit("/", 1)[-1]): r["status"] for r in rows}
+
+            s.pages.update(broken)
+            r1 = await check()
+            f1 = await fixes()
+            assert f1 == {("SITEMAP_DUPLICATE_URLS", "sm-pages.xml"): "open",
+                          ("SITEMAP_FORMAT_INVALID", "sm-pages.xml"): "open",
+                          ("SITEMAP_UNAVAILABLE", "sm-gone.xml"): "open"}, f1
+            ev = await pool.fetchval("""SELECT fd.evidence FROM findings fd JOIN fixes f ON f.id = fd.fix_id
+                                        WHERE fd.run_id = $1 AND f.rule = 'SITEMAP_FORMAT_INVALID'""", r1)
+            assert ev["sitemap"].endswith("/sm-pages.xml") and ev["parent"].endswith("/sitemap.xml")
+            assert any("namespace" in x for x in ev["format_issues"]) and any("W3C" in x for x in ev["format_issues"])
+            assert (await pool.fetchval("SELECT options FROM runs WHERE id = $1", r1)).get("_sitemap_files_file")
+
+            # the CDN now refuses the sitemap with the problems: nothing is verified, nothing new is raised
+            s.pages["/sm-pages.xml"] = (403, {"Content-Type": "text/html"}, "Access Denied")
+            await check()
+            f2 = await fixes()
+            assert f2[("SITEMAP_DUPLICATE_URLS", "sm-pages.xml")] == "open"
+            assert f2[("SITEMAP_FORMAT_INVALID", "sm-pages.xml")] == "open"
+            assert f2[("SITEMAP_UNAVAILABLE", "sm-gone.xml")] == "open"      # found again
+
+            # repaired: one clean sitemap, the 404 one no longer listed -> all three verified
+            s.pages.update({"/sitemap.xml": _index(b, ["/sm-other.xml", "/sm-pages.xml"]), "/sm-pages.xml": _urlset(b)})
+            await check()
+            f3 = await fixes()
+            assert set(f3.values()) == {"verified"}, f3
+        _go(pg_pool, body)

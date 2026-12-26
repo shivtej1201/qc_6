@@ -15,6 +15,8 @@ SCORE_EXCLUDED_RULES = frozenset({
     "CANONICAL_TARGET_MISMATCH", "CANONICAL_LOOP", "CANONICAL_SHARED",
     # SEO-1c.2 (mobile pairs, hreflang language)
     "MOBILE_ALTERNATE_NOT_RECIPROCAL", "MOBILE_PAIR_MISMATCH", "HREFLANG_LANG_MISMATCH",
+    # native sitemap findings: the one new rule (the three existing sitemap-file rules keep their score as before)
+    "SITEMAP_FORMAT_INVALID",
 })
 
 
