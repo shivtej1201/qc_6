@@ -55,6 +55,8 @@ export const mailSchema = z.object({
   if (!splitAddresses(v.recipients).length) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["recipients"], message: "Sending is on, so at least one recipient is needed." });
 });
 export type MailValues = z.infer<typeof mailSchema>;
+/** What the form holds before parsing (the port is typed as text and coerced). */
+export type MailInput = z.input<typeof mailSchema>;
 
 /** The first message among a form's errors, for one error line under the form. */
 export function firstError(errors: Record<string, { message?: unknown } | undefined>): string | null {
