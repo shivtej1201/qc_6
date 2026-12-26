@@ -3,7 +3,12 @@ import os
 
 import pytest
 
-TEST_DSN = os.environ.get("QC6_TEST_DATABASE_URL", "postgresql://postgres@127.0.0.1:5433/qc6_test")
+os.environ["QC6_ENV_FILE"] = "none"        # never read a developer's own .env into a test run (qc6/envfile.py)
+# Starlette's TestClient calls from "testclient" to Host "testserver": name them, as a deployment names its own
+# proxy and domain (qc6/host_guard.py). Tests of the guards themselves set these variables explicitly.
+os.environ.setdefault("QC6_DEV_CLIENTS", "testclient")
+os.environ.setdefault("QC6_ALLOWED_HOSTS", "testserver")
+TEST_DSN = os.environ.get("QC6_TEST_DATABASE_URL", "postgresql://postgres@127.0.0.1:5432/qc6_test")
 os.environ.setdefault("QC6_DATABASE_URL", TEST_DSN)
 
 

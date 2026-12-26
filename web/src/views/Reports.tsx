@@ -1,58 +1,49 @@
-import { useEffect, useRef, useState } from "react";
-import { api, getFile, type ReportCheck, type Site } from "../api";
+import { useEffect, useState } from "react";
+import { api, type ReportCheck, type ReportKind, type RunReport, type Site } from "../api";
 import { go } from "../main";
 import { useViewMotion } from "../motion";
-import { ErrorBox, Icon, ago, count, useLoad, useToast } from "../ui";
+import { Icon, ago, count, useLoad, useMadeOnRequest, useToast } from "../ui";
+import { EmptyState, ErrorBox, PageHeader, Pager, Panel, RunStatusBadge, Skeleton, StatusBadge, type Tone } from "../components/ui";
 import { ReportPackage } from "./Start";
 
-/* Every report of every check in one place: pick a check from the history, see what it can give (the summary for
-   people, the stored complete report, the Excel and data files), preview the summary, download. Files the server
-   makes on request show "Preparing…" with the seconds so far, and can't be asked for twice at once. */
+/* Reports (UI-4, from PR #72 U-Reports): every report of every check of the site in one place. Pick a check from the
+   history (newest first, ten at a time); see what it can give: the summary for people (preview, PDF), the stored
+   complete report and the Excel and data files. It reads GET /api/v2/sites/{id}/reports (read-only) and downloads from
+   the existing report, export and package endpoints; nothing is generated here. Files the server makes on request
+   show "Preparing… N s" and can't be asked for twice at once.
+   Report Centre (Phase 3.5): the same Excel and PDF reports can instead be built by the worker in the background and
+   kept with the check (POST /runs/{id}/reports {kind}); each shows waiting / building / ready / failed, its size and
+   build time, a retry, and its earlier builds. */
 
 const KIND: Record<string, string> = { full: "Full check", coverage: "Page check", visit: "Real-browser visits", journey: "Journeys" };
-const STATUS: Record<string, string> = { running: "Running", queued: "Waiting to start", pausing: "Pausing…", paused: "Paused",
-  cancelling: "Stopping…", completed: "Completed", failed: "Stopped", cancelled: "Cancelled" };
 const LIVE = ["running", "queued", "pausing", "cancelling"];
+const PAGE = 10;
 
 function mb(n: number | null | undefined) { return n == null ? "" : n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`; }
 function pages(n: number) { return `${count(n)} ${n === 1 ? "page" : "pages"}`; }
 function what(c: ReportCheck) { return c.spot ? `Spot check · ${c.spot}` : KIND[c.kind] || c.kind; }
 function when(iso: string | null) {
   if (!iso) return "";
-  const d = new Date(iso);
-  return d.toLocaleString(undefined, { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+  return new Date(iso).toLocaleString(undefined, { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+}
+function packageText(x: ReportCheck) {
+  return x.package_pending ? "Complete report: building…"
+    : x.package?.status === "ready" ? `Complete report: ${mb(x.package.size_bytes)}`
+    : x.package?.status === "failed" ? "Complete report: failed"
+    : LIVE.includes(x.status) ? "Reports when it finishes" : "Complete report: not built";
 }
 
-/* A download the server builds on request: one at a time, with a visible "Preparing… 12 s". */
+/* A download the server builds on request: one at a time, with a visible "Preparing… 12 s" (ui.useMadeOnRequest). */
 function MadeOnRequest({ url, label, text = "Download" }: { url: string; label: string; text?: string }) {
-  const toast = useToast();
-  const [since, setSince] = useState<number | null>(null);
-  const [secs, setSecs] = useState(0);
-  const [err, setErr] = useState<string | null>(null);
-  useEffect(() => {
-    if (since == null) return;
-    const t = window.setInterval(() => setSecs(Math.round((Date.now() - since) / 1000)), 1000);
-    return () => window.clearInterval(t);
-  }, [since]);
-  const get = async () => {
-    setErr(null); setSecs(0); setSince(Date.now());
-    try {
-      const { blob, name } = await getFile(url);
-      const href = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = href; a.download = name; document.body.appendChild(a); a.click(); a.remove();
-      window.setTimeout(() => URL.revokeObjectURL(href), 10000);
-      toast(`Downloaded ${name}`);
-    } catch (e: any) { setErr(e.detail || e.title || e.message); }
-    finally { setSince(null); }
-  };
+  const made = useMadeOnRequest();
+  const busy = made.busy;
   return (
     <span className="rep-get">
-      <button className="btn small" onClick={get} disabled={since != null} aria-label={`Download ${label}`}>
-        {since != null ? <><span className="spinner" aria-hidden="true" />Preparing… {secs} s</> : <><Icon name="page" />{text}</>}
+      <button type="button" className="btn small" onClick={() => made.get(url)} disabled={busy} aria-label={`Download ${label}`}>
+        {busy ? <><span className="spinner" aria-hidden="true" />Preparing… {made.secs} s</> : <><Icon name="page" />{text}</>}
       </button>
-      <span className="sr-only" role="status">{since != null ? `Preparing ${label}` : ""}</span>
-      {err && <span className="rep-err" role="alert">{err}</span>}
+      <span className="sr-only" role="status">{busy ? `Preparing ${label}` : ""}</span>
+      {made.err && <span className="rep-err" role="alert">{made.err.text}</span>}
     </span>
   );
 }
@@ -71,9 +62,7 @@ function Files({ site, c }: { site: Site; c: ReportCheck }) {
     [`/api/v2/sites/${site.id}/runs/${c.id}/crawl-file`, "Crawl file (.qccrawl)", "The whole check in one file, to keep or open again in QC (All pages › Structure)"],
   ];
   return (
-    <section className="panel" aria-labelledby="rep-files" data-reveal>
-      <div className="panel-head"><h2 id="rep-files">Excel and data files</h2>
-        <span className="faint">made when you ask: large checks take up to half a minute</span></div>
+    <Panel title="Excel and data files" actions={<span className="faint">made when you ask: large checks take up to half a minute</span>}>
       <ul className="rep-list" role="list">
         {made.map(([u, l, d]) => (
           <li key={u}><div><b>{l}</b><span className="faint">{d}</span></div><MadeOnRequest url={u} label={l} /></li>))}
@@ -81,38 +70,123 @@ function Files({ site, c }: { site: Site; c: ReportCheck }) {
           <li key={u}><div><b>{l}</b><span className="faint">{d}</span></div>
             <a className="btn small" href={u} download aria-label={`Download ${l}`}><Icon name="page" />Download</a></li>))}
       </ul>
-    </section>
+    </Panel>
+  );
+}
+
+/* Report Centre (Phase 3.5): reports the worker builds in the background and keeps with the check. */
+const CENTRE: { kind: ReportKind; label: string; need: "summary" | "page_reports" }[] = [
+  { kind: "management", label: "Management report (Excel)", need: "page_reports" },
+  { kind: "full_audit", label: "Full audit workbook (Excel)", need: "page_reports" },
+  { kind: "one_sheet", label: "Excel, one sheet", need: "page_reports" },
+  { kind: "non_domain", label: "Non-domain URL audit (Excel)", need: "page_reports" },
+  { kind: "seo_workbook", label: "SEO workbook (Excel)", need: "page_reports" },
+  { kind: "summary_pdf", label: "Summary for people (PDF)", need: "summary" },
+];
+const JOB: Record<RunReport["status"], { tone: Tone; label: string }> = {
+  queued: { tone: "nt", label: "Waiting" }, building: { tone: "run", label: "Building" }, ready: { tone: "pass", label: "Ready" },
+  failed: { tone: "fail", label: "Failed" }, replaced: { tone: "na", label: "Replaced" },
+};
+const waiting = (r: RunReport) => r.status === "queued" || r.status === "building";
+
+function jobFacts(r: RunReport) {
+  const bits = [r.size_bytes != null ? mb(r.size_bytes) : "", r.seconds != null ? `built in ${r.seconds} s` : "",
+    r.finished_at ? ago(r.finished_at) : r.created_at ? `asked ${ago(r.created_at)}` : ""];
+  return bits.filter(Boolean).join(" · ");
+}
+
+export function ReportCentre({ c, toast }: { c: ReportCheck; toast: (m: string) => void }) {
+  const [nonce, setNonce] = useState(0);
+  const [asking, setAsking] = useState<ReportKind | null>(null);
+  const reps = useLoad(() => api.runReports(c.id), [c.id, nonce]);
+  const jobs = (reps.data?.reports || []).filter((r) => r.kind && r.kind !== "package");
+  const busy = jobs.some(waiting);
+  useEffect(() => {                                     // a report on its way: look again every 3 s until it is done
+    if (!busy) return;
+    const t = window.setTimeout(() => setNonce((n) => n + 1), 3000);
+    return () => window.clearTimeout(t);
+  }, [busy, nonce]);
+  const rows = CENTRE.filter((x) => c.can[x.need]);
+  if (!rows.length) return null;
+  const build = async (kind: ReportKind, label: string) => {
+    setAsking(kind);
+    try { await api.buildReport(c.id, kind); toast(`${label}: building in the background`); setNonce((n) => n + 1); }
+    catch (e: any) { toast(e.detail || e.title || e.message); }
+    finally { setAsking(null); }
+  };
+  return (
+    <Panel title="Report Centre" className="rep-centre" actions={<span className="faint">built in the background and kept with the check</span>}>
+      {reps.error ? <ErrorBox text={reps.error} onRetry={reps.reload} /> : !reps.data ? <Skeleton lines={3} label="Loading the Report Centre…" /> : (
+        <ul className="rep-jobs" role="list">
+          {rows.map(({ kind, label }) => {
+            const mine = jobs.filter((r) => r.kind === kind);             // newest first
+            const pending = mine.find(waiting);
+            const ready = mine.find((r) => r.status === "ready");
+            const last = mine[0];
+            const shown = pending || last;
+            const earlier = mine.filter((r) => r !== shown && r !== ready);
+            return (
+              <li key={kind} data-kind={kind}>
+                <div>
+                  <b>{label}</b>
+                  {!shown ? <span className="faint">Not built yet</span> : (
+                    <span className="faint rep-state">
+                      <StatusBadge tone={JOB[shown.status].tone} label={JOB[shown.status].label} />
+                      {shown.status === "failed" ? <span className="rep-job-err" role="alert">{shown.error || "It couldn't be built."}</span>
+                        : waiting(shown) ? <span>{shown.status === "queued" ? "waiting for the worker" : "the worker is building it"}{ready ? " · the earlier copy stays downloadable" : ""}</span>
+                        : <span>{jobFacts(shown)}</span>}
+                    </span>)}
+                  {earlier.length > 0 && (
+                    <details className="rep-hist"><summary>Earlier builds ({earlier.length})</summary>
+                      <ul role="list">{earlier.map((r) => (
+                        <li key={r.id}><StatusBadge tone={JOB[r.status].tone} label={JOB[r.status].label} />
+                          <span className="faint">{r.status === "failed" ? r.error : jobFacts(r)}</span></li>))}</ul>
+                    </details>)}
+                </div>
+                <span className="rep-get">
+                  <span className="row flex-wrap">
+                    {ready?.download && <a className="btn small" href={ready.download} download aria-label={`Download the kept ${label}`}><Icon name="page" />Download</a>}
+                    <button type="button" className="btn small quiet" disabled={!!pending || asking === kind} onClick={() => build(kind, label)}
+                      aria-label={`${pending ? "Building" : shown?.status === "failed" ? "Try again:" : ready ? "Rebuild" : "Build"} ${label} in the background`}>
+                      {pending ? <><span className="spinner" aria-hidden="true" />{JOB[pending.status].label}…</>
+                        : shown?.status === "failed" ? "Try again" : ready ? "Rebuild" : "Build"}
+                    </button>
+                  </span>
+                </span>
+              </li>);
+          })}
+        </ul>)}
+    </Panel>
   );
 }
 
 function Detail({ site, c, toast }: { site: Site; c: ReportCheck; toast: (m: string) => void }) {
   const live = LIVE.includes(c.status);
   return (
-    <div className="rep-detail grid" aria-live="polite">
-      <div className="panel rep-head" data-reveal>
+    <div className="rep-detail" aria-live="polite">
+      <div className="panel rep-head">
         <h2>Check {c.id} <span className="faint">· {what(c)}</span></h2>
-        <p className="dim">{STATUS[c.status] || c.status}{c.finished_at ? ` ${when(c.finished_at)} (${ago(c.finished_at)})` : c.created_at ? `, started ${ago(c.created_at)}` : ""}
-          {c.pages != null && <> · {pages(c.pages)}</>}{c.score != null && <> · health score {Math.round(c.score)}</>}</p>
+        <p className="rep-meta"><RunStatusBadge status={c.status} />
+          <span className="dim">{c.finished_at ? `${when(c.finished_at)} (${ago(c.finished_at)})` : c.created_at ? `started ${ago(c.created_at)}` : ""}
+            {c.pages != null && <> · {pages(c.pages)}</>}{c.score != null && <> · health score {Math.round(c.score)}</>}</span></p>
       </div>
       {live ? (
-        <div className="panel" data-reveal>
-          <p>This check is still running. Its reports are made when it finishes.</p>
-          <button className="btn" onClick={() => go("live", { run: c.id })}>Open Live run</button>
-        </div>
+        <EmptyState title="This check is still running" action={<button type="button" className="btn" onClick={() => go("live", { run: c.id })}>Open Live run</button>}>
+          Its reports are made when it finishes.</EmptyState>
       ) : (<>
-        <section className="panel" aria-labelledby="rep-people" data-reveal>
-          <div className="panel-head"><h2 id="rep-people">Summary for people</h2><span className="faint">score, what changed, top problems</span></div>
+        <Panel title="Summary for people" actions={<span className="faint">score, what changed, top problems</span>}>
           {c.can.summary ? (
-            <div className="row" style={{ flexWrap: "wrap" }}>
+            <div className="row flex-wrap">
               <a className="btn" href={`/api/v2/sites/${site.id}/report.html?run=${c.id}`} target="_blank" rel="noopener noreferrer">
                 <Icon name="search" />Preview<span className="sr-only"> (opens in a new tab)</span></a>
               <MadeOnRequest url={`/api/v2/sites/${site.id}/report.pdf?run=${c.id}`} label="PDF summary" text="Download PDF" />
             </div>
           ) : <p className="faint">{c.spot ? "Spot checks have no summary of their own; their pages are in the files below." : "Made for completed checks only."}</p>}
-        </section>
+        </Panel>
         {c.can.package && <ReportPackage key={c.id} runId={c.id} toast={toast} />}
+        <ReportCentre key={`centre-${c.id}`} c={c} toast={toast} />
         {c.can.page_reports ? <Files site={site} c={c} />
-          : <p className="faint panel">This check has no page list, so there are no Excel or data files for it.</p>}
+          : <p className="panel faint">This check has no page list, so there are no Excel or data files for it.</p>}
       </>)}
     </div>
   );
@@ -132,50 +206,38 @@ export function ReportsView({ site, params }: { site: Site; params: URLSearchPar
     const t = window.setTimeout(() => setNonce((n) => n + 1), 5000);
     return () => window.clearTimeout(t);
   }, [anyLive, nonce]);
-  const pick = (id: number) => go("reports", { run: id });
-  const list = useRef<HTMLUListElement>(null);
-  useEffect(() => {                                     // the chosen check is always in sight in the (scrolling) history,
-    const keep = () => {                                // also when the window gets narrower and the list shorter
-      const ul = list.current, li = ul?.querySelector<HTMLElement>("[aria-current='true']");
-      if (!ul || !li) return;
-      if (li.offsetTop < ul.scrollTop || li.offsetTop + li.offsetHeight > ul.scrollTop + ul.clientHeight)
-        ul.scrollTop = li.offsetTop - 8;
-    };
-    keep();
-    window.addEventListener("resize", keep);
-    return () => window.removeEventListener("resize", keep);
-  }, [c?.id, checks.length]);
+  // ten checks at a time; the page holding the chosen check unless the reader has paged away from it
+  const at = c ? checks.indexOf(c) : 0;
+  const [offset, setOffset] = useState<number | null>(null);
+  useEffect(() => { setOffset(null); }, [c?.id]);
+  const start = offset ?? Math.floor(Math.max(0, at) / PAGE) * PAGE;
+  const shown = checks.slice(start, start + PAGE);
 
-  if (data.error) return <ErrorBox text={data.error} onRetry={data.reload} />;
+  const header = <PageHeader title="Reports"
+    lede="Every report of every check in one place: the summary for people, the complete report and the Excel and data files." />;
+  if (data.error) return <div className="view">{header}<ErrorBox text={data.error} onRetry={data.reload} /></div>;
   return (
     <div className="view wide" ref={ref}>
-      <div className="head">
-        <div>
-          <h1>Reports</h1>
-          <p className="lede">Every report of every check in one place: the summary for people, the complete report and the Excel and data files.</p>
-        </div>
-      </div>
-      {!data.data ? <p className="faint">Loading…</p> : !checks.length ? (
-        <div className="panel"><p>No checks yet. Reports appear here when the first check finishes.</p>
-          <button className="btn primary" onClick={() => go("start")}>Start a check</button></div>
+      {header}
+      {!data.data ? <Skeleton lines={6} label="Loading reports…" /> : !checks.length ? (
+        <EmptyState title="No checks yet" action={<button type="button" className="btn primary" onClick={() => go("start")}>Start a check</button>}>
+          Reports appear here when the first check finishes.</EmptyState>
       ) : (
         <div className="rep-layout">
-          <nav className="panel rep-history" aria-labelledby="rep-hist" data-reveal>
-            <div className="panel-head"><h2 id="rep-hist">Checks</h2><span className="faint">the last {checks.length}</span></div>
-            <ul role="list" ref={list}>
-              {checks.map((x) => (
+          <Panel title="Checks" className="rep-history" actions={<span className="faint">the last {checks.length}, newest first</span>}>
+            <ul role="list">
+              {shown.map((x) => (
                 <li key={x.id}>
-                  <button className="rep-check" aria-current={x.id === c?.id ? "true" : undefined} onClick={() => pick(x.id)}>
+                  <button type="button" className="rep-check" aria-current={x.id === c?.id ? "true" : undefined} onClick={() => go("reports", { run: x.id })}>
                     <b>Check {x.id}</b>
                     <span>{what(x)}</span>
-                    <span className="faint">{STATUS[x.status] || x.status} · {ago(x.finished_at || x.created_at)}{x.pages != null ? ` · ${pages(x.pages)}` : ""}</span>
-                    <span className="faint rep-pkg">{x.package_pending ? "Complete report: building…"
-                      : x.package?.status === "ready" ? `Complete report: ${mb(x.package.size_bytes)}`
-                      : x.package?.status === "failed" ? "Complete report: failed" : LIVE.includes(x.status) ? "Reports when it finishes" : "Complete report: not built"}</span>
+                    <span className="faint"><RunStatusBadge status={x.status} /> {ago(x.finished_at || x.created_at)}{x.pages != null ? ` · ${pages(x.pages)}` : ""}</span>
+                    <span className="faint rep-pkg">{packageText(x)}</span>
                   </button>
                 </li>))}
             </ul>
-          </nav>
+            {checks.length > PAGE && <Pager offset={start} limit={PAGE} count={shown.length} total={checks.length} onPage={setOffset} />}
+          </Panel>
           {c && <Detail site={site} c={c} toast={toast} />}
         </div>
       )}

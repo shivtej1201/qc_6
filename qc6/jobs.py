@@ -8,7 +8,6 @@ itself runs in the worker like every check, with Pause / Resume / Cancel.
 from __future__ import annotations
 
 import asyncio
-import csv
 import io
 import logging
 import os
@@ -18,6 +17,7 @@ from collections import Counter
 from typing import Any, Dict, List, Optional, Tuple
 
 from qc6 import intake, services
+from qc6 import sheet_safe
 from qc6.site_access import is_site_host
 from qc6.url_lists import MAX_URLS, ListError, _clean, for_site
 
@@ -32,16 +32,21 @@ def _host(url: str) -> str:
 
 async def site_for_host(pool, workspace_id: int, url: str, actor_id: Optional[int]) -> Dict[str, Any]:
     """The workspace's site for this address (www. or not), or a new one with the standard settings."""
-    u = urllib.parse.urlsplit(url)
-    host = (u.hostname or "").lower()
-    if u.scheme not in ("http", "https") or not host or ("." not in host and host != "localhost"):
-        raise ListError("Enter a full address starting with https://, for example https://www.example.com/sitemap.xml")
-    bare = host[4:] if host.startswith("www.") else host
-    for s in await pool.fetch("SELECT * FROM sites WHERE workspace_id = $1 ORDER BY id", workspace_id):
-        ph = s["primary_host"].lower()
-        if ph == host or (ph[4:] if ph.startswith("www.") else ph) == bare:
-            return dict(s)
-    sid = await services.create_site(pool, workspace_id, host, f"{u.scheme}://{u.netloc}", {}, actor_id)
+    from qc6 import site_identity as ident
+    full = "Enter a full address starting with https://, for example https://www.example.com/sitemap.xml"
+    if urllib.parse.urlsplit(url.strip()).scheme not in ("http", "https"):
+        raise ListError(full)
+    try:
+        base, host = ident.normalise_address(url, allow_dotless=False)
+    except ident.AddressError:
+        raise ListError(full)
+    found = await ident.find_site(pool, workspace_id, host)          # WP-3: the same rule as POST /api/v2/sites
+    if found:
+        return found
+    try:
+        sid = await services.create_site(pool, workspace_id, host, base, {}, actor_id)
+    except services.Duplicate as d:                                  # created a moment ago by another request
+        sid = d.site_id
     return dict(await pool.fetchrow("SELECT * FROM sites WHERE id = $1", sid))
 
 
@@ -505,7 +510,7 @@ HEAD = ["#", "URL", "Source(s)", "First seen at"]
 def urls_csv(rows: List[List[Any]]):
     yield ("\ufeff" + ",".join(HEAD) + "\r\n").encode()
     buf = io.StringIO()
-    w = csv.writer(buf)
+    w = sheet_safe.writer(buf)                                   # SEC-1B
     for i, row in enumerate(rows, 1):
         w.writerow(row)
         if i % 5000 == 0:
@@ -516,15 +521,21 @@ def urls_csv(rows: List[List[Any]]):
 
 
 def urls_xlsx(rows: List[List[Any]], label: str) -> str:
+    """The URL list as Excel, styled by qc6.xlsx_style (Phase 3.3): shared header, frozen, filtered, links on the URL
+    column when the list has at most xlsx_style.LINK_MAX_ROWS rows."""
     import xlsxwriter
+    from qc6 import xlsx_style as X
     fd, path = tempfile.mkstemp(suffix=".xlsx")
     os.close(fd)
     wb = xlsxwriter.Workbook(path, {"constant_memory": True, "strings_to_urls": False, "strings_to_formulas": False})
+    st = X.XwStyle(wb)
+    st.set_properties(X.properties(f"URL list - {label}", "", None, "URL list"))
     ws = wb.add_worksheet("URLs")
-    for i, w in enumerate((8, 100, 40, 50)):
-        ws.set_column(i, i, w)
-    ws.write_row(0, 0, HEAD, wb.add_format({"bold": True}))
+    st.list_sheet(ws, HEAD, [8, 100, 40, 50])
+    write = st.row_writer(HEAD, X.link_column(HEAD) if len(rows) <= X.link_max_rows() else None)
     for i, row in enumerate(rows, 1):
-        ws.write_row(i, 0, row)
+        write(ws, i, row)
+    st.autofilter(ws, 0, len(rows), len(HEAD))
     wb.close()
+    X.compact(path, "url_list")                          # Phase 3.4: only when the setting enables this kind
     return path

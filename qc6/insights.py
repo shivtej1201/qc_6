@@ -277,7 +277,11 @@ def headlines(d: Dict[str, Any]) -> List[str]:
     pts = d["score"]["points"]
     if len(pts) >= 2 and pts[0]["score"] is not None and pts[-1]["score"] is not None:
         diff = round(pts[-1]["score"] - pts[0]["score"])
-        if diff:
+        fa, fb = pts[0].get("formula"), pts[-1].get("formula")
+        if fa != fb:                                  # scores made with different weights are never compared (Phase 3.2)
+            out.append(f"The health formula changed over the last {len(pts)} checks ({fa or 'not recorded'} to "
+                       f"{fb or 'not recorded'}), so their scores are not compared.")
+        elif diff:
             out.append(f"Health is {'up' if diff > 0 else 'down'} {abs(diff)} points over the last {len(pts)} checks.")
         else:
             out.append(f"Health has held steady over the last {len(pts)} checks.")
@@ -290,15 +294,18 @@ def headlines(d: Dict[str, Any]) -> List[str]:
     if len(d["fix_flow"]["runs"]) > 1:
         new, ver, back = t.get("new", 0), t.get("verified", 0), t.get("regressed", 0)
         if new or ver:
-            out.append(f"Since the first of these checks, {ver} fix{'' if ver == 1 else 'es'} {'was' if ver == 1 else 'were'} confirmed "
-                       f"and {new} new problem{'' if new == 1 else 's'} found."
+            out.append(f"Since the first of these checks, {ver:,} fix{'' if ver == 1 else 'es'} {'was' if ver == 1 else 'were'} confirmed "
+                       f"and {new:,} new problem{'' if new == 1 else 's'} found."
                        + (" The list is shrinking." if ver > new + back else " New problems are arriving faster than fixes." if new > ver else ""))
         if back:
-            out.append(f"{back} fix{'' if back == 1 else 'es'} came back after a check had confirmed {'it' if back == 1 else 'them'}.")
+            out.append(f"{back:,} fix{'' if back == 1 else 'es'} came back after a check had confirmed {'it' if back == 1 else 'them'}.")
     crit = next((s for s in d["backlog"]["by_severity"] if s["severity"] == "critical"), None)
     if crit and crit["open"]:
-        out.append(f"{crit['open']} critical fix{'' if crit['open'] == 1 else 'es'} open, touching {crit['pages']:,} pages.")
+        # pages: each fix's pages counted for the score, added up per fix (a page counts once per fix), so not
+        # "distinct pages" (Phase 3.2, C1)
+        out.append(f"{crit['open']:,} critical fix{'' if crit['open'] == 1 else 'es'} open, counted on {crit['pages']:,} pages "
+                   "for the score.")
     elif d["backlog"]["unowned"]:
         n = d["backlog"]["unowned"]
-        out.append(f"{n} open fix{'' if n == 1 else 'es'} {'has' if n == 1 else 'have'} nobody looking after {'it' if n == 1 else 'them'}.")
+        out.append(f"{n:,} open fix{'' if n == 1 else 'es'} {'has' if n == 1 else 'have'} nobody looking after {'it' if n == 1 else 'them'}.")
     return out[:4]

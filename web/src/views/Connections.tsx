@@ -2,6 +2,7 @@ import { useState } from "react";
 import { api, type Site } from "../api";
 import { useViewMotion } from "../motion";
 import { copyText, ErrorBox, useLoad, useToast } from "../ui";
+import { DataTable, PageHeader, Panel, SectionNav, Skeleton, StatusBadge, type Column } from "../components/ui";
 import { SiteLoginPanel } from "./SiteLogin";
 
 /* Connections: the AI service, the optional page checks (PageSpeed / Lighthouse, Nu HTML checker, LanguageTool),
@@ -19,6 +20,16 @@ const CHECKS: [string, string, string][] = [
   ["lighthouse", "Lighthouse on this machine", "QC6_LIGHTHOUSE_CMD=lighthouse"],
   ["nu", "Nu HTML checker", "QC6_NU_URL=http://localhost:8888/"],
   ["languagetool", "Spelling & grammar (LanguageTool)", "QC6_LANGUAGETOOL_URL=http://localhost:8010/v2/check"],
+];
+
+const SECTIONS: [string, string][] = [["c-ai", "AI service"], ["c-checks", "Extra page checks"], ["c-login", "Pages behind a login form"],
+  ["c-bl", "Backlink numbers"], ["c-feed", "Looker Studio / Sheets feed"], ["c-cli", "Command line and AI assistants"]];
+
+type Service = { key: string; name: string; how: string; state: "In use" | "On" | "Off" };
+const SERVICE_COLS = (what: string): Column<Service>[] => [
+  { key: "name", header: what, cell: (r) => r.name },
+  { key: "state", header: "State", cell: (r) => <StatusBadge tone={r.state === "Off" ? "na" : "pass"} label={r.state} /> },
+  { key: "how", header: "To turn it on, set", cell: (r) => <code className="wrap">{r.how}</code> },
 ];
 
 function Code({ text }: { text: string }) {
@@ -70,65 +81,50 @@ export function ConnectionsView({ site }: { site: Site; params: URLSearchParams 
   const checks = conn.data?.checks || {};
   return (
     <div className="view" ref={ref}>
-      <div className="head">
-        <div>
-          <h1>Connections</h1>
-          <p className="lede">The AI service that drafts fixes, extra page checks, signing in to the site, backlink numbers, a live data feed for Looker Studio or Google Sheets,
-            and running QC from scripts or an AI assistant.</p>
-        </div>
-      </div>
+      <PageHeader title="Connections" lede="The AI service that drafts fixes, extra page checks, signing in to the site, backlink numbers, a live data feed for Looker Studio or Google Sheets, and running QC from scripts or an AI assistant." />
+      <div className="form-layout">
+      <SectionNav sections={SECTIONS} />
+      <div className="form-col grid gap-4">
 
-      <section className="panel conn" data-reveal aria-labelledby="c-ai">
-        <h2 id="c-ai">AI service</h2>
-        {ai.error ? <ErrorBox text={ai.error} onRetry={ai.reload} /> : !a ? <p className="faint">Loading…</p> : <>
-          <p><span className={a.ready ? "pill good" : "pill warn"}>{a.ready ? "Ready" : "Not ready"}</span>{" "}
+      <Panel title="AI service" labelledBy="c-ai" className="conn">
+        {ai.error ? <ErrorBox text={ai.error} onRetry={ai.reload} /> : !a ? <Skeleton lines={2} label="Loading the AI service…" /> : <>
+          <p><StatusBadge tone={a.ready ? "pass" : "warn"} label={a.ready ? "Ready" : "Not ready"} />{" "}
             {a.provider_name || "Ollama"}{a.model ? `, model ${a.model}` : ""}{a.local ? " (runs on this machine; nothing leaves it)" : " (problem evidence is sent to this service)"}</p>
           {a.help && <p className="faint">{a.help}</p>}
           <p className="faint">Pick the service in the QC machine's settings: QC6_AI_PROVIDER = ollama, openai, gemini or anthropic,
             QC6_AI_MODEL = the model to use, and the service's key (QC6_OPENAI_API_KEY, QC6_GEMINI_API_KEY or QC6_ANTHROPIC_API_KEY).</p>
         </>}
-      </section>
+      </Panel>
 
-      <section className="panel conn" data-reveal aria-labelledby="c-checks">
-        <h2 id="c-checks">Extra page checks</h2>
-        {conn.error ? <ErrorBox text={conn.error} onRetry={conn.reload} /> : (
-          <div className="table-wrap" tabIndex={0} role="region" aria-label="Extra page checks"><table>
-            <thead><tr><th scope="col">Check</th><th scope="col">State</th><th scope="col">To turn it on, set</th></tr></thead>
-            <tbody>{CHECKS.map(([k, name, how]) => (
-              <tr key={k}><td>{name}</td><td><span className={checks[k] ? "pill good" : "pill"}>{checks[k] ? "On" : "Off"}</span></td>
-                <td><code className="wrap">{how}</code></td></tr>))}</tbody>
-          </table></div>)}
+      <Panel title="Extra page checks" labelledBy="c-checks" className="conn">
+        <DataTable<Service> caption="Extra page checks" flat columns={SERVICE_COLS("Check")} rowKey={(r) => r.key}
+          error={conn.error} onRetry={conn.reload}
+          rows={conn.data ? CHECKS.map(([k, name, how]) => ({ key: k, name, how, state: checks[k] ? "On" : "Off" })) : null} />
         <p className="faint">PageSpeed Insights adds real-visitor speed (Chrome UX Report) to the lab scores. When Lighthouse runs on this machine, it's used instead.</p>
-      </section>
+      </Panel>
 
-      <section className="panel conn" data-reveal aria-labelledby="c-login">
-        <h2 id="c-login">Pages behind a login form</h2>
+      <Panel title="Pages behind a login form" labelledBy="c-login" className="conn">
         <p>To check pages only signed-in people see, QC can sign in to {site.primary_host} before each check.</p>
         <SiteLoginPanel site={site} />
-      </section>
+      </Panel>
 
-      <section className="panel conn" data-reveal aria-labelledby="c-bl">
-        <h2 id="c-bl">Backlink numbers</h2>
+      <Panel title="Backlink numbers" labelledBy="c-bl" className="conn">
         <p>Linking domains and backlinks per page from one backlink service, added to All pages for the strongest pages of the latest check.
           Each page costs API credits with the service.</p>
-        {conn.data && <div className="table-wrap" tabIndex={0} role="region" aria-label="Backlink services"><table>
-          <thead><tr><th scope="col">Service</th><th scope="col">State</th><th scope="col">To turn it on, set</th></tr></thead>
-          <tbody>{BACKLINKS.map(([k, name, how]) => (
-            <tr key={k}><td>{name}</td><td><span className={conn.data?.backlinks?.[k] ? "pill good" : "pill"}>
-              {conn.data?.backlinks?.[k] ? (conn.data?.backlinks_provider === k ? "In use" : "On") : "Off"}</span></td>
-              <td><code className="wrap">{how}</code></td></tr>))}</tbody>
-        </table></div>}
+        <DataTable<Service> caption="Backlink services" flat columns={SERVICE_COLS("Service")} rowKey={(r) => r.key}
+          error={conn.error} onRetry={conn.reload}
+          rows={conn.data ? BACKLINKS.map(([k, name, how]) => ({ key: k, name, how,
+            state: conn.data?.backlinks?.[k] ? (conn.data?.backlinks_provider === k ? "In use" : "On") : "Off" })) : null} />
         <p className="faint">With more than one key set, QC6_BACKLINKS = moz, majestic or ahrefs picks the one to use.</p>
         {conn.data?.backlinks_provider && <div className="conn-actions">
-          <label>Pages<input type="number" min={1} max={5000} value={blPages} style={{ width: 100, marginLeft: 8 }}
+          <label>Pages<input type="number" min={1} max={5000} value={blPages} className="w-[100px] ml-2"
             onChange={(e) => setBlPages(Math.min(5000, Math.max(1, Number(e.target.value) || 1)))} /></label>
           <button type="button" className="btn primary" disabled={blBusy} onClick={getBacklinks}>{blBusy ? "Asking…" : "Get backlink numbers"}</button>
         </div>}
         {blErr && <p className="error-box" role="alert">{blErr}</p>}
-      </section>
+      </Panel>
 
-      <section className="panel conn" data-reveal aria-labelledby="c-feed">
-        <h2 id="c-feed">Looker Studio / Google Sheets feed</h2>
+      <Panel title="Looker Studio / Google Sheets feed" labelledBy="c-feed" className="conn">
         <p>Three CSV files for {site.primary_host} behind a secret link, so a dashboard refreshes by itself: every check (the trend),
           the open problems, and pages per segment. They hold addresses, numbers and problem titles, no page text.</p>
         {feed.error ? <ErrorBox text={feed.error} onRetry={feed.reload} /> : feed.data && <>
@@ -149,10 +145,10 @@ export function ConnectionsView({ site }: { site: Site; params: URLSearchParams 
             {feed.data.enabled && <button type="button" className="btn" disabled={busy} onClick={stop}>Turn the feed off</button>}
           </div>
         </>}
-      </section>
+        {!feed.error && !feed.data && <Skeleton lines={2} label="Loading the feed…" />}
+      </Panel>
 
-      <section className="panel conn" data-reveal aria-labelledby="c-cli">
-        <h2 id="c-cli">Command line and AI assistants</h2>
+      <Panel title="Command line and AI assistants" labelledBy="c-cli" className="conn">
         <p>On the QC machine, from the project folder (it uses the same database address as QC):</p>
         <Code text={`python -m qc6.cli check --sitemap https://${site.primary_host}/sitemap.xml --wait --fail-on critical`} />
         <Code text={`python -m qc6.cli problems ${site.primary_host} --severity high`} />
@@ -164,7 +160,9 @@ export function ConnectionsView({ site }: { site: Site; params: URLSearchParams 
         <p className="faint">Set its working folder to this project and QC6_DATABASE_URL (and QC6_AS=you@example.com if there's more than one workspace).
           The assistant can list sites, start a check, follow it, read problems and pages, and move a problem along (status, owner,
           comment, ticket) when the member is an editor. It can't delete anything, and only a check can mark a problem verified.</p>
-      </section>
+      </Panel>
+      </div>
+      </div>
     </div>
   );
 }

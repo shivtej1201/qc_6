@@ -69,8 +69,9 @@ async def _until_hash(page, prefix: str, tries: int = 100):
 
 
 SETTLE_JS = """async () => {
-    const finite = document.getAnimations().filter(a => a.effect && a.effect.getComputedTiming().endTime !== Infinity);
-    // each one, or its own remaining time: Chromium can leave a finished transition's promise pending for ever
+    // time-based only: a scroll-driven animation (the table edge cue) finishes only when scrolled to its end
+    const finite = document.getAnimations().filter(a => a.effect && a.timeline === document.timeline && a.effect.getComputedTiming().endTime !== Infinity);
+    // each one, or its own remaining time: Chromium can leave a finished transition's promise pending for ever (PR #72)
     await Promise.all(finite.map(a => Promise.race([a.finished.catch(() => null), new Promise(r => setTimeout(r,
         Math.max(0, a.effect.getComputedTiming().endTime - (a.currentTime || 0)) / Math.max(Math.abs(a.playbackRate || 1), 0.01) + 100))])));
     // GSAP tweens (motion.ts) run on requestAnimationFrame with inline styles, so getAnimations() never sees them:
@@ -137,16 +138,22 @@ def test_ui_end_to_end(app_url):
             await page.wait_for_selector("h1:text('Settings')")
             for gone in ("access", "integrations", "setup"):
                 await page.goto(f"{app_url}/#/{gone}")
-                await page.wait_for_selector("h1:text('Check a website')")
+                await page.wait_for_selector("h1:text('New check')")
             assert await page.locator(".rail a[href='#/access'], .rail a[href='#/integrations']").count() == 0
 
             # keyboard only: tab to the Fixes link in the rail, open it, open a fix with Enter
+            # A fresh load, so Tab starts at the top of the document. After in-app navigation Chromium continues from
+            # wherever focus was on the previous screen, and the number of stops before the menu then depends on that
+            # screen's content (20 to 30 here), which made this step fail intermittently (UI-3 macOS, UI-4 Linux).
             await page.goto(f"{app_url}/#/today")
+            await page.reload()
             await page.wait_for_selector("h1")
             for _ in range(30):
                 await page.keyboard.press("Tab")
                 if await page.evaluate("document.activeElement && document.activeElement.getAttribute('href') === '#/fixes'"):
                     break
+            else:
+                raise AssertionError("the Problems link in the menu was not reached with Tab")
             await page.keyboard.press("Enter")
             await page.wait_for_selector("tr[data-fix]")
             await page.locator("tr[data-fix]").first.focus()
@@ -233,6 +240,121 @@ def test_ui_end_to_end(app_url):
     assert overflow <= 0, f"page scrolls sideways by {overflow}px at phone width"
 
 
+def test_keyboard_focus_after_changing_screens_without_reload(app_url):
+    """After a client-side screen change (no page reload) the focus is on the new screen's <main>, so the next Tab goes
+    to the new screen's first control rather than continuing from where the previous screen's content was. Covers an
+    in-content link, a menu link, the skip link (which must not be taken for a route) and the phone menu."""
+    from playwright.async_api import async_playwright
+    ACTIVE = """() => { const a = document.activeElement; if (!a || a === document.body) return 'body';
+        return (a.id ? '#' + a.id : a.tagName) + (a.closest('main') ? ' in-main' : '') + (a.closest('.rail') ? ' in-rail' : ''); }"""
+
+    FOCUSABLE = "a[href], button:not([disabled]), input, select, textarea, summary"
+
+    async def mark(page):                      # remember this screen's <main>, to know when the next one has replaced it
+        await page.evaluate("() => { window.__qcMain = document.getElementById('main'); }")
+
+    async def new_screen(page, what):
+        """Wait until a new <main> has replaced the marked one and shows its heading and a control (not the previous
+        screen's, which stay on the page until React commits the new one), then until the focus has settled."""
+        js = (f"(m => !!m && m !== window.__qcMain && !!m.querySelector('h1') && "
+              f"!!m.querySelector({json.dumps(FOCUSABLE)}))(document.getElementById('main'))")
+        await _until_true(page, js)
+        for _ in range(30):                    # the focus moves in an effect after the commit: give it a moment
+            if await page.evaluate("document.activeElement === document.getElementById('main')"):
+                break
+            await page.wait_for_timeout(50)
+
+    async def tab_lands_in_main(page):
+        await page.keyboard.press("Tab")
+        return await page.evaluate("document.activeElement && document.activeElement.closest('main#main') !== null")
+
+    async def go():
+        async with async_playwright() as p:
+            b = await p.chromium.launch()
+            page = await (await b.new_context(viewport={"width": 1440, "height": 900})).new_page()
+            await page.goto(f"{app_url}/#/today")
+            await page.wait_for_selector(".kpi")
+            out = {}
+
+            # 1. a link inside the screen's content, followed with Enter: the old <main> (and the link) is gone
+            link = page.locator("main#main a[href^='#/page?']").first
+            await link.wait_for()
+            target = (await link.get_attribute("href")).split("?")[0]
+            await link.focus()
+            out["focused_before"] = await page.evaluate(ACTIVE)
+            await mark(page)
+            await page.keyboard.press("Enter")
+            await _until_hash(page, target)
+            await new_screen(page, target)
+            out["content_link"] = (target, await page.evaluate(ACTIVE), await tab_lands_in_main(page))
+
+            # 2. a menu link, with the keyboard
+            await page.locator(".rail a[href='#/pages']").focus()
+            await mark(page)
+            await page.keyboard.press("Enter")
+            await _until_hash(page, "#/pages")
+            await new_screen(page, "#/pages")
+            out["main_label"] = await page.locator("main#main").get_attribute("aria-label")
+            out["menu_link"] = (await page.evaluate(ACTIVE), await tab_lands_in_main(page))
+            out["scrolled_top"] = await page.evaluate("window.scrollY")
+
+            # 3. the skip link moves the focus to <main> and leaves the address alone
+            await page.goto(f"{app_url}/#/links")
+            await page.reload()
+            await page.wait_for_selector("main#main h1")
+            out["first_load"] = await page.evaluate(ACTIVE)      # a fresh load leaves the focus alone
+            await page.keyboard.press("Tab")
+            skip = await page.evaluate("document.activeElement && document.activeElement.className")
+            await page.keyboard.press("Enter")
+            await page.wait_for_timeout(150)
+            out["skip"] = (skip, await page.evaluate("location.hash"), await page.evaluate(ACTIVE),
+                           await page.locator("main#main h1").inner_text())
+
+            # 4. another view of the same screen (Links: Every link -> Anchor text, a new address on the same screen and
+            #    the same <main>) keeps the focus on the control that was used: no jump back to <main>
+            await page.wait_for_selector("main#main [role=group][aria-label='Show'] button")
+            anchors = page.locator("main#main [role=group][aria-label='Show'] button", has_text="Anchor text")
+            await anchors.focus()
+            before = await page.evaluate(ACTIVE)
+            await page.keyboard.press("Enter")
+            await _until_hash(page, "#/links?d=anchors")
+            await page.wait_for_timeout(400)
+            out["same_screen"] = (before, await page.evaluate(ACTIVE), await page.evaluate("location.hash"),
+                                  await page.evaluate("document.activeElement && document.activeElement.textContent"))
+
+            # 5. phone: picking a screen in the slide-in menu leaves the focus on the new screen, not the menu button
+            await page.set_viewport_size({"width": 390, "height": 844})
+            await page.goto(f"{app_url}/#/today")
+            await page.wait_for_selector(".kpi")
+            await page.click("button[aria-label='Open the menu']")
+            await page.wait_for_timeout(350)
+            await page.locator(".rail a[href='#/pages']").focus()
+            await mark(page)
+            await page.keyboard.press("Enter")
+            await _until_hash(page, "#/pages")
+            await new_screen(page, "#/pages")
+            await page.wait_for_timeout(400)                    # the menu's close transition
+            out["phone"] = (await page.evaluate(ACTIVE), await page.locator("main#main").get_attribute("inert"))
+            out["axe"] = await _axe(page)
+            await b.close()
+            return out
+
+    out = asyncio.run(go())
+    target, active, tabbed = out["content_link"]
+    assert active == "#main in-main" and tabbed, out
+    assert out["menu_link"] == ("#main in-main", True), out
+    assert out["main_label"] is None, out      # no name of its own: "Site" would clash with the site switcher's label
+    assert out["scrolled_top"] == 0, out
+    assert out["first_load"] == "body", out
+    skip, hash_, active, h1 = out["skip"]
+    assert skip == "skip" and hash_ == "#/links" and active == "#main in-main" and h1, out
+    before, after, hash_, label = out["same_screen"]
+    assert before == "BUTTON in-main" and hash_ == "#/links?d=anchors", out
+    assert after == "BUTTON in-main" and label == "Anchor text", out   # still on the control that was used
+    assert out["phone"] == ("#main in-main", None), out
+    assert out["axe"] == [], out["axe"]
+
+
 def test_keep_screen_awake_toggle(app_url):
     """The toggle takes a screen wake lock, takes it again after the tab comes back, remembers the choice, and lets go."""
     from playwright.async_api import async_playwright
@@ -251,6 +373,7 @@ def test_keep_screen_awake_toggle(app_url):
             await ctx.add_init_script(fake)
             page = await ctx.new_page()
             await page.goto(f"{app_url}/#/start")
+            await page.get_by_role("button", name="Display").click()          # UI-1: the switch lives in the Display menu
             sw = page.get_by_role("switch", name="Keep screen awake")
             await sw.wait_for()
             assert await sw.get_attribute("aria-checked") == "false"
@@ -264,6 +387,7 @@ def test_keep_screen_awake_toggle(app_url):
             await page.wait_for_function("window.__wl.requests === 2")
             # remembered on this computer
             await page.reload()
+            await page.get_by_role("button", name="Display").click()
             await page.get_by_role("switch", name="Keep screen awake").wait_for()
             await page.wait_for_selector("text=Screen stays on")
             assert await page.evaluate("window.__wl.requests") >= 1
@@ -423,8 +547,10 @@ AUDIT_JS = r"""(phone) => {
       const n = 'text spills ' + name(el);
       if (!seen.has(n)) { seen.add(n); out.push(n + ' (' + el.scrollWidth + ' > ' + el.clientWidth + ')'); }
     }
+    // 24 px less float noise: layout sizes come in 1/64 px steps, so a real size under 24 px is at most 23.984 px; a
+    // 24 px button deep in a long page, in the last frame of a reveal (translateY 0.01 px), measures 23.9998 px (P7.1)
     if (phone && el.matches('button, a.btn, select, input:not([type=hidden]):not([type=checkbox]):not([type=radio]), [role=tab]')
-        && (r.height < 24 || r.width < 24)) {
+        && (r.height < 24 - 1 / 128 || r.width < 24 - 1 / 128)) {
       const n = 'small target ' + name(el);
       if (!seen.has(n)) { seen.add(n); out.push(n + ' (' + Math.round(r.width) + 'x' + Math.round(r.height) + ')'); }
     }
@@ -434,7 +560,7 @@ AUDIT_JS = r"""(phone) => {
   return out;
 }"""
 WIDTHS = (320, 360, 390, 768, 1024, 1440)
-EXTRA = ["logs", "fixes?layout=board", "links?d=anchors", "pages?tab=compare", "data", "queue", "email", "schedules", "custom", "custom?tab=extract", "pages?tab=segments", "connections", "pages?tab=structure", "custom?tab=js"]
+EXTRA = ["performance", "logs", "fixes?layout=board", "links?d=anchors", "pages?tab=compare", "data", "queue", "email", "schedules", "custom", "custom?tab=extract", "pages?tab=segments", "connections", "pages?tab=structure", "custom?tab=js"]
 
 
 def test_custom_search_screen(app_url):
@@ -558,14 +684,15 @@ def test_segments_screen(app_url):
                 if shots:
                     await page.screenshot(path=os.path.join(shots, f"segments-{w}.png"), full_page=True)
             await page.set_viewport_size({"width": 1280, "height": 900})
-            await page.get_by_role("button", name="Pages", exact=True).click()
+            await page.get_by_role("group", name="Show").get_by_role("button", name="Pages", exact=True).click()   # not the Pages column header
+            await page.get_by_role("button", name="More filters").click()     # Segment sits under it
             await page.wait_for_selector("#page-filters label:has-text('Segment') select")
             opts = await page.locator("#page-filters label:has-text('Segment') option").all_inner_texts()
             assert opts == ["Any", "Products", "In no segment"]
             href = await page.get_by_role("link", name="XML sitemap").get_attribute("href")
             r = await page.evaluate("u => fetch(u).then(r => [r.status, r.headers.get('content-type')])", href)
             assert r[0] == 200 and r[1].startswith("application/xml")
-            await page.get_by_role("button", name="Segments", exact=True).click()
+            await page.get_by_role("group", name="Show").get_by_role("button", name="Segments", exact=True).click()
             await page.get_by_role("button", name="Remove segment Products").click()
             await page.get_by_role("button", name="Save").click()
             await page.wait_for_selector("text=No segments.")
@@ -642,6 +769,91 @@ def test_schedules_screen(app_url):
     asyncio.run(go())
 
 
+FRAMES_START_JS = """() => { window.__frames = []; const t0 = performance.now();
+    const f = () => { window.__frames.push(document.documentElement.scrollWidth - document.documentElement.clientWidth);
+                      if (performance.now() - t0 < 1000) requestAnimationFrame(f); };
+    requestAnimationFrame(f); }"""
+
+
+def test_drawers_never_widen_or_leave_the_page(app_url):
+    """P7.1: opening a drawer never makes the page scroll sideways, in any animation frame, on a fast or a slow (6x CPU
+    throttled, like a busy CI runner) machine; and a drawer stays put when the page behind it is scrolled. The fix
+    drawer used to be positioned against the page: its entrance slide widened the page by up to 24 px for 0.25-0.6 s
+    (the intermittent macOS failure of the responsive test) and a wheel scroll over its backdrop moved it off screen.
+    The schedule and ticket drawers (the shared Drawer) are held to the same rules. Also: no entrance animation with
+    reduced motion, and the fix drawer is inert behind the quick jump like the page."""
+    from playwright.async_api import async_playwright
+    fix = ("fixes", "tr[data-fix]", lambda p: p.locator("tr[data-fix]").first.click(), "[role=dialog][aria-labelledby=fix-title]")
+    sched = ("schedules", "h1:has-text('Schedules')", lambda p: p.get_by_role("button", name="New schedule").click(), ".drawer[role=dialog]")
+    ticket = ("tickets", "main table tr.click", lambda p: p.locator("main table tr.click").first.click(), ".drawer[role=dialog]")
+    cases = [(fix, w, cpu) for w in (320, 390, 768, 1024, 1440) for cpu in (1, 6)] + [(d, w, 6) for d in (sched, ticket) for w in (390, 1024)]
+
+    async def go():
+        bad = {}
+        async with async_playwright() as p:
+            b = await p.chromium.launch()
+            for (route, ready, open_, panel), w, cpu in cases:
+                ctx = await b.new_context(viewport={"width": w, "height": 500})
+                page = await ctx.new_page()
+                cdp = await ctx.new_cdp_session(page)
+                await page.goto(f"{app_url}/#/{route}")
+                await page.wait_for_selector(ready)
+                await page.mouse.move(w - 10, 490)          # off the rail, which opens on hover between 901 and 1200 px
+                await page.wait_for_timeout(500)            # GSAP has loaded, as for someone who has been on the screen
+                await cdp.send("Emulation.setCPUThrottlingRate", {"rate": cpu})
+                await page.evaluate(FRAMES_START_JS)
+                await open_(page)
+                await page.wait_for_selector(panel)
+                await page.wait_for_timeout(1200)
+                frames = await page.evaluate("window.__frames")
+                key = f"{route} {w}px cpu x{cpu}"
+                if len(frames) < 10 or max(frames) > 0:
+                    bad[key] = f"sideways overflow per frame: max {max(frames)} px over {len(frames)} frames"
+                if not await page.evaluate(f"document.querySelector({panel!r}).contains(document.activeElement)"):
+                    bad[key + " focus"] = "focus is not in the drawer"
+                await cdp.send("Emulation.setCPUThrottlingRate", {"rate": 1})
+                # a page taller than the window, so that a wheel scroll over the backdrop really scrolls it
+                await page.evaluate("""() => { if (document.documentElement.scrollHeight <= innerHeight + 600) {
+                    const d = document.createElement('div'); d.style.height = '1500px'; document.body.appendChild(d); } }""")
+                await page.mouse.move(8, 250)
+                await page.mouse.wheel(0, 600)
+                await page.wait_for_timeout(300)
+                top, scrolled = await page.evaluate(f"[document.querySelector({panel!r}).getBoundingClientRect().top, scrollY]")
+                if round(top) != 0:
+                    bad[key + " wheel"] = f"drawer moved with the page: top {round(top)} px after the page scrolled {round(scrolled)} px"
+                await page.keyboard.press("Escape")
+                await page.wait_for_selector(panel, state="detached")
+                await ctx.close()
+
+            # reduced motion: no entrance animation, in place at once
+            ctx = await b.new_context(viewport={"width": 1024, "height": 700}, reduced_motion="reduce")
+            page = await ctx.new_page()
+            await page.goto(f"{app_url}/#/fixes")
+            await page.wait_for_selector("tr[data-fix]")
+            await page.evaluate(FRAMES_START_JS)
+            await page.locator("tr[data-fix]").first.click()
+            await page.wait_for_selector(fix[3])
+            reduced = await page.evaluate(f"""() => {{ const e = document.querySelector({fix[3]!r}); const c = getComputedStyle(e);
+                return {{ anim: c.animationName, right: Math.round(innerWidth - e.getBoundingClientRect().right), opacity: c.opacity }}; }}""")
+            await page.wait_for_timeout(1100)
+            reduced["max_overflow"] = max(await page.evaluate("window.__frames"))
+
+            # the quick jump over an open fix drawer: the drawer goes inert with the page, and back afterwards
+            await page.keyboard.press("Control+k")
+            await page.wait_for_selector("[role=dialog][aria-label='Quick jump']")
+            inert_open = await page.evaluate("(() => { const l = document.querySelector('.drawer-layer'); return l ? l.hasAttribute('inert') : 'no drawer layer'; })()")
+            await page.keyboard.press("Escape")
+            await page.wait_for_selector("[role=dialog][aria-label='Quick jump']", state="detached")
+            inert_after = await page.evaluate("document.querySelectorAll('[inert]').length")
+            await b.close()
+        return bad, reduced, inert_open, inert_after
+
+    bad, reduced, inert_open, inert_after = asyncio.run(go())
+    assert bad == {}, bad
+    assert reduced == {"anim": "none", "right": 0, "opacity": "1", "max_overflow": 0}, reduced
+    assert inert_open is True and inert_after == 0, (inert_open, inert_after)
+
+
 def test_every_screen_is_responsive(app_url):
     """Every screen at 320-1440 px: nothing off screen (outside a scroll area), no text spilling out of its box, no
     sideways page scroll; on phones, nothing to tap smaller than 24 px (WCAG 2.2 target size)."""
@@ -690,6 +902,12 @@ def test_every_screen_is_responsive(app_url):
                         await page.screenshot(path=os.path.join(shots, f"resp-{w}-{v.split('?')[0].replace('/', '_')}-{EXTRA.index(v) if v in EXTRA else ''}.png"), full_page=True)
                 # the fix drawer
                 await page.goto(f"{app_url}/#/fixes")
+                await page.wait_for_selector("tr[data-fix]")
+                if w >= 768:      # UI-3: the Problems table fits its box from 768 px (cards below), no sideways scroll inside it
+                    spill = await page.evaluate("""() => { const t = document.querySelector('main .rt-fixes table');
+                      return Math.ceil(t.getBoundingClientRect().width - t.closest('.table-wrap').clientWidth); }""")
+                    if spill > 0:
+                        found[f"{w}:problems table"] = [f"table wider than its box by {spill}px"]
                 await page.locator("tr[data-fix]").first.click()
                 await page.wait_for_selector("#fix-title")
                 await page.wait_for_timeout(400)
@@ -720,6 +938,13 @@ def test_every_screen_is_responsive(app_url):
                 if bad:
                     found[f"{w}:quick jump"] = bad
                 await page.keyboard.press("Escape")
+                if w == 1440:     # UI-3: Performance shows the stored pages and minutes per check and nothing derived from them
+                    await page.goto(f"{app_url}/#/performance")
+                    await page.wait_for_selector("[aria-label='Pages and minutes per check'] thead th")
+                    heads = await page.evaluate("""() => [...document.querySelectorAll("[aria-label='Pages and minutes per check'] thead th")]
+                      .map((h) => h.textContent.replace(/[^A-Za-z ]/g, '').trim())""")
+                    if heads != ["Check", "Date", "Pages", "Minutes"] or await page.locator("main", has_text="a minute").count():
+                        found["performance table"] = [f"columns {heads}"]
             await b.close()
         return found
     found = asyncio.run(go())
@@ -832,7 +1057,7 @@ def test_structure_and_javascript_screens(app_url, tmp_path):
             if await topics.count():
                 name = await topics.first.inner_text()
                 await topics.first.click()
-                await page.wait_for_selector(f"button[aria-label='Topic {name}: show all topics']")
+                await page.wait_for_selector(f"#page-filters button[aria-label='Remove filter Topic: {name}']")   # the topic is an active filter chip
                 await page.goto(f"{app_url}/#/pages?tab=structure")
                 await page.wait_for_selector("#st-folders")
             # a folder's Pages button filters the list by that folder
@@ -1154,9 +1379,9 @@ def test_search_console_overview_queries_and_settings(app_url, migrated, tmp_pat
                 await page.locator(".gsc-kpis").wait_for()
                 kpis = await page.locator(".gsc-kpis").inner_text()
                 assert "CLICKS" in kpis.upper() and "vs before" in kpis and "1 new, 1 gone" in kpis
-                assert "Mobile" in await page.locator("text=Devices").locator("xpath=ancestor::div[contains(concat(' ', @class, ' '), ' panel ')]").inner_text()
-                assert "fixture" in (await page.locator("text=Branded and other queries").locator("xpath=ancestor::div[contains(concat(' ', @class, ' '), ' panel ')]").inner_text())
-                sm = await page.locator("text=Sitemaps in Search Console").locator("xpath=ancestor::div[contains(concat(' ', @class, ' '), ' panel ')]").inner_text()
+                assert "Mobile" in await page.locator("text=Devices").locator("xpath=ancestor::*[contains(concat(' ', @class, ' '), ' panel ')]").inner_text()
+                assert "fixture" in (await page.locator("text=Branded and other queries").locator("xpath=ancestor::*[contains(concat(' ', @class, ' '), ' panel ')]").inner_text())
+                sm = await page.locator("text=Sitemaps in Search Console").locator("xpath=ancestor::*[contains(concat(' ', @class, ' '), ' panel ')]").inner_text()
                 assert "/sitemap.xml" in sm and "1,200" in sm
                 if scheme == "light":
                     svg = page.locator(".viz svg").first
@@ -1166,7 +1391,7 @@ def test_search_console_overview_queries_and_settings(app_url, migrated, tmp_pat
                     assert "–" in await page.locator(".viz-tip").inner_text() or ":" in await page.locator(".viz-tip").inner_text()
                     await page.get_by_role("button", name="Position", exact=True).click()
                     await page.locator("text=Position day by day").wait_for()
-                    up = await page.locator("text=Queries gaining clicks").locator("xpath=ancestor::div[contains(concat(' ', @class, ' '), ' panel ')]").inner_text()
+                    up = await page.locator("text=Queries gaining clicks").locator("xpath=ancestor::*[contains(concat(' ', @class, ' '), ' panel ')]").inner_text()
                     assert "personal loan" in up and "+200" in up
                     if shots:
                         await page.screenshot(path=os.path.join(shots, "gsc-overview.png"), full_page=True)

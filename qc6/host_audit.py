@@ -38,6 +38,7 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 from qc6.components import component as component_of
 from qc6.settings import settings
+from qc6 import sheet_safe
 from qc6.sqlite_ro import ro_uri
 
 QA = ["qa", "qa-*", "qa[0-9]*", "*-qa", "*-qa-*", "*qa", "*qa[0-9]", "*qa[0-9][0-9]", "sqa*", "*-sqa"]
@@ -60,8 +61,25 @@ REMARK = {
 }
 
 
+def _bare_host(host: str) -> str:
+    """'Example.com:8080' -> 'example.com'; '[::1]:8000' -> '::1' (an IPv6 address keeps its colons)."""
+    h = (host or "").lower().strip()
+    if h.startswith("["):
+        return h[1:].split("]")[0]
+    if h.count(":") > 1:                         # a bare IPv6 address, no port
+        return h
+    return h.split(":")[0].strip(".")
+
+
 def registrable(host: str) -> str:
-    h = (host or "").lower().split(":")[0].strip(".")
+    """The domain a host belongs to ('www.shop.example.co.uk' -> 'example.co.uk'). An IP address is its own domain:
+    it has no labels to drop (Phase 3.1, D5: '127.0.0.1' used to give '0.1', shown as the primary domain)."""
+    h = _bare_host(host)
+    try:
+        ipaddress.ip_address(h)
+        return h
+    except ValueError:
+        pass
     parts = h.split(".")
     if len(parts) >= 3 and parts[-2] in ("co", "com", "org", "net", "gov", "edu", "ac") and len(parts[-1]) == 2:
         return ".".join(parts[-3:])
@@ -71,7 +89,7 @@ def registrable(host: str) -> str:
 class Policy:
     def __init__(self, primary_host: str, cfg: Optional[Dict[str, Any]] = None):
         cfg = dict(cfg or {})
-        self.primary_host = (primary_host or "").lower().split(":")[0]
+        self.primary_host = _bare_host(primary_host)
         self.domain = str(cfg.get("primary_domain") or registrable(self.primary_host)).lower().strip(".")
         self.allowed = [str(x).lower().strip(".") for x in cfg.get("allowed_subdomains") or []]
         self.qa = [str(x).lower() for x in cfg.get("qa_patterns") or QA]
@@ -91,7 +109,7 @@ class Policy:
         return any(fnmatch.fnmatchcase(label, p) for p in pats)
 
     def classify(self, host: str) -> str:
-        h = (host or "").lower().split(":")[0].strip(".")
+        h = _bare_host(host)
         c = self._cache.get(h)
         if c is not None:
             return c
@@ -218,14 +236,14 @@ def write_report(run_id: int, site: Dict[str, Any], templates: Dict[str, str], p
     """Non_Domain_URL_Audit.xlsx (blocking; run in a thread). Returns counts per classification and issue rows.
     Excel lists every row for QA / UAT / dev / subdomain hosts and external URLs grouped by URL x component (a social
     link in every footer is one row, not one per page); csv_path, when given, gets every page -> URL row."""
-    from qc6.report_package import EXAMPLES, _Xlsx
+    from qc6.report_package import EXAMPLES, _Xlsx, _props
     pol = pol or policy_for(site)
     db = os.path.join(settings.data_dir, "runs", str(int(run_id)), "coverage.db")
     job = f"RUN{run_id}"
     counts: Dict[str, int] = {}
     hosts: Dict[Tuple[str, str], Dict[str, Any]] = {}
     issues: Dict[Tuple[str, str, str, str], Dict[str, Any]] = {}
-    x = _Xlsx(path)
+    x = _Xlsx(path, _props("Non-domain URL audit", str(site.get("primary_host") or pol.domain), run_id), kind="non_domain")
     if not os.path.exists(db):
         x.sheet("Summary", ["Item", "Value"], [["Primary domain", pol.domain], ["Note", "This check has no crawl data."]], [30, 80])
         x.close()
@@ -273,7 +291,7 @@ def write_report(run_id: int, site: Dict[str, Any], templates: Dict[str, str], p
                 row = [page, tmpl, comp, kind, found, url, h, pol.domain, cls, ISSUE.get(cls, cls), scheme.upper(),
                        st, bk, fin or "", first or "", int(occ or 1), ut, _remark(cls, scheme, st, fin, url)]
                 if cw:
-                    cw.writerow(["" if v is None else v for v in row])
+                    cw.writerow(sheet_safe.csv_row(row))       # SEC-1B
                 if cls in DETAIL_CLASSES:
                     yield row
                 else:                                    # external: one row per URL x component, with the page count
@@ -317,7 +335,7 @@ def write_report(run_id: int, site: Dict[str, Any], templates: Dict[str, str], p
                 ([h, cls, len(v["pages"]), len(v["urls"]), v["occ"],
                   ", ".join(f"{k}: {n_}" for k, n_ in sorted(v["status"].items(), key=lambda kv: -kv[1])[:6])]
                  for (h, cls), v in sorted(hosts.items(), key=lambda kv: (rank.get(kv[0][1], 9), -len(kv[1]["pages"])))),
-                [40, 18, 10, 14, 12, 40])
+                [40, 18, 10, 14, 12, 40], "No host other than the primary domain was linked from the pages.")
         d = pol.describe()
         x.sheet("Summary", ["Item", "Value"], [
             ["Primary domain", d["primary_domain"]], ["Crawled host", d["primary_host"]],

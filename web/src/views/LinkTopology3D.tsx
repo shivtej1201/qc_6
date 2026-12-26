@@ -104,7 +104,7 @@ export default function LinkTopology3D({ g }: { g: CrawlGraph }) {
 
     const colours = { ok: new THREE.Color(cssColor("--good", "#1b6650")), redirect: new THREE.Color(cssColor("--medium", "#7a4d00")),
       error: new THREE.Color(cssColor("--critical", "#a3301c")) };
-    const ink = new THREE.Color(cssColor("--ink", "#14202a"));
+    const ink = new THREE.Color(cssColor("--text", "#14202a"));
     scene.add(new THREE.AmbientLight(0xffffff, 1.4));
     const sun = new THREE.DirectionalLight(0xffffff, 1.6);
     sun.position.set(1, 2, 3);

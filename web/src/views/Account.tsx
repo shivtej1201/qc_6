@@ -6,6 +6,7 @@ import { signUpSchema, allErrors, codeSchema, firstError, passwordChangeSchema, 
 import { api } from "../api";
 import { useViewMotion } from "../motion";
 import { ErrorBox, useLoad, useToast } from "../ui";
+import { PageHeader, Panel, Skeleton } from "../components/ui";
 
 /* QC's own sign-in (QC6_AUTH=local): the sign-in screen, and "Your account" (password, two-factor, sign out). */
 
@@ -48,26 +49,26 @@ function SignInForm({ onDone, onCreate }: { onDone: () => void; onCreate?: () =>
   });
   return (
     <main className="signin" id="main">
-      <form className="panel grid" onSubmit={step === "password" ? onPassword : onCode} aria-labelledby="si-h" style={{ gap: 14 }}>
+      <form className="panel grid gap-3.5" onSubmit={step === "password" ? onPassword : onCode} aria-labelledby="si-h">
         <div className="logo"><div className="logo-mark">QC</div><div><b>QC V6</b><span>Site quality</span></div></div>
-        <h1 id="si-h" style={{ fontSize: 24 }}>{step === "password" ? "Sign in" : "Two-factor code"}</h1>
+        <h1 id="si-h" className="text-[24px]">{step === "password" ? "Sign in" : "Two-factor code"}</h1>
         {step === "password" ? (
           <>
-            <label className="grid" style={{ gap: 4 }}>E-mail
+            <label className="grid gap-1">E-mail
               <input className="input" type="email" autoComplete="username" required autoFocus
                 aria-invalid={!!creds.formState.errors.email || undefined} {...creds.register("email")} /></label>
-            <label className="grid" style={{ gap: 4 }}>Password
+            <label className="grid gap-1">Password
               <input className="input" type="password" autoComplete="current-password" required
                 aria-invalid={!!creds.formState.errors.password || undefined} {...creds.register("password")} /></label>
           </>
         ) : (
-          <label className="grid" style={{ gap: 4 }}>The 6-digit code from your authenticator app, or a recovery code
+          <label className="grid gap-1">The 6-digit code from your authenticator app, or a recovery code
             <input className="input" inputMode="numeric" autoComplete="one-time-code" required
               aria-invalid={!!second.formState.errors.code || undefined} {...second.register("code")} /></label>
         )}
         {(err || fieldErr) && <div className="error-box" role="alert">{err || fieldErr}</div>}
         <button className="btn primary" type="submit" disabled={busy}>{busy ? "Checking…" : step === "password" ? "Sign in" : "Continue"}</button>
-        {step === "password" && <button type="button" className="btn quiet small" style={{ justifySelf: "start", padding: 0 }}
+        {step === "password" && <button type="button" className="btn quiet small justify-self-start p-0"
           onClick={async () => {
             const email = creds.getValues("email").trim();
             if (!email) { setErr("Type your e-mail first, then choose Forgot your password."); return; }
@@ -75,10 +76,10 @@ function SignInForm({ onDone, onCreate }: { onDone: () => void; onCreate?: () =>
               : "E-mail isn't set up on this QC. Ask whoever runs it to reset your password."); }
             catch (x: any) { setErr(problem(x)); }
           }}>Forgot your password?</button>}
-        {sent && <p role="status" style={{ margin: 0, fontSize: 14 }}>{sent}</p>}
-        {step === "password" && onCreate && <p style={{ margin: 0, fontSize: 14 }}>New here?{" "}
-          <button type="button" className="btn quiet small" style={{ padding: 0, minHeight: 0 }} onClick={onCreate}>Create an account</button></p>}
-        <p className="faint" style={{ fontSize: 13, margin: 0 }}>Lost your phone? Whoever runs QC can turn two-factor off with
+        {sent && <p role="status" className="m-0 text-[14px]">{sent}</p>}
+        {step === "password" && onCreate && <p className="m-0 text-[14px]">New here?{" "}
+          <button type="button" className="btn quiet small p-0 min-h-0" onClick={onCreate}>Create an account</button></p>}
+        <p className="faint text-[13px] m-0">Lost your phone? Whoever runs QC can turn two-factor off with
           <span className="mono"> python -m qc6.admin reset-2fa</span>.</p>
       </form>
     </main>
@@ -96,35 +97,34 @@ export function AccountView() {
   const [codes, setCodes] = useState<string[] | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const run = async (f: () => Promise<void>) => { setErr(null); try { await f(); } catch (x: any) { setErr(problem(x)); } };
-  if (acc.error) return <ErrorBox text={acc.error} onRetry={acc.reload} />;
-  if (!acc.data) return <p className="faint">Loading…</p>;
+  if (acc.error) return <div className="view"><PageHeader title="Your account" /><ErrorBox text={acc.error} onRetry={acc.reload} /></div>;
+  if (!acc.data) return <div className="view"><PageHeader title="Your account" /><Skeleton lines={5} label="Loading your account…" /></div>;
   return (
-    <div className="view" ref={ref} style={{ maxWidth: 760 }}>
-      <div className="head"><div><h1>Your account</h1><p className="lede">Signed in as {acc.data.email}.</p></div>
-        <button className="btn" onClick={() => run(async () => { await api.logout(); window.location.hash = "/today"; window.location.reload(); })}>Sign out</button></div>
-      {err && <div className="error-box" role="alert" style={{ marginBottom: 14 }}>{err}</div>}
-      <section className="panel grid" data-reveal>
-        <h2>Password</h2>
-        <form className="grid" style={{ gap: 10 }} onSubmit={pw.handleSubmit((v) => run(async () => {
+    <div className="view" ref={ref}>
+      <PageHeader title="Your account" lede={`Signed in as ${acc.data.email}.`}
+        actions={<button type="button" className="btn" onClick={() => run(async () => { await api.logout(); window.location.hash = "/today"; window.location.reload(); })}>Sign out</button>} />
+      <div className="form-layout"><div className="form-col grid gap-4">
+      {err && <div className="error-box" role="alert">{err}</div>}
+      <Panel title="Password">
+        <form className="grid gap-2.5" onSubmit={pw.handleSubmit((v) => run(async () => {
           await api.changePassword(v.current, v.next); pw.reset(); toast("Password changed. Your other sessions were signed out."); }))}>
-          <label className="grid" style={{ gap: 4 }}>Current password<input className="input" type="password" autoComplete="current-password"
+          <label className="grid gap-1">Current password<input className="input" type="password" autoComplete="current-password"
             {...pw.register("current")} /></label>
-          <label className="grid" style={{ gap: 4 }}>New password <span className="faint" style={{ fontSize: 13 }}>at least 10 characters; a short sentence works well</span>
+          <label className="grid gap-1">New password <span className="faint text-[13px]">at least 10 characters; a short sentence works well</span>
             <input className="input" type="password" autoComplete="new-password" {...pw.register("next")} /></label>
           <div><button className="btn primary" type="submit" disabled={!pw.formState.isValid}>Change password</button></div>
         </form>
-      </section>
-      <section className="panel grid" data-reveal style={{ marginTop: 16 }}>
-        <h2>Two-factor sign-in</h2>
+      </Panel>
+      <Panel title="Two-factor sign-in" className="grid gap-3">
         {codes ? (
           <>
-            <p style={{ margin: 0 }}><b>Two-factor is on.</b> Save these recovery codes somewhere safe. Each works once if you lose your phone. They won't be shown again.</p>
-            <pre className="ai-ev" style={{ fontSize: 14 }}>{codes.join("\n")}</pre>
+            <p className="m-0"><b>Two-factor is on.</b> Save these recovery codes somewhere safe. Each works once if you lose your phone. They won't be shown again.</p>
+            <pre className="ai-ev text-[14px]">{codes.join("\n")}</pre>
             <div><button className="btn" onClick={() => { setCodes(null); acc.reload(); }}>I've saved them</button></div>
           </>
         ) : acc.data.two_factor ? (
           <>
-            <p style={{ margin: 0 }}>On. Signing in asks for a code from your authenticator app. {acc.data.recovery_codes_left} recovery codes left.</p>
+            <p className="m-0">On. Signing in asks for a code from your authenticator app. {acc.data.recovery_codes_left} recovery codes left.</p>
             <form className="row" onSubmit={off.handleSubmit((v) => run(async () => { await api.twoFactorDisable(v.password); off.reset(); toast("Two-factor is off."); acc.reload(); }))}>
               <label className="sr-only" htmlFor="off-pw">Your password</label>
               <input id="off-pw" className="input" type="password" placeholder="Your password" autoComplete="current-password" {...off.register("password")} />
@@ -135,7 +135,7 @@ export function AccountView() {
           <>
             <ol className="steps">
               <li>Open an authenticator app (Google Authenticator, Microsoft Authenticator, Aegis, 1Password…).</li>
-              <li>Add an account with this key: <b className="mono" style={{ wordBreak: "break-all" }}>{setup.secret.replace(/(.{4})/g, "$1 ").trim()}</b>
+              <li>Add an account with this key: <b className="mono break-all">{setup.secret.replace(/(.{4})/g, "$1 ").trim()}</b>
                 {" "}(on a phone you can <a href={setup.uri}>open it in the app</a>).</li>
               <li>Type the 6-digit code it shows:</li>
             </ol>
@@ -148,11 +148,12 @@ export function AccountView() {
           </>
         ) : (
           <>
-            <p style={{ margin: 0 }}>Off. With it on, signing in also needs a code from your phone, so a stolen password isn't enough.</p>
+            <p className="m-0">Off. With it on, signing in also needs a code from your phone, so a stolen password isn't enough.</p>
             <div><button className="btn primary" onClick={() => run(async () => setSetup(await api.twoFactorSetup()))}>Set up two-factor</button></div>
           </>
         )}
-      </section>
+      </Panel>
+      </div></div>
     </div>
   );
 }
@@ -165,17 +166,17 @@ export function ResetPassword({ token }: { token: string }) {
   const [done, setDone] = useState(false);
   return (
     <main className="signin" id="main">
-      <form className="panel grid" style={{ gap: 14 }} aria-labelledby="rp-h" onSubmit={f.handleSubmit(async (v) => {
+      <form className="panel grid gap-3.5" aria-labelledby="rp-h" onSubmit={f.handleSubmit(async (v) => {
         try { await api.resetPassword(token, v.password); setDone(true); }
         catch (x: any) { setErr(problem(x)); }
       })}>
         <div className="logo"><div className="logo-mark">QC</div><div><b>QC V6</b><span>Site quality</span></div></div>
-        <h1 id="rp-h" style={{ fontSize: 24 }}>Choose a new password</h1>
+        <h1 id="rp-h" className="text-[24px]">Choose a new password</h1>
         {done ? (<>
-          <p role="status" style={{ margin: 0 }}>Done. Every place you were signed in has been signed out.</p>
+          <p role="status" className="m-0">Done. Every place you were signed in has been signed out.</p>
           <a className="btn primary" href="#/start" onClick={() => window.setTimeout(() => window.location.reload(), 0)}>Sign in</a>
         </>) : (<>
-          <label className="grid" style={{ gap: 4 }}>New password <span className="faint" style={{ fontSize: 13 }}>at least 10 characters</span>
+          <label className="grid gap-1">New password <span className="faint text-[13px]">at least 10 characters</span>
             <input className="input" type="password" autoComplete="new-password" autoFocus {...f.register("password")} /></label>
           {err && <div className="error-box" role="alert">{err}</div>}
           <button className="btn primary" type="submit" disabled={!f.formState.isValid}>Save the new password</button>
@@ -195,30 +196,30 @@ function SignUp({ domains, onBack }: { domains: string[]; onBack: () => void }) 
   const fieldErrs = allErrors(f.formState.errors);
   return (
     <main className="signin" id="main">
-      <form className="panel grid" style={{ gap: 14 }} aria-labelledby="su-h" noValidate onSubmit={f.handleSubmit(async (v) => {
+      <form className="panel grid gap-3.5" aria-labelledby="su-h" noValidate onSubmit={f.handleSubmit(async (v) => {
         setErr(null);
         try { await api.signup(v.email, v.password); setSentTo(v.email.trim().toLowerCase()); }
         catch (x: any) { setErr(problem(x)); }
       })}>
         <div className="logo"><div className="logo-mark">QC</div><div><b>QC V6</b><span>Site quality</span></div></div>
-        <h1 id="su-h" style={{ fontSize: 24 }}>Create an account</h1>
+        <h1 id="su-h" className="text-[24px]">Create an account</h1>
         {sentTo ? (<>
-          <p role="status" style={{ margin: 0 }}>Check <b>{sentTo}</b>: a link to confirm the address is on its way (valid 24 hours).
+          <p role="status" className="m-0">Check <b>{sentTo}</b>: a link to confirm the address is on its way (valid 24 hours).
             The account is made when you open it; then sign in with the password you chose.</p>
           <button type="button" className="btn" onClick={onBack}>Back to sign in</button>
         </>) : (<>
-          <p className="faint" style={{ margin: 0, fontSize: 14 }}>For {domains.map((d) => "@" + d).join(", ")} addresses. New accounts can look at
+          <p className="faint m-0 text-[14px]">For {domains.map((d) => "@" + d).join(", ")} addresses. New accounts can look at
             everything; whoever runs QC can give more rights.</p>
-          <label className="grid" style={{ gap: 4 }}>Work e-mail
+          <label className="grid gap-1">Work e-mail
             <input className="input" type="email" autoComplete="email" autoFocus aria-invalid={!!f.formState.errors.email || undefined} {...f.register("email")} /></label>
-          <label className="grid" style={{ gap: 4 }}>Password <span className="faint" style={{ fontSize: 13 }}>at least 10 characters; a short sentence works well</span>
+          <label className="grid gap-1">Password <span className="faint text-[13px]">at least 10 characters; a short sentence works well</span>
             <input className="input" type="password" autoComplete="new-password" aria-invalid={!!f.formState.errors.password || undefined} {...f.register("password")} /></label>
-          <label className="grid" style={{ gap: 4 }}>The same password again
+          <label className="grid gap-1">The same password again
             <input className="input" type="password" autoComplete="new-password" aria-invalid={!!f.formState.errors.again || undefined} {...f.register("again")} /></label>
           {(err || fieldErrs.length > 0) && <div className="error-box" role="alert">
-            {err ? <p style={{ margin: 0 }}>{err}</p> : fieldErrs.map((m) => <p key={m} style={{ margin: 0 }}>{m}</p>)}</div>}
+            {err ? <p className="m-0">{err}</p> : fieldErrs.map((m) => <p key={m} className="m-0">{m}</p>)}</div>}
           <button className="btn primary" type="submit" disabled={f.formState.isSubmitting}>{f.formState.isSubmitting ? "Sending…" : "Create account"}</button>
-          <button type="button" className="btn quiet small" style={{ justifySelf: "start", padding: 0 }} onClick={onBack}>I already have an account</button>
+          <button type="button" className="btn quiet small justify-self-start p-0" onClick={onBack}>I already have an account</button>
         </>)}
       </form>
     </main>
@@ -240,11 +241,11 @@ export function VerifySignup({ token }: { token: string }) {
   }, [token]);
   return (
     <main className="signin" id="main">
-      <section className="panel grid" style={{ gap: 14 }} aria-labelledby="vf-h">
+      <section className="panel grid gap-3.5" aria-labelledby="vf-h">
         <div className="logo"><div className="logo-mark">QC</div><div><b>QC V6</b><span>Site quality</span></div></div>
-        <h1 id="vf-h" style={{ fontSize: 24 }}>Confirm your account</h1>
-        {!state ? <p className="faint" role="status" style={{ margin: 0 }}>Confirming…</p>
-          : state.ok ? <p role="status" style={{ margin: 0 }}>Done: the account for <b>{state.email}</b> is ready. Sign in with the password you chose.</p>
+        <h1 id="vf-h" className="text-[24px]">Confirm your account</h1>
+        {!state ? <p className="faint m-0" role="status">Confirming…</p>
+          : state.ok ? <p role="status" className="m-0">Done: the account for <b>{state.email}</b> is ready. Sign in with the password you chose.</p>
           : <div className="error-box" role="alert">{state.text}</div>}
         {state && <a className="btn primary" href="#/start" onClick={() => window.setTimeout(() => window.location.reload(), 0)}>Go to sign in</a>}
       </section>

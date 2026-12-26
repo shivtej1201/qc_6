@@ -113,7 +113,7 @@ export function CrawlDiagram({ site }: { site: Site }) {
           <button type="button" className={view === "3d" ? "on" : ""} aria-pressed={view === "3d"} onClick={() => setView("3d")}>3D map</button>
         </div>
       </div>
-      <p className="faint" style={{ marginTop: 0 }}>
+      <p className="faint mt-0">
         {view === "3d"
           ? `The ${count(g3?.nodes.length ?? g.nodes.length)} strongest pages of ${count(g.total_pages)} in 3D. Linked pages pull together, so clusters of the site stand apart.`
           : view === "links"

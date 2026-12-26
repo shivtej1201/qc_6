@@ -25,6 +25,7 @@ Excel's row limit (…_2, …_3). Built after the check completes (in the worker
 from __future__ import annotations
 
 import csv
+import itertools
 import json
 import logging
 import os
@@ -38,6 +39,7 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence
 
 from qc6.components import component
 from qc6.settings import settings
+from qc6 import sheet_safe, xlsx_compact, xlsx_style
 from qc6.sqlite_ro import ro_uri
 
 log = logging.getLogger("qc6.report_package")
@@ -62,36 +64,81 @@ def _safe(name: str) -> str:
 
 # ------------------------------------------------------------------ writers
 class _Xlsx:
-    def __init__(self, path: str):
+    """One package workbook in XlsxWriter's constant-memory mode, styled by qc6.xlsx_style (Phase 3.3): the shared
+    header, a width for every column, frozen header, a filter over the rows written, counts in #,##0 (codes and numbers
+    stay as written), severity colours, print settings, and links on the address column of sheets with at most
+    xlsx_style.LINK_MAX_ROWS rows."""
+
+    def __init__(self, path: str, props: Optional[Dict[str, str]] = None, kind: str = "package"):
         import xlsxwriter
+        self.path, self.kind = path, kind
         self.wb = xlsxwriter.Workbook(path, {"constant_memory": True, "strings_to_urls": False,
                                              "strings_to_formulas": False, "strings_to_numbers": False})
-        self.head = self.wb.add_format({"bold": True, "bg_color": "#DDF1EF", "border": 1, "text_wrap": True})
+        self.st = xlsx_style.XwStyle(self.wb)
+        self.head = self.st.head
+        self.props = props
+        if props:
+            self.st.set_properties({k: v for k, v in props.items() if k != "meta"})
         self.rows = 0
+        self.links = 0
+        self.sheets: Dict[str, Any] = {}
+
+    def bar_chart(self, sheet: str, cat_col: int, val_col: int, n: int, title: str, axis: str, at_col: int) -> bool:
+        """D4: a bar chart from a sheet's own cells (rows 1..n), right of its table. Only with at least two rows and a
+        value above zero: no chart of nothing."""
+        ws = self.sheets.get(sheet)
+        if ws is None or n < 2:
+            return False
+        ch = self.wb.add_chart({"type": "bar"})
+        ch.add_series({"name": title, "categories": [ws.name, 1, cat_col, n, cat_col], "values": [ws.name, 1, val_col, n, val_col],
+                       "fill": {"color": xlsx_style.INK}, "border": {"none": True}, "gap": 60, "data_labels": {"value": True,
+                       "num_format": "#,##0"}})
+        ch.set_title({"name": title, "name_font": {"size": 11, "bold": True}})
+        ch.set_x_axis({"name": axis, "num_format": "#,##0", "major_gridlines": {"visible": True, "line": {"color": xlsx_style.LINE}}})
+        ch.set_y_axis({"reverse": True})
+        ch.set_legend({"none": True})
+        ch.set_size({"width": 620, "height": max(240, 24 * min(n, 30) + 110)})
+        ws.insert_chart(1, at_col, ch, {"x_offset": 12, "y_offset": 4, "object_position": 3})
+        return True
 
     def sheet(self, name: str, header: Sequence[str], rows: Iterable[Sequence[Any]], widths: Sequence[int],
               empty_note: str = "") -> int:
-        """Writes rows, starting a new sheet (name_2, name_3...) at Excel's limit. Returns the number of rows."""
-        part, n, total, ws = 1, 0, 0, None
+        """Writes rows, starting a new sheet (name_2, name_3...) at Excel's limit. Returns the number of rows.
+        A two-column Item / Value sheet is a key-value list: no filter, and each value is formatted by its own label."""
+        header = list(header)
+        kv = header == ["Item", "Value"]
+        lc = xlsx_style.link_column(header)
+        first: List[Sequence[Any]] = []
+        rest: Iterable[Sequence[Any]] = rows
+        small = False
+        if lc is not None:                               # D5: links only when the whole sheet has <= LINK_MAX_ROWS rows
+            first, rest, small = xlsx_style.peek(rows)
+        write = self.st.row_writer(header, lc if small else None, kv=kv)
+        sev = [i for i, h in enumerate(header) if h in ("Severity", "Priority")]
+        parts: List[List[Any]] = []                      # [worksheet, rows written]
 
         def new(p: int):
             w = self.wb.add_worksheet((name if p == 1 else f"{name[:27]}_{p}")[:31])
-            for i, wd in enumerate(widths):
-                w.set_column(i, i, wd)
-            w.write_row(0, 0, list(header), self.head)
-            w.freeze_panes(1, 0)
-            w.autofilter(0, 0, 0, len(header) - 1)
+            self.st.list_sheet(w, header, widths)
+            parts.append([w, 0])
+            self.sheets.setdefault(name, w)
             return w
         ws = new(1)
-        for row in rows:
+        n = total = 0
+        for row in itertools.chain(first, rest):
             if n >= XL_MAX:
-                part += 1
-                ws, n = new(part), 0
+                ws, n = new(len(parts) + 1), 0
             n += 1
             total += 1
-            ws.write_row(n, 0, ["" if v is None else (v if isinstance(v, (int, float)) else str(v)[:32000]) for v in row])
+            parts[-1][1] = n
+            self.links += write(ws, n, ["" if v is None else (v if isinstance(v, (int, float)) else str(v)[:32000]) for v in row])
+        for w, k in parts:
+            if not kv:
+                self.st.autofilter(w, 0, k, len(header))
+            for col in sev:
+                self.st.rules(w, 1, k, col, xlsx_style.SEVERITY)
         if total == 0 and empty_note:
-            ws.write(1, 0, empty_note)
+            self.st.empty_state(ws, 1, empty_note)
         self.rows += total
         return total
 
@@ -107,16 +154,49 @@ class _Xlsx:
             front[0].activate()
 
     def close(self) -> None:
+        """An About sheet, last, in a book with no Summary of its own: which site, which check, what is inside, so a
+        forwarded file keeps its context (Phase 3.3). The other sheets keep their order."""
+        if self.props and "Summary" not in self.sheets:
+            ws = self.wb.add_worksheet("About")
+            ws.set_column(0, 0, 22)
+            ws.set_column(1, 1, 90)
+            ws.hide_gridlines(2)
+            ws.write(0, 0, self.props["title"], self.st.title)
+            ws.write(0, 1, "", self.st.title)
+            ws.set_row(0, 28)
+            meta = self.props.get("meta") or {}
+            rows = [("Site", meta.get("site", "")), ("Check", meta.get("check", "")), ("Made by", "QC V6")]
+            left = self.wb.add_format({"align": "left"})
+            for i, (k, v) in enumerate(rows, start=2):
+                ws.write(i, 0, k, self.st.key)
+                ws.write(i, 1, v, left)                  # the check number reads as a label here, not a quantity
+            if meta.get("made") is not None:
+                ws.write(len(rows) + 2, 0, "Made (UTC)", self.st.key)
+                ws.write_datetime(len(rows) + 2, 1, meta["made"], self.wb.add_format({"num_format": xlsx_style.DATE,
+                                                                                       "align": "left"}))
+            r = len(rows) + 4
+            ws.write(r, 0, "Sheets", self.st.key)
+            for i, name in enumerate(w.name for w in self.wb.worksheets_objs if w is not ws):
+                ws.write(r + i, 1, name)
         self.wb.close()
+        xlsx_compact.compact(self.path, self.kind)       # Phase 3.4: only when the setting enables this kind
+
+
+def _props(title: str, host: str, run_id: int) -> Dict[str, Any]:
+    """Document properties of a package workbook: which site and which check it belongs to (Phase 3.3)."""
+    from datetime import datetime, timezone
+    p: Dict[str, Any] = xlsx_style.properties(f"{title} - {host} - check #{run_id}", host, run_id, "QC report package")
+    p["meta"] = {"site": host, "check": run_id, "made": datetime.now(timezone.utc).replace(tzinfo=None, microsecond=0)}
+    return p
 
 
 def _csv(path: str, header: Sequence[str], rows: Iterable[Sequence[Any]]) -> int:
     n = 0
     with open(path, "w", newline="", encoding="utf-8-sig") as f:
-        w = csv.writer(f)
+        w = sheet_safe.writer(f)                         # SEC-1B: crawled text never runs as a formula
         w.writerow(header)
         for r in rows:
-            w.writerow(["" if v is None else v for v in r])
+            w.writerow(r)
             n += 1
     return n
 
@@ -128,8 +208,10 @@ def _examples(s: Optional[str]) -> List[str]:
 
 # ------------------------------------------------------------------ the package
 def build_files(run_id: int, host: str, templates: Dict[str, str], out_dir: str, summary_xlsx: Optional[str],
-                seed: Optional[Dict[str, Any]] = None, site_for_audit: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-    """Write every file of the package into out_dir (blocking; run in a thread)."""
+                seed: Optional[Dict[str, Any]] = None, site_for_audit: Optional[Dict[str, Any]] = None,
+                images_checked: bool = True) -> Dict[str, Any]:
+    """Write every file of the package into out_dir (blocking; run in a thread). images_checked: the check's image
+    audit was on (run option images), so an empty image list means none were found rather than none were checked."""
     os.makedirs(os.path.join(out_dir, "data"), exist_ok=True)
     db = os.path.join(run_dir(run_id), "coverage.db")
     files: Dict[str, int] = {}
@@ -197,7 +279,7 @@ def build_files(run_id: int, host: str, templates: Dict[str, str], out_dir: str,
                             a["ex_pages"].append(page)
         sev_rank = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "LOW": 3, "INFO": 4}
         rows = sorted(agg.items(), key=lambda kv: (sev_rank.get(str(kv[1]["sev"]).upper(), 9), -len(kv[1]["pages"])))
-        x = _Xlsx(os.path.join(out_dir, "Issue_Summary.xlsx"))
+        x = _Xlsx(os.path.join(out_dir, "Issue_Summary.xlsx"), _props("Issue summary", host, run_id))
         files["Issue_Summary.xlsx"] = x.sheet(
             "Template-wise issues", ["Template", "Component", "Issue", "Rule", "Severity", "Category", "Affected pages",
                                      "Occurrences", "Different URLs"] + [f"Example page {i}" for i in range(1, EXAMPLES + 1)]
@@ -217,12 +299,14 @@ def build_files(run_id: int, host: str, templates: Dict[str, str], out_dir: str,
                 ([humanize(r), r, v["sev"], v["cat"], len(v["pages"]), v["occ"], ", ".join(sorted(v["tpl"]))[:500],
                   ", ".join(sorted(v["comp"]))[:500]]
                  for r, v in sorted(by_rule.items(), key=lambda kv: (sev_rank.get(str(kv[1]["sev"]).upper(), 9), -len(kv[1]["pages"])))),
-                [34, 26, 10, 14, 14, 12, 50, 50])
+                [34, 26, 10, 14, 14, 12, 50, 50], "No issues found.")
+        if len(by_rule) <= 30 and any(v["pages"] for v in by_rule.values()):   # D4: readable, real data only
+            x.bar_chart("Issues by type", 0, 4, len(by_rule), "Affected pages by issue type", "Affected pages", 9)
         x.close()
         del agg, by_rule
 
         # ---------------- URL_Audit.xlsx
-        x = _Xlsx(os.path.join(out_dir, "URL_Audit.xlsx"))
+        x = _Xlsx(os.path.join(out_dir, "URL_Audit.xlsx"), _props("URL audit", host, run_id))
         files["URL_Audit.xlsx"] = x.sheet(
             "Unique URLs", ["URL", "Scope", "First status", "Final status", "Status bucket", "Final URL", "Redirects",
                             "Remark", "Error", "Response ms", "Robots", "Found on (pages)", "First found on", "Checked"],
@@ -233,7 +317,7 @@ def build_files(run_id: int, host: str, templates: Dict[str, str], out_dir: str,
                                 c.first_seen_source_url, CASE WHEN c.seeded_by = 'PREVIOUS_CHECK' THEN 'reused from previous check' ELSE 'checked' END
                            FROM on_page_validation_cache c WHERE c.job_id = ? AND c.referenced = 1
                           ORDER BY c.status_bucket = '2xx', c.normalized_url""", (job,)),
-            [70, 10, 10, 10, 12, 60, 9, 40, 40, 11, 12, 14, 60, 18])
+            [70, 10, 10, 10, 12, 60, 9, 40, 40, 11, 12, 14, 60, 18], "No links were found on the pages of this check.")
         x.sheet("Problem links by component", ["URL", "Status", "Status bucket", "Final URL", "Template", "Component",
                                                "Link type", "Pages"] + [f"Example page {i}" for i in range(1, EXAMPLES + 1)],
                 ([u, st, bk, fu, tm, comp, lt, n] + _examples(ex) for u, st, bk, fu, tm, comp, lt, n, ex in c.execute(f"""
@@ -250,7 +334,7 @@ def build_files(run_id: int, host: str, templates: Dict[str, str], out_dir: str,
         x.close()
 
         # ---------------- Image_Audit.xlsx
-        x = _Xlsx(os.path.join(out_dir, "Image_Audit.xlsx"))
+        x = _Xlsx(os.path.join(out_dir, "Image_Audit.xlsx"), _props("Image audit", host, run_id))
         img_ok = has("on_page_image_validation_cache")
         files["Image_Audit.xlsx"] = x.sheet(
             "Unique images", ["Image URL", "Type", "Scope", "First status", "Final status", "Status bucket", "Content type",
@@ -259,7 +343,10 @@ def build_files(run_id: int, host: str, templates: Dict[str, str], out_dir: str,
                                 content_type, content_length, image_issue, remark, robots_status, ROUND(response_time_ms),
                                 first_seen_source_url FROM on_page_image_validation_cache WHERE job_id = ?
                           ORDER BY status_bucket = '2xx', normalized_url""", (job,)) if img_ok else [],
-            [70, 12, 14, 10, 10, 12, 18, 10, 24, 40, 12, 11, 60])
+            [70, 12, 14, 10, 10, 12, 18, 10, 24, 40, 12, 11, 60],
+            # Phase 3.1: never silently empty (owner decision: keep the file, say why)
+            "No images were found on the pages of this check." if img_ok and images_checked
+            else "Images were not checked in this check.")
         if img_ok:
             x.sheet("Problem images by component", ["Image URL", "Status", "Status bucket", "Image issue", "Template",
                                                     "Component", "Pages"] + [f"Example page {i}" for i in range(1, EXAMPLES + 1)],
@@ -278,7 +365,7 @@ def build_files(run_id: int, host: str, templates: Dict[str, str], out_dir: str,
         x.close()
 
         # ---------------- Schema_Audit.xlsx (per page)
-        x = _Xlsx(os.path.join(out_dir, "Schema_Audit.xlsx"))
+        x = _Xlsx(os.path.join(out_dir, "Schema_Audit.xlsx"), _props("Schema audit", host, run_id))
         if has("on_page_seo_pages"):
             cols = {r[1] for r in c.execute("PRAGMA table_info(on_page_seo_pages)")}
             want = [("title", "Title"), ("title_length", "Title length"), ("meta_description_length", "Description length"),
@@ -295,7 +382,7 @@ def build_files(run_id: int, host: str, templates: Dict[str, str], out_dir: str,
                                   ON s.job_id = p.job_id AND s.source_page_url = p.source_page_url
                                 LEFT JOIN temp.tpl t ON t.url = p.source_page_url WHERE p.job_id = ?
                                ORDER BY p.source_page_url""", (job,)),
-                [70, 24] + [18] * len(have))
+                [70, 24] + [18] * len(have), "No page facts in this check.")
         else:
             files["Schema_Audit.xlsx"] = x.sheet("Pages", ["Page"], [], [70], "No page facts in this check.")
         if has("qc_schema_checks"):
@@ -308,7 +395,7 @@ def build_files(run_id: int, host: str, templates: Dict[str, str], out_dir: str,
                                       ON s.job_id = q.job_id AND s.source_page_url = q.page_url
                                     LEFT JOIN temp.tpl t ON t.url = q.page_url WHERE q.job_id = ?
                                    ORDER BY q.problem_count DESC, q.page_url""", (job,)),
-                    [70, 24, 40, 9, 8, 12, 9, 10, 80, 14, 30, 12, 40])
+                    [70, 24, 40, 9, 8, 12, 9, 10, 80, 14, 30, 12, 40], "No schema or EMI checks in this check.")
         x.close()
 
         # ---------------- Page_Weight_Audit.xlsx (qc6.page_weight): bytes per page and the files behind them
@@ -320,7 +407,7 @@ def build_files(run_id: int, host: str, templates: Dict[str, str], out_dir: str,
                                      ON s.job_id = w.job_id AND s.source_page_url = w.page_url
                                    LEFT JOIN temp.tpl t ON t.url = w.page_url WHERE w.job_id = ?
                                   ORDER BY w.total_bytes DESC""", (job,)).fetchall()
-            x = _Xlsx(os.path.join(out_dir, "Page_Weight_Audit.xlsx"))
+            x = _Xlsx(os.path.join(out_dir, "Page_Weight_Audit.xlsx"), _props("Page weight audit", host, run_id))
             by: Dict[str, List[Any]] = {}
             for r in rows:
                 by.setdefault(r[1], []).append(r)
@@ -339,13 +426,13 @@ def build_files(run_id: int, host: str, templates: Dict[str, str], out_dir: str,
                  for r in rows), [70, 24, 10, 9, 10, 12, 9, 9, 12, 9, 10, 120], "No page weight in this check.")
             x.sheet("By template", ["Template", "Pages", "Median KB", "90th percentile KB", "Heaviest KB", "Avg images KB",
                                     "Avg JavaScript KB", "Avg CSS KB", "Avg fonts KB", "Avg HTML KB"], summary(),
-                    [30, 9, 11, 14, 12, 13, 15, 11, 12, 11])
+                    [30, 9, 11, 14, 12, 13, 15, 11, 12, 11], "No page weight in this check.")
             if has("qc_assets"):
                 x.sheet("Files", ["File", "Kind", "KB", "Compression", "Status", "Pages using it", "Third-party", "Note"],
                         c.execute("""SELECT url, kind, ROUND(bytes / 1024.0, 1), encoding, status, pages,
                                             CASE third_party WHEN 1 THEN 'yes' ELSE 'no' END, note
                                        FROM qc_assets WHERE job_id = ? ORDER BY COALESCE(bytes, -1) DESC""", (job,)),
-                        [80, 8, 10, 12, 8, 12, 11, 30])
+                        [80, 8, 10, 12, 8, 12, 11, 30], "No files measured in this check.")
             x.order(["By template"])
             x.close()
 
@@ -512,14 +599,24 @@ async def recover(pool) -> int:
 
 
 async def process_one(pool, worker_id: str) -> Optional[int]:
-    """Claim the oldest queued package, build it, then send the summary e-mail if asked. Returns its id, or None."""
+    """Claim the oldest queued report job, build it, then (a package) send the summary e-mail if asked. Returns its id,
+    or None. Packages are built here; the Excel and PDF reports of the Report Centre by qc6.report_centre."""
     row = await pool.fetchrow("""UPDATE reports SET status = 'building', claimed_by = $1 WHERE id =
                                    (SELECT id FROM reports WHERE status = 'queued' ORDER BY id FOR UPDATE SKIP LOCKED LIMIT 1)
-                                 RETURNING id, run_id, site_id, send_mail""", worker_id)
+                                 RETURNING id, run_id, site_id, send_mail, kind""", worker_id)
     if row is None:
         return None
-    site = dict(await pool.fetchrow("SELECT * FROM sites WHERE id = $1", row["site_id"]))
     from qc6 import events
+    if row["kind"] != "package":                 # Phase 3.5: an Excel or PDF report asked for in the Report Centre
+        from qc6 import report_centre
+        try:
+            r = await report_centre.build(pool, row["id"])
+            await events.record(pool, row["run_id"], "report", f"{report_centre.KINDS[r['kind']]['label']} ready: "
+                                f"{r['size'] / 1048576:.1f} MB", report_id=row["id"])
+        except Exception:
+            log.warning("report %s (%s) of run %s failed", row["id"], row["kind"], row["run_id"], exc_info=True)
+        return row["id"]
+    site = dict(await pool.fetchrow("SELECT * FROM sites WHERE id = $1", row["site_id"]))
     try:
         pkg = await build_for_run(pool, row["run_id"], site, report_id=row["id"])
         await events.record(pool, row["run_id"], "report", f"Report package ready: {pkg['files']} files, "
@@ -569,7 +666,8 @@ async def build_for_run(pool, run_id: int, site: Dict[str, Any], report_id: Opti
         seed = await seed_for_run(pool, run_id)
         if os.path.isdir(out_dir):
             shutil.rmtree(out_dir)
-        files = await asyncio.to_thread(build_files, run_id, host, templates, out_dir, summary, seed, site)
+        images = ((await pool.fetchval("SELECT options FROM runs WHERE id = $1", run_id)) or {}).get("images", True) is not False
+        files = await asyncio.to_thread(build_files, run_id, host, templates, out_dir, summary, seed, site, images)
         n = await asyncio.to_thread(zip_dir, out_dir, zip_path)
         size = os.path.getsize(zip_path)
         # the ZIP is verified: the unzipped copies are duplicates (they were about 2/3 of a check's disk use)

@@ -101,7 +101,10 @@ export interface InternalTickets { tickets: InternalTicket[]; counts: Record<str
 export type Severity = "critical" | "high" | "medium" | "low";
 export type FixStatus = "open" | "in_progress" | "fixed_pending_check" | "verified" | "wont_fix" | "superseded";
 export interface Site { id: number; name: string; base_url: string; primary_host: string; settings: Record<string, any>;
-  score?: number | null; open_fixes?: number; last_run?: Run | null }
+  score?: number | null; open_fixes?: number; last_run?: Run | null; created_at?: string; next_check_at?: string | null }
+/* WP-3: sites that are one site by the www rule, made before it applied everywhere (owners only, read only). */
+export interface SiteTwins { host: string; sites: { id: number; name: string; primary_host: string; base_url: string; created_at: string }[] }
+export type SiteSort = "name" | "host" | "last_check" | "created";
 /* Phase 3.4: count evidence of the check that last counted a fix; null = counted before 3.4 ("Count method not recorded")
  * or its check was deleted ("Count method unavailable (check deleted)"): counts_status says which (Phase 3.4.1). */
 export type CountsStatus = "recorded" | "not_recorded" | "check_deleted";
@@ -111,7 +114,54 @@ export interface FixCounts { run_id: number; pages_checked: number | null; pages
 export interface Fix { id: number; rule: string; severity: Severity; dimension: string; scope: string; title: string; status: FixStatus;
   pages_affected: number; counts?: FixCounts | null; counts_status?: CountsStatus; template_name?: string | null; owner_id?: number | null; owner_name?: string | null; regressed: boolean;
   texts: { title: string; why: string; fix: string; verify: string }; example_url?: string | null; source: string;
-  ticket_url?: string | null; updated_at: string }
+  ticket_url?: string | null; updated_at: string; seo_status?: SeoState | null; seo_reason?: string | null; scored?: boolean }
+/* SEO-1a: per-page SEO status, derived on read from a check's findings and its judged record (qc6/seo_status.py). */
+export type SeoState = "FAIL" | "WARNING" | "NOT_TESTED" | "PASS" | "NOT_APPLICABLE";
+export type SeoOutcome = "evaluated" | "unverified" | "skipped" | "error" | "incomplete" | "not_applicable" | "not_recorded";
+export interface SeoFinding { fix_id: number; title: string; severity: Severity; status: string; subject: string; detail: string;
+  recommendation: string; why: string }
+export interface SeoRule { rule: string; state: SeoState; reason: string | null; reason_text: string; outcome: SeoOutcome; findings: SeoFinding[];
+  scored?: boolean }
+export interface SeoCard { key: string; label: string; expected: string; state: SeoState; counts: Record<SeoState, number>;
+  finding_count: number; severity: Severity | null; recommendations: { fix_id: number; severity: Severity; text: string; why: string }[];
+  actual: { label: string; value: unknown }[]; rules: SeoRule[] }
+/* SEO-1b: the page's SEO elements as found in its HTML (qc6/seo_extract.py), with where each was found. */
+export interface SeoElements { status: "extracted" | "failed" | "not_extracted"; data: SeoElementData | null;
+  headings: Record<string, number> | null; x_robots_header: { bot: string; directives: string[] }[] | null; x_robots_raw: string | null;
+  url: { scheme: string; host: string; path: string; segments: string[]; depth: number; query: { name: string; value: string }[];
+    trailing_slash: boolean; fragment: boolean; percent_encoded: boolean; non_ascii: boolean; length: number } }
+export interface SeoElementData {
+  title: { present: boolean; count: number; empty: boolean; text: string };
+  description: { present: boolean; count: number; empty: boolean; text: string };
+  robots_meta: { name: string; directives: string[]; where: string }[];
+  canonicals: { href: string; resolved: string | null; host: string; where: string; line: number }[];
+  headings: { level: number; text: string; empty: boolean; from_alt: boolean; pos: number; line: number }[];
+  hreflang: { lang: string; href: string; resolved: string | null; media: string | null }[];
+  structured: { jsonld: { types: string[]; id: string | null; props: string[] }[]; jsonld_blocks: number; jsonld_invalid: number;
+    microdata: { itemtype: string | null; line: number }[]; microdata_props: string[];
+    rdfa: { typeof: string; vocab: string | null; line: number }[]; rdfa_props: string[] };
+  images_alt: { images: number; missing: number; empty: number; filename_like: number; examples: { src: string; alt: string | null }[] };
+  truncated: string[] }
+/* SEO-1c: this page's canonical relationship and the pages that name it (qc6/seo_relations.py). */
+export type RelVerdict = "same" | "variant" | "mismatch" | "review" | "not_tested" | "target_unusable" | "mobile_pair";
+export type MobileVerdict = "pair_ok" | "pair_mismatch" | "not_reciprocal" | "not_tested";
+export type LangVerdict = "lang_ok" | "lang_mismatch" | "not_tested";
+export interface RelSide { url: string; status: number | null; indexable: boolean; canonical: string; title: string; h1: string;
+  template: number | null; product_id: string | null }
+export interface SeoRelations {
+  canonical: ({ target_url: string; verdict: RelVerdict; source: RelSide; target: RelSide | { url: string }; explanation: string; method: string;
+    title_similarity?: number | null; h1_similarity?: number | null; text_distance_bits?: number | null; same_template?: boolean | null;
+    url_variant?: boolean; mobile_pair?: boolean; loop?: string[]; group_size?: number }) | null;
+  named_by: { source_url: string; verdict: RelVerdict; title: string }[]; named_by_count: number; named_by_capped: boolean;
+  mobile?: { desktop_url: string; mobile_url: string; verdict: MobileVerdict; source: RelSide; target: RelSide | { url: string };
+    media: string; reciprocal?: boolean; cross_host?: boolean; differences?: string[]; explanation: string }[];
+  hreflang?: { target_url: string; verdict: LangVerdict; lang: string; target_lang: string | null; target_status: number | null;
+    explanation: string }[];
+  hreflang_count?: number; hreflang_capped?: boolean }
+export interface PageSeo { run_id: number; url: string; recorded: boolean; totals: Record<SeoState, number>; categories: SeoCard[];
+  elements?: SeoElements; relations?: SeoRelations | null;
+  check: { spot: boolean; whole: boolean; images: boolean | null; checker_errors: string[] };
+  checks: { id: number; kind: string; status: string; at: string | null; spot: boolean }[] }
 export interface Run { id: number; kind: string; status: string; progress: Record<string, any>; summary: Record<string, any>;
   error?: string | null; created_at: string; started_at?: string | null; finished_at?: string | null; options?: Record<string, any>;
   spot?: { label: string; source: string; file: string | null; count: number } | null }
@@ -252,15 +302,47 @@ export interface Measurement { page_url: string; metric: string; value: number |
   source: string; measured_at?: string; device?: string; sample?: number; scope?: string; percentile?: number; limitations?: string }
 export interface SpotStarted { run_id: number; urls: number; other_hosts: number; other_examples: string[]; duplicates: number; spot: boolean; label: string }
 
+
+/* SEO-1d: the SEO report of a check (counted from the page screen's per-page states). */
+export type SeoCounts = Record<SeoState, number>;
+export interface SeoCheckMeta { id: number; kind: string; status: string; created_at: string | null; started_at: string | null;
+  finished_at: string | null; spot: boolean; score: number | null; finished: boolean;
+  record: { whole: boolean; spot: boolean; cut: string; relations: number; checker_errors: string[] } | null }
+export interface SeoIssue { fix_id: number; rule: string; title: string; severity: Severity; category: string; pages: number;
+  scored: boolean; recommendation: string; why: string; examples?: { page_url: string; detail: string }[] }
+export interface SeoSummary { version: number; check: SeoCheckMeta; totals: SeoCounts; issue_count: number;
+  coverage: { pages: number; recorded: boolean; pages_with_answer: number; pages_extracted: number; extraction_failed: number;
+    outcomes: Record<string, number> };
+  categories: { key: string; label: string; counts: SeoCounts; rules: { rule: string; counts: SeoCounts; scored: boolean;
+    not_tested_reasons: Record<string, number> }[] }[];
+  canonical: { pages: Record<string, number>; relations: Record<string, number>; loop_pages: number; shared_groups: number };
+  mobile: Record<string, number>; hreflang: { pages: number; annotations: number; mismatched: number; not_tested: number };
+  top_issues: SeoIssue[]; recommendations: { fix_id: number; severity: Severity; text: string; why: string }[] }
+export interface SeoHistoryItem { check: SeoCheckMeta; totals: SeoCounts; issue_count: number;
+  categories: { key: string; label: string; counts: SeoCounts }[] }
+export interface SeoCompare { a: SeoCheckMeta; b: SeoCheckMeta; totals: { a: SeoCounts; b: SeoCounts };
+  categories: { key: string; label: string; a: SeoCounts | null; b: SeoCounts }[];
+  rules: { rule: string; category: string; scored: boolean; a: SeoCounts | null; b: SeoCounts; problem_pages_a: number | null;
+    problem_pages_b: number; change: number | null }[] }
+
 export const api = {
   me: () => req<{ member: Member; workspace: { id: number; name: string } }>("GET", "/api/v2/me"),
   members: () => req<{ members: Member[] }>("GET", "/api/v2/members"),
-  sites: () => req<{ sites: Site[] }>("GET", "/api/v2/sites"),
+  sites: (q = "", sort: SiteSort = "name") =>
+    req<{ sites: Site[] }>("GET", `/api/v2/sites${q || sort !== "name" ? `?${new URLSearchParams({ ...(q ? { q } : {}), ...(sort !== "name" ? { sort } : {}) })}` : ""}`),
+  siteDuplicates: () => req<{ groups: SiteTwins[] }>("GET", "/api/v2/sites/duplicates"),
   createSite: (b: { name: string; base_url: string }) => req<Site>("POST", "/api/v2/sites", b),
   today: (sid: number) => req<Today>("GET", `/api/v2/sites/${sid}/today`),
   insights: (sid: number, runs = 12) => req<Insights>("GET", `/api/v2/sites/${sid}/insights?runs=${runs}`),
-  fixes: (sid: number, view: string, q: string, limit = 100) =>
-    req<{ fixes: Fix[]; counts: Record<string, number> }>("GET", `/api/v2/sites/${sid}/fixes?${new URLSearchParams({ view, q, limit: String(limit) })}`),
+  fixes: (sid: number, view: string, q: string, limit = 100, category = "", seoStatus = "") =>
+    req<{ fixes: Fix[]; counts: Record<string, number>; categories?: { key: string; label: string }[]; seo_states?: SeoState[];
+      seo_check?: number | null }>("GET", `/api/v2/sites/${sid}/fixes?${new URLSearchParams({ view, q, limit: String(limit),
+        ...(category ? { category } : {}), ...(seoStatus ? { seo_status: seoStatus } : {}) })}`),
+  seoSummary: (run: number) => req<SeoSummary>("GET", `/api/v2/runs/${run}/seo/summary`),
+  seoHistory: (sid: number) => req<{ checks: SeoHistoryItem[] }>("GET", `/api/v2/sites/${sid}/seo/history`),
+  seoCompare: (sid: number, a: number, b: number) => req<SeoCompare>("GET", `/api/v2/sites/${sid}/seo/compare?a=${a}&b=${b}`),
+  pageSeo: (sid: number, url: string, run?: number | null) =>
+    req<PageSeo>("GET", `/api/v2/sites/${sid}/page/seo?${new URLSearchParams({ url, ...(run ? { run: String(run) } : {}) })}`),
   recheckFix: (id: number) => req<{ run_id: number; pages: number; kind: string }>("POST", `/api/v2/fixes/${id}/recheck`),
   fixImpact: (id: number) => req<FixImpact>("GET", `/api/v2/fixes/${id}/impact`),
   fix: (id: number) => req<{ fix: Fix; pages: string[]; examples: { page_url: string; screenshot: string }[]; measurements?: Measurement[];
@@ -401,7 +483,8 @@ export const api = {
   runSchedule: (id: number) => req<{ started: boolean; run_id?: number; list?: number; note?: string }>("POST", `/api/v2/schedules/${id}/run`),
   sendSummary: (runId: number) => req<{ ok: boolean; to: number; subject: string; report_note: string }>("POST", `/api/v2/runs/${runId}/send-summary`),
   runReports: (runId: number) => req<{ reports: RunReport[] }>("GET", `/api/v2/runs/${runId}/reports`),
-  buildReport: (runId: number) => req<{ building: boolean }>("POST", `/api/v2/runs/${runId}/reports`),
+  buildReport: (runId: number, kind?: ReportKind) =>
+    req<{ building: boolean; id?: number; kind?: ReportKind }>("POST", `/api/v2/runs/${runId}/reports`, kind ? { kind } : undefined),
   siteReports: (sid: number) => req<{ checks: ReportCheck[] }>("GET", `/api/v2/sites/${sid}/reports`),
   queue: (runId: number, state: string, q: string, offset: number, limit = 100) =>
     req<RunQueue>("GET", `/api/v2/runs/${runId}/queue?${new URLSearchParams({ state, q, offset: String(offset), limit: String(limit) })}`),
@@ -469,7 +552,10 @@ export interface MailSettings extends Partial<MailForm> { enabled: boolean; can_
   secret_key_set?: boolean; max_attach_mb?: number;
   last_result: { ok?: boolean; error?: string; at?: string; run_id?: number; to?: number; report?: string } }
 
-export interface RunReport { id: number; run_id: number; file_name: string; status: "queued" | "building" | "ready" | "failed" | "replaced";
+/* Phase 3.5 Report Centre: the reports the worker can build and keep (package = the complete report ZIP). */
+export type ReportKind = "package" | "management" | "full_audit" | "one_sheet" | "non_domain" | "seo_workbook" | "summary_pdf";
+export interface RunReport { id: number; run_id: number; kind: ReportKind; label: string; file_name: string;
+  status: "queued" | "building" | "ready" | "failed" | "replaced";
   size_bytes: number | null; files: number | null; rows: Record<string, number>; seconds: number | null; error: string | null;
   downloads: number; created_at: string | null; finished_at: string | null; download: string | null }
 

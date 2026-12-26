@@ -147,3 +147,67 @@ def test_after_a_rebuild_the_newest_stored_package_is_listed(env):
     by, _ = _checks(c, sid)
     assert by[ids["full"]]["package"]["id"] == newest_ready and by[ids["full"]]["package_pending"] is None
     assert c.get(by[ids["full"]]["package"]["download"]).status_code == 200
+
+
+@pytest.mark.parametrize("state", ["completed", "cancelled", "paused", "failed", "running", "queued"])
+def test_every_end_state_and_unfinished_checks_agree_with_the_endpoints(env, state):
+    """The four end states a check can finish in (completed, cancelled, paused, failed) and the unfinished ones: the
+    list's flags, the summary and page-report downloads and the package build all give the same answer. Only a
+    completed check gives the summary and page reports; any end state can have a package; unfinished ones nothing."""
+    c, dsn, sid, ids = env
+    rid = ids["full"]
+
+    async def set_status(s):
+        pool = await _pool(dsn)
+        await pool.execute("UPDATE runs SET status = $2 WHERE id = $1", rid, s)
+        await pool.close()
+    asyncio.run(set_status(state))
+    try:
+        by, _ = _checks(c, sid)
+        x = by[rid]
+        assert x["status"] == state
+        assert x["can"] == {"summary": state == "completed", "page_reports": state == "completed",
+                            "package": state in ("completed", "cancelled", "paused", "failed")}, x
+        assert (c.get(f"/api/v2/sites/{sid}/report.html?run={rid}").status_code == 200) == x["can"]["summary"]
+        assert (c.get(f"/api/v2/sites/{sid}/export.csv?run={rid}").status_code == 200) == x["can"]["page_reports"]
+        assert x["package"] is not None and x["package"]["download"]   # the stored package stays listed and downloadable
+        assert c.get(x["package"]["download"]).status_code == 200
+        build = c.post(f"/api/v2/runs/{rid}/reports", headers=H).status_code
+        assert build == (202 if x["can"]["package"] else 409), (state, build)
+    finally:
+        asyncio.run(set_status("completed"))
+        from qc6 import report_package
+
+        async def settle():                                   # leave one ready package, as the other tests expect
+            pool = await _pool(dsn)
+            await report_package.process_queue(pool)
+            await pool.close()
+        asyncio.run(settle())
+
+
+def test_other_workspaces_cannot_see_the_list_or_download_and_viewers_cannot_build(env):
+    """Same boundary as the download endpoints: the site and its packages belong to one workspace; a viewer there can
+    read the list and download, but not (re)build."""
+    c, dsn, sid, ids = env
+    from qc6 import services
+
+    async def seed():
+        pool = await _pool(dsn)
+        ws = await pool.fetchval("SELECT workspace_id FROM sites WHERE id = $1", sid)
+        if not await pool.fetchval("SELECT 1 FROM members WHERE email = 'viewer@reports.test'"):
+            await services.add_member(pool, ws, "viewer@reports.test", "Vee", "viewer")
+        if not await pool.fetchval("SELECT 1 FROM members WHERE email = 'owner@elsewhere.test'"):
+            await services.create_workspace(pool, "Elsewhere", "owner@elsewhere.test", "Else")
+        await pool.close()
+    asyncio.run(seed())
+    by, _ = _checks(c, sid)
+    dl = by[ids["full"]]["package"]["download"]
+    stranger = {**H, "X-QC-User": "owner@elsewhere.test"}
+    assert c.get(f"/api/v2/sites/{sid}/reports", headers=stranger).status_code == 404
+    assert c.get(dl, headers=stranger).status_code == 404
+    assert c.get(f"/api/v2/runs/{ids['full']}/report.zip", headers=stranger).status_code == 404
+    assert c.post(f"/api/v2/runs/{ids['full']}/reports", headers=stranger).status_code == 404
+    viewer = {**H, "X-QC-User": "viewer@reports.test"}
+    assert c.get(f"/api/v2/sites/{sid}/reports", headers=viewer).status_code == 200
+    assert c.get(dl, headers=viewer).status_code == 200
+    assert c.post(f"/api/v2/runs/{ids['full']}/reports", headers=viewer).status_code == 403

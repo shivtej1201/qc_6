@@ -7,7 +7,6 @@ the check still completed (771 of 6,498 findings missing in the Phase 4.0 audit)
 import asyncio
 import json
 import os
-import signal
 import sqlite3
 import subprocess
 import sys
@@ -98,7 +97,7 @@ def test_killed_worker_resumes_with_identical_results(pg_pool, migrated, site_sr
             break
         time.sleep(0.05)
     assert p.poll() is None, "the crawl finished before it could be killed"
-    os.kill(p.pid, signal.SIGKILL)
+    p.kill()                    # SIGKILL on POSIX, TerminateProcess on Windows: no cleanup, no final save (P7.2)
     p.wait()
     done_at_kill, pending_at_kill = _completed(db)
     assert done_at_kill >= 12 and pending_at_kill > 0

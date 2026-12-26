@@ -1,7 +1,9 @@
 import { useMemo, useState } from "react";
+import { ClearAllData } from "./ClearAllData";
 import { api, type ServerSetting, type Site } from "../api";
 import { useViewMotion } from "../motion";
 import { ErrorBox, ago, useLoad, useToast } from "../ui";
+import { PageHeader, SectionNav, Skeleton } from "../components/ui";
 
 /* Settings: this site's options (editors) and the server's options (owners of the server's first workspace).
    Server options are saved in QC and win over the QC6_ environment variables; Reset brings the environment value back. */
@@ -51,16 +53,23 @@ const SITE_GROUPS: { title: string; lede: string; fields: Field[] }[] = [
   ] },
 ];
 
+const SECTIONS: [string, string][] = [...SITE_GROUPS.map((g) => [secId(g.title), g.title] as [string, string]), ["sec-server", "Server"], ["dz-title", "Danger zone"]];
+function secId(title: string) { return `sec-${title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`; }
+
 export function SettingsView({ site, onSaved }: { site: Site; params?: URLSearchParams; onSaved: () => void }) {
   const ref = useViewMotion<HTMLDivElement>([]);
   return (
     <div className="view" ref={ref}>
-      <div className="head"><div>
-        <h1>Settings</h1>
-        <p className="lede">Options for {site.name} and for the QC server. Changes apply to the next check or sync; server options within a minute, with no restart.</p>
-      </div></div>
-      <SiteSettings site={site} onSaved={onSaved} />
-      <ServerSettings />
+      <PageHeader title="Settings"
+        lede={`Options for ${site.name} and for the QC server. Changes apply to the next check or sync; server options within a minute, with no restart.`} />
+      <div className="form-layout">
+        <SectionNav sections={SECTIONS} />
+        <div className="form-col">
+          <SiteSettings site={site} onSaved={onSaved} />
+          <ServerSettings />
+          <ClearAllData />
+        </div>
+      </div>
     </div>
   );
 }
@@ -72,7 +81,8 @@ function initial(site: Site, f: Field): string | boolean {
   return v === undefined || v === null ? "" : String(v);
 }
 
-function SiteSettings({ site, onSaved }: { site: Site; onSaved: () => void }) {
+/* Also the Settings tab of a site's page (WP-3): one component, the same fields and the same PATCH. */
+export function SiteSettings({ site, onSaved }: { site: Site; onSaved: () => void }) {
   const fields = useMemo(() => SITE_GROUPS.flatMap((g) => g.fields), []);
   const start = useMemo(() => Object.fromEntries(fields.map((f) => [f.key, initial(site, f)])), [site, fields]);
   const [vals, setVals] = useState<Record<string, string | boolean>>(start);
@@ -104,7 +114,7 @@ function SiteSettings({ site, onSaved }: { site: Site; onSaved: () => void }) {
     <form onSubmit={save} className="settings-form" aria-label="Site settings">
       {SITE_GROUPS.map((g) => (
         <fieldset className="panel settings-group" key={g.title} data-reveal>
-          <legend><h2>{g.title}</h2></legend>
+          <legend><h2 id={secId(g.title)}>{g.title}</h2></legend>
           <p className="dim settings-lede">{g.lede}</p>
           <div className="settings-grid">
             {g.fields.map((f) => <Input key={f.key} f={f} value={vals[f.key]} onChange={(v) => {
@@ -118,7 +128,7 @@ function SiteSettings({ site, onSaved }: { site: Site; onSaved: () => void }) {
           </div>
         </fieldset>
       ))}
-      <div className="row settings-save" style={{ gap: 12, flexWrap: "wrap" }}>
+      <div className={`row settings-save gap-3 flex-wrap ${changed.length ? "dirty" : ""}`}>
         <button className="btn primary" type="submit" disabled={busy || changed.length === 0}>{busy ? "Saving…" : changed.length ? `Save ${changed.length} change${changed.length > 1 ? "s" : ""}` : "No changes"}</button>
         {changed.length > 0 && <button className="btn" type="button" onClick={() => { setVals(start); setMsg(null); }}>Undo changes</button>}
         {msg && <span role="status" className="dim">{msg}</span>}
@@ -137,7 +147,7 @@ function Input({ f, value, onChange, disabled }: { f: Field; value: string | boo
     </label>
   );
   return (
-    <label className="grid settings-field" htmlFor={id} style={{ gap: 4 }}>
+    <label className="grid settings-field gap-1" htmlFor={id}>
       <span>{f.label}</span>
       {f.kind === "choice"
         ? <select id={id} className="input" value={String(value || f.def || "")} disabled={disabled} onChange={(e) => onChange(e.target.value)}>
@@ -158,7 +168,7 @@ function ServerSettings() {
   const toast = useToast();
   if (d.error) return <ErrorBox text={d.error} onRetry={d.reload} />;
   const x = d.data;
-  if (!x) return <p className="faint">Loading…</p>;
+  if (!x) return <Skeleton lines={4} label="Loading server settings…" />;
   const groups = Array.from(new Set(x.settings.map((s) => s.group)));
   const val = (s: ServerSetting) => vals[s.key] ?? s.value;
   const changed = x.settings.filter((s) => vals[s.key] !== undefined && vals[s.key] !== s.value);
@@ -170,7 +180,7 @@ function ServerSettings() {
   return (
     <form onSubmit={(e) => { e.preventDefault(); void send(Object.fromEntries(changed.map((s) => [s.key, vals[s.key]])), "Server settings saved."); }}
       className="settings-form" aria-label="Server settings">
-      <h2 className="settings-title" data-reveal>Server</h2>
+      <h2 className="settings-title" id="sec-server" data-reveal>Server</h2>
       <p className="dim" data-reveal>{x.basis}{x.can_edit ? "" : " Only owners of the server's first workspace can change these."}</p>
       {groups.map((g) => (
         <fieldset className="panel settings-group" key={g} data-reveal disabled={!x.can_edit || busy}>
@@ -193,7 +203,7 @@ function ServerSettings() {
         </fieldset>
       ))}
       {x.can_edit && (
-        <div className="row settings-save" style={{ gap: 12, flexWrap: "wrap" }}>
+        <div className={`row settings-save gap-3 flex-wrap ${changed.length ? "dirty" : ""}`}>
           <button className="btn primary" type="submit" disabled={busy || changed.length === 0}>{busy ? "Saving…" : changed.length ? `Save ${changed.length} server change${changed.length > 1 ? "s" : ""}` : "No changes"}</button>
           {changed.length > 0 && <button className="btn" type="button" onClick={() => { setVals({}); setMsg(null); }}>Undo changes</button>}
           {msg && <span role="status" className="dim">{msg}</span>}

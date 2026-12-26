@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useState } from "react";
 import { api, type SearchQueryRow, type SearchQueryShow, type SearchQuerySort, type Site } from "../api";
+import { EmptyState, Pager, SegmentedControl, Skeleton } from "../components/ui";
 import { ErrorBox, ago, count, useLoad } from "../ui";
 
 /* Growth > All queries: every query Search Console reports for the synced period, with its change against the period
@@ -22,12 +23,10 @@ export function GscQueries({ site, onSetup }: { site: Site; onSetup: () => void 
   const d = useLoad(() => api.searchQueries(site.id, { ...p, offset }), [site.id, show, q, sort[0], sort[1], offset]);
   if (d.error) return <ErrorBox text={d.error} onRetry={d.reload} />;
   const x = d.data;
-  if (!x) return <p className="faint">Loading…</p>;
+  if (!x) return <Skeleton lines={6} label="Loading Search Console queries…" />;
   if (!x.config.ready) return (
-    <div className="panel" data-reveal>
-      <p style={{ marginTop: 0 }}>Search Console isn't connected yet.</p>
-      <button className="btn" onClick={onSetup}>Connect Search Console</button>
-    </div>
+    <EmptyState title="Search Console isn't connected yet" action={<button className="btn" onClick={onSetup}>Connect Search Console</button>}>
+      Connect it to see every query, its clicks and its position.</EmptyState>
   );
   const s = x.last_sync;
   const total = x.counts[show];
@@ -41,7 +40,7 @@ export function GscQueries({ site, onSetup }: { site: Site; onSetup: () => void 
   );
   return (
     <>
-      <div className="row gsc-sum" style={{ justifyContent: "space-between", marginBottom: 14, flexWrap: "wrap", gap: 10 }} data-reveal>
+      <div className="row gsc-sum justify-between mb-3.5 flex-wrap gap-2.5" data-reveal>
         <span className="dim">
           {s && s.end_date ? `Search Console: ${s.start_date} to ${s.end_date}, synced ${ago(s.synced_at)}.` : "Search Console: not synced yet."}{" "}
           <b>{count(x.counts.all)}</b> queries, <b>{count(x.counts.clicks)}</b> clicks.
@@ -49,13 +48,11 @@ export function GscQueries({ site, onSetup }: { site: Site; onSetup: () => void 
         </span>
         <a className="btn" href={api.searchQueriesCsv(site.id, p)} download>Download CSV</a>
       </div>
-      <div className="row" style={{ flexWrap: "wrap", gap: 10, marginBottom: 12 }} data-reveal>
-        <div className="seg gsc-show" role="group" aria-label="Show">
-          {shown.map(([k, l]) => (
-            <button key={k} aria-pressed={show === k} onClick={() => { setShow(k); setOffset(0); setOpen(null); }}>{l} · {count(x.counts[k])}</button>
-          ))}
-        </div>
-        <label className="grid" style={{ gap: 4 }}><span className="sr-only">Find a query</span>
+      <div className="row flex-wrap gap-2.5 mb-3" data-reveal>
+        <SegmentedControl<SearchQueryShow> label="Show" className="gsc-show" value={show}
+          onChange={(k) => { setShow(k); setOffset(0); setOpen(null); }}
+          options={shown.map(([value, label]) => ({ value, label, count: count(x.counts[value]) }))} />
+        <label className="grid gap-1"><span className="sr-only">Find a query</span>
           <input className="search" type="search" placeholder="Words in the query" value={typed} onChange={(e) => setTyped(e.target.value)} /></label>
       </div>
       <div className="table-wrap" tabIndex={0} role="region" aria-label="Search Console queries" data-reveal>
@@ -89,12 +86,9 @@ export function GscQueries({ site, onSetup }: { site: Site; onSetup: () => void 
           </tbody>
         </table>
       </div>
-      <div className="row" style={{ justifyContent: "space-between", marginTop: 12, flexWrap: "wrap", gap: 10 }}>
-        <span className="basis" style={{ margin: 0 }}>{x.basis}</span>
-        {total > STEP && <span className="row">
-          <button className="btn" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - STEP))}>Previous</button>
-          <span className="dim">{count(offset + 1)}–{count(Math.min(offset + STEP, total))} of {count(total)}</span>
-          <button className="btn" disabled={offset + STEP >= total} onClick={() => setOffset(offset + STEP)}>Next</button></span>}
+      <div className="row justify-between mt-3 flex-wrap gap-2.5">
+        <span className="basis m-0">{x.basis}</span>
+        {total > STEP && <Pager offset={offset} limit={STEP} count={x.rows.length} total={total} onPage={setOffset} />}
       </div>
     </>
   );
@@ -111,10 +105,10 @@ function QueryPages({ site, query }: { site: Site; query: string }) {
   const d = useLoad(() => api.searchQuery(site.id, query), [site.id, query]);
   if (d.error) return <ErrorBox text={d.error} onRetry={d.reload} />;
   const x = d.data;
-  if (!x) return <p className="faint">Loading…</p>;
+  if (!x) return <Skeleton lines={3} label="Loading…" />;
   return (
     <div className="gsc-one">
-      <p className="dim" style={{ margin: "0 0 8px" }}>{x.pages.length === 1 ? "One page" : `${count(x.pages.length)} pages`} shown for “{query}”.
+      <p className="dim mt-0 mx-0 mb-2">{x.pages.length === 1 ? "One page" : `${count(x.pages.length)} pages`} shown for “{query}”.
         {x.pages.filter((p) => p.position <= 20).length > 1 && " More than one ranks in the top 20: pick one to rank and point the others to it."}</p>
       <table>
         <thead><tr><th>Page</th><th className="num">Clicks</th><th className="num">Impressions</th><th className="num">CTR</th><th className="num">Position</th></tr></thead>

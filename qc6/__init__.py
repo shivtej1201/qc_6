@@ -13,3 +13,8 @@ if _ilu.find_spec("qcv5") is None:
         if _os.path.isdir(_os.path.join(_cand, "qcv5")):
             _sys.path.insert(0, _cand)
             break
+
+# Local settings from ./.env (QC6_* only; the environment always wins). See qc6/envfile.py.
+from qc6 import envfile as _envfile  # noqa: E402
+
+_envfile.load()

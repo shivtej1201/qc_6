@@ -141,6 +141,19 @@ CHECKERS: Dict[str, Checker] = {
         "was robots-blocked; all: whole-site, uncut, every page answered",
         "analysis failed, spot / cut check, home not found, page not reached, target not fetched -> unchanged; a page "
         "failed -> held (site_incomplete); NEAR_DUPLICATE with robots-blocked pages -> held (robots_blocked_pages)"),
+    "seo_relations": Checker(
+        ("CANONICAL_TARGET_MISMATCH", "CANONICAL_LOOP", "CANONICAL_SHARED",
+         "MOBILE_ALTERNATE_NOT_RECIPROCAL", "MOBILE_PAIR_MISMATCH", "HREFLANG_LANG_MISMATCH"),
+        "explicit canonical, mobile-alternate and hreflang relationships between the fetched pages (qc6.seo_relations; "
+        "stored data only)",
+        "CANONICAL_TARGET_MISMATCH: the page's canonical target was fetched with HTML, answered 2xx, is indexable, and "
+        "the comparison gave a clear verdict (same page, a known variant, or a clear mismatch; mixed signals decide "
+        "nothing); CANONICAL_LOOP: every page on the canonical path was fetched; CANONICAL_SHARED: whole-site, uncut "
+        "check in which every page answered; MOBILE_*: every mobile page the desktop page names (rel=alternate media) was "
+        "fetched with HTML; HREFLANG_LANG_MISMATCH: every hreflang target (not x-default) was fetched with HTML and "
+        "declares a lang",
+        "analysis failed, spot / cut check, target not fetched or not HTML, mixed signals -> unchanged; a page failed "
+        "-> held (site_incomplete) for CANONICAL_SHARED"),
     "search_console": Checker(
         ("SEARCH_PAGE_NOT_OK", "SITEMAP_PAGE_NO_IMPRESSIONS"), "Search Console data synced for this check",
         "whole-site check with fresh data", "spot check, no fresh data or sync failed -> unchanged"),
@@ -217,6 +230,9 @@ _PROFILE: Dict[str, Tuple[str, str]] = {
     "page_weight": ("page", "measured transfer sizes of the page and its assets"),
     "link_graph": ("whole site", "link graph, canonicals and statuses of every fetched page, plus validated link "
                                  "statuses"),
+    "seo_relations": ("whole site", "canonical targets and groups, desktop/mobile pairs and hreflang targets among the "
+                                    "fetched pages: status, indexability, title, H1, text fingerprint, template, "
+                                    "product identifier, structured-data types and lang of both sides"),
     "search_console": ("whole site", "Google Search Console sync"),
     "url_inspection": ("page", "Google URL Inspection API result for the page"),
     "hreflang_targets": ("page", "the page's hreflang annotations and the fetch / link status of each target"),

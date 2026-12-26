@@ -5,3 +5,11 @@ var/
 web/node_modules/
 *.zip
 .env
+.env.*
+!.env.example
+
+# coverage reports (Phase 1 baseline: docs/implementation/COVERAGE_BASELINE.md)
+web/coverage/
+.coverage
+.coverage.*
+htmlcov/

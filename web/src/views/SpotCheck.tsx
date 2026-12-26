@@ -61,11 +61,11 @@ function SpotCheckDialog({ site, onClose }: { site: Site; onClose: () => void })
     <>
       <div className="palette-back" onClick={onClose} />
       <div className="dialog" role="dialog" aria-modal="true" aria-labelledby="spot-title" ref={box}>
-        <div className="row" style={{ justifyContent: "space-between", flexWrap: "nowrap" }}>
+        <div className="row justify-between flex-nowrap">
           <h2 id="spot-title">Check pages</h2>
           <button className="icon-btn" aria-label="Close" onClick={onClose}><Icon name="close" /></button>
         </div>
-        <p className="dim" style={{ margin: "4px 0 14px" }}>Check one page or a list of pages of {site.primary_host} now. This is a spot check:
+        <p className="dim mt-1 mx-0 mb-3.5">Check one page or a list of pages of {site.primary_host} now. This is a spot check:
           you get its results, and the site's health score and fixes list stay as the last full check left them.</p>
         <form className="grid" onSubmit={start}>
           <div className="seg" role="group" aria-label="How">
@@ -73,28 +73,28 @@ function SpotCheckDialog({ site, onClose }: { site: Site; onClose: () => void })
             <button type="button" aria-pressed={tab === "file"} onClick={() => setTab("file")}>Upload a sheet</button>
           </div>
           {tab === "paste" ? (
-            <label className="grid" style={{ gap: 4 }}><b>Addresses</b>
+            <label className="grid gap-1"><b>Addresses</b>
               <textarea className="input" rows={5} value={text} onChange={(e) => setText(e.target.value)}
                 placeholder={`${site.base_url}/\n${site.base_url}/personal-loan`} />
-              <span className="faint" style={{ fontSize: 13 }}>One per line (or separated by spaces). Only addresses on {site.primary_host} and its subdomains are checked.</span>
+              <span className="faint text-[13px]">One per line (or separated by spaces). Only addresses on {site.primary_host} and its subdomains are checked.</span>
             </label>
           ) : (
             <>
-              <label className="grid" style={{ gap: 4 }}><b>Sheet</b>
+              <label className="grid gap-1"><b>Sheet</b>
                 <input className="input" type="file" accept=".csv,.tsv,.txt,.xlsx,.xlsm,text/csv"
                   onChange={(e) => setFile(e.target.files?.[0] || null)} />
-                <span className="faint" style={{ fontSize: 13 }}>CSV, TSV, TXT or Excel (.xlsx), up to 20 MB and 3,00,000 addresses. QC uses the column
+                <span className="faint text-[13px]">CSV, TSV, TXT or Excel (.xlsx), up to 20 MB and 3,00,000 addresses. QC uses the column
                   headed URL, Link, Address or Page, or any cell starting with http.</span>
               </label>
-              <label className="row" style={{ gap: 8 }}><input type="checkbox" checked={whole} onChange={(e) => setWhole(e.target.checked)} />
+              <label className="row gap-2"><input type="checkbox" checked={whole} onChange={(e) => setWhole(e.target.checked)} />
                 This list is the whole site: count it as a full check (health score, fixes list)</label>
             </>
           )}
-          <fieldset className="row" style={{ border: 0, padding: 0, margin: 0, gap: 16 }}>
+          <fieldset className="row border-0 p-0 m-0 gap-4">
             <legend className="sr-only">What to check</legend>
-            <label className="row" style={{ gap: 6 }}><input type="radio" name="spot-kind" checked={kind === "coverage"} onChange={() => setKind("coverage")} />
+            <label className="row gap-1.5"><input type="radio" name="spot-kind" checked={kind === "coverage"} onChange={() => setKind("coverage")} />
               Page check (fast)</label>
-            <label className="row" style={{ gap: 6 }}><input type="radio" name="spot-kind" checked={kind === "full"} onChange={() => setKind("full")} />
+            <label className="row gap-1.5"><input type="radio" name="spot-kind" checked={kind === "full"} onChange={() => setKind("full")} />
               Page check and a real-browser visit</label>
           </fieldset>
           {err && <div className="error-box">{err}</div>}

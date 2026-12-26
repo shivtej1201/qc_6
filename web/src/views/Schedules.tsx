@@ -3,6 +3,7 @@ import { go } from "../main";
 import { api, type Schedule, type ScheduleForm, type Schedules, type Site } from "../api";
 import { useViewMotion } from "../motion";
 import { Confirm, ErrorBox, Icon, ago, count, useLoad, useToast } from "../ui";
+import { Drawer, EmptyState, PageHeader, StatusBadge, type Tone } from "../components/ui";
 
 /* Scheduled checks: repeat a sitemap (read again each time, so new pages come in) or a fixed list of pages on a
    timetable, and e-mail the summary and / or an alert when something got worse since the previous check. */
@@ -13,9 +14,9 @@ const FREQ_TEXT: Record<Freq, string> = { daily: "Every day", weekdays: "Monday 
   weekly: "Once a week", hours: "Every few hours" };
 const EMAIL_TEXT: Record<Schedule["email"], string> = { every: "Summary after every check", alerts: "Only when something got worse",
   off: "No e-mail" };
-const STATUS: Record<string, [string, string]> = {
-  reading: ["Reading the sitemap", "new"], waiting: ["Waiting for the site", "warn"], started: ["Checking", "new"],
-  completed: ["All good", "good"], alerted: ["Something got worse", "bad"], failed: ["Didn't work", "bad"] };
+const STATUS: Record<string, [string, Tone]> = {
+  reading: ["Reading the sitemap", "run"], waiting: ["Waiting for the site", "warn"], started: ["Checking", "run"],
+  completed: ["All good", "pass"], alerted: ["Something got worse", "fail"], failed: ["Didn't work", "fail"] };
 
 function browserZone() {
   try { return Intl.DateTimeFormat().resolvedOptions().timeZone || "Asia/Kolkata"; } catch { return "Asia/Kolkata"; }
@@ -103,8 +104,7 @@ export function SchedulesView(_: { site: Site; params: URLSearchParams }) {
   };
 
   const form = editing !== null && (
-    <form className="panel mail-form" data-reveal onSubmit={(e) => { e.preventDefault(); save(); }} aria-label="Schedule">
-      <div className="panel-head"><h2>{editing === "new" ? "New schedule" : "Change schedule"}</h2></div>
+    <form className="mail-form sched-form" onSubmit={(e) => { e.preventDefault(); save(); }} aria-label="Schedule">
       {editing === "new" && (
         <fieldset>
           <legend>What to check</legend>
@@ -153,7 +153,7 @@ export function SchedulesView(_: { site: Site; params: URLSearchParams }) {
             </select></label>
           <label>Name (optional)<input value={d.label} maxLength={200} onChange={(e) => set("label", e.target.value)} placeholder="e.g. Daily product pages" /></label>
         </div>
-        <p className="faint" style={{ fontSize: 13 }}>Only one check of a site runs at a time: if another is running, this one waits and starts when it finishes.</p>
+        <p className="faint text-[13px]">Only one check of a site runs at a time: if another is running, this one waits and starts when it finishes.</p>
       </fieldset>
       <fieldset>
         <legend>E-mail</legend>
@@ -191,26 +191,23 @@ export function SchedulesView(_: { site: Site; params: URLSearchParams }) {
 
   return (
     <div className="view" ref={ref}>
-      <div className="head">
-        <div>
-          <h1>Schedules</h1>
-          <p className="lede">Repeat a check on a timetable and get an e-mail when something got worse: the health score fell,
-            new serious problems appeared, more pages or links broke, or the check didn't work.</p>
-        </div>
-        {data.can_edit && editing === null && <button className="btn primary" onClick={() => open()}><Icon name="calendar" />New schedule</button>}
-      </div>
+      <PageHeader title="Schedules"
+        lede="Repeat a check on a timetable and get an e-mail when something got worse: the health score fell, new serious problems appeared, more pages or links broke, or the check didn't work."
+        actions={data.can_edit && <button className="btn primary" onClick={() => open()}><Icon name="calendar" />New schedule</button>} />
 
-      {!data.mail.ready && <p className="error-box" role="status" data-reveal>
+      {!data.mail.ready && <p className="panel notice" role="status" data-reveal>
         E-mail isn't set up yet, so schedules can run but can't send anything.{" "}
         <a href="#/email" onClick={(e) => { e.preventDefault(); go("email"); }}>Set up e-mail</a></p>}
 
-      {form}
+      <Drawer title={editing === "new" ? "New schedule" : "Change schedule"} open={editing !== null} onClose={() => setEditing(null)} wide>
+        {form}
+      </Drawer>
 
       <div className="sched-list" data-reveal>
-        {data.schedules.length === 0 && editing === null && <div className="panel empty">
-          No schedules yet. {data.can_edit ? "Add one to check a sitemap every morning, or your key pages every few hours." : ""}</div>}
+        {data.schedules.length === 0 && <EmptyState title="No schedules yet" className="empty">
+          {data.can_edit ? "Add one to check a sitemap every morning, or your key pages every few hours." : "An owner or editor can add one."}</EmptyState>}
         {data.schedules.map((s) => {
-          const [st, tone] = STATUS[s.last_status || ""] || ["Not run yet", ""];
+          const [st, tone] = STATUS[s.last_status || ""] || ["Not run yet", "nt" as Tone];
           return (
             <article key={s.id} className={`panel sched${s.enabled ? "" : " off"}`} aria-label={s.label}>
               <div className="sched-top">
@@ -218,7 +215,7 @@ export function SchedulesView(_: { site: Site; params: URLSearchParams }) {
                   <h2>{s.label}</h2>
                   <span className="faint">{s.host} · {s.source === "sitemap" ? "sitemap, read again each time" : `${count(s.url_count)} fixed page${s.url_count === 1 ? "" : "s"}`}</span>
                 </div>
-                <span className={`pill ${tone}`}>{st}</span>
+                <StatusBadge tone={tone} label={st} />
               </div>
               <dl className="sched-facts">
                 <div><dt>When</dt><dd>{s.when}</dd></div>
@@ -227,7 +224,7 @@ export function SchedulesView(_: { site: Site; params: URLSearchParams }) {
                 <div><dt>Last check</dt><dd>{s.last_run ? <a href={`#/live?run=${s.last_run.id}`}>Check {s.last_run.id}</a> : "—"}
                   {s.last_run?.score != null && ` · score ${Math.round(s.last_run.score)}`}{s.last_fired_at && ` · ${ago(s.last_fired_at)}`}</dd></div>
               </dl>
-              {s.last_note && <p className={`sched-note${tone === "bad" ? " bad" : ""}`}>{s.last_note}</p>}
+              {s.last_note && <p className={`sched-note${tone === "fail" ? " bad" : ""}`}>{s.last_note}</p>}
               {s.history.length > 0 && <details className="sched-hist">
                 <summary>E-mails ({s.history.length})</summary>
                 <ul>{s.history.map((h, i) => <li key={i}><span className={`pill ${h.sent ? (h.kind === "summary" ? "good" : "bad") : "warn"}`}>

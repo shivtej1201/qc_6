@@ -1,0 +1,83 @@
+/* Responsive foundation (roadmap UI-F). Loaded after app.css and the themes, so these rules win.
+   Breakpoints, the same everywhere:
+     ≤ 600 phone · ≤ 767 card rows · ≤ 900 phone menu + tab bar · 901–1200 icon rail · > 1200 full rail
+   tests/test_e2e_responsive.py checks the result on every screen: no sideways page scroll, no text under 12 px,
+   no control under 24 px (WCAG 2.2, 2.5.8; links inside a sentence and labelled checkboxes are the standard's exceptions). */
+:root {
+  --w-form: 760px; --w-content: 1180px; --w-wide: 1560px;     /* page widths: forms, normal screens, wide tables */
+  --text-min: 12px;                                          /* nothing smaller */
+  --target: 24px; --target-touch: 44px;                       /* minimum; comfortable on touch screens */
+}
+.view { max-width: var(--w-content); }
+.view.wide { max-width: var(--w-wide); }
+.view.form { max-width: var(--w-form); }
+
+/* ---- targets: every control at least 24 px; 44 px for the main controls on touch screens ---- */
+.th-sort { min-height: var(--target); }
+.link-btn { min-height: var(--target); min-width: var(--target); display: inline-flex; align-items: center; justify-content: center; }
+/* .fix-drawer: the Problems fix drawer moved out of <main> onto <body> (P7.1) and keeps the targets it had there */
+main select, .fix-drawer select { min-height: var(--target); }
+td a[href], main li > a[href], .fix-drawer li > a[href], .opp-list a[href], .run-timeline a, ul.plain a, .rail .foot .btn {
+  display: inline-flex; align-items: center; min-height: var(--target); }
+@media (pointer: coarse) {
+  .btn, .seg button, .seg label, .nav, .jump, .tabbar a, .tabbar button { min-height: var(--target-touch); }
+  .seg label { display: inline-flex; align-items: center; }
+}
+
+/* ---- icon rail between 901 and 1200 px: icons only; it opens over the page on hover or keyboard focus.
+        The labels stay in the page (font-size 0), so links keep their names for screen readers. ---- */
+@media (min-width: 901px) and (max-width: 1200px) {
+  .app { grid-template-columns: 72px minmax(0, 1fr); }
+  .rail { width: 72px; padding: 18px 10px; overflow: hidden; z-index: 40; white-space: nowrap;
+    transition: width 0.16s ease, box-shadow 0.16s ease; }
+  .rail:hover, .rail:focus-within { width: 248px; padding: 18px 12px; overflow-y: auto; box-shadow: var(--e-2); background: var(--surface); }
+  .rail:not(:hover):not(:focus-within) :is(.logo > div:not(.logo-mark), .site-now, .nav-label, .jump kbd, .nav .count, .foot) {
+    display: none; }
+  .rail:not(:hover):not(:focus-within) .jump span {           /* hidden from sight only: it is the button's name */
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .rail:not(:hover):not(:focus-within) .nav-more:not([open]) { display: none; }
+  .rail:not(:hover):not(:focus-within) :is(.nav, .jump) { font-size: 0; gap: 0; justify-content: center; padding-left: 0; padding-right: 0; }
+  .rail:not(:hover):not(:focus-within) .logo { justify-content: center; padding-left: 0; padding-right: 0; }
+}
+
+/* ---- scroll cue: a soft inner shadow on the side a table can still scroll to. Scroll-driven, no JavaScript;
+        browsers without scroll timelines simply show no cue. Keeps each theme's own background and rim. ---- */
+@supports (animation-timeline: scroll()) {
+  .table-wrap:not(.flat) { animation: qc-scroll-edge linear both; animation-timeline: scroll(self inline); }
+  @keyframes qc-scroll-edge {
+    0%   { box-shadow: inset 0 0 0 1px var(--line), inset -18px 0 14px -14px color-mix(in srgb, var(--text) 35%, transparent); }
+    3%, 97% { box-shadow: inset 0 0 0 1px var(--line), inset -18px 0 14px -14px color-mix(in srgb, var(--text) 35%, transparent),
+                          inset 18px 0 14px -14px color-mix(in srgb, var(--text) 35%, transparent); }
+    100% { box-shadow: inset 0 0 0 1px var(--line), inset 18px 0 14px -14px color-mix(in srgb, var(--text) 35%, transparent); }
+  }
+}
+@media (max-width: 600px) {
+  .seg:not(.qc-tabs) { flex-wrap: wrap; overflow: visible; }      /* status chips wrap instead of running off screen */
+  .seg:not(.qc-tabs) button { flex: 1 1 auto; }
+}
+
+/* ---- card rows: a table marked .rt becomes one card per row under 768 px. Each cell carries data-label; the
+        table keeps explicit roles in the markup, so screen readers still announce a table. ---- */
+.rt-sort { display: none; }
+@media (max-width: 767px) {
+  .rt-sort { display: grid; gap: 4px; font-size: 12px; color: var(--text-2); margin-bottom: 10px; max-width: 320px; }
+  .rt table, .rt tbody { display: block; min-width: 0 !important; }
+  .rt thead { display: none; }                                   /* each cell shows its own label; sorting moves to .rt-sort */
+  .rt tbody tr { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px 14px; padding: 12px 14px;
+    border-bottom: 1px solid var(--line); }
+  .rt tbody tr:last-child { border-bottom: 0; }
+  .rt tbody td { display: block; padding: 0; border: 0; min-width: 0; overflow-wrap: anywhere; text-align: left; }
+  .rt tbody td.title { grid-column: 1 / -1; min-width: 0; }
+  .rt tbody td[colspan] { grid-column: 1 / -1; }
+  .rt tbody td[data-label]::before { content: attr(data-label); display: block; font: 500 12px var(--mono); letter-spacing: 0.04em;
+    text-transform: uppercase; color: var(--text-3); margin-bottom: 2px; }
+  /* Problems: severity and status on top, the problem in full, then page type and pages, then owner */
+  .rt-fixes tbody tr { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .rt-fixes tbody td:nth-child(1) { grid-column: 1; grid-row: 1; }
+  .rt-fixes tbody td:nth-child(6) { grid-column: 3; grid-row: 1; justify-self: end; }
+  .rt-fixes tbody td.title { grid-row: 2; }
+  .rt-fixes tbody td.title .sub { white-space: normal; }
+  .rt-fixes tbody td:nth-child(3) { grid-column: 1 / 3; grid-row: 3; }
+  .rt-fixes tbody td:nth-child(4) { grid-column: 3; grid-row: 3; text-align: right; }
+  .rt-fixes tbody td:nth-child(5) { grid-column: 1 / -1; grid-row: 4; }
+}

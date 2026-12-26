@@ -130,7 +130,18 @@ another server: `export QC6_DATABASE_URL=postgresql://USER@HOST:5432/qc6` (passw
 
 ### Docker (any system)
 
-`docker compose up --build`, then open http://127.0.0.1:8003.
+A container is reached over the network, so it uses QC's own sign-in (`QC6_AUTH=local`). First run:
+
+```bash
+export QC6_SECRET_KEY='any long random text'
+docker compose up -d --build
+docker compose run --rm api python -m qc6.admin create-workspace "My workspace" you@example.com "Your Name"
+docker compose run --rm api python -m qc6.admin set-password you@example.com
+```
+
+Then open http://localhost:8003 and sign in. The port is published on this machine only. To reach QC from other
+machines use the https profile below (`QC6_DOMAIN` is then also the name QC answers to). Opening QC over plain http
+from another address? Also set `QC6_COOKIE_SECURE=false`.
 
 In the app: **New check**, paste the sitemap address (or one page, or a file), then **Start crawling**. There are no setup screens.
 
@@ -177,13 +188,39 @@ export QC6_TEST_DATABASE_URL=postgresql://postgres:YOUR_PASSWORD@127.0.0.1:5432/
 python -m pytest -q
 ```
 
+Component tests for the web app's design-system pieces (fast, no browser; Node only, as for a rebuild):
+
+```bash
+cd web && npm ci && npm test
+```
+
+## Design system and navigation (revamp R1)
+
+Every screen is built from one set of design tokens (`web/src/styles/tokens.css`) and components (`web/src/components/ui`):
+- buttons;
+- status badges, which always carry a word and a shape, never colour alone;
+- stat tiles, where a missing value shows a dash, never 0;
+- tables, with sortable headers and a card layout on phones;
+- drawers, tabs, form fields, and loading, empty and partial states.
+
+`docs/revamp/DESIGN_SYSTEM.md` lists what each one guarantees. **#/design** (quick jump → "Design system") shows them all working.
+
+**Side menu.** It is grouped by what you're doing: Overview, Crawl, Analyze, Act & share, Tools, Settings. Every screen and every saved `#/…` link is where it was.
+
+**App bar.** Above 900 px it shows where you are (site / area / screen) and opens Search (Ctrl K).
+
+**Theme.** The bottom of the side menu offers **System / Light / Dark**. The choice is remembered on this computer.
+
 ## Configuration (environment)
+
+`.env.example` lists the ones you need on your own machine, with their defaults (database: `postgresql://postgres@127.0.0.1:5432/qc6`). Copy it to `.env` (git-ignored) and fill in what you need: `start.sh` / `start.bat`, the web app, the worker and scripts read it by themselves. Only `QC6_*` names (and `PORT`) are taken, a variable already set in your shell wins, and empty values are skipped. `QC6_ENV_FILE` points at another file, or `none` to read none (the tests do this).
 
 | Variable | Purpose |
 |---|---|
 | `QC6_DATABASE_URL` | Postgres connection |
 | `QC6_DATA_DIR` | screenshots, facts (Parquet), V5 report ZIPs |
-| `QC6_AUTH` | `proxy` (behind oauth2-proxy + Keycloak/Google; `QC6_TRUSTED_PROXIES`, `QC6_AUTH_HEADER`), `oidc` (Bearer JWT: `QC6_OIDC_JWKS_URL`, `QC6_OIDC_ISSUER`, `QC6_OIDC_AUDIENCE`) `local` (QC's own sign-in: e-mail + password, optional two-factor; needs `QC6_SECRET_KEY`) or `dev` (refused when `QC6_ENV=production`) |
+| `QC6_AUTH` | `proxy` (behind oauth2-proxy + Keycloak/Google; `QC6_TRUSTED_PROXIES`, `QC6_AUTH_HEADER`), `oidc` (Bearer JWT: `QC6_OIDC_JWKS_URL`, `QC6_OIDC_ISSUER`, `QC6_OIDC_AUDIENCE`) `local` (QC's own sign-in: e-mail + password, optional two-factor; needs `QC6_SECRET_KEY`) or `dev` (no sign-in: answers only callers on this machine, plus addresses in `QC6_DEV_CLIENTS`; refused when `QC6_ENV=production`) |
+| `QC6_ALLOWED_HOSTS` | names this server answers to besides `localhost` and IP addresses, comma-separated (e.g. your reverse proxy's domain). Requests for any other name are refused (DNS rebinding); so are changes sent from another website (`Origin`) |
 | `QC6_COOKIE_SECURE` | `local` sign-in only: set `false` when you open QC over plain `http://` (e.g. `http://localhost:8000`); keep the default (`true`) behind HTTPS |
 | `QC6_AI_PROVIDER`, `QC6_AI_MODEL` | AI drafts: `ollama` (default, free, local), `openai`, `gemini` or `anthropic`, and the model to use (Ollama defaults to `qwen2.5:3b`; for the others set the model you have access to) |
 | `QC6_OLLAMA_URL`, `QC6_OPENAI_BASE_URL` | Ollama's address (default `http://127.0.0.1:11434`); an OpenAI-compatible address (e.g. Azure, LM Studio) |
@@ -281,7 +318,8 @@ check left "pausing" by a closed worker becomes "paused" by itself instead of bl
   OK"), on how many pages it is, an example page and what to do. After them, the detailed QC V5 layout, one sheet each for Executive
   Summary, Sitemap Progress, Business / Language / Page Type, Destination Status, **Status Codes**, Source Page Issues,
   Destination Issues, Broken / Redirect / External URLs, **All URLs (Unique)**, **Images (Unique)**, **Image Issues**,
-  Validation Cache Reuse, Sitemap Hreflang, QC Problems and QC Problem Pages.
+  Validation Cache Reuse, Sitemap Hreflang, QC Problems and QC Problem Pages. A sheet longer than Excel's 1,048,576 rows
+  goes on over numbered sheets with the same header ("QC Problem Pages_2" ...); Contents gives each part's rows.
   * *Status Codes*: every exact code seen (200, 301, 302, 304, 404, 410, 500, 503, timeouts...) for the pages
     checked, the links found on them and the images, with how many unique addresses answered it, how many times
     they're used, and an example. A redirect shows both ends: "301 Moved Permanently -> 200 OK".
@@ -414,13 +452,14 @@ constant memory, CSV), so memory stays flat at any size, and sheets split at Exc
 **Seeds kept:** uploaded sheets and sitemap files are kept in `var/lists/<list>/seed/` (they used to be deleted
 after reading), as is typed text. The list keeps every URL with its sources. All of it goes into the ZIP's `seed/`.
 
-**Reports** (URL QC menu, `#/reports`): every report of every check in one place. The check history (newest first,
-the last 50) says for each check whether its complete report ZIP is stored, building or failed. For the chosen check:
-the summary for people (Preview opens `report.html` in a new tab; Download PDF), the stored complete report (download,
-rebuild, what's inside) and the Excel and data files. Files the server makes on request show "Preparing… N s" and can't
-be asked for twice at once; a failure is shown in words. Only the reports a check can give are offered (spot checks
-have no summary; running checks have no files yet). It reads `GET /api/v2/sites/{id}/reports` (read-only, nothing is
-built). Every **Download report** menu links to it.
+**Reports** (the Reports menu group, `#/reports`): every report of every check in one place. The check history (newest
+first, the last 50, ten to a page) says for each check whether its complete report ZIP is stored, building or failed. For
+the chosen check: the summary for people (Preview opens `report.html` in a new tab; Download PDF), the stored complete
+report (download, rebuild, what's inside) and the Excel and data files. Files the server makes on request show
+"Preparing… N s" and can't be asked for twice at once; a failure is shown in words. Only the reports a check can give are
+offered (spot checks have no summary; running checks have no files yet). It reads `GET /api/v2/sites/{id}/reports`
+(read-only, nothing is built). Every **Download report** menu links to it, and so does the Reports column of the site's
+History tab.
 
 **Crawl queue** (URL QC menu): every page of a check with its state (queued, completed, failed / blocked / timed
 out), attempts, HTTP status, time taken, when it finished, its source and the error, live while the check runs.
@@ -583,6 +622,130 @@ problems per segment (`GET /api/v2/sites/{id}/segments`).
 indexable and canonical to themselves, with the check date as lastmod; `?images=true` adds the images found on each
 page (image sitemap). Over 50,000 addresses it downloads a ZIP of sitemap files with a `sitemap_index.xml`
 (`GET /api/v2/sites/{id}/sitemap.xml`).
+
+## SEO checks per page and the Problems SEO filters (SEO-1a)
+
+The **Page** screen has an **SEO checks** panel: one card per SEO element (response, indexing and robots, title, meta
+description, canonical, address and sitemap, headings, links, images, language and hreflang, structured data,
+content). Each card shows the element's status, what QC expects, what the page has, how many problems were found and
+the worst severity, what to do (the existing rule texts of those problems; nothing new is invented) and, under
+*Evidence*, every check behind it with what happened to it.
+
+| Status | When |
+|---|---|
+| **Fail** | a critical or high problem of this element was found on the page |
+| **Warning** | a medium or low problem was found |
+| **Not tested** | a checker could not judge the page: it didn't answer, the checker didn't run, raised an error, or couldn't verify (link targets not fetched, too many pages to list, part of the site unanswered, a spot check for site-wide comparisons) |
+| **Pass** | the checker ran on this page in this check and found nothing |
+| **Not applicable** | nothing to judge (no images, no hreflang, no pagination, a removed page, not HTML) |
+
+A **Pass** is never inferred from a missing finding: it needs the check's record of what each checker actually
+judged. The coverage worker writes that record into the check's own `runs/<id>/coverage.db` (tables
+`qc_seo_judged_*`), from the same sets fix verification uses, plus any checker that raised. It is written after the
+crawl, so a paused check has none until it resumes and finishes. Checks made before this record existed, and V5 or
+crawl-file imports (whose database is never written to), show their problems and **Not tested** otherwise. The page
+view picks any earlier check of the page; old checks keep their own answer.
+
+On **Problems**, *SEO element* and *SEO status* filters work alone or together with the views, search and paging.
+A problem's SEO status is its status in the latest finished whole-site check (spot checks don't count). The counts
+on the view buttons follow both filters. Nothing here changes rules, scores, fix verification or the crawl.
+
+### What was found on the page (SEO-1b)
+
+Each card also shows, under **Found on the page**, the element as QC read it from the page's server HTML in that
+check: the title and description text (an empty tag is told apart from a missing one), every robots meta tag and,
+separately, the X-Robots-Tag header, **every** canonical link in order with where it was found (head or body, line),
+the address's parts, the H1–H6 outline in page order with empty headings marked, image alt counts (no alt attribute
+vs. decorative `alt=""` vs. file-name-like alt), hreflang links with `media`, and JSON-LD / microdata / RDFa types
+and property names, each kind reported separately (this lists what's there; it is not a full structured-data
+validation). Long lists are capped and say so. Extraction runs in the coverage worker's parse step on the HTML it
+already holds (nothing is fetched again) and is stored in the check's own `coverage.db` (`qc_seo_elements`); it
+decides nothing, so findings, fixes, verification and the score are unchanged, and a page where it fails still gets
+all its checks. Checks made before this, and V5 imports, say "not extracted". Canonicals or hreflang sent only in an
+HTTP `Link` header are not read (the crawl doesn't keep that header).
+
+### Related pages: canonical targets compared (SEO-1c)
+
+After the crawl, QC compares each page with the canonical it names, using only what the check already holds (each
+page's status, final address, noindex, title, H1, main-text fingerprint, page type and JSON-LD product identifier; no
+extra requests). Three rules come from it, all in the **Canonical** card:
+
+| Rule | Severity | When |
+|---|---|---|
+| `CANONICAL_TARGET_MISMATCH` | high | the target is a working, indexable page with clearly other content: different product identifiers, or at least two of title / H1 / main text clearly different with nothing alike, or another page type with one clear difference |
+| `CANONICAL_LOOP` | medium | the canonicals go round in a circle (each page in it is reported; `CANONICAL_CHAIN` still reports them too) |
+| `CANONICAL_SHARED` | low | at least 10 pages (site setting `canonical_shared_min`) name one canonical and some of them clearly have other content |
+
+Parameter, trailing-slash and letter-case variants of the target, and a mobile page whose desktop target names it as
+its mobile alternate, are never flagged; similar-looking addresses alone never make two pages related. A broken,
+redirected or noindex target is left to the existing `CANONICAL_TO_*` rules. Mixed signals ("review"), a target the
+check didn't fetch with HTML, a spot check (for the shared rule) and pages without extracted elements decide nothing:
+the rule reads **Not tested**, never Pass. Checks made before SEO-1c show these rules as not tested.
+
+Every finding carries the source page, the target, both pages' values (status, indexable, title, H1, canonical,
+product id), the signals, what was expected and why it was flagged. The page screen's **Related pages** section shows
+this page's canonical relationship and the pages that name it as their canonical (up to 50, clearly different ones
+first). The record is stored in the check's own `coverage.db` (`qc_seo_relations`), never in a V5 source database.
+
+These rules are **not scored**: they are shown with a "Not scored" chip and excluded from the health score
+(`qc6/domain/score_scope.py`), whose formula and weights are unchanged.
+
+**Mobile and language versions (SEO-1c.2).** Three more relationship rules use the same stored data:
+
+| Rule | Card | Severity | When |
+|---|---|---|---|
+| `MOBILE_ALTERNATE_NOT_RECIPROCAL` | Canonical | medium | a page names a mobile version (`rel=alternate` with `media`), the check fetched it, and its canonical does not point back |
+| `MOBILE_PAIR_MISMATCH` | Canonical | low | a confirmed desktop/mobile pair shows different products, different title *and* H1, or unrelated JSON-LD types |
+| `HREFLANG_LANG_MISMATCH` | Language | low | the page's hreflang annotations name pages whose own `<html lang>` is another language (primary subtag compared; `x-default` skipped). One finding per page, listing up to 20 such targets and counting all |
+
+A pair is confirmed only by both sides: the desktop page names the mobile page, and the mobile page's canonical names
+the desktop page. It is never inferred from an `m.` host name. On a confirmed pair, differences are reported once, as
+`MOBILE_PAIR_MISMATCH`, and never also as `CANONICAL_TARGET_MISMATCH`. A mobile or language page the check didn't fetch,
+or one extracted before this version (no `lang` recorded), reads **Not tested**. A page that names no mobile version
+reads **Not applicable**. Return links between hreflang pages stay with the existing `HREFLANG_NO_RETURN_LINK`.
+**Related pages** shows both sides of each mobile pair and the language versions with their verdicts (every one that
+doesn't match or wasn't checked, up to 50, plus 10 matching ones; the total is always shown). These rules are not
+scored either.
+
+`CANONICAL_CROSS_DOMAIN` is unchanged: on a mobile page on another host it still fires even when the pair is confirmed.
+A proposed change, with evidence, is in `docs/implementation/CANONICAL_CROSS_DOMAIN_PROPOSAL.md`; it is not applied.
+
+### SEO report (SEO-1d)
+
+**More tools › SEO report** shows, for a finished check, how many pages are in each of the five states (Fail, Warning,
+Not tested, Pass, Not applicable) for each of the 12 SEO elements. It also shows the top SEO problems with their own
+advice, the check's history, and a comparison with another check. The figures are the page screen's per-page states,
+counted over every page of the check. Nothing is estimated, and a rule without evidence counts as Not tested, never
+Pass. Downloads (also in a check's **Download report** menu):
+
+| File | Endpoint | Contents |
+|---|---|---|
+| SEO report (PDF / HTML) | `GET /api/v2/runs/{id}/seo/report.pdf` (`.html`) | coverage, elements by state, top problems, what to do first |
+| Technical SEO report | `…/seo/report.pdf?audience=technical` | also every rule's states with the main Not tested reasons; canonical, mobile and hreflang patterns; example pages with their stored evidence |
+| SEO workbook | `…/seo/report.xlsx` | Summary, Elements, Rules, SEO problems, Pages (12 element states per page), Canonical, Mobile, Hreflang |
+| Page SEO report | `…/seo/page-report.pdf?url=` (`.html`) | one page's elements, the rules that didn't pass with evidence and advice, and its related pages |
+
+JSON: `GET /api/v2/runs/{id}/seo/summary`, `GET /api/v2/sites/{id}/seo/history`, `GET /api/v2/sites/{id}/seo/compare?a=&b=`.
+The summary leaves out the per-page states and the full list of SEO problems unless asked for (`?pages=true`,
+`?issues=true`); `top_issues` and `issue_count` are always there. At 10K pages those two lists are about 6 MB.
+
+- **Unfinished checks:** a queued or running check has no report (409).
+- **Failed, cancelled, partial or older checks:** the report is made and says which kind of check it is. A check from
+  before SEO status has no record, so its rules read Not tested. Comparing with an older check shows rules it didn't
+  judge yet as Not tested.
+- **Dates:** each file names its check, the check's times and when the file was made.
+- **Formulas:** spreadsheet cells that could run as a formula start with an apostrophe.
+- **Off the event loop:** files are built in a worker thread, and PDFs share the existing limit of two at a time.
+  - The workbook goes through the existing report cache: one build per check, concurrent requests wait for it, and
+    at most one SEO workbook is built at a time.
+  - XlsxWriter is pure Python and holds the interpreter lock while it writes. Several builds at once delayed other
+    requests by up to about a second at 10K pages.
+- **Caching:** a finished check's summary is computed once and kept next to its crawl file. `seo_summary.json` holds
+  the core and `seo_summary_detail.json` the per-page states and problems, so the screen and the PDFs don't read the
+  detail.
+  - The key holds the crawl file's identity, so reprocessing the check recomputes it.
+  - The key also holds a digest of the site's fix rows: a later check rewrites a fix's texts and severity, and the
+    report follows.
 
 ## Pages behind a login form, log files, backlinks
 
@@ -782,8 +945,12 @@ WAL mode, so a query never blocks a running check. Every query is written to the
   The rate itself (req/s, Crawl-delay, slow-down on 429/5xx) is unchanged: a slow site is not hit harder.
 * **Network failures are retried, then checked a second time.** Connection, DNS and timeout errors are retried at least
   twice with back-off. At the end of the crawl every link or image that still failed for a network reason (or a 502-504)
-  is checked again, calmly (8 at a time, longer timeouts). The remark then says *worked on a second check* (with the
+  is checked again with longer timeouts: each host at most as many at a time as the crawl's own minimum for it (the
+  site: its page concurrency; any other host: its per-host limit), 32 at most in all, and every request still waits for
+  the site's rate / the host's budget and their cool-downs. The remark then says *worked on a second check* (with the
   first error) or *confirmed on a second check*. A busy moment no longer shows a working URL as "DNS / network issue".
+  A check that is resumed after a restart lists again the URLs that failed before it and were not checked twice yet.
+  `QC6_RECHECK_CONCURRENCY=8` with `QC6_RECHECK_PER_HOST=8` is the earlier schedule (8 at a time over all hosts).
 * **Precise remarks**: DNS temporary failure vs host name not found, connection timeout vs response timeout, connection
   refused, connection reset, SSL certificate vs handshake. When QC's own connection pool is full, the request waits and
   is not counted against the website.
@@ -1003,7 +1170,7 @@ checks (FEAT-08-02).
 | 3 Real-visitor review | Done, including visual change between checks |
 | 4 Journeys | Done: YAML, runner, filmstrip, irreversible-action guard, schedules, recorder (Playwright codegen → steps), Slack/Teams alerts |
 | 5 Integrations | Done: GA4-led sampling, Nu HTML checker, LanguageTool, local Lighthouse, GitHub/Jira tickets with status sync, V5 free integrations |
-| 6 Hardening | Partly: security headers, SSRF guard on every browser request, webhook/ticket hosts allow-listed, auth tests, dependency audit in CI, Prometheus metrics, audit log of every change, ETag, end-to-end UI test with axe (0 serious/critical on every screen, light and dark). Not done: an external security review, a 300K-page run inside V6, behaviour against a real Akamai/Cloudflare edge |
+| 6 Hardening | Partly: security headers, SSRF guard on every browser request, webhook/ticket hosts allow-listed, every CSV and Excel export keeps crawled, uploaded and Search Console text as text (never a spreadsheet formula), auth tests, dependency audit in CI, Prometheus metrics, audit log of every change, ETag, end-to-end UI test with axe (0 serious/critical on every screen, light and dark). Not done: an external security review, a 300K-page run inside V6, behaviour against a real Akamai/Cloudflare edge |
 | Migration (§15) | Done: V5 importer (audits → checks and fixes), V5 presets and settings, V5 `.env` import. V5 retirement is your call after two V6 checks per site match V5 within the trust gate |
 
 Known limits: in a full check the real-visitor stage starts after the coverage stage (the blueprint runs them in

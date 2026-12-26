@@ -10,16 +10,28 @@ services:
     command: ["python", "-m", "qc6.db.migrate"]
     environment: { QC6_DATABASE_URL: "postgresql://postgres:qc6@postgres:5432/qc6" }
     depends_on: { postgres: { condition: service_healthy } }
+  # Sign-in: QC's own (QC6_AUTH=local). First run - see README "Docker":
+  #   docker compose run --rm api python -m qc6.admin create-workspace "My workspace" you@example.com "Your Name"
+  #   docker compose run --rm api python -m qc6.admin set-password you@example.com
+  # The port is published on this machine only; reach QC from elsewhere through the https profile (Caddy).
   api:
     build: .
-    environment: { QC6_DATABASE_URL: "postgresql://postgres:qc6@postgres:5432/qc6" }
-    ports: [ "8003:8003" ]
+    environment:
+      QC6_DATABASE_URL: "postgresql://postgres:qc6@postgres:5432/qc6"
+      QC6_AUTH: "${QC6_AUTH:-local}"
+      QC6_SECRET_KEY: "${QC6_SECRET_KEY:?Set QC6_SECRET_KEY (any long random text) - it seals saved passwords}"
+      QC6_COOKIE_SECURE: "${QC6_COOKIE_SECURE:-true}"
+      QC6_ALLOWED_HOSTS: "${QC6_DOMAIN:-},${QC6_ALLOWED_HOSTS:-}"
+    ports: [ "127.0.0.1:8003:8003" ]
     volumes: [ "data:/data" ]
     depends_on: { migrate: { condition: service_completed_successfully } }
   worker:
     build: .
     command: ["python", "-m", "qc6.workers.runner"]
-    environment: { QC6_DATABASE_URL: "postgresql://postgres:qc6@postgres:5432/qc6", QC6_VISITORS_PER_HOST: "6" }
+    environment:
+      QC6_DATABASE_URL: "postgresql://postgres:qc6@postgres:5432/qc6"
+      QC6_VISITORS_PER_HOST: "6"
+      QC6_SECRET_KEY: "${QC6_SECRET_KEY:?Set QC6_SECRET_KEY (any long random text) - it seals saved passwords}"
     volumes: [ "data:/data" ]
     shm_size: "1gb"
     depends_on: { migrate: { condition: service_completed_successfully } }

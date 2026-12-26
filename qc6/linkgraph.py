@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import html as htmllib
 import os
+from array import array
 import re
 from collections import defaultdict
 from typing import Any, Dict, Iterable, List, Optional, Tuple
@@ -28,6 +29,7 @@ DEEP = 3                    # more than 3 clicks from home is deep (CrawlPulse i
 NEAR_DUP_BITS = 8           # SimHash distance <= 8 of 64 bits: about 88 % the same text (CrawlPulse: > 85 %)
 NEAR_DUP_MIN_WORDS = 40     # shorter texts are "thin content" (reported already), not duplicates
 BUCKET_CAP = 5000           # a band bucket bigger than this is boilerplate, not a duplicate cluster
+EDGE_BLOCK = 100_000        # link rows read at a time when building the link graph (PERF-FU-04)
 
 _DROP = re.compile(r"<(script|style|noscript|svg|template|nav|header|footer|aside|form)\b[^>]*>.*?</\1\s*>", re.S | re.I)
 _MAIN = re.compile(r"<(main|article)\b[^>]*>(.*?)</\1\s*>", re.S | re.I)
@@ -117,26 +119,33 @@ def load_edges(links_parquet: str, index: Dict[str, int], final_of: Dict[str, st
     if not os.path.exists(links_parquet):
         return np.zeros(0, dtype=np.int64), np.zeros(0, dtype=np.int64)
     import duckdb
+    # PERF-FU-04: the rows come a block at a time and the indexes go into compact int64 arrays, so the link table is
+    # never held as Python strings (300 MB of a 715 MB import high on the 10K mixed check). Same pairs: np.unique
+    # sorts them, so the result does not depend on the order the blocks arrive in.
+    src, dst = array("q"), array("q")
     con = duckdb.connect()
     try:
-        rows = con.execute(f"""SELECT DISTINCT source_page_url, url, final_url FROM read_parquet('{links_parquet.replace("'", "''")}')
-                               WHERE upper(kind) = 'ANCHOR' AND upper(scope) = 'INTERNAL'""").fetchall()
+        cur = con.execute(f"""SELECT DISTINCT source_page_url, url, final_url FROM read_parquet('{links_parquet.replace("'", "''")}')
+                              WHERE upper(kind) = 'ANCHOR' AND upper(scope) = 'INTERNAL'""")
+        while True:
+            rows = cur.fetchmany(EDGE_BLOCK)
+            if not rows:
+                break
+            for s, u, f in rows:
+                i = index.get(s)
+                j = index.get(u)
+                if j is None and f:
+                    j = index.get(f)
+                if j is None and u in final_of:
+                    j = index.get(final_of[u])
+                if i is not None and j is not None and i != j:
+                    src.append(i)
+                    dst.append(j)
     finally:
         con.close()
-    src, dst = [], []
-    for s, u, f in rows:
-        i = index.get(s)
-        j = index.get(u)
-        if j is None and f:
-            j = index.get(f)
-        if j is None and u in final_of:
-            j = index.get(final_of[u])
-        if i is not None and j is not None and i != j:
-            src.append(i)
-            dst.append(j)
     if not src:
         return np.zeros(0, dtype=np.int64), np.zeros(0, dtype=np.int64)
-    pairs = np.unique(np.stack([np.array(src, dtype=np.int64), np.array(dst, dtype=np.int64)], axis=1), axis=0)
+    pairs = np.unique(np.stack([np.frombuffer(src, dtype=np.int64), np.frombuffer(dst, dtype=np.int64)], axis=1), axis=0)
     return pairs[:, 0], pairs[:, 1]
 
 

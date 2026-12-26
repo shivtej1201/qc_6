@@ -3,12 +3,14 @@ Language / Page Type summaries, Destination Status, Source Page Issues, Destinat
 External URLs, Validation Cache Reuse) plus QC's own Problems sheet with the 'seen before' remarks.
 
 Everything comes from the check's own crawl database (runs/<id>/coverage.db, the same tables V5 reported from) and
-from Postgres (problems, page types, score). Written in streaming mode; each sheet stops at Excel's row limit and
-says so in its last row. The single-sheet report (qc6/export.py) is still there for a small file.
+from Postgres (problems, page types, score). Written in streaming mode. A table longer than Excel's row limit goes on
+over numbered sheets (name_2, name_3 ..., as the report package does) and the Contents sheet gives each part's rows:
+no row is left out (PERF-FU-01). The single-sheet report (qc6/export.py) is still there for a small file.
 """
 from __future__ import annotations
 
 import gzip
+import itertools
 import json
 import os
 import sqlite3
@@ -18,6 +20,7 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 from qc6.sqlite_ro import ro_uri
 from qc6.settings import settings
+from qc6 import sheet_dates
 
 EXCEL_MAX_ROWS = 1_048_576
 BROKEN_SQL = ("(c.status_bucket IN ('4xx','5xx','Timeout','DNS/Network','SSL','Robots blocked','WAF blocked','Other errors') "
@@ -53,21 +56,29 @@ def _group_sql(col: str) -> str:
 
 
 class _Book:
-    """openpyxl write-only workbook with bold, filled header rows, frozen header and filters."""
+    """openpyxl write-only workbook styled by qc6.xlsx_style (Phase 3.3): the shared header, a width for every column,
+    frozen header, filters, counts in #,##0, severity colours, print settings, links on small sheets, and a Contents
+    sheet put first when the book is saved."""
 
     def __init__(self) -> None:
         import openpyxl
-        from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+        from qc6 import xlsx_style
+        self.X = xlsx_style
+        self.st = xlsx_style.OpStyle()
         self.wb = openpyxl.Workbook(write_only=True)
-        self.bold = Font(bold=True, color="14202A")
-        self.title_font = Font(bold=True, size=16, color="FFFFFF")
-        self.title_fill = PatternFill("solid", fgColor="14202A")
-        self.fill = PatternFill("solid", fgColor="E6ECEF")
-        self.head_border = Border(bottom=Side(style="medium", color="14202A"))
-        self.head_align = Alignment(vertical="center", wrap_text=True)
+        self.bold = self.st.key_font
+        self.title_font = self.st.title_font
+        self.title_fill = self.st.title_fill
+        self.fill = self.st.head_fill
+        self.toc: List[Tuple[str, Optional[int]]] = []          # (sheet, data rows or None for key/value sheets)
+        # FU-01: sheet -> (table's first sheet, part, parts, first row, last row, table rows) for a table over several sheets
+        self.splits: Dict[str, Tuple[str, int, int, int, int, int]] = {}
+        self.links = 0
 
     def _cells(self, ws, values: Sequence[Any], font=None, fill=None, head: bool = False):
         from openpyxl.cell import WriteOnlyCell
+        if head:
+            return self.st.head_cells(ws, values)
         out = []
         for v in values:
             c = WriteOnlyCell(ws, value=v)
@@ -75,32 +86,84 @@ class _Book:
                 c.font = font
             if fill is not None:
                 c.fill = fill
-            if head:
-                c.border = self.head_border
-                c.alignment = self.head_align
             out.append(c)
         return out
 
+    def _value(self, ws, v: Any, date_column: bool = False, count: bool = False) -> Any:
+        """A cell value; a date (a datetime, or ISO text in a date column) as a real Excel date cell (qc6.sheet_dates);
+        an integer that counts something with the thousands format (still an integer)."""
+        if isinstance(v, datetime) or (date_column and isinstance(v, str)):
+            dt = sheet_dates.to_excel(v)
+            if dt is not None:
+                from openpyxl.cell import WriteOnlyCell
+                c = WriteOnlyCell(ws, value=dt)
+                c.number_format = sheet_dates.DATE_FORMAT
+                return c
+        if count and type(v) is int:
+            return self.st.count_cell(ws, v)
+        return _cell(v)
+
     def table(self, name: str, header: Sequence[str], rows: Iterable[Sequence[Any]], widths: Optional[Sequence[int]] = None,
               note_if_empty: str = "Nothing to report.") -> int:
-        ws = self.wb.create_sheet(name[:31])
-        for i, w in enumerate(widths or [], start=1):
-            ws.column_dimensions[_col(i)].width = w
-        ws.freeze_panes = "A2"
-        ws.row_dimensions[1].height = 30
-        ws.append(self._cells(ws, header, self.bold, self.fill, head=True))
-        n = 0
-        for r in rows:
-            if n >= EXCEL_MAX_ROWS - 2:
-                ws.append([f"Excel stops at {EXCEL_MAX_ROWS:,} rows; the rest are in the CSV / ZIP download."])
-                break
-            ws.append([_cell(v) for v in r])
+        """Writes every row. At Excel's row limit (EXCEL_MAX_ROWS rows a sheet, the header row included) the table goes
+        on over a new sheet with the same header: name_2, name_3 ... (FU-01: before, the rows past the limit were left
+        out). Returns the number of rows written; the parts and their rows are recorded for the Contents sheet."""
+        X = self.X
+        cap = EXCEL_MAX_ROWS - 1                         # data rows one sheet holds under its header row
+        dates = {i for i, h in enumerate(header) if h in DATE_COLUMNS}
+        counts = {i for i, h in enumerate(header) if not X.plain_int(h)}
+        lc = X.link_column(header)
+        first, rest, small = X.peek(rows) if lc is not None else ([], iter(rows), False)
+        lc = lc if small else None                       # D5: links only on sheets with at most LINK_MAX_ROWS rows
+        parts: List[List[Any]] = []                      # [worksheet, data rows on it]
+
+        def new_part():
+            k = len(parts) + 1
+            ws = self.wb.create_sheet((name if k == 1 else f"{name[:27]}_{k}")[:31])
+            self.st.list_sheet(ws, header, widths)
+            parts.append([ws, 0])
+            return ws
+        ws = new_part()
+        n = total = 0
+        for r in itertools.chain(first, rest):
+            if n >= cap:
+                ws, n = new_part(), 0
+            out = []
+            for i, v in enumerate(r):
+                target = X.link_target(v) if i == lc else None
+                if target is not None:
+                    out.append(self.st.link_cell(ws, _cell(v), target=target))
+                    self.links += 1
+                else:
+                    out.append(self._value(ws, v, i in dates, i in counts))
+            ws.append(out)
             n += 1
-        if n == 0:
-            ws.append([note_if_empty])
-        elif n < EXCEL_MAX_ROWS - 2:
-            ws.auto_filter.ref = f"A1:{_col(len(header))}{n + 1}"
-        return n
+            total += 1
+            parts[-1][1] = n
+        if total == 0:
+            ws.append([self.st.note_cell(ws, note_if_empty)])
+        for w, k in parts:
+            if k:
+                self.st.autofilter(w, len(header), k)
+                for i, h in enumerate(header):
+                    if h in ("Severity", "Priority"):
+                        self.st.rules(w, i, 2, k + 1, X.PRIORITY if h == "Priority" else X.SEVERITY)
+        start = 1
+        for i, (w, k) in enumerate(parts, start=1):
+            self.toc.append((w.title, k))
+            if len(parts) > 1:
+                self.splits[w.title] = (parts[0][0].title, i, len(parts), start, start + k - 1, total)
+            start += k
+        return total
+
+    def split_note(self) -> str:
+        """One sentence for the Contents subtitle when a table goes over several sheets (FU-01), else ''."""
+        tables = sorted({v[0] for v in self.splits.values()})
+        if not tables:
+            return ""
+        names = ", ".join(f"'{t}'" for t in tables)
+        return (f" Excel holds {EXCEL_MAX_ROWS - 1:,} rows a sheet: {names} go on over numbered sheets (_2, _3 ...), "
+                "and nothing is left out.")
 
     def key_values(self, name: str, title: str, head: List[Tuple[str, Any]], metrics: List[Tuple[str, Any]]) -> None:
         ws = self.wb.create_sheet(name[:31])
@@ -108,13 +171,43 @@ class _Book:
         ws.column_dimensions["B"].width = 48
         ws.sheet_view.showGridLines = False
         ws.row_dimensions[1].height = 32
+        self.st.print_setup(ws, repeat_header=False)
         ws.append(self._cells(ws, [title, ""], self.title_font, self.title_fill))
         for k, v in head:
-            ws.append([k, _cell(v)])
+            ws.append([k, self._value(ws, v, count=not self.X.plain_int(k))])
         ws.append([])
-        ws.append(self._cells(ws, ["Metric", "Measured Value"], self.bold, self.fill, head=True))
+        ws.append(self._cells(ws, ["Metric", "Measured Value"], head=True))
         for k, v in metrics:
-            ws.append(self._cells(ws, [k], self.bold) if v is None else [k, _cell(v)])
+            ws.append(self._cells(ws, [k], self.bold) if v is None else [k, self._value(ws, v, count=not self.X.plain_int(k))])
+        self.toc.append((ws.title, None))
+
+    def contents(self, title: str, subtitle: str, about: Dict[str, str]) -> None:
+        """D3: the Contents sheet, put first: each sheet with what it holds, its rows and a link to it."""
+        from openpyxl.cell import WriteOnlyCell
+        ws = self.wb.create_sheet("Contents")
+        for col, w in zip("ABCD", (34, 90, 14, 16)):
+            ws.column_dimensions[col].width = w
+        ws.sheet_view.showGridLines = False
+        ws.row_dimensions[1].height = 32
+        self.st.print_setup(ws, repeat_header=False)
+        ws.append(self._cells(ws, [title, "", "", ""], self.title_font, self.title_fill))
+        ws.append([self.st.note_cell(ws, subtitle)])
+        ws.append([])
+        ws.append(self.st.head_cells(ws, ["Sheet", "What it holds", "Rows", "Go to"]))
+        names = {n for n, _ in self.toc}
+        for name, rows in self.toc:
+            rc = WriteOnlyCell(ws, value=rows if rows is not None else "—")
+            if rows is not None:
+                rc.number_format = self.X.COUNT
+            where = "'" + name.replace("'", "''") + "'!A1"
+            link = self.st.link_cell(ws, "Open", location=where) if name in names else ""
+            sp = self.splits.get(name)
+            what = about.get(sp[0] if sp else name, "")
+            if sp:                                       # FU-01: one part of a table longer than Excel's sheet
+                _, k, m, a, b, total = sp
+                what = (what + " " if what else "") + f"Part {k} of {m}: rows {a:,} to {b:,} of {total:,}."
+            ws.append([name, what, rc, link])
+        self.wb._sheets.insert(0, self.wb._sheets.pop())         # Contents first (owner decision)
 
     def save(self) -> str:
         fd, path = tempfile.mkstemp(suffix=".xlsx")
@@ -129,6 +222,9 @@ def _col(i: int) -> str:
         i, r = divmod(i - 1, 26)
         s = chr(65 + r) + s
     return s
+
+
+DATE_COLUMNS = {"checked_at"}            # columns of ISO text dates read from the crawl file; written as date cells
 
 
 def _cell(v: Any) -> Any:
@@ -154,7 +250,7 @@ def build(run: Dict[str, Any], site: Dict[str, Any], extra: Dict[str, Any]) -> s
     if not os.path.exists(path):                       # imported or visit-only checks have no crawl database
         book.key_values("Executive Summary", f"QC V6 — {host} on-page URL audit", _head(run), _qc_metrics(run, extra))
         _problems_sheet(book, extra)
-        return book.save()
+        return _finish(book, run, site)
     _simple_sheets(book, run, site)
     _tickets_sheet(book, extra)
     c = sqlite3.connect(ro_uri(path), uri=True)
@@ -250,7 +346,50 @@ def build(run: Dict[str, Any], site: Dict[str, Any], extra: Dict[str, Any]) -> s
     finally:
         c.close()
     _problems_sheet(book, extra)
-    return book.save()
+    return _finish(book, run, site)
+
+
+ABOUT = {
+    "Summary": "The check in a minute: pages, links and images checked, what is broken, the suggested priority.",
+    "Ops Ticket": "Ready-to-paste ticket text for the Ops tool.",
+    "Broken Links": "Each broken link once, with the pages it is on and what to do.",
+    "Broken Images": "Each broken image once, with the pages it is on and what to do.",
+    "Redirects": "Each link that redirects, where it goes and the pages it is on.",
+    "Pages Not OK": "Pages in the list that did not answer 200.",
+    "Tickets": "One internal ticket per issue type this check found.",
+    "Executive Summary": "Crawl totals and QC findings of the check (V5 layout).",
+    "Sitemap Progress": "Pages per sitemap: assigned, processed, completed, failed.",
+    "Business Summary": "Pages per business label.",
+    "Language Summary": "Pages per language label.",
+    "Page Type Summary": "Pages per page type.",
+    "Destination Status": "Unique link destinations per status bucket.",
+    "Status Codes": "Every status code seen, with counts and an example.",
+    "Source Page Issues": "Source pages that failed, timed out, were blocked or answered 400 or more.",
+    "Destination Issues": "Unique destinations that are broken, timed out or blocked.",
+    "Broken URLs": "Every link placement (page -> link) whose destination is broken.",
+    "Redirect URLs": "Every link placement whose destination redirects.",
+    "External URLs (Unique)": "Every unique external destination and its status.",
+    "All URLs (Unique)": "Every unique link address, issues first, with where it was found.",
+    "Images (Unique)": "Every unique image address, issues first, with where it was found.",
+    "Image Issues": "Every image placement that is broken or redirects.",
+    "Validation Cache Reuse": "How many checks were new and how many reused, with the invariants.",
+    "Sitemap Hreflang": "Sitemap hreflang alternates that do not answer 200.",
+    "QC Problems": "Every QC problem of the check with its severity, pages and status now.",
+    "QC Problem Pages": "Every page x problem pair of the check.",
+}
+
+
+def _finish(book: "_Book", run: Dict[str, Any], site: Dict[str, Any]) -> str:
+    """Contents first and the document properties, then save (Phase 3.3)."""
+    from qc6 import xlsx_compact, xlsx_style
+    host = site.get("primary_host") or ""
+    title = f"QC V6 full audit workbook - {host} - check #{run['id']}"
+    book.contents(title, f"{len(book.toc)} sheets after this one. Rows: data rows of each sheet (— for key/value sheets). "
+                         "Open goes to the sheet." + book.split_note(), ABOUT)
+    book.st.set_properties(book.wb, xlsx_style.properties(title, host, run["id"], "Full audit workbook"))
+    path = book.save()
+    xlsx_compact.compact(path, "full_audit")             # Phase 3.4: only when the setting enables this kind
+    return path
 
 
 def _tickets_sheet(book: "_Book", extra: Dict[str, Any]) -> None:
@@ -293,6 +432,7 @@ def _simple_sheets(book: "_Book", run: Dict[str, Any], site: Dict[str, Any]) -> 
     ws.column_dimensions["A"].width = 160
     for line in t["text"].split("\n"):
         ws.append(book._cells(ws, [line], book.bold if line.isupper() or line.startswith("Title:") else None))
+    book.toc.append((ws.title, None))
     book.table("Broken Links", ["Broken link", "Status", "Link goes to", "Found on (pages)", "Link text", "Example page",
                                 "More example pages", "What to do"],
                ([r["url"], r["status"], r["scope"], r["pages"], r["text"], r["example"], r["examples"], bl["fix"]] for r in bl["rows"]),
@@ -422,10 +562,9 @@ def _with_meaning(r: Sequence[Any], first: int, final: int, bucket: int, at: int
 
 
 def _head(run: Dict[str, Any], state: Optional[str] = None) -> List[Tuple[str, Any]]:
-    return [("Snapshot Timestamp (UTC)", datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")),
+    return [("Snapshot Timestamp (UTC)", datetime.now(timezone.utc)),            # date cells (qc6.sheet_dates)
             ("Check ID", f"#{run['id']}"), ("Crawl State", state or run["status"].upper()),
-            ("Started (UTC)", run["started_at"].strftime("%Y-%m-%d %H:%M") if run.get("started_at") else ""),
-            ("Finished (UTC)", run["finished_at"].strftime("%Y-%m-%d %H:%M") if run.get("finished_at") else "")]
+            ("Started (UTC)", run.get("started_at") or ""), ("Finished (UTC)", run.get("finished_at") or "")]
 
 
 def _qc_metrics(run: Dict[str, Any], extra: Dict[str, Any]) -> List[Tuple[str, Any]]:

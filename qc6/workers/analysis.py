@@ -11,6 +11,7 @@ from typing import Any, Dict, Iterable, List, Optional
 from qc6.domain import fixes as fx
 from qc6.domain import rules as R
 from qc6.domain import score as S
+from qc6.domain.score_scope import scored
 from qc6 import remap
 
 
@@ -159,27 +160,29 @@ def _group_of(rows, scope: str, template_names: Dict[int, str]) -> tuple:
 
 async def record_counts(conn, run_id: int, ids: Dict[str, int], counts: Dict[str, list]) -> None:
     """Phase 3.4: upsert this check's count evidence for these fixes (key -> fix id; key -> [checked, found, counted,
-    method, template id, template name, template pages]). examples_stored is read back from findings (capped rows)."""
+    method, template id, template name, template pages, title]). examples_stored is read back from findings (capped
+    rows). title (migration 033) is the fix's wording in this check; None where the caller has none."""
     if not counts:
         return
     fids = [ids[k] for k in counts]
     stored = {r["fix_id"]: r["n"] for r in await conn.fetch(
         "SELECT fix_id, count(DISTINCT page_url) AS n FROM findings WHERE run_id = $1 AND fix_id = ANY($2::bigint[]) "
         "GROUP BY fix_id", run_id, fids)}
-    rows = {ids[k]: (ids[k], k, *c, stored.get(ids[k], 0)) for k, c in counts.items()}   # one row per fix
+    rows = {ids[k]: (ids[k], k, *c[:7], stored.get(ids[k], 0), c[7] if len(c) > 7 else None)   # one row per fix
+            for k, c in counts.items()}
     cols = list(zip(*rows.values()))
     await conn.execute(                              # one statement for every fix of this call (not one per row)
         """INSERT INTO fix_counts (run_id, fix_id, fix_key, pages_checked, pages_found, pages_counted, count_method,
                                    projection_template_id, projection_template_name, projection_template_pages,
-                                   examples_stored)
+                                   examples_stored, title)
            SELECT $1, x.* FROM unnest($2::bigint[], $3::text[], $4::int[], $5::int[], $6::int[], $7::text[],
-                                     $8::bigint[], $9::text[], $10::int[], $11::int[]) AS x
+                                     $8::bigint[], $9::text[], $10::int[], $11::int[], $12::text[]) AS x
            ON CONFLICT (run_id, fix_id) DO UPDATE SET fix_key = EXCLUDED.fix_key, pages_checked = EXCLUDED.pages_checked,
              pages_found = EXCLUDED.pages_found, pages_counted = EXCLUDED.pages_counted,
              count_method = EXCLUDED.count_method, projection_template_id = EXCLUDED.projection_template_id,
              projection_template_name = EXCLUDED.projection_template_name,
              projection_template_pages = EXCLUDED.projection_template_pages,
-             examples_stored = EXCLUDED.examples_stored, recorded_at = now()""",
+             examples_stored = EXCLUDED.examples_stored, title = EXCLUDED.title, recorded_at = now()""",
         run_id, *[list(c) for c in cols])
 
 
@@ -234,6 +237,7 @@ async def apply(pool, run_id: int, site_id: int, items: Iterable[Item],
                 comp, ttpl = _group_of(g["rows"], rule.scope, template_names)
                 texts = R.render(it.rule, n_pages=n, template=tname or "matching", example=it.page_url,
                                  **{"subject": it.subject, **it.fields})
+                counts[key].append(texts["title"])             # this check's wording (fix_counts.title, migration 033)
                 row = await conn.fetchrow(
                     """INSERT INTO fixes (site_id, fix_key, rule, severity, dimension, scope, template_id, subject, title,
                                           pages_affected, first_seen_run, last_seen_run, source, texts, example_url,
@@ -256,14 +260,51 @@ async def apply(pool, run_id: int, site_id: int, items: Iterable[Item],
                                        row["id"], run_id, {"pages": n})
                 else:
                     updated += 1
-                await conn.executemany(
-                    "INSERT INTO findings (run_id, fix_id, page_url, subject, evidence, source) VALUES ($1,$2,$3,$4,$5,$6) "
-                    "ON CONFLICT DO NOTHING",
-                    [(run_id, row["id"], r.page_url, r.subject, r.evidence, r.source) for r in g["rows"][:MAX_PAGES_PER_FIX]])
+                if not FINDINGS_COPY:
+                    await conn.executemany(
+                        "INSERT INTO findings (run_id, fix_id, page_url, subject, evidence, source) VALUES ($1,$2,$3,$4,$5,$6) "
+                        "ON CONFLICT DO NOTHING",
+                        [(run_id, row["id"], r.page_url, r.subject, r.evidence, r.source) for r in g["rows"][:MAX_PAGES_PER_FIX]])
+            if FINDINGS_COPY:
+                await insert_findings(conn, run_id, ((ids[key], r) for key, g in groups.items()
+                                                     for r in g["rows"][:MAX_PAGES_PER_FIX]))
             await record_counts(conn, run_id, ids, counts)
             remapped = await remap.finish(conn, site_id, run_id, plan, ids)
     return {"fixes_new": new, "fixes_updated": updated, "findings": sum(len(g["rows"]) for g in groups.values()),
             **({f"fixes_{k}": v for k, v in remapped.items()} if remapped else {})}
+
+
+# PERF-1E: a check's findings go in with COPY (into a temporary table dropped at commit) and one INSERT ... SELECT in
+# the same transaction, instead of one INSERT per row: the same rows, in the same order (so the same row first when two
+# collide), the same ON CONFLICT DO NOTHING, all or nothing with the rest of apply(). QC6_FINDINGS_COPY=0: row by row.
+FINDINGS_COPY = os.environ.get("QC6_FINDINGS_COPY", "1").strip() != "0"
+FINDINGS_BATCH = 50_000                       # rows per COPY round: bounded memory however large the check
+
+
+async def insert_findings(conn, run_id: int, rows) -> int:
+    """rows: (fix_id, Item) in the order they used to be inserted. Must run inside apply()'s transaction."""
+    await conn.execute("""CREATE TEMP TABLE IF NOT EXISTS qc6_findings_load (seq BIGINT, fix_id BIGINT, page_url TEXT,
+                          subject TEXT, evidence TEXT, source TEXT) ON COMMIT DROP""")
+    seq, batch = 0, []
+
+    async def flush():
+        if batch:
+            await conn.copy_records_to_table("qc6_findings_load", records=batch,
+                                             columns=["seq", "fix_id", "page_url", "subject", "evidence", "source"])
+            batch.clear()
+    for fix_id, r in rows:
+        # evidence as the JSON text the jsonb codec would send (qc6.db.pool: json.dumps); the server parses it the same
+        batch.append((seq, fix_id, r.page_url, r.subject, json.dumps(r.evidence), r.source))
+        seq += 1
+        if len(batch) >= FINDINGS_BATCH:
+            await flush()
+    await flush()
+    if seq:
+        await conn.execute("""INSERT INTO findings (run_id, fix_id, page_url, subject, evidence, source)
+                              SELECT $1, fix_id, page_url, subject, evidence::jsonb, source FROM qc6_findings_load
+                               ORDER BY seq ON CONFLICT DO NOTHING""", run_id)
+        await conn.execute("TRUNCATE qc6_findings_load")      # a second apply() in the same transaction starts empty
+    return seq
 
 
 # Problems that depend on other pages (links into a page, duplicates, the sitemap): a spot check can't judge them, so it
@@ -274,7 +315,8 @@ CROSS_PAGE_RULES = {"NEAR_DUPLICATE", "DEEP_PAGE", "NOT_REACHABLE_FROM_HOME", "T
                     # Phase 2 rules for the V5 cross-page / sitemap checks (their generic form is in CROSS_PAGE_SUBJECTS)
                     "ORPHAN_PAGE", "NOT_IN_SITEMAP", "CONTENT_DUPLICATE", "SITEMAP_SLASH_DUPLICATE", "HREFLANG_NO_RETURN_LINK",
                     "SITEMAP_URL_REDIRECTS", "SITEMAP_URL_PARAMETERS", "SITEMAP_LASTMOD_INVALID", "SITEMAP_LASTMOD_FUTURE",
-                    "SITEMAP_LASTMOD_MISSING", "SITEMAP_UNAVAILABLE", "SITEMAP_TOO_LARGE", "SITEMAP_DUPLICATE_URLS"}
+                    "SITEMAP_LASTMOD_MISSING", "SITEMAP_UNAVAILABLE", "SITEMAP_TOO_LARGE", "SITEMAP_DUPLICATE_URLS",
+                    "CANONICAL_LOOP", "CANONICAL_SHARED"}     # SEO-1c (qc6.seo_relations)
 CROSS_PAGE_SUBJECTS = {"ORPHAN_PAGE", "NOT_IN_SITEMAP", "DUPLICATE_TITLE", "DUPLICATE_META_DESCRIPTION", "DUPLICATE_H1",
                        "DUPLICATE_CONTENT", "TRAILING_SLASH_DUPLICATE", "NOINDEX_IN_SITEMAP", "SITEMAP_URL_NOT_CANONICAL"}
 
@@ -290,7 +332,8 @@ def cross_page(rule: str, subject: str) -> bool:
 SITE_DEPENDENT_RULES = {"CANONICAL_TO_BROKEN", "CANONICAL_TO_NOINDEX", "CANONICAL_TO_REDIRECT",
                         "HREFLANG_TO_BROKEN", "HREFLANG_TO_REDIRECT", "HREFLANG_TO_NOINDEX", "HREFLANG_TO_NON_CANONICAL",
                         "LINK_TO_NOINDEX", "LINK_TO_NON_CANONICAL", "SEMANTIC_SIMILAR", "LOW_RELEVANCE",
-                        "ROBOTS_TXT_BLOCKS_ASSETS",
+                        "ROBOTS_TXT_BLOCKS_ASSETS", "CANONICAL_TARGET_MISMATCH",
+                        "MOBILE_ALTERNATE_NOT_RECIPROCAL", "MOBILE_PAIR_MISMATCH", "HREFLANG_LANG_MISMATCH",
                         # about the host, not the page: only a whole-site check in which every page answered says
                         # the challenge is gone (acceptance audit)
                         "ACCESS_CHALLENGED"}
@@ -314,7 +357,13 @@ async def not_inspected(pool, site_id: int, sources: List[str], rule_pages: Dict
                                  AND f.status = ANY($4::text[]) GROUP BY f.id, f.rule""",
                             site_id, sources, list(rule_pages), list(VERIFIABLE_STATES))
     handled = set(handled)
-    return {r["id"] for r in rows if not set(r["pages"]) <= (rule_pages[r["rule"]] | handled)}
+    return {r["id"] for r in rows if not judged_on_all(r["pages"], rule_pages[r["rule"]], handled)}
+
+
+def judged_on_all(pages: Iterable[str], judged: set, handled: set) -> bool:
+    """Every page is in judged or in handled: set(pages) <= (judged | handled), without building that union for each
+    fix (PERF-1F: one union of every page per fix made this step quadratic, 279 s at 100,000 pages)."""
+    return all(p in judged or p in handled for p in pages)
 
 
 async def spot_pages(pool, run_id: int) -> Optional[set]:
@@ -439,7 +488,7 @@ async def snapshot_score(pool, run_id: int, site_id: int, pages_total: int) -> D
         open_fixes = await conn.fetch("SELECT id, rule, title, severity, dimension, pages_affected FROM fixes WHERE site_id = $1 "
                                       "AND status IN ('open', 'in_progress', 'fixed_pending_check') "
                                       "AND rule NOT LIKE 'ENV\\_URL\\_%'", site_id)   # the environment-URL audit is additive
-        fixes = [dict(r) for r in open_fixes]
+        fixes = [dict(r) for r in open_fixes if scored(r["rule"])]    # SEO-1c: new rules shown, not scored (score_scope)
         sc = S.compute(pages_total, fixes)
         if sc["score"] is not None:                    # explain: the same inputs, broken down per fix (Phase 3.2)
             await conn.execute("INSERT INTO score_snapshots (site_id, run_id, formula, score, dimensions, explain) "

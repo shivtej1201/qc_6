@@ -111,6 +111,7 @@ class Parser(HTMLParser):
         self.spa_root = ''             # id/attribute of a client-side app mount point, if any
 
         self.path = []
+        self._component_words = {}     # id(element attrs) -> (attrs, component word match or None); see _identify_component
         self.ignored_elements = ('header', 'footer', 'nav')
         self.preferred_selectors = ('main', 'article') # simplified preferred
 
@@ -501,15 +502,27 @@ class Parser(HTMLParser):
                  'main': 'Main content', 'article': 'Main content', 'dialog': 'Modal / popup'}
     _BOILERPLATE = frozenset({'Header', 'Footer', 'Navigation', 'Modal / popup', 'Header/Footer'})
 
+    def _component_word_match(self, attrs):
+        hay = ' '.join(str(attrs.get(k) or '') for k in ('class', 'id', 'role', 'aria-label', 'itemtype',
+                                                         'data-component', 'data-section')).lower()
+        if hay:
+            for name, words in self._COMPONENT_WORDS:
+                if any(w in hay for w in words):
+                    return name
+        return None
+
     def _identify_component(self):
+        # An element's own word match is worked out once and remembered: it is an ancestor of every link and image
+        # inside it, and was matched again for each one. The walk and its order are unchanged, so is the label.
+        # The entry keeps a reference to the attrs dict, so its id cannot be reused by another element while cached.
+        cache = self._component_words
         landmark = None
         for tag, attrs in reversed(self.path):
-            hay = ' '.join(str(attrs.get(k) or '') for k in ('class', 'id', 'role', 'aria-label', 'itemtype',
-                                                             'data-component', 'data-section')).lower()
-            if hay:
-                for name, words in self._COMPONENT_WORDS:
-                    if any(w in hay for w in words):
-                        return name
+            hit = cache.get(id(attrs))
+            if hit is None or hit[0] is not attrs:
+                hit = cache[id(attrs)] = (attrs, self._component_word_match(attrs))
+            if hit[1]:
+                return hit[1]
             if landmark is None and tag in self._LANDMARK:
                 landmark = self._LANDMARK[tag]
                 if landmark != 'Main content':

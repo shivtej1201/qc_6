@@ -14,6 +14,7 @@ import re
 import uuid
 import traceback
 import logging
+import threading
 import time
 import urllib.parse
 from contextlib import asynccontextmanager
@@ -33,6 +34,7 @@ from qc6.logs import REQUEST_ID
 from qc6.db.pool import close_pool, get_pool
 from qc6.domain import rules as R
 from qc6.settings import settings
+from qc6 import sheet_safe
 
 WEB_DIST = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "web", "dist")
 
@@ -60,8 +62,8 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="QC V6", version="6.0.0a1", lifespan=lifespan)
 
 
-CSP = ("default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; "
-       "font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; "
+CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; "
+       "font-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; "
        "base-uri 'none'; object-src 'none'; form-action 'self'")
 
 
@@ -73,6 +75,20 @@ async def csrf_guard(request: Request, call_next):
     """With cookie sign-in, a change must carry X-QC-Requested-With (other websites can't send custom headers)."""
     if (request.method in UNSAFE and request.url.path.startswith("/api/") and os.environ.get("QC6_AUTH", "dev").lower() == "local"
             and request.headers.get("x-qc-requested-with") != "qc6"):
+        return JSONResponse({"title": "Refused", "detail": "Requests that change something must come from the QC app."},
+                            status_code=403, media_type="application/problem+json")
+    return await call_next(request)
+
+
+@app.middleware("http")
+async def host_origin_guard(request: Request, call_next):
+    """SEC-1E: refuse other websites' names for this server (DNS rebinding) and cross-site changes (qc6.host_guard)."""
+    from qc6 import host_guard
+    host = request.headers.get("host")
+    if not host_guard.host_allowed(host):
+        return JSONResponse({"title": "Unknown host", "detail": "This server doesn't answer to that name. Add it to QC6_ALLOWED_HOSTS."},
+                            status_code=400, media_type="application/problem+json")
+    if request.method in UNSAFE and not host_guard.origin_allowed(request.headers.get("origin"), host):
         return JSONResponse({"title": "Refused", "detail": "Requests that change something must come from the QC app."},
                             status_code=403, media_type="application/problem+json")
     return await call_next(request)
@@ -308,11 +324,41 @@ class SiteIn(BaseModel):
     settings: Dict[str, Any] = {}
 
 
+SITE_SORTS = ("name", "host", "last_check", "created")
+
+
 @app.get("/api/v2/sites")
-async def sites(me=Depends(current_member)):
+async def sites(q: str = Query("", max_length=200), sort: str = Query("name"), me=Depends(current_member)):
+    """Every site of the workspace with its latest score, last check, open problems and (WP-3) next scheduled check.
+    q filters by host or name; sort is name (default, as before), host, last_check (newest first) or created."""
+    if sort not in SITE_SORTS:
+        raise problem(400, "Unknown sort", f"Use one of: {', '.join(SITE_SORTS)}.")
     pool = await get_pool()
-    rows = await repo.list_sites_for_sites(pool, me["workspace_id"])
-    return {"sites": [public_site(dict(r)) for r in rows]}
+    rows = await repo.list_sites_for_sites(pool, me["workspace_id"], q.strip(), sort)
+    from qc6 import schedules as sched
+    nexts: Dict[int, Any] = {}
+    for r in await repo.list_schedules_for_sites(pool, me["workspace_id"]):
+        at = sched.next_at(dict(r))
+        if at is not None and (r["site_id"] not in nexts or at < nexts[r["site_id"]]):
+            nexts[r["site_id"]] = at
+    out = []
+    for r in rows:
+        d = public_site(dict(r))
+        at = nexts.get(d["id"])
+        d["next_check_at"] = at.isoformat() if at else None
+        out.append(d)
+    return {"sites": out}
+
+
+@app.get("/api/v2/sites/duplicates")
+async def site_duplicates(me=Depends(current_member)):
+    """WP-3 (W3-3): sites that are one site by the www rule, created before it applied everywhere. Owners only; read
+    only: QC never merges them by itself."""
+    if me["role"] != "owner":
+        raise problem(403, "Only owners can see this", "Ask an owner of this workspace.")
+    from qc6 import site_identity as ident
+    pool = await get_pool()
+    return {"groups": await ident.duplicates(pool, me["workspace_id"])}
 
 
 @app.post("/api/v2/sites", status_code=201)
@@ -323,10 +369,9 @@ async def create_site(body: SiteIn, me=Depends(current_member)):
         sid = await services.create_site(pool, me["workspace_id"], body.name, body.base_url, body.settings, me["id"])
     except services.NotAllowed as e:
         raise problem(400, "Check the address", str(e))
-    except Exception as e:
-        if "unique" in str(e).lower():
-            raise problem(409, "This site is already set up")
-        raise
+    except services.Duplicate as e:              # WP-3: www. and the bare host are one site; say which one exists
+        raise HTTPException(409, {"title": "This site is already set up", "detail": str(e),
+                                  "existing_site_id": e.site_id, "existing_host": e.host})
     return public_site(await site_for(sid, me))
 
 
@@ -561,6 +606,22 @@ async def convert_recording(site_id: int, body: RecordingIn, me=Depends(current_
 
 
 # ------------------------------------------------------------------ today
+_RUN_SEED_LISTS = ("_urls", "_sm_idx")    # the seed list and each seed's sitemap number: one entry per page
+
+
+def _client_run(row) -> Dict[str, Any]:
+    """A check as the screens get it: the whole row, without the two per-page lists the worker keeps in its options
+    (_RUN_SEED_LISTS). They stay in the database for the worker and a resume; on a 10K check they are ~360 KB, sent
+    again on every poll of the check screen and every visit to Today, and no screen reads them."""
+    run = dict(row)
+    if isinstance(run.get("options"), dict):
+        run["options"] = {k: v for k, v in run["options"].items() if k not in _RUN_SEED_LISTS}
+        sm = run["options"].get("_sitemap_audit")
+        if isinstance(sm, dict) and "details" in sm:    # per-file details (up to ~50 KB): no screen reads them; counts stay
+            run["options"]["_sitemap_audit"] = {k: v for k, v in sm.items() if k != "details"}
+    return run
+
+
 def _ago_sentence(run) -> str:
     if not run:
         return "No checks yet."
@@ -619,7 +680,7 @@ async def today(site_id: int, me=Depends(current_member)):
     return {"greeting": f"Hello, {first}" if first else "Hello", "lede": lede, "cards": cards[:5], "kpis": kpis, "flow": flow,
             "score": scores[0]["score"] if scores else None,
             "trend": [{"score": r["score"], "at": r["created_at"]} for r in reversed(scores)],
-            "checked": _ago_sentence(done), "last_run": dict(last) if last else None, "fixes": dict(counts),
+            "checked": _ago_sentence(done), "last_run": _client_run(last) if last else None, "fixes": dict(counts),
             "site": public_site(s)}
 
 
@@ -645,16 +706,40 @@ async def presets(site_id: int, me=Depends(current_member)):
 # ------------------------------------------------------------------ fixes
 
 
+from qc6.domain.score_scope import scored  # noqa: E402  (SEO-1c "Not scored")
+
+
 @app.get("/api/v2/sites/{site_id}/fixes")
 async def list_fixes(site_id: int, view: str = "needs", q: str = "", limit: int = Query(100, le=500), offset: int = 0,
-                     me=Depends(current_member)):
+                     category: str = "", seo_status: str = "", me=Depends(current_member)):
+    """Problems of one view. category: one SEO element (qc6.seo_status.CATEGORIES); seo_status: only problems whose
+    SEO status in the site's latest finished check is this one (derived, never stored); counts follow both filters."""
+    from qc6 import seo_status as SS
     await site_for(site_id, me)
     if view not in repo.FIX_VIEWS:
         raise problem(400, "Unknown view")
+    if category and category not in SS.CATEGORY_KEYS:
+        raise problem(400, "Unknown SEO element")
+    if seo_status and seo_status not in SS.STATES:
+        raise problem(400, "Unknown SEO status")
+    only = SS.rules_of_category(category) if category else None
     pool = await get_pool()
-    rows = await repo.list_fixes(pool, site_id, view, q, limit, offset)
-    counts = await repo.count_fixes_by_view(pool, site_id)
-    return {"fixes": await fixes_with_counts(pool, rows), "counts": dict(counts)}
+    if seo_status:                                     # derived per problem: filter and count here, page in SQL
+        every = [dict(r) for r in await repo.list_fixes_for_seo_status_counts(pool, site_id, only)]
+        st = await SS.fix_states(pool, site_id, every, settings.data_dir)
+        keep = {i for i, (state, _) in st["states"].items() if state == seo_status}
+        counts = {v: sum(1 for r in every if r["id"] in keep and repo.fix_in_view(v, r["status"])) for v in repo.FIX_VIEWS}
+        rows = await repo.list_fixes(pool, site_id, view, q, limit, offset, only, ids=sorted(keep))
+    else:
+        rows = await repo.list_fixes(pool, site_id, view, q, limit, offset, only)
+        counts = dict(await repo.count_fixes_by_view(pool, site_id, only))
+        st = await SS.fix_states(pool, site_id, [dict(r) for r in rows], settings.data_dir)
+    out = await fixes_with_counts(pool, rows)
+    for f in out:
+        f["seo_status"], f["seo_reason"] = st["states"].get(f["id"], (None, None))
+        f["scored"] = scored(f["rule"])                # SEO-1c: shown, not counted in the health score
+    return {"fixes": out, "counts": counts, "seo_check": st["run_id"], "categories": SS.category_list(),
+            "seo_states": list(SS.STATES)}
 
 
 @app.get("/api/v2/fixes/{fix_id}")
@@ -746,13 +831,17 @@ async def create_ticket(fix_id: int, request: Request, me=Depends(current_member
 
 # ------------------------------------------------------------------ internal tickets (one per issue type)
 @app.get("/api/v2/sites/{site_id}/internal-tickets")
-async def internal_tickets(site_id: int, request: Request, view: str = "to_raise", q: str = "", me=Depends(current_member)):
-    """One ticket per issue type (all redirecting links, all broken links...), written from the site's ticket template."""
+async def internal_tickets(site_id: int, request: Request, view: str = "to_raise", q: str = "",
+                           limit: Optional[int] = Query(None, ge=1, le=500), offset: int = Query(0, ge=0, le=1_000_000),
+                           me=Depends(current_member)):
+    """One ticket per issue type (all redirecting links, all broken links...), written from the site's ticket template.
+    limit / offset (optional, PERF-FU-03): one page of the list, in the same order, with total; without them, all."""
     from qc6 import internal_tickets as it
     s = await site_for(site_id, me)
     if view not in it.VIEWS:
         raise problem(400, "Unknown view")
-    return await it.list_for_site(await get_pool(), s, view, q.strip()[:200], str(request.base_url).rstrip("/") + "/")
+    return await it.list_for_site(await get_pool(), s, view, q.strip()[:200], str(request.base_url).rstrip("/") + "/",
+                                  limit=limit, offset=offset)
 
 
 async def _issue_ticket(site_id: int, tid: int, me, request: Request):
@@ -762,7 +851,7 @@ async def _issue_ticket(site_id: int, tid: int, me, request: Request):
     key = await repo.value_issue_tickets_for_issue_ticket(pool, tid, site_id)
     if key is None:
         raise problem(404, "Ticket not found")
-    data = await it.list_for_site(pool, s, "all", "", str(request.base_url).rstrip("/") + "/")
+    data = await it.list_for_site(pool, s, "all", "", str(request.base_url).rstrip("/") + "/", tid=tid)   # FU-03: that one
     t = next((x for x in data["tickets"] if x["id"] == tid), None)
     if t is None:
         raise problem(404, "Ticket not found", "This issue is no longer reported.")
@@ -792,7 +881,7 @@ async def internal_tickets_csv(site_id: int, request: Request, view: str = "to_r
         raise problem(400, "Unknown view")
     data = await it.list_for_site(await get_pool(), s, view, "", str(request.base_url).rstrip("/") + "/")
     buf = io.StringIO()
-    w = csv.writer(buf)
+    w = sheet_safe.writer(buf)                                    # SEC-1B
     w.writerow(["Ticket", "Issue", "Title", "Priority", "Type", "Affected", "URLs", "Pages", "State", "Raised as", "Attachment", "Ticket text"])
     for t in data["tickets"]:
         w.writerow([t["ticket_id"], t["issue"], t["title"], t["priority"], t["type"], t["affected"], t["urls"], t["pages"],
@@ -1162,7 +1251,7 @@ async def run(run_id: int, me=Depends(current_member)):
         raise problem(404, "Run not found")
     visits = await repo.list_visits_for_run(pool, run_id)
     found = await repo.list_findings_for_run(pool, run_id)
-    return {"run": dict(r), "recent_visits": [dict(v) for v in visits], "found": [dict(x) for x in found]}
+    return {"run": _client_run(r), "recent_visits": [dict(v) for v in visits], "found": [dict(x) for x in found]}
 
 
 async def _run_transition(run_id: int, me, src: tuple, dst: str, title: str, detail: str):
@@ -1409,7 +1498,7 @@ async def list_rejects(lid: int, me=Depends(current_member)):
         import csv as _csv
         import json as _json
         buf = io.StringIO()
-        w = _csv.writer(buf)
+        w = sheet_safe.writer(buf)                                # SEC-1B: uploaded values
         buf.write("\ufeff")
         w.writerow(["Source", "Row / line", "Value", "Reason"])
         for r in rows:
@@ -1507,11 +1596,12 @@ async def list_sheet(lid: int, fmt: str, me=Depends(current_member)):
 @app.get("/api/v2/worker")
 async def worker_status(me=Depends(current_member)):
     """Is a QC worker running? Checks wait in the queue until one is."""
-    from qc6.workers.runner import recover_stale, worker_alive
+    from qc6.workers.runner import recover_stale, worker_alive, worker_counts
     pool = await get_pool()
     await recover_stale(pool)
     return {"alive": await worker_alive(pool),
-            "waiting": await repo.count_runs_for_worker_status(pool, me["workspace_id"])}
+            "waiting": await repo.count_runs_for_worker_status(pool, me["workspace_id"]),
+            "workers": await worker_counts(pool)}
 
 
 # ------------------------------------------------------------------ built-in sign-in (QC6_AUTH=local)
@@ -2075,6 +2165,26 @@ async def page(site_id: int, url: str, me=Depends(current_member)):
     return {"page": dict(p), "visit": dict(v) if v else None, "fixes": [dict(f) for f in fixes]}
 
 
+@app.get("/api/v2/sites/{site_id}/page/seo")
+async def page_seo(site_id: int, url: str, run: Optional[int] = None, me=Depends(current_member)):
+    """SEO-1a: one status per SEO element of one page in one check (the latest that has it, or ?run=), derived on read
+    from that check's findings and its judged record (qc6.seo_status). Read-only."""
+    from qc6 import seo_status as SS
+    await site_for(site_id, me)
+    pool = await get_pool()
+    checks = [dict(r) for r in await repo.list_runs_for_page_seo(pool, site_id, url)]
+    if not checks:
+        raise problem(404, "We haven't checked this page yet")
+    if run is None:
+        run = checks[0]["id"]
+    elif run not in {c["id"] for c in checks}:
+        raise problem(404, "That check doesn't have this page")
+    status = await SS.page_status(pool, run, url, os.path.join(settings.data_dir, "runs", str(run), "coverage.db"))
+    if status is None:
+        raise problem(404, "That check doesn't have this page")
+    return {**status, "checks": checks}
+
+
 @app.get("/api/v2/sites/{site_id}/pages")
 async def pages(site_id: int, q: str = "", limit: int = Query(50, le=500), me=Depends(current_member)):
     await site_for(site_id, me)
@@ -2422,7 +2532,7 @@ async def log_urls_csv(site_id: int, aid: int, view: str = "all", bot: Optional[
     import csv
     import io
     buf = io.StringIO()
-    w = csv.writer(buf)
+    w = sheet_safe.writer(buf)                                    # SEC-1B: URLs from server logs
     w.writerow(["URL", "Bot", "Requests", "Last request", "Last status", "Status in the check"])
     for r in rows:
         w.writerow([r["url"], r["bot"] or "", r["hits"], r["last_at"].isoformat() if r["last_at"] else "", r["last_status"] or "",
@@ -2769,8 +2879,11 @@ async def _run_site(run_id: int, me) -> Dict[str, Any]:
 
 
 def _report_out(r: Dict[str, Any]) -> Dict[str, Any]:
+    from qc6.report_centre import KINDS
     d = r.get("detail") or {}
-    return {"id": r["id"], "run_id": r["run_id"], "file_name": r["file_name"], "status": r["status"], "size_bytes": r["size_bytes"],
+    kind = r.get("kind") or "package"
+    return {"id": r["id"], "run_id": r["run_id"], "kind": kind, "label": KINDS.get(kind, {}).get("label", kind),
+            "file_name": r["file_name"], "status": r["status"], "size_bytes": r["size_bytes"],
             "files": r["files"], "rows": d.get("rows") or {}, "seconds": d.get("seconds"), "error": r["error"],
             "downloads": r["downloads"], "created_at": r["created_at"].isoformat() if r["created_at"] else None,
             "finished_at": r["finished_at"].isoformat() if r["finished_at"] else None,
@@ -2779,25 +2892,43 @@ def _report_out(r: Dict[str, Any]) -> Dict[str, Any]:
 
 @app.get("/api/v2/runs/{run_id}/reports")
 async def run_reports(run_id: int, me=Depends(current_member)):
-    """The stored report packages of a check (newest first) with their files, size and status."""
+    """The stored reports of a check (newest first) with their files, size and status: report packages and, since
+    Phase 3.5, the Excel and PDF reports built in the Report Centre (each has `kind`; packages are kind 'package')."""
     await _run_site(run_id, me)
     rows = await repo.list_reports_for_run_reports(await get_pool(), run_id)
     return {"reports": [_report_out(dict(r)) for r in rows]}
 
 
+class BuildReportBody(BaseModel):
+    kind: str = Field("package", max_length=40)
+
+
 @app.post("/api/v2/runs/{run_id}/reports", status_code=202)
-async def build_run_report(run_id: int, me=Depends(current_member)):
-    """(Re)build the complete report package of a check: queued for the worker's report loop."""
+async def build_run_report(run_id: int, body: Optional[BuildReportBody] = None, me=Depends(current_member)):
+    """(Re)build a report of a check, queued for the worker's report loop. Without a body: the complete report package
+    (as before). {"kind": ...} (Phase 3.5, Report Centre): one of the Excel or PDF reports; asking again while one
+    waits returns the same job."""
+    from qc6 import report_centre
     can_edit(me)
     site = await _run_site(run_id, me)
     pool = await get_pool()
-    st = await repo.value_runs_for_build_run_report(pool, run_id)
-    if st not in ("completed", "cancelled", "paused", "failed"):
-        raise problem(409, "The check is still running", "The report package is made when it finishes.")
-    from qc6 import report_package
-    await report_package.enqueue(pool, run_id, site)          # built by the worker's report loop
-    await services.log(pool, me["workspace_id"], me["id"], "report.build", f"run:{run_id}", {})
-    return {"building": True}
+    kind = body.kind if body else "package"
+    if kind not in report_centre.KINDS:
+        raise problem(400, "Unknown report", f"Use one of: {', '.join(report_centre.KINDS)}.")
+    if kind == "package":
+        st = await repo.value_runs_for_build_run_report(pool, run_id)
+        if st not in ("completed", "cancelled", "paused", "failed"):
+            raise problem(409, "The check is still running", "The report package is made when it finishes.")
+        from qc6 import report_package
+        await report_package.enqueue(pool, run_id, site)          # built by the worker's report loop
+        await services.log(pool, me["workspace_id"], me["id"], "report.build", f"run:{run_id}", {})
+        return {"building": True}
+    why = await report_centre.why_not(pool, run_id, kind)
+    if why:
+        raise problem(409, "This check can't give that report", why)
+    rid = await report_centre.enqueue(pool, run_id, site, kind, me["id"])
+    await services.log(pool, me["workspace_id"], me["id"], "report.build", f"run:{run_id}", {"kind": kind, "report": rid})
+    return {"building": True, "id": rid, "kind": kind}
 
 
 @app.get("/api/v2/sites/{site_id}/reports")
@@ -2843,9 +2974,13 @@ async def download_report(report_id: int, me=Depends(current_member)):
     base = os.path.realpath(os.path.join(settings.data_dir, "runs", str(r["run_id"])))
     if not os.path.realpath(r["path"]).startswith(base + os.sep) or not os.path.exists(r["path"]):
         raise problem(404, "The report file is missing", "Build it again from the check.")
+    from qc6.report_centre import KINDS
     await repo.update_reports_for_download_report(pool, report_id)
     await services.log(pool, me["workspace_id"], me["id"], "report.download", f"report:{report_id}", {})
-    return FileResponse(r["path"], filename=r["file_name"], media_type="application/zip")
+    # the type comes from the kind (a fixed list), never from the stored row; the name was made from the host only
+    media = KINDS.get(r["kind"], {}).get("type", "application/octet-stream")
+    return FileResponse(r["path"], filename=r["file_name"], media_type=media,
+                        headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "private, no-store"})
 
 
 @app.get("/api/v2/runs/{run_id}/report.zip")
@@ -2932,16 +3067,24 @@ async def non_domain_report(run_id: int, me=Depends(current_member)):
     site = await _run_site(run_id, me)
     pool = await get_pool()
     templates = {r["url"]: r["name"] for r in await repo.list_pages_for_non_domain_report(pool, run_id)}
-    from qc6 import host_audit
+    from qc6 import host_audit, report_cache
     import tempfile
-    fd, tmp = tempfile.mkstemp(suffix=".xlsx")
-    os.close(fd)
-    await asyncio.to_thread(host_audit.write_report, run_id, site, templates, tmp)
+
+    def make() -> bytes:                     # depends only on the check's crawl file, its templates and the host policy
+        fd, tmp = tempfile.mkstemp(suffix=".xlsx")
+        os.close(fd)
+        try:
+            host_audit.write_report(run_id, site, templates, tmp)
+            with open(tmp, "rb") as f:
+                return f.read()
+        finally:
+            os.unlink(tmp)
+    db = os.path.join(settings.data_dir, "runs", str(int(run_id)), "coverage.db")
+    body = await report_cache.cached("non_domain_xlsx", [db], [run_id, templates, host_audit.policy_for(site).describe()], make)
     await services.log(pool, me["workspace_id"], me["id"], "report.non_domain", f"run:{run_id}", {})
-    from starlette.background import BackgroundTask
     host = re.sub(r"[^a-z0-9.-]+", "-", site["primary_host"].lower())
-    return FileResponse(tmp, filename=f"qc-non-domain-urls-{host}-check{run_id}.xlsx", background=BackgroundTask(os.unlink, tmp),
-                        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    return Response(body, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": f'attachment; filename="qc-non-domain-urls-{host}-check{run_id}.xlsx"'})
 
 
 @app.get("/api/v2/runs/{run_id}/package.zip")
@@ -2986,15 +3129,18 @@ async def export_report(site_id: int, fmt: str, run: Optional[int] = None, me=De
         return FileResponse(path, filename=name, background=BackgroundTask(os.unlink, path), media_type="application/zip")
     if fmt == "report.xlsx":                    # the management report: dashboard, pivot summary, non-200 links, tickets
         from qc6 import smt_report
-        path = await smt_report.report_file(pool, s, rid)
+        path = await smt_report.report_file(pool, s, rid, cache=True)   # crawl-file figures reused (report_cache)
         if path is None:
             raise problem(404, "No link data for this check", "The management report needs a page check.")
         name = name.replace("qc-report-", "qc-management-report-").replace(".report.xlsx", ".xlsx")
-    elif fmt == "workbook.xlsx":                # the full workbook, V5 layout: many sheets
-        path = await ex.workbook_file(pool, s, rid)
-        name = name.replace("qc-report-", "qc-audit-workbook-").replace(".workbook.xlsx", ".xlsx")
-    else:
-        path = await ex.xlsx_file(pool, s, rid)
+    else:                                       # the full workbook (V5 layout) or the one-sheet report: reused while
+        if fmt == "workbook.xlsx":              # every input is the same (R2), written off the event loop (R3)
+            body = await ex.workbook_bytes(pool, s, rid)
+            name = name.replace("qc-report-", "qc-audit-workbook-").replace(".workbook.xlsx", ".xlsx")
+        else:
+            body = await ex.xlsx_bytes(pool, s, rid)
+        return Response(body, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        headers={"Content-Disposition": f'attachment; filename="{name}"'})
     return FileResponse(path, filename=name, background=BackgroundTask(os.unlink, path),
                         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 
@@ -3217,7 +3363,7 @@ async def search_urls_csv(site_id: int, show: str = "all", q: str = Query("", ma
     async def gen():
         yield "\ufeff"
         buf = io.StringIO()
-        w = csv.writer(buf)
+        w = sheet_safe.writer(buf)                                # SEC-1B: crawled titles
         w.writerow(["URL", "Crawled", "HTTP status", "Title", "Noindex", "Clicks", "Impressions", "CTR %", "Average position",
                     "Queries", "Top query", "Google index", "Google's canonical", "Inspected"])
         offset, step = 0, 5000
@@ -3373,7 +3519,7 @@ async def search_queries_csv(site_id: int, show: str = "all", q: str = Query("",
     async def gen():
         yield "\ufeff"
         buf = io.StringIO()
-        w = csv.writer(buf)
+        w = sheet_safe.writer(buf)                                # SEC-1B: Search Console queries
         w.writerow(["Query", "Branded", "Clicks", "Impressions", "CTR %", "Average position", "Previous clicks",
                     "Previous impressions", "Previous position", "Change in clicks", "Pages", "Top page"])
         offset, step = 0, 5000
@@ -3452,7 +3598,7 @@ async def save_server_settings(body: ServerSettingsBody, me=Depends(current_memb
     return {"saved": saved, "settings": await runtime_config.listing(pool)}
 
 
-REPORT_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+REPORT_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
 
 
 @app.get("/api/v2/sites/{site_id}/report.{fmt}")
@@ -3468,20 +3614,174 @@ async def report(site_id: int, fmt: str, run: Optional[int] = Query(None, ge=1),
     if not await repo.value_runs_for_report(pool, site_id):
         raise problem(404, "No finished check yet", "The report needs at least one finished check.")
     try:
-        doc = rep.render_html(await rep.gather(pool, s, run_id=run))
+        data = await rep.gather(pool, s, run_id=run)
     except ValueError:
         raise problem(404, "No such check", "Reports are made for completed whole-site checks of this site.")
+    doc = rep.render_html(data)
     name = re.sub(r"[^a-z0-9.-]+", "-", s["primary_host"].lower()) + (f"-check-{run}" if run else "")
     if fmt == "html":
         return HTMLResponse(doc, headers={"Content-Security-Policy": REPORT_CSP})
     try:
-        pdf = await rep.to_pdf(doc)
+        pdf = await rep.to_pdf(doc, rep.running(data))
     except Exception as e:                              # Chromium missing or failed: say so, offer the HTML
         raise problem(503, "The PDF couldn't be made", f"Chromium isn't available on the server ({type(e).__name__}). "
                       "The same report is at report.html; your browser can print it to PDF.")
     await services.log(pool, me["workspace_id"], me["id"], "report.pdf", f"site:{site_id}", {})
     return Response(pdf, media_type="application/pdf",
                     headers={"Content-Disposition": f'attachment; filename="qc-report-{name}.pdf"'})
+
+
+# ------------------------------------------------------------------ SEO-1d: SEO reports (qc6.seo_report)
+async def _seo_run(run_id: int, me) -> tuple:
+    """(run, site) of a check in the member's workspace; 404 otherwise."""
+    pool = await get_pool()
+    run = await repo.get_run_for_seo_report(pool, run_id, me["workspace_id"])
+    if run is None:
+        raise problem(404, "Check not found")
+    return dict(run), await site_for(run["site_id"], me)
+
+
+async def _seo_summary(run: Dict[str, Any], detail: bool = False) -> Dict[str, Any]:
+    from qc6 import seo_report as SR
+    try:
+        return await SR.summary(await get_pool(), run, detail)
+    except SR.NotFinished:
+        raise problem(409, "The check hasn't finished", "The SEO report is made when the check ends (it is "
+                      f"{run['status']} now). Reports of earlier checks are under the site's SEO report history.")
+
+
+_SEO_WORKBOOK_BUILDS = threading.BoundedSemaphore(1)
+
+
+def _seo_workbook(site: Dict[str, Any], summ: Dict[str, Any], run_id: int) -> bytes:
+    """The SEO workbook's bytes (blocking; run by report_cache in its thread pool). XlsxWriter is pure Python and holds
+    the GIL while it writes: several builds at once starve the event loop (measured: 4 at once at 10K pages delayed other
+    requests by up to 1.2 s), so one is built at a time, and report_cache makes each check's workbook once."""
+    import tempfile
+    from qc6 import seo_report as SR, seo_report_render as RR
+    with _SEO_WORKBOOK_BUILDS:
+        fd, tmp = tempfile.mkstemp(suffix=".xlsx")
+        os.close(fd)
+        try:
+            RR.write_xlsx(tmp, site, summ, SR.db_path(run_id))
+            with open(tmp, "rb") as f:
+                return f.read()
+        finally:
+            os.unlink(tmp)
+
+
+def _seo_name(site: Dict[str, Any], run_id: int, what: str, ext: str) -> str:
+    return f"qc-{what}-{re.sub(r'[^a-z0-9.-]+', '-', site['primary_host'].lower())}-check-{run_id}.{ext}"
+
+
+@app.get("/api/v2/runs/{run_id}/seo/summary")
+async def seo_summary(run_id: int, pages: bool = False, issues: bool = False, me=Depends(current_member)):
+    """SEO-1d: the check's SEO summary: coverage, pages per state per element and rule, canonical / mobile / hreflang
+    patterns, top problems and their own advice. Counted from the same per-page states as the page screen.
+    The per-page states (`pages=true`) and every SEO problem (`issues=true`; `top_issues` and `issue_count` are always
+    there) are left out unless asked for: at 10K pages they are most of the summary's size (they feed the workbook)."""
+    run, _ = await _seo_run(run_id, me)
+    out = await _seo_summary(run, detail=pages or issues)
+    drop = {k for k, keep in (("pages", pages), ("issues", issues)) if not keep}
+    return {k: v for k, v in out.items() if k not in drop}
+
+
+@app.get("/api/v2/runs/{run_id}/seo/report.{fmt}")
+async def seo_report_file(run_id: int, fmt: str, audience: str = Query("executive", pattern="^(executive|technical)$"),
+                          me=Depends(current_member)):
+    """SEO-1d: the executive or technical SEO report as a self-contained page or PDF, or the SEO workbook (xlsx)."""
+    from fastapi.responses import HTMLResponse
+    from qc6 import report as rep, seo_report as SR, seo_report_render as RR
+    if fmt not in ("html", "pdf", "xlsx"):
+        raise problem(404, "Not found")
+    run, site = await _seo_run(run_id, me)
+    summ = await _seo_summary(run)
+    pool = await get_pool()
+    if fmt == "xlsx":
+        from qc6 import report_cache
+        loop = asyncio.get_running_loop()
+
+        def make() -> bytes:                 # only on a cache miss: the summary's detail is read for the build alone
+            full = asyncio.run_coroutine_threadsafe(SR.summary(pool, run, detail=True), loop).result()
+            return _seo_workbook(site, full, run_id)
+        body = await report_cache.cached("seo_xlsx", [SR.db_path(run_id)],
+                                         [SR.VERSION, run_id, run["status"], summ["inputs"], site["name"], site.get("base_url")],
+                                         make)
+        await services.log(pool, me["workspace_id"], me["id"], "seo_report.xlsx", f"run:{run_id}", {})
+        return Response(body, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        headers={"Content-Disposition": f'attachment; filename="{_seo_name(site, run_id, "seo-workbook", "xlsx")}"'})
+    # Phase 3.2: the report groups every SEO problem by rule (the detail summary, cached with the check) and adds the
+    # check's own stored score, indexability and non-SEO problems; the summary JSON is unchanged
+    full = await _seo_summary(run, detail=True)
+    extra = await SR.report_extra(pool, run, full, technical=audience == "technical")
+    doc = await asyncio.to_thread(RR.render_site_html, site, full, audience, extra)
+    if fmt == "html":
+        return HTMLResponse(doc, headers={"Content-Security-Policy": REPORT_CSP})
+    try:
+        pdf = await rep.to_pdf(doc, RR.running(site, run_id, "SEO report" if audience == "executive" else "Technical SEO report"))
+    except Exception as e:
+        raise problem(503, "The PDF couldn't be made", f"Chromium isn't available on the server ({type(e).__name__}). "
+                      "The same report is at report.html; your browser can print it to PDF.")
+    await services.log(pool, me["workspace_id"], me["id"], f"seo_report.{audience}.pdf", f"run:{run_id}", {})
+    return Response(pdf, media_type="application/pdf",
+                    headers={"Content-Disposition": f'attachment; filename="{_seo_name(site, run_id, "seo-" + audience, "pdf")}"'})
+
+
+@app.get("/api/v2/runs/{run_id}/seo/page-report.{fmt}")
+async def seo_page_report(run_id: int, fmt: str, url: str = Query(..., min_length=1, max_length=4000), me=Depends(current_member)):
+    """SEO-1d: one page's SEO report (its elements, rules, evidence and related pages) in one check."""
+    from fastapi.responses import HTMLResponse
+    from qc6 import report as rep, seo_report as SR, seo_report_render as RR, seo_status as SS
+    if fmt not in ("html", "pdf"):
+        raise problem(404, "Not found")
+    run, site = await _seo_run(run_id, me)
+    if run["status"] in SR.NOT_FINISHED:
+        raise problem(409, "The check hasn't finished", "The page's SEO report is made when the check ends.")
+    ps = await SS.page_status(await get_pool(), run_id, url, SR.db_path(run_id))
+    if ps is None:
+        raise problem(404, "That check doesn't have this page")
+    doc = RR.render_page_html(site, ps, {"id": run_id, "status": run["status"], "finished_at": SR._iso(run.get("finished_at"))})
+    if fmt == "html":
+        return HTMLResponse(doc, headers={"Content-Security-Policy": REPORT_CSP})
+    try:
+        pdf = await rep.to_pdf(doc, RR.running(site, run_id, "Page SEO report"))
+    except Exception as e:
+        raise problem(503, "The PDF couldn't be made", f"Chromium isn't available on the server ({type(e).__name__}).")
+    return Response(pdf, media_type="application/pdf",
+                    headers={"Content-Disposition": f'attachment; filename="{_seo_name(site, run_id, "page-seo", "pdf")}"'})
+
+
+@app.get("/api/v2/sites/{site_id}/seo/history")
+async def seo_history(site_id: int, limit: int = Query(10, ge=1, le=30), me=Depends(current_member)):
+    """SEO-1d: the site's finished page checks, newest first, each with its SEO state totals per element (computed
+    once per check and kept next to its crawl file)."""
+    from qc6 import seo_report as SR
+    await site_for(site_id, me)
+    pool = await get_pool()
+    out = []
+    for r in await repo.list_runs_for_seo_history(pool, site_id, limit):
+        s = await SR.summary(pool, dict(r))
+        out.append({"check": s["check"], "totals": s["totals"], "issue_count": s["issue_count"],
+                    "categories": [{"key": c["key"], "label": c["label"], "counts": c["counts"]} for c in s["categories"]]})
+    return {"checks": out}
+
+
+@app.get("/api/v2/sites/{site_id}/seo/compare")
+async def seo_compare(site_id: int, a: int = Query(..., ge=1), b: int = Query(..., ge=1), me=Depends(current_member)):
+    """SEO-1d: two finished checks of the site side by side: pages in each state per element and rule, and the change in
+    problem pages. The older check is A whichever order they are given in."""
+    from qc6 import seo_report as SR
+    await site_for(site_id, me)
+    if a == b:
+        raise problem(400, "Pick two different checks")
+    runs = []
+    for rid in sorted((a, b)):
+        run, site = await _seo_run(rid, me)
+        if run["site_id"] != site_id:
+            raise problem(404, "Check not found")
+        runs.append(run)
+    sa, sb = await _seo_summary(runs[0]), await _seo_summary(runs[1])
+    return SR.compare(sa, sb)
 
 
 @app.get("/api/v2/runs/{run_id}/facts/{dataset}")

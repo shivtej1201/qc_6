@@ -89,7 +89,7 @@ def app(migrated, tmp_path_factory):
     assert [r["status"] for r in versions] == ["replaced", "ready"], versions
     lst2 = _post(f"{url}/api/v2/lists", {"source": "single", "url": site.base + "/product/4"})
     queued = _post(f"{url}/api/v2/lists/{lst2['id']}/start", {})["run_id"]          # never run: stays queued
-    yield {"url": url, "site": sid, "full": full, "spot": spot, "queued": queued, "package": versions[1]["id"]}
+    yield {"url": url, "site": sid, "full": full, "spot": spot, "queued": queued, "package": versions[1]["id"], "dsn": migrated}
     server.should_exit = True
     t.join(timeout=10)
     site.close()
@@ -103,7 +103,10 @@ async def _open(page, url):
 
 
 def test_reports_screen_with_several_checks_and_package_versions(app):
+    import asyncpg
     from playwright.async_api import async_playwright
+    from qc6 import report_package
+    from qc6.db.pool import _init
     u, full, spot, queued = app["url"], app["full"], app["spot"], app["queued"]
 
     async def go():
@@ -144,6 +147,29 @@ def test_reports_screen_with_several_checks_and_package_versions(app):
             assert await zip_link.get_attribute("href") == f"/api/v2/reports/{app['package']}/download"   # version 2
             r = await page.request.get(u + await zip_link.get_attribute("href"))
             assert r.status == 200 and r.headers["content-type"] == "application/zip"
+            assert await _axe(page) == []
+
+            # Report Centre (Phase 3.5): built in the background by the worker, then kept with its size and build time
+            centre = page.locator(".rep-centre")
+            row = centre.locator("li[data-kind='management']")
+            assert "Not built yet" in await row.inner_text()
+            await page.get_by_role("button", name="Build Management report (Excel) in the background").click()
+            await row.locator(".status", has_text="Waiting").wait_for()
+
+            def work():
+                async def run():
+                    p = await asyncpg.create_pool(app["dsn"], min_size=1, max_size=2, init=_init)
+                    await report_package.process_queue(p)                        # the worker's report loop
+                    await p.close()
+                asyncio.run(run())
+            await asyncio.to_thread(work)
+            await row.locator(".status", has_text="Ready").wait_for()           # the panel looks again by itself
+            assert "built in" in await row.inner_text()
+            kept = page.get_by_role("link", name="Download the kept Management report (Excel)")
+            r = await page.request.get(u + await kept.get_attribute("href"))
+            assert r.status == 200 and r.headers["content-type"].startswith("application/vnd.openxmlformats")
+            assert f"qc-management-report-127.0.0.1-check-{full}.xlsx" in r.headers["content-disposition"]
+            assert await page.get_by_role("button", name="Rebuild Management report (Excel) in the background").count() == 1
             assert await _axe(page) == []
 
             # the queued check: no files yet, a way to Live run
@@ -226,7 +252,7 @@ def test_reports_screen_empty_loading_and_error_states(app):
             await page.route("**/api/v2/sites/*/reports", slow)
             await page.goto(f"{u}/#/reports")
             await page.wait_for_selector("h1:text('Reports')")
-            assert await page.locator("main p.faint", has_text="Loading…").count() == 1
+            assert await page.locator("main .skeleton[role='status']", has_text="Loading reports…").count() == 1   # UI-4: Skeleton
             await page.wait_for_selector(".rep-check")
             await page.unroute("**/api/v2/sites/*/reports")
 
@@ -236,7 +262,8 @@ def test_reports_screen_empty_loading_and_error_states(app):
             await page.goto(f"{u}/#/today")
             await page.wait_for_selector("h1")
             await page.goto(f"{u}/#/reports")
-            await page.wait_for_selector("text=No checks yet. Reports appear here when the first check finishes.")
+            await page.wait_for_selector("main .empty-state .empty-title:text-is('No checks yet')")              # UI-4: EmptyState
+            assert "Reports appear here when the first check finishes." in await page.inner_text("main .empty-state")
             assert await page.get_by_role("button", name="Start a check").count() == 1
             assert await _axe(page) == []
             await page.unroute("**/api/v2/sites/*/reports")

@@ -212,6 +212,9 @@ New deviations introduced by the proposal (everything else follows the V5 severi
 | `NOT_VALIDATED`, `IMAGE_NOT_VALIDATED` | HIGH | `LINK_NOT_VERIFIED` | medium | V5 uses HIGH because its *audit* is incomplete, not because the site is broken; the target's status is unknown. Same rule as the other "QC couldn't verify" codes, which V5 rates MEDIUM |
 | `IMAGE_TIMEOUT` | MEDIUM | `BROKEN_IMAGE` | high | Consistent with today's `TIMEOUT` -> `BROKEN_LINK` (high) for links; an image that doesn't load in time is a visibly broken image |
 
+> **Amended (image audit accuracy):** `IMAGE_TIMEOUT`, `IMAGE_DNS_FAILURE`, `IMAGE_CONNECTION_FAILED` and `IMAGE_SSL_ERROR` now map to `LINK_NOT_VERIFIED`: an image request that got no answer is not proof the image is missing. Links keep `BROKEN_LINK`. See `IMAGE_AUDIT_ACCURACY.md`.
+
+
 Pre-existing deviations in mappings Phase 2 does **not** change (kept so existing fixes keep their severity):
 
 | V5 code | V5 | V6 rule | V6 |

@@ -1,8 +1,15 @@
 import { useEffect, useRef, useState } from "react";
-import { api, type AIDraft, type AIText, type Fix, type FixImpact, type FixStatus, type Member, type Site } from "../api";
+import { createPortal } from "react-dom";
+import { api, type AIDraft, type AIText, type Fix, type FixImpact, type FixStatus, type Member, type SeoState, type Site } from "../api";
+import { NotScored, SEO_STATE_HELP, SEO_STATE_LABEL } from "./PageSeo";
 import { go } from "../main";
 import { flash, slideIn, useViewMotion } from "../motion";
-import { Avatar, ErrorBox, Sev, count, countMethod, countShort, countText, day, statusPill, useLoad, useToast, EvidenceBadge } from "../ui";
+import { DataTable, PageHeader, Pager, SegmentedControl, type Column, type Tone } from "../components/ui";
+import { Avatar, ErrorBox, STATUS_TEXT, Sev, count, countMethod, countShort, countText, day, statusPill, useLoad, useToast, EvidenceBadge } from "../ui";
+
+/* The list endpoint returns at most this many rows (worst first); the screen pages through them 50 at a time. */
+export const LIST_CAP = 100;
+export const PAGE_SIZE = 50;
 
 const VIEWS: [string, string][] = [["needs", "Needs you"], ["verify", "Waiting for check"], ["verified", "Verified"], ["all", "All"]];
 
@@ -11,66 +18,96 @@ export function FixesView({ site, params }: { site: Site; params: URLSearchParam
   const [layout, setLayout] = useState<"list" | "board">(() => (params.get("layout") === "board" ? "board" : "list"));
   const [q, setQ] = useState("");
   const [query, setQuery] = useState("");
-  const list = useLoad(() => api.fixes(site.id, layout === "board" ? "all" : view, query, layout === "board" ? 500 : 100),
-    [site.id, view, query, layout]);
+  const linkedCategory = params.get("category") || "";
+  const linkedStatus = params.get("seo_status") || "";
+  const [category, setCategory] = useState(linkedCategory);
+  const [seoStatus, setSeoStatus] = useState(linkedStatus);
+  useEffect(() => { if (linkedCategory) setCategory(linkedCategory); }, [linkedCategory]);
+  useEffect(() => { if (linkedStatus) setSeoStatus(linkedStatus); }, [linkedStatus]);
+  const list = useLoad(() => api.fixes(site.id, layout === "board" ? "all" : view, query, layout === "board" ? 500 : 100, category, seoStatus),
+    [site.id, view, query, layout, category, seoStatus]);
+  const filtered = !!(category || seoStatus);
   const members = useLoad(() => api.members(), []);
   const openId = Number(params.get("fix")) || null;
   const ref = useViewMotion<HTMLDivElement>([]);
+  const [offset, setOffset] = useState(0);
+  useEffect(() => setOffset(0), [site.id, view, query, category, seoStatus]);
+  const rows = list.data?.fixes || [];
+  const shown = rows.slice(offset, offset + PAGE_SIZE);
+  const capped = rows.length >= LIST_CAP;
   useEffect(() => { const t = window.setTimeout(() => setQuery(q.trim()), 300); return () => window.clearTimeout(t); }, [q]);
 
   return (
     <div className="view" ref={ref}>
-      <div className="head">
-        <div>
-          <h1>Problems</h1>
-          <p className="lede">Each row is one thing to fix, however many pages it touches. Worst first.</p>
-        </div>
-      </div>
+      <PageHeader title="Problems" lede="Each row is one thing to fix, however many pages it touches. Worst first." />
       <div className="toolbar" data-reveal>
-        <div className="seg" role="group" aria-label="Layout">
-          <button aria-pressed={layout === "list"} onClick={() => setLayout("list")}>List</button>
-          <button aria-pressed={layout === "board"} onClick={() => setLayout("board")}>Board</button>
-        </div>
-        {layout === "list" && <div className="seg" role="group" aria-label="Show">
-          {VIEWS.map(([k, label]) => (
-            <button key={k} aria-pressed={view === k} onClick={() => setView(k)}>
-              {label}{list.data ? ` · ${count(list.data.counts[k])}` : ""}
-            </button>
-          ))}
-        </div>}
+        <SegmentedControl label="Layout" value={layout} onChange={setLayout}
+          options={[{ value: "list", label: "List" }, { value: "board", label: "Board" }]} />
+        {layout === "list" && <SegmentedControl label="Show" value={view} onChange={setView}
+          options={VIEWS.map(([k, label]) => ({ value: k, label, count: list.data ? count(list.data.counts[k]) : null }))} />}
         <label className="sr-only" htmlFor="fix-q">Find a fix</label>
         <input id="fix-q" className="search" type="search" placeholder="Find a fix or page type" value={q} onChange={(e) => setQ(e.target.value)} />
+        <label className="sr-only" htmlFor="fix-cat">SEO element</label>
+        <select id="fix-cat" className="input fix-filter" value={category} onChange={(e) => setCategory(e.target.value)}>
+          <option value="">Every SEO element</option>
+          {(list.data?.categories || []).map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}
+        </select>
+        <label className="sr-only" htmlFor="fix-seo">SEO status</label>
+        <select id="fix-seo" className="input fix-filter" value={seoStatus} onChange={(e) => setSeoStatus(e.target.value)}
+          title="The problem's status in the latest finished whole-site check">
+          <option value="">Every SEO status</option>
+          {(list.data?.seo_states || ["FAIL", "WARNING", "NOT_TESTED", "PASS", "NOT_APPLICABLE"]).map((s) =>
+            <option key={s} value={s}>{SEO_STATE_LABEL[s as SeoState]}</option>)}
+        </select>
+        {filtered && <button className="btn quiet" onClick={() => { setCategory(""); setSeoStatus(""); }}>Clear filters</button>}
       </div>
+      {seoStatus && list.data && <p className="faint fix-filter-note">SEO status in check #{list.data.seo_check ?? "—"}, the latest finished whole-site check. Problems outside the SEO elements have no SEO status.</p>}
       {layout === "board" ? (list.error ? <ErrorBox text={list.error} onRetry={list.reload} />
         : <Board fixes={list.data?.fixes || null} onMoved={list.reload} />) : list.error ? <ErrorBox text={list.error} onRetry={list.reload} /> : (
-        <div className="table-wrap" data-reveal>
-          <table>
-            <thead><tr><th>Severity</th><th>What's wrong</th><th>Page type</th><th className="num">Pages</th><th>Owner</th><th>Status</th></tr></thead>
-            <tbody>
-              {!list.data && <tr><td colSpan={6} className="faint">Loading…</td></tr>}
-              {list.data && list.data.fixes.length === 0 && (
-                <tr><td colSpan={6} className="empty">{view === "needs" ? "Nothing needs you here. We'll keep checking." : "Nothing in this list."}</td></tr>
-              )}
-              {list.data?.fixes.map((f) => (
-                <tr key={f.id} className="click" tabIndex={0} data-fix={f.id}
-                  onClick={() => go("fixes", { fix: f.id })} onKeyDown={(e) => { if (e.key === "Enter") go("fixes", { fix: f.id }); }}>
-                  <td><Sev s={f.severity} /></td>
-                  <td className="title">{f.title}<span className="sub">{f.texts.why}</span></td>
-                  <td>{f.template_name ? <span className="chip">{f.template_name}</span> : <span className="faint">Site-wide</span>}</td>
-                  <td className="num" data-count={countMethod(f.counts, f.counts_status)}>{count(f.pages_affected)}
-                    <span className="sub">{f.counts?.count_method === "projected" ? countShort(f.counts, f.pages_affected).split(" · ")[1] : countMethod(f.counts, f.counts_status)}</span></td>
-                  <td><Avatar name={f.owner_name} /></td>
-                  <td>{statusPill(f)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <>
+        <DataTable<Fix> caption="Problems" wrapClassName="rt rt-fixes" columns={FIX_COLS} rows={list.data ? shown : null} rowKey={(f) => f.id}
+          loading={list.loading} onRowClick={(f) => go("fixes", { fix: f.id })}
+          rowProps={(f) => ({ tabIndex: 0, "data-fix": f.id, onKeyDown: (e) => { if (e.key === "Enter") go("fixes", { fix: f.id }); } })}
+          empty={{ title: filtered ? `No problems in this list match ${[category && `“${list.data?.categories?.find((c) => c.key === category)?.label || category}”`,
+            seoStatus && `“${SEO_STATE_LABEL[seoStatus as SeoState] || seoStatus}”`].filter(Boolean).join(" and ")}`
+            : view === "needs" ? "Nothing needs you here" : "Nothing in this list",
+            body: filtered ? "Change or clear the filters above to see more." : view === "needs" ? "We'll keep checking." : undefined }} />
+          {rows.length > PAGE_SIZE && <Pager offset={offset} limit={PAGE_SIZE} count={shown.length} total={rows.length} onPage={setOffset} />}
+          {capped && <p className="faint cap-note" role="note">Showing the worst {count(LIST_CAP)}{list.data && list.data.counts[view] > LIST_CAP && !query && !filtered
+            ? ` of ${count(list.data.counts[view])}` : ""}. Search or filter to reach the rest.</p>}
+        </>
       )}
       {openId && <FixDrawer tickets={!!site.settings?.tickets?.provider} id={openId} members={members.data?.members || []} onChanged={list.reload} />}
     </div>
   );
 }
+
+/* One badge per problem (UI-3): where it is in the fix workflow, and, for problems inside the 12 SEO elements, its SEO
+   status in the latest whole-site check after a dot. Two facts, one shape; each is a word, never colour alone. */
+const FIX_TONE: Record<FixStatus, Tone> = { open: "info", in_progress: "warn", fixed_pending_check: "run", verified: "pass", wont_fix: "na", superseded: "na" };
+
+export function FixStatusBadge({ f }: { f: Pick<Fix, "status" | "regressed" | "seo_status"> }) {
+  const regressed = f.regressed && f.status === "open";
+  const tone: Tone = regressed ? "fail" : FIX_TONE[f.status] || "info";
+  return (
+    <span className={`status status-${tone} fix-status`} data-tone={tone} data-status={f.status}>
+      <span className="status-mark" aria-hidden="true" />
+      {regressed ? "Regressed" : STATUS_TEXT[f.status]}
+      {f.seo_status && <><span aria-hidden="true" className="fix-status-dot">·</span>
+        <span className="seo-chip fix-seo" data-state={f.seo_status} title={SEO_STATE_HELP[f.seo_status]}>SEO {SEO_STATE_LABEL[f.seo_status].toLowerCase()}</span></>}
+    </span>
+  );
+}
+
+const FIX_COLS: Column<Fix>[] = [
+  { key: "sev", header: "Severity", bare: true, cell: (f) => <Sev s={f.severity} /> },
+  { key: "title", header: "What's wrong", className: "title", bare: true, cell: (f) => <>{f.title}{f.scored === false && <> <NotScored /></>}<span className="sub">{f.texts.why}</span></> },
+  { key: "type", header: "Page type", cell: (f) => (f.template_name ? <span className="chip">{f.template_name}</span> : <span className="faint">Site-wide</span>) },
+  { key: "pages", header: "Pages", numeric: true, tdProps: (f) => ({ "data-count": countMethod(f.counts, f.counts_status) }), cell: (f) => <>{count(f.pages_affected)}
+    <span className="sub">{f.counts?.count_method === "projected" ? countShort(f.counts, f.pages_affected).split(" · ")[1] : countMethod(f.counts, f.counts_status)}</span></> },
+  { key: "owner", header: "Owner", cell: (f) => <span className="owner"><Avatar name={f.owner_name} /><span className={f.owner_name ? "" : "faint"}>{f.owner_name || "Unassigned"}</span></span> },
+  { key: "status", header: "Status", bare: true, cell: (f) => <span className="status-line"><FixStatusBadge f={f} /></span> },
+];
 
 function FixDrawer({ id, members, onChanged, tickets }: { id: number; members: Member[]; onChanged: () => void; tickets: boolean }) {
   const d = useLoad(() => api.fix(id), [id]);
@@ -84,7 +121,9 @@ function FixDrawer({ id, members, onChanged, tickets }: { id: number; members: M
 
   useEffect(() => {
     const prev = document.activeElement as HTMLElement | null;
-    slideIn(panel.current, back.current);
+    // the panel's entrance is the CSS drawer-in animation (components.css); only the backdrop fades in here, so the
+    // panel is never moved by two animations at once (P7.1)
+    slideIn(null, back.current);
     closeBtn.current?.focus();
     const esc = (e: KeyboardEvent) => { if (e.key === "Escape") close(); };
     document.addEventListener("keydown", esc);
@@ -102,21 +141,23 @@ function FixDrawer({ id, members, onChanged, tickets }: { id: number; members: M
   };
 
   const f: Fix | undefined = d.data?.fix;
-  return (
-    <>
+  // P7.1: in the same fixed, clipping layer as the shared Drawer, on document.body. Inside the page, the panel was
+  // positioned against the document: its entrance slide widened the page, and scrolling the page moved it away.
+  return createPortal(
+    <div className="drawer-layer">
       <div className="drawer-back" ref={back} onClick={close} />
-      <aside className="drawer" ref={panel} role="dialog" aria-modal="true" aria-labelledby="fix-title">
-        <div className="row" style={{ justifyContent: "space-between", alignItems: "flex-start", flexWrap: "nowrap" }}>
-          <div>{f && <Sev s={f.severity} />}<h2 id="fix-title" style={{ marginTop: 6 }}>{f ? f.title : "Loading…"}</h2></div>
+      <aside className="drawer fix-drawer" ref={panel} role="dialog" aria-modal="true" aria-labelledby="fix-title">
+        <div className="row justify-between items-start flex-nowrap">
+          <div>{f && <Sev s={f.severity} />}<h2 id="fix-title" className="mt-1.5">{f ? f.title : "Loading…"}</h2></div>
           <button className="btn quiet" ref={closeBtn} onClick={close} aria-label="Close">Close</button>
         </div>
         {d.error && <ErrorBox text={d.error} onRetry={d.reload} />}
         {f && d.data && (
           <>
-            <div className="row" style={{ marginTop: 12 }}>
+            <div className="row mt-3">
               <Avatar name={f.owner_name} />
               <label className="sr-only" htmlFor="owner">Owner</label>
-              <select id="owner" className="input" style={{ flex: "0 1 220px" }} value={f.owner_id ?? ""} disabled={busy}
+              <select id="owner" className="input flex-[0_1_220px]" value={f.owner_id ?? ""} disabled={busy}
                 onChange={(e) => e.target.value ? change({ owner_id: Number(e.target.value) }, `${members.find((m) => m.id === Number(e.target.value))?.name} now owns this fix.`)
                   : change({ unassign: true }, "Nobody owns this fix now.")}>
                 <option value="">Unassigned</option>
@@ -152,7 +193,7 @@ function FixDrawer({ id, members, onChanged, tickets }: { id: number; members: M
             </div>}
             {d.data.examples.length > 0 && (
               <>
-                <p className="section-label" style={{ marginTop: 20 }}>What a visitor saw</p>
+                <p className="section-label mt-5">What a visitor saw</p>
                 <div className="thumbs">
                   {d.data.examples.map((x) => <img key={x.screenshot} className="shot" src={api.objectUrl(x.screenshot)} alt={`Screenshot of ${x.page_url}`} loading="lazy" />)}
                 </div>
@@ -160,28 +201,28 @@ function FixDrawer({ id, members, onChanged, tickets }: { id: number; members: M
             )}
             {(d.data.measurements || []).length > 0 && (
               <>
-                <p className="section-label" style={{ marginTop: 20 }}>Measured</p>
+                <p className="section-label mt-5">Measured</p>
                 <ul className="measured" aria-label="Measurements behind this fix">
                   {d.data.measurements!.map((m, i) => (
                     <li key={i}>
                       <EvidenceBadge type={m.type} />{" "}
                       <span>{m.metric}: <b className="num">{typeof m.value === "number" ? count(m.value) : m.value}{m.unit === "ms" ? " ms" : m.unit === "bytes" ? " bytes" : m.unit === "g" ? " g" : ""}</b></span>
                       <span className="faint"> · {m.source}{m.device ? `, ${m.device}` : ""}{m.scope === "site" ? ", whole site" : ""}{m.percentile ? `, p${m.percentile}` : ""}</span>
-                      {m.limitations && <span className="faint" style={{ display: "block", fontSize: 12 }}>{m.limitations}</span>}
+                      {m.limitations && <span className="faint block text-[12px]">{m.limitations}</span>}
                     </li>))}
                 </ul>
               </>
             )}
-            <p className="section-label" style={{ marginTop: 20 }}>Example pages ({count(d.data.pages.length)} listed)</p>
-            <ul style={{ margin: 0, paddingLeft: 18, fontSize: 13 }}>
+            <p className="section-label mt-5">Example pages ({count(d.data.pages.length)} listed)</p>
+            <ul className="m-0 pl-[18px] text-[13px]">
               {d.data.pages.slice(0, 8).map((u) => <li key={u}><a href={`#/page?url=${encodeURIComponent(u)}`} className="mono">{u}</a>
                 {d.data!.page_history?.[u] && <span className="seen-before">{d.data!.page_history[u]}</span>}</li>)}
             </ul>
-            <p className="section-label" style={{ marginTop: 20 }}>History</p>
+            <p className="section-label mt-5">History</p>
             <ul className="timeline">
               {d.data.events.map((e, i) => <li key={i}><span className="faint mono">{day(e.created_at)}</span><span>{eventText(e, members)}</span></li>)}
             </ul>
-            <form className="row" style={{ marginTop: 16 }} onSubmit={(e) => { e.preventDefault(); if (comment.trim()) { change({ comment }, "Comment added."); setComment(""); } }}>
+            <form className="row mt-4" onSubmit={(e) => { e.preventDefault(); if (comment.trim()) { change({ comment }, "Comment added."); setComment(""); } }}>
               <label className="sr-only" htmlFor="comment">Comment</label>
               <input id="comment" className="input" placeholder="Add a comment for the team" value={comment} onChange={(e) => setComment(e.target.value)} />
               <button className="btn" type="submit" disabled={busy || !comment.trim()}>Comment</button>
@@ -189,7 +230,8 @@ function FixDrawer({ id, members, onChanged, tickets }: { id: number; members: M
           </>
         )}
       </aside>
-    </>
+    </div>,
+    document.body,
   );
 }
 
@@ -252,30 +294,30 @@ function AISection({ fixId, onChanged }: { fixId: number; onChanged: () => void 
   const drafts = list.data?.suggestions || [];
   return (
     <section className="ai-box" aria-labelledby="ai-h">
-      <div className="row" style={{ justifyContent: "space-between" }}>
+      <div className="row justify-between">
         <h3 id="ai-h">Draft with {st.data && !st.data.local ? "AI" : "local AI"}</h3>
         <button className="btn small" disabled={busy || !st.data?.ready} onClick={make}>{busy ? "Writing… (can take a minute)" : drafts.length ? "Another draft" : "Write a draft"}</button>
       </div>
-      <p className="faint" style={{ fontSize: 12.5, margin: "4px 0 0" }}>
+      <p className="faint text-[12.5px] mt-1 mx-0 mb-0">
         {st.data?.ready ? (st.data.local ? `Uses ${st.data.model} on your own machine through Ollama. A draft is only a suggestion: approve, edit or reject it.`
           : `Uses ${st.data.model} from ${st.data.provider_name}: this fix's evidence and some of the page's text go to that service. A draft is only a suggestion: approve, edit or reject it.`)
           : st.data?.help || "Checking the AI model…"}</p>
-      {err && <div className="error-box" style={{ marginTop: 8 }}>{err}</div>}
+      {err && <div className="error-box mt-2">{err}</div>}
       {drafts.map((a) => {
         const t = a.final || a.draft;
         const editing = edit?.id === a.id;
         return (
           <div className={`ai-draft ${a.status}`} key={a.id}>
-            <div className="row" style={{ justifyContent: "space-between" }}>
+            <div className="row justify-between">
               <span className={`pill ${a.status === "approved" ? "good" : a.status === "rejected" ? "bad" : "new"}`}>
                 {a.status === "approved" ? `Approved${a.decided_by_name ? ` by ${a.decided_by_name}` : ""}` : a.status === "rejected" ? "Rejected" : "Draft"}</span>
-              <span className="faint" style={{ fontSize: 12 }}>{a.model}</span>
+              <span className="faint text-[12px]">{a.model}</span>
             </div>
             {a.kind === "title_description" && (editing ? (
-              <div className="grid" style={{ gap: 6, marginTop: 8 }}>
-                <label className="grid" style={{ gap: 2 }}>Title <span className="faint">{edit!.title.length} characters (30-60)</span>
+              <div className="grid gap-1.5 mt-2">
+                <label className="grid gap-0.5">Title <span className="faint">{edit!.title.length} characters (30-60)</span>
                   <input className="input" value={edit!.title} onChange={(e) => setEdit({ ...edit!, title: e.target.value })} /></label>
-                <label className="grid" style={{ gap: 2 }}>Description <span className="faint">{edit!.description.length} characters (70-160)</span>
+                <label className="grid gap-0.5">Description <span className="faint">{edit!.description.length} characters (70-160)</span>
                   <textarea className="input" rows={3} value={edit!.description} onChange={(e) => setEdit({ ...edit!, description: e.target.value })} /></label>
               </div>
             ) : (
@@ -286,11 +328,11 @@ function AISection({ fixId, onChanged }: { fixId: number; onChanged: () => void 
             ))}
             {t.warnings?.length > 0 && <ul className="ai-warn">{t.warnings.map((w) => <li key={w}>{w}</li>)}</ul>}
             {t.steps?.length > 0 && <ol className="ai-steps">{t.steps.map((x, i) => <li key={i}>{x}</li>)}</ol>}
-            {t.reason && <p className="dim" style={{ fontSize: 13, margin: "6px 0 0" }}>{t.reason}</p>}
-            <details style={{ marginTop: 6 }}><summary className="faint" style={{ cursor: "pointer", fontSize: 12.5 }}>What the model was given</summary>
+            {t.reason && <p className="dim text-[13px] mt-1.5 mx-0 mb-0">{t.reason}</p>}
+            <details className="mt-1.5"><summary className="faint cursor-pointer text-[12.5px]">What the model was given</summary>
               <pre className="ai-ev">{JSON.stringify(a.evidence, null, 2)}</pre></details>
             {a.status === "draft" && (
-              <div className="row" style={{ marginTop: 8 }}>
+              <div className="row mt-2">
                 {editing ? <button className="btn primary small" onClick={() => decide(a, "approved", { title: edit!.title, description: edit!.description })}>Approve my edit</button>
                   : <button className="btn primary small" onClick={() => decide(a, "approved")}>Approve</button>}
                 {a.kind === "title_description" && !editing &&
@@ -372,7 +414,7 @@ function ImpactSection({ fixId }: { fixId: number }) {
             </div>
           ))}
         </div>
-        <p className="faint" style={{ fontSize: 12.5, margin: "8px 0 0" }}>{x.pages} page{x.pages === 1 ? "" : "s"}. {x.text}</p>
+        <p className="faint text-[12.5px] mt-2 mx-0 mb-0">{x.pages} page{x.pages === 1 ? "" : "s"}. {x.text}</p>
       </>)}
     </section>
   );

@@ -20,9 +20,14 @@ async def list_visits_for_run(db, run_id):
 
 
 async def list_findings_for_run(db, run_id):
-    """Used by run."""
-    return await db.fetch("""SELECT f.id, f.title, f.severity, COUNT(DISTINCT fd.page_url) AS pages FROM findings fd
-        JOIN fixes f ON f.id = fd.fix_id WHERE fd.run_id = $1 GROUP BY f.id ORDER BY MAX(fd.id) DESC LIMIT 12""", run_id)
+    """Used by run. The 12 problems the check found most recently, with how many pages each is on.
+    The 12 are picked first (by their newest finding), and pages are counted for those 12 only, not for every problem
+    of the check (findings.fix_id is NOT NULL and references fixes, so the join drops nothing)."""
+    return await db.fetch("""WITH top AS (SELECT fix_id, MAX(id) AS last FROM findings WHERE run_id = $1
+                                           GROUP BY fix_id ORDER BY last DESC LIMIT 12)
+        SELECT f.id, f.title, f.severity,
+               (SELECT COUNT(DISTINCT fd.page_url) FROM findings fd WHERE fd.run_id = $1 AND fd.fix_id = top.fix_id) AS pages
+        FROM top JOIN fixes f ON f.id = top.fix_id ORDER BY top.last DESC""", run_id)
 
 
 async def update_runs_for_run_transition(db, run_id, workspace_id, dst, src):

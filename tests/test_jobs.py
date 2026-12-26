@@ -372,7 +372,8 @@ def test_full_workbook_like_the_v5_sample(env):
     assert all(x[ic["found_on_pages"]] >= 1 and x[ic["first_found_on"]] for x in img[1:])
     assert rows("Image Issues")[0][0] == "source_page_url"
     # simple sheets first, readable in a minute; CSS / JS never checked
-    assert names[:6] == ["Summary", "Ops Ticket", "Broken Links", "Broken Images", "Redirects", "Pages Not OK"], names
+    # Phase 3.3 (owner decision): Contents first, with a link to every sheet; then the simple sheets in their order
+    assert names[:7] == ["Contents", "Summary", "Ops Ticket", "Broken Links", "Broken Images", "Redirects", "Pages Not OK"], names
     bl = rows("Broken Links")
     assert bl[0][:4] == ["Broken link", "Status", "Link goes to", "Found on (pages)"]
     assert any(x[0].endswith("/gone") and x[1] == "404 Not Found" and x[3] >= 1 and x[5] for x in bl[1:])
@@ -830,3 +831,150 @@ def test_report_queue_recovery_and_retention(env):
         assert c.get(f"/api/v2/runs/{rid}/report.zip").status_code == 200
     for rid in newest.values():
         assert _os.path.exists(_os.path.join(settings.data_dir, "runs", str(rid), "coverage.db")) or rid not in with_zip
+
+
+def _xlsx_content(blob):
+    """Every part of an .xlsx except the document properties, with timestamps blanked (each build stamps its time)."""
+    import re
+    import zipfile
+    z = zipfile.ZipFile(io.BytesIO(blob))
+    return {n: re.sub(rb"\d{4}-\d\d-\d\d[T ]\d\d:\d\d(:\d\d)?(\.\d+)?Z?", b"TS", z.read(n))
+            for n in sorted(z.namelist()) if not n.startswith("docProps/")}
+
+
+def test_report_cache_reuses_crawl_figures_but_reads_live_data_fresh(env):
+    """R1: a repeat management / non-domain report reuses the check's crawl-file figures (same content as the first
+    build), while tickets raised since and a changed host policy show up at once."""
+    import openpyxl
+    from qc6 import report_cache as rc
+    c, site, dsn = env
+    j = _wait_list(c, c.post("/api/v2/lists", json={"source": "sitemap", "url": site.base + "/sitemap.xml"}, headers=H).json()["id"])
+    rid = c.post(f"/api/v2/lists/{j['id']}/start", json={}, headers=H).json()["run_id"]
+    sid = j["site_id"]
+
+    async def run():
+        pool = await _pool(dsn)
+        await pool.execute("UPDATE sites SET settings = settings || '{\"rate_rps\": 40}'::jsonb")
+        await execute_run(pool, rid)
+        await pool.close()
+    asyncio.run(run())
+    rc.clear()
+    url = f"/api/v2/sites/{sid}/export.report.xlsx?run={rid}"
+    m1 = c.get(url)
+    assert m1.status_code == 200, m1.text
+    misses = rc.stats["misses"]
+    m2 = c.get(url)
+    assert m2.status_code == 200 and rc.stats["misses"] == misses and rc.stats["hits"] >= 1
+    assert _xlsx_content(m2.content) == _xlsx_content(m1.content)          # the cached path makes the same report
+
+    in_report = [r[0] for r in openpyxl.load_workbook(io.BytesIO(m2.content), read_only=True)["Tickets"].iter_rows(
+        min_row=2, values_only=True) if r and r[0]]
+    tickets = c.get(f"/api/v2/sites/{sid}/internal-tickets?view=all").json()["tickets"]
+    pick = next(t for t in tickets if t["ticket_id"] in in_report)          # a ticket this check's report lists
+    assert c.post(f"/api/v2/sites/{sid}/internal-tickets/{pick['id']}/raised", json={"ref": "OPS-4242"},
+                  headers=H).status_code == 200
+    hits = rc.stats["hits"]
+    m3 = c.get(url)
+    assert m3.status_code == 200 and rc.stats["hits"] > hits and rc.stats["misses"] == misses
+    wb = openpyxl.load_workbook(io.BytesIO(m3.content), read_only=True)
+    raised = [str(v) for row in wb["Tickets"].iter_rows(values_only=True) for v in row if v is not None]
+    assert "OPS-4242" in raised                                              # live ticket state, not a snapshot
+
+    nd = f"/api/v2/runs/{rid}/non-domain.xlsx"
+    n1 = c.get(nd)
+    assert n1.status_code == 200 and "qc-non-domain-urls-" in n1.headers["content-disposition"]
+    misses = rc.stats["misses"]
+    n2 = c.get(nd)
+    assert n2.content == n1.content and rc.stats["misses"] == misses
+
+    async def policy(cfg):
+        pool = await _pool(dsn)
+        await pool.execute("UPDATE sites SET settings = jsonb_set(settings, '{host_policy}', $2::jsonb) WHERE id = $1",
+                           sid, cfg)
+        await pool.close()
+    asyncio.run(policy({"primary_domain": "example.org"}))
+    try:
+        n3 = c.get(nd)
+        assert n3.status_code == 200 and rc.stats["misses"] == misses + 1      # a new policy is a new key
+        assert _xlsx_content(n3.content) != _xlsx_content(n1.content)
+    finally:
+        asyncio.run(policy({}))
+
+
+def test_workbook_and_one_sheet_excel_reused_only_while_every_input_is_the_same(env):
+    """R2: a repeat workbook / one-sheet Excel download returns the earlier build when nothing it shows has changed, and
+    a ticket raised or a fix status changed since is a new build that shows the change. Every input is read fresh."""
+    import openpyxl
+    from qc6 import report_cache as rc
+    c, site, dsn = env
+    j = _wait_list(c, c.post("/api/v2/lists", json={"source": "sitemap", "url": site.base + "/sitemap.xml"}, headers=H).json()["id"])
+    rid = c.post(f"/api/v2/lists/{j['id']}/start", json={}, headers=H).json()["run_id"]
+    sid = j["site_id"]
+
+    async def run():
+        pool = await _pool(dsn)
+        await pool.execute("UPDATE sites SET settings = settings || '{\"rate_rps\": 40}'::jsonb")
+        await execute_run(pool, rid)
+        await pool.close()
+    asyncio.run(run())
+    rc.clear()
+
+    def cells(blob, sheet=None):
+        wb = openpyxl.load_workbook(io.BytesIO(blob), read_only=True)
+        ws = wb[sheet] if sheet else wb.worksheets[0]
+        return [str(v) for row in ws.iter_rows(values_only=True) for v in row if v is not None]
+
+    wurl, xurl = f"/api/v2/sites/{sid}/export.workbook.xlsx?run={rid}", f"/api/v2/sites/{sid}/export.xlsx?run={rid}"
+    w1 = c.get(wurl)
+    assert w1.status_code == 200 and w1.headers["content-disposition"].startswith('attachment; filename="qc-audit-workbook-')
+    misses, hits = rc.stats["misses"], rc.stats["hits"]
+    w2 = c.get(wurl)
+    assert w2.status_code == 200 and rc.stats["misses"] == misses and rc.stats["hits"] == hits + 1
+    assert w2.content == w1.content
+
+    in_report = [r[0] for r in openpyxl.load_workbook(io.BytesIO(w2.content), read_only=True)["Tickets"].iter_rows(
+        min_row=2, values_only=True) if r and r[0]]
+    tickets = c.get(f"/api/v2/sites/{sid}/internal-tickets?view=all").json()["tickets"]
+    pick = next(t for t in tickets if t["ticket_id"] in in_report)
+    assert c.post(f"/api/v2/sites/{sid}/internal-tickets/{pick['id']}/raised", json={"ref": "OPS-5151"},
+                  headers=H).status_code == 200
+    w3 = c.get(wurl)
+    assert w3.status_code == 200 and rc.stats["misses"] == misses + 1          # a live input changed: built again
+    assert any("OPS-5151" in v for v in cells(w3.content, "Tickets"))
+
+    x1 = c.get(xurl)
+    assert x1.status_code == 200 and x1.headers["content-disposition"].endswith(f'-check-{rid}.xlsx"')
+    misses, hits = rc.stats["misses"], rc.stats["hits"]
+    x2 = c.get(xurl)                                                           # "Report made" differs; still the same rows
+    assert x2.status_code == 200 and rc.stats["misses"] == misses and rc.stats["hits"] == hits + 1
+    assert x2.content == x1.content
+    assert "in progress" not in cells(x2.content)
+
+    ws = openpyxl.load_workbook(io.BytesIO(x2.content), read_only=True).worksheets[0]
+    rows_ = [r for r in ws.iter_rows(values_only=True)]
+    head = next(i for i, r in enumerate(rows_) if r and r[0] == "Problem no.")
+    fid = next(int(r[0]) for r in rows_[head + 1:] if r and isinstance(r[0], int) and r[7] == "open")  # listed in this report
+    assert c.patch(f"/api/v2/fixes/{fid}", json={"status": "in_progress"}, headers=H).status_code == 200
+    x3 = c.get(xurl)
+    assert x3.status_code == 200 and rc.stats["misses"] == misses + 1
+    assert "in progress" in cells(x3.content)
+    x4 = c.get(xurl)                                                           # and that new build is reused in turn
+    assert rc.stats["misses"] == misses + 1 and x4.content == x3.content
+
+
+def test_rejected_rows_csv_neutralises_formulas(env):
+    """SEC-1B (SEC-03): an uploaded value that a spreadsheet would run as a formula is written with a leading
+    apostrophe in rejected.csv, and the job URL sheet stays plain."""
+    import csv as _csv
+    c, site, dsn = env
+    j = _wait_list(c, c.post("/api/v2/lists", json={"source": "single", "url": site.base + "/product/5"}, headers=H).json()["id"])
+    evil = '=HYPERLINK("http://evil.test","click")'
+    r = c.post(f"/api/v2/lists/{j['id']}/add", json={"source": "list", "text": f"{evil}\n@SUM(1+1)\n  -2+3"}, headers=H)
+    assert r.status_code == 200, r.text
+    _wait_list(c, j["id"])
+    rows = list(_csv.reader(io.StringIO(c.get(f"/api/v2/lists/{j['id']}/rejected.csv").text.lstrip("\ufeff"))))
+    values = [x[2] for x in rows[1:]]
+    assert "'" + evil in values and "'@SUM(1+1)" in values, rows
+    assert not any(v[:1] in ("=", "+", "-", "@") or v.lstrip()[:1] in ("=", "+", "-", "@") for v in values), values
+    sheet = list(_csv.reader(io.StringIO(c.get(f"/api/v2/lists/{j['id']}/urls.csv").text.lstrip("\ufeff"))))
+    assert sheet[1][1] == site.base + "/product/5"                        # normal URLs are unchanged

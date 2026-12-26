@@ -217,7 +217,7 @@ def test_visual_changes_between_checks(pg_pool, tmp_path, monkeypatch):
         for i, rid in enumerate(runs):
             for name in ("Product", "Article"):
                 for n in range(3):
-                    shot = f"visit-{i}{n}{1 if name == "Product" else 2}.jpg"
+                    shot = f"visit-{i}{n}{1 if name == 'Product' else 2}.jpg"
                     (changed if (i == 1 and name == "Product") else base).save(os.path.join(settings.objects_dir, shot))
                     await pool.execute("INSERT INTO visits (run_id, page_url, template_id, device, status, screenshot) VALUES ($1,$2,$3,'mobile','ok',$4)",
                                        rid, f"https://vis.test/{name}/{n}", tpl[name], shot)

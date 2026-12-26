@@ -18,6 +18,8 @@ import tempfile
 from datetime import datetime, timezone
 from typing import Any, AsyncIterator, Dict, Iterable, List, Optional, Tuple
 
+from qc6 import xlsx_style
+from qc6 import sheet_dates
 from qc6.history import remark
 
 SEV_ORDER = "CASE f.severity WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 ELSE 3 END"
@@ -25,7 +27,8 @@ DETAIL_HEADER = ["Page", "Answer", "Page type", "Problem no.", "Severity", "Prob
                  "Evidence source"]
 EXCEL_MAX_ROWS = 1_048_576
 # Phase 3.4 (D4): "Pages" is the number counted for the score; Pages Checked / Pages Found / Count Method say how.
-PROBLEM_HEADER = ["Problem no.", "Severity", "What's wrong", "Pages", "Pages Checked", "Pages Found", "Count Method", "Status",
+# Phase 3.1: the fix's status is today's, also in the report of an earlier check, and the header says so.
+PROBLEM_HEADER = ["Problem no.", "Severity", "What's wrong", "Pages", "Pages Checked", "Pages Found", "Count Method", "Status now",
                   "Owner", "First found", "Why it matters", "How to fix", "How we'll know", "Evidence type"]
 WRAP_COLS = (2, 6, 10, 11, 12)                     # long texts in the problems table
 
@@ -70,7 +73,7 @@ async def summary_rows(pool, site: Dict[str, Any], run_id: int) -> List[List[Any
     from qc6.inventory import changes_since, previous_check
     run = await pool.fetchrow("SELECT * FROM runs WHERE id = $1", run_id)
     summ = run["summary"] or {}
-    sc = await pool.fetchrow("SELECT score, dimensions FROM score_snapshots WHERE run_id = $1", run_id)
+    sc = await pool.fetchrow("SELECT score, dimensions, formula FROM score_snapshots WHERE run_id = $1", run_id)
     sev = await severity_totals(pool, run_id, await run_counts(pool, run_id))
     prev = await previous_check(pool, site["id"], run_id)
     ch = await changes_since(pool, run_id, prev)
@@ -87,7 +90,9 @@ async def summary_rows(pool, site: Dict[str, Any], run_id: int) -> List[List[Any
         ["Started", run["started_at"]], ["Finished", run["finished_at"]],
         ["Report made", datetime.now(timezone.utc).replace(tzinfo=None)],
         ["Pages checked", summ.get("pages")],
-        ["Health score (qcv6-health-1.0)", round(sc["score"], 1) if sc else "not scored (spot check)" if spot else ""],
+        # the formula that check was scored with (stored with its score), not a fixed name
+        [f"Health score ({sc['formula']})" if sc else "Health score",
+         round(sc["score"], 1) if sc else "not scored (spot check)" if spot else ""],
     ]
     for k, v in ((sc["dimensions"] or {}).items() if sc else []):
         rows.append([f"  {k.title()}", v])
@@ -118,11 +123,13 @@ async def problem_rows(pool, run_id: int) -> List[List[Any]]:
     from qc6 import fix_counts
     recs = await run_counts(pool, run_id)
     rows = await pool.fetch(f"""
-        SELECT f.id, f.severity, f.title, f.status, m.name AS owner, f.texts, count(DISTINCT fd.page_url) AS pages,
+        SELECT f.id, f.severity, COALESCE(fc.title, f.title) AS title, f.status, m.name AS owner, f.texts,
+               count(DISTINCT fd.page_url) AS pages,
                (SELECT min(coalesce(r.finished_at, r.started_at)) FROM fix_events e JOIN runs r ON r.id = e.run_id
                  WHERE e.fix_id = f.id AND e.kind = 'found') AS first_found
         FROM findings fd JOIN fixes f ON f.id = fd.fix_id LEFT JOIN members m ON m.id = f.owner_id
-        WHERE fd.run_id = $1 GROUP BY f.id, m.name ORDER BY {SEV_ORDER}, count(DISTINCT fd.page_url) DESC, f.id""", run_id)
+        LEFT JOIN fix_counts fc ON fc.run_id = fd.run_id AND fc.fix_id = f.id      -- this check's wording (033)
+        WHERE fd.run_id = $1 GROUP BY f.id, m.name, fc.title ORDER BY {SEV_ORDER}, count(DISTINCT fd.page_url) DESC, f.id""", run_id)
     ev = {r["fix_id"]: r["t"] for r in await pool.fetch(
         """SELECT fd.fix_id, string_agg(DISTINCT m->>'type', ', ') AS t FROM findings fd
            CROSS JOIN LATERAL jsonb_array_elements(fd.evidence->'measurements') m
@@ -146,7 +153,7 @@ async def problem_rows(pool, run_id: int) -> List[List[Any]]:
 
 
 DETAIL_SQL = f"""
-    SELECT fd.page_url, p.http_status, t.name AS page_type, f.id AS fix_id, f.severity, f.title, f.status,
+    SELECT fd.page_url, p.http_status, t.name AS page_type, f.id AS fix_id, f.severity, COALESCE(fc.title, f.title) AS title, f.status,
            coalesce(nullif(fd.subject, ''), fd.evidence->>'value', '') AS found,
            h.first_seen, h.n, h.days,
            -- what kind of measurement backs this finding (qc6.evidence); empty when it has none, never guessed
@@ -156,6 +163,7 @@ DETAIL_SQL = f"""
              (SELECT string_agg(DISTINCT m->>'source', ', ') FROM jsonb_array_elements(fd.evidence->'measurements') m) END AS ev_source
     FROM findings fd
     JOIN fixes f ON f.id = fd.fix_id
+    LEFT JOIN fix_counts fc ON fc.run_id = fd.run_id AND fc.fix_id = fd.fix_id     -- this check's wording (033)
     LEFT JOIN pages p ON p.run_id = fd.run_id AND p.url = fd.page_url
     LEFT JOIN templates t ON t.id = p.template_id
     LEFT JOIN LATERAL (
@@ -233,28 +241,106 @@ async def csv_stream(pool, site: Dict[str, Any], run_id: int) -> AsyncIterator[b
     yield buf.getvalue().encode()
 
 
-SEV_COLOURS = {"Critical": ("#F8D7D0", "#8A1F11"), "High": ("#FBE1CF", "#8A3A0C"), "Medium": ("#F7EBC6", "#6B4700"),
-               "Low": ("#D6E8F5", "#1D5578")}
-INK, MIST, LINE = "#14202A", "#E6ECEF", "#D3DCE1"
+SEV_COLOURS = {k: v for k, v in xlsx_style.SEVERITY.items() if k != "Info"}     # Phase 3.3: the shared tokens
+INK, MIST, LINE = xlsx_style.INK, xlsx_style.HEAD_FILL, xlsx_style.LINE
+
+
+# ------------------------------------------------------------------ R2/R3: read live rows once, write off the event loop
+def _unlink(path: str) -> None:
+    try:
+        os.unlink(path)
+    except OSError:
+        pass
+
+
+def _no_stamp(raw: List[Any]) -> List[Any]:
+    """The row as it counts for the cache key: the build-time stamp is not an input."""
+    return ["Report made"] if len(raw) == 2 and raw[0] == "Report made" else raw
+
+
+async def _spill_rows(pool, site: Dict[str, Any], run_id: int) -> Tuple[str, str]:
+    """Every row of the single sheet (as rows() gives them, types kept) into a private temporary file, one pickle per
+    row, and the sha256 of those rows. The file is ours (mkstemp, read back only by _spilled) and deleted after use."""
+    import hashlib
+    import pickle
+    fd, path = tempfile.mkstemp(suffix=".rows")
+    h = hashlib.sha256()
+    try:
+        with os.fdopen(fd, "wb") as f:
+            async for raw in rows(pool, site, run_id, max_rows=EXCEL_MAX_ROWS):
+                b = pickle.dumps(raw, protocol=4)
+                f.write(b)
+                h.update(b if raw is _no_stamp(raw) else pickle.dumps(_no_stamp(raw), protocol=4))
+    except BaseException:
+        _unlink(path)
+        raise
+    return path, h.hexdigest()
+
+
+def _spilled(path: str) -> Iterable[List[Any]]:
+    import pickle
+    with open(path, "rb") as f:
+        while True:
+            try:
+                yield pickle.load(f)
+            except EOFError:
+                return
+
+
+def _read_and_remove(path: str) -> bytes:
+    try:
+        with open(path, "rb") as f:
+            return f.read()
+    finally:
+        _unlink(path)
 
 
 async def xlsx_file(pool, site: Dict[str, Any], run_id: int) -> str:
+    """The one-sheet Excel report as a temporary file (deleted by the caller after sending). Rows are read from the
+    database first, then the file is written in a worker thread, so the event loop stays free (R3)."""
+    import asyncio
+    spill, _ = await _spill_rows(pool, site, run_id)
+
+    def make() -> str:
+        try:
+            return _write_xlsx(_spilled(spill), site, run_id)
+        finally:
+            _unlink(spill)
+    return await asyncio.to_thread(make)
+
+
+async def xlsx_bytes(pool, site: Dict[str, Any], run_id: int) -> bytes:
+    """The one-sheet Excel report, reused from an earlier request when every row it shows is the same (R2). The rows
+    are always read fresh; only writing the file is saved. Concurrent identical requests share one build."""
+    from qc6 import report_cache
+    spill, digest = await _spill_rows(pool, site, run_id)
+
+    def make() -> bytes:
+        try:
+            return _read_and_remove(_write_xlsx(_spilled(spill), site, run_id))
+        finally:
+            _unlink(spill)
+    return await report_cache.cached("export_xlsx", [], [run_id, site.get("name"), digest], make, discard=lambda: _unlink(spill))
+
+
+def _write_xlsx(source: Iterable[List[Any]], site: Dict[str, Any], run_id: int) -> str:
     """One worksheet, styled like a report: a title band, a summary card with a severity chart beside it, section bands,
     table headers with filters, severity colours and wrapped long texts. Written row by row in XlsxWriter's
-    constant-memory mode to a temporary file (deleted by the caller after sending), so 3,00,000 page rows stay cheap."""
+    constant-memory mode to a temporary file, so 3,00,000 page rows stay cheap. Blocking: run in a thread."""
     import xlsxwriter
     fd, path = tempfile.mkstemp(suffix=".xlsx")
     os.close(fd)
     wb = xlsxwriter.Workbook(path, {"constant_memory": True, "strings_to_urls": False, "strings_to_formulas": False,
                                     "strings_to_numbers": False})
-    wb.set_properties({"title": f"QC report: {site.get('name') or ''}", "subject": f"Check #{run_id}", "company": "QC V6",
-                       "comments": "Made by QC V6"})
+    wb.set_properties(xlsx_style.properties(f"QC report: {site.get('name') or ''}", str(site.get("name") or ""), run_id,
+                                            "One-sheet report"))
     ws = wb.add_worksheet("QC report")
     ncol = 10
     widths = (60, 14, 22, 12, 12, 50, 30, 30, 60, 40)
     for i, w in enumerate(widths):
         ws.set_column(i, i, w)
     ws.hide_gridlines(2)
+    ws.freeze_panes(0, 1)       # Phase 3.3: the page / item column stays in view (the tables start far below row 1)
     ws.set_landscape()
     ws.set_paper(9)
     ws.fit_to_pages(1, 0)
@@ -276,6 +362,8 @@ async def xlsx_file(pool, site: Dict[str, Any], run_id: int) -> str:
     f_row = F(bottom=1, bottom_color=LINE)
     f_wrap = F(bottom=1, bottom_color=LINE, text_wrap=True)
     f_num = F(bottom=1, bottom_color=LINE, align="right", num_format="#,##0")
+    f_val_date = F(bottom=1, bottom_color=LINE, align="left", num_format=sheet_dates.DATE_FORMAT)   # D4: date cells
+    f_row_date = F(bottom=1, bottom_color=LINE, num_format=sheet_dates.DATE_FORMAT)
     f_more = F(italic=True, font_color="#55626C")
     f_sev_key = {k: F(bold=True, font_color=fg, bg_color=bg, bottom=1, bottom_color=LINE, indent=1) for k, (bg, fg) in SEV_COLOURS.items()}
     f_sev_cf = {k: wb.add_format({"bold": True, "font_color": fg, "bg_color": bg}) for k, (bg, fg) in SEV_COLOURS.items()}
@@ -286,8 +374,8 @@ async def xlsx_file(pool, site: Dict[str, Any], run_id: int) -> str:
     tables: Dict[str, List[int]] = {}               # name -> [header row, last row]
     section = "summary"
     r = 0
-    async for raw in rows(pool, site, run_id, max_rows=EXCEL_MAX_ROWS):
-        vals = [cell(v) for v in raw]
+    for raw in source:
+        vals = [sheet_dates.to_excel(v) if isinstance(v, datetime) else cell(v) for v in raw]
         vals = [v[:32000] if isinstance(v, str) else v for v in vals]
         one = len(raw) == 1 and isinstance(raw[0], str)
         if r == 0:
@@ -316,7 +404,8 @@ async def xlsx_file(pool, site: Dict[str, Any], run_id: int) -> str:
             ws.write(r, 0, label.strip(), key or (f_sub if label.startswith("  ") else f_key))
             if len(vals) > 1:
                 v = vals[1]
-                ws.write(r, 1, v, f_val_big if label.startswith("Health score") else (f_num if isinstance(v, (int, float)) else f_val))
+                ws.write(r, 1, v, f_val_big if label.startswith("Health score") else (
+                    f_val_date if isinstance(v, datetime) else f_num if isinstance(v, (int, float)) else f_val))
             if len(vals) > 2:
                 ws.write(r, 2, vals[2], f_note_cell)
         elif section == "problems":
@@ -324,7 +413,8 @@ async def xlsx_file(pool, site: Dict[str, Any], run_id: int) -> str:
                 ws.merge_range(r, 0, r, ncol - 1, vals[0], f_more)
             else:
                 for i, v in enumerate(vals):
-                    ws.write(r, i, v, f_num if i and isinstance(v, (int, float)) else (f_wrap if i in WRAP_COLS else f_row))
+                    ws.write(r, i, v, f_row_date if isinstance(v, datetime) else f_num if i and isinstance(v, (int, float))
+                             else (f_wrap if i in WRAP_COLS else f_row))
                 tables["problems"][1] = r
         else:
             for i, v in enumerate(vals):
@@ -360,6 +450,7 @@ async def xlsx_file(pool, site: Dict[str, Any], run_id: int) -> str:
         ch.set_size({"width": 520, "height": 240})
         ws.insert_chart(2, 5, ch, {"x_offset": 10, "y_offset": 4, "object_position": 3})
     wb.close()
+    xlsx_style.compact(path, "one_sheet")                # Phase 3.4: only when the setting enables this kind
     return path
 
 
@@ -375,42 +466,76 @@ async def zip_file(pool, site: Dict[str, Any], run_id: int, csv_name: str) -> st
     return path
 
 
-async def workbook_file(pool, site: Dict[str, Any], run_id: int) -> str:
-    """The full multi-sheet workbook (qc6/workbook.py), laid out like the QC V5 audit workbook, plus QC's problems and
-    every page x problem row with its 'seen before' remark. Page rows go through a temporary file so the workbook is
-    written in a worker thread without holding a database cursor open across threads."""
-    import asyncio
+async def _workbook_inputs(pool, site: Dict[str, Any], run_id: int):
+    """Everything the workbook shows that lives in the database, read fresh: (run, extra, page-row CSV path, key parts).
+    Page rows go through a temporary CSV so the workbook is written in a worker thread without holding a database
+    cursor open across threads; whoever builds the workbook deletes it."""
     import csv
-    from qc6 import workbook
+    import hashlib
+    from qc6 import internal_tickets
     run = dict(await pool.fetchrow("SELECT * FROM runs WHERE id = $1", run_id))
     templates = {r["url"]: r["name"] for r in await pool.fetch(
         "SELECT p.url, t.name FROM pages p JOIN templates t ON t.id = p.template_id WHERE p.run_id = $1", run_id)}
     sev = await severity_totals(pool, run_id, await run_counts(pool, run_id))
     fd, tmp = tempfile.mkstemp(suffix=".csv")
-    os.close(fd)
     try:
-        n = 0
-        with open(tmp, "w", encoding="utf-8", newline="") as f:
+        # FU-01: every page row, however many: the workbook goes on over numbered sheets past Excel's row limit (before,
+        # the rows past it were cut here and left out with no notice). The rows wait on disk, not in memory.
+        with os.fdopen(fd, "w", encoding="utf-8", newline="") as f:
             w = csv.writer(f)
             async with pool.acquire() as conn:
                 async with conn.transaction():
                     async for r in conn.cursor(DETAIL_SQL, run_id, prefetch=2000):
                         w.writerow([cell(v) for v in _detail(r)])
-                        n += 1
-                        if n >= workbook.EXCEL_MAX_ROWS - 2:
-                            break
+        h = hashlib.sha256()
+        with open(tmp, "rb") as f:
+            for chunk in iter(lambda: f.read(1 << 20), b""):
+                h.update(chunk)
 
         def page_rows():
             with open(tmp, encoding="utf-8", newline="") as f:
                 for row in csv.reader(f):
                     if len(row) > 3 and row[3].isdigit():
                         row[3] = int(row[3])
+                    if len(row) > 1 and row[1].isdigit():  # HTTP status: a number, as in the one-sheet export (D3);
+                        row[1] = int(row[1])                # "no answer" stays text
                     yield row
-        from qc6 import internal_tickets
         tickets = (await internal_tickets.list_for_site(pool, site, "all", "", "", run_id=run_id))["tickets"]
         extra = {"tickets": tickets, "problems": await problem_rows(pool, run_id), "problem_header": PROBLEM_HEADER, "templates": templates,
                  "severity": sev, "score": (run.get("summary") or {}).get("score"),
                  "page_rows": page_rows, "page_header": DETAIL_HEADER}
-        return await asyncio.to_thread(workbook.build, run, site, extra)
-    finally:
-        os.unlink(tmp)
+    except BaseException:
+        _unlink(tmp)
+        raise
+    # The key: every input above (the whole run and site rows, the site's access token left out) and the page rows' hash.
+    key = [run, {k: v for k, v in site.items() if k != "access_token"}, tickets, extra["problems"], templates, sev, h.hexdigest()]
+    return run, extra, tmp, key
+
+
+async def workbook_file(pool, site: Dict[str, Any], run_id: int) -> str:
+    """The full multi-sheet workbook (qc6/workbook.py), laid out like the QC V5 audit workbook, plus QC's problems and
+    every page x problem row with its 'seen before' remark, as a temporary file (deleted by the caller)."""
+    import asyncio
+    from qc6 import workbook
+    run, extra, tmp, _ = await _workbook_inputs(pool, site, run_id)
+
+    def make() -> str:
+        try:
+            return workbook.build(run, site, extra)
+        finally:
+            _unlink(tmp)
+    return await asyncio.to_thread(make)
+
+
+async def workbook_bytes(pool, site: Dict[str, Any], run_id: int) -> bytes:
+    """The full workbook, reused from an earlier request when the check's crawl file and every database input it shows
+    are the same (R2). Inputs are always read fresh; only the build is saved. Concurrent identical requests share one."""
+    from qc6 import report_cache, workbook
+    run, extra, tmp, key = await _workbook_inputs(pool, site, run_id)
+
+    def make() -> bytes:
+        try:
+            return _read_and_remove(workbook.build(run, site, extra))
+        finally:
+            _unlink(tmp)
+    return await report_cache.cached("workbook_xlsx", [workbook.db_path(run_id)], key, make, discard=lambda: _unlink(tmp))
