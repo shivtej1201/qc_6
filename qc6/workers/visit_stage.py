@@ -1,6 +1,7 @@
 """Visit plan -> real-visitor review -> findings (blueprint §5 steps 5-7, §6.3)."""
 from __future__ import annotations
 
+import logging
 import os
 import random
 from collections import defaultdict
@@ -12,6 +13,8 @@ from qc6.settings import settings
 from qc6.workers.analysis import spot_pages
 from qc6.workers.analysis import REMOVED, VERIFIABLE_STATES, Item, apply, close_run, notify, visit_outcomes
 from qc6.workers.visit import VisitResult, VisitTarget, run_visits
+
+log = logging.getLogger("qc6.visit_stage")
 
 LCP_POOR_MS, CLS_POOR, INP_POOR_MS = 2500, 0.1, 200
 SERIOUS = {"serious", "critical"}
@@ -284,9 +287,42 @@ async def run_visit_stage(pool, browser, run_id: int, site: Dict[str, Any], opts
                           template_names={r["id"]: r["name"] for r in tpl_rows}, project_templates=spot is None, spot=spot is not None,
                           checked_by_template=visited_pages(results))
     moved = await close_visits(pool, run_id, site, results, f["challenged"] == 0, f["lcp_unknown"], spot, f["below"])
+    try:
+        browser_checked = await annotate_image_findings(pool, run_id, results)
+    except Exception:                                    # noqa: BLE001 - evidence only: never fails the check
+        log.warning("browser image cross-check failed for run %s", run_id, exc_info=True)
+        browser_checked = 0
     return {"templates_changed": changed, "visits_planned": len(targets), "visited": f["visited"], "templates_visited": f["templates"],
             "challenged": f["challenged"], "visits_failed": f["failed"], **{f"visit_{k}": v for k, v in applied.items()},
-            "visit_lifecycle": moved}
+            "visit_lifecycle": moved, "images_browser_checked": browser_checked}
+
+
+IMAGE_FINDING_RULES = ("BROKEN_IMAGE", "LINK_NOT_VERIFIED", "REDIRECTED_LINK", "REDIRECT_CHAIN")
+
+
+async def annotate_image_findings(pool, run_id: int, results: List[VisitResult]) -> int:
+    """The browser's view (qc6.image_render.cross_check) added to this check's image findings on the pages it visited
+    (a full check: the crawler's findings and the visits share the run). Evidence only: rule, fix and status unchanged.
+    A visit-only check has no crawler findings of its own, and an earlier check's findings are never rewritten."""
+    from qc6 import image_render
+    renders: Dict[str, List[Dict[str, Any]]] = {}
+    for r in results:
+        imgs = (r.render_diff or {}).get("images_render")
+        if r.status == "ok" and isinstance(imgs, list) and r.url not in renders:      # first ok visit of the page
+            renders[r.url] = imgs
+    if not renders:
+        return 0
+    rows = await pool.fetch("""SELECT fd.id, fd.page_url, f.subject FROM findings fd JOIN fixes f ON f.id = fd.fix_id
+                               WHERE fd.run_id = $1 AND fd.source = 'coverage' AND f.rule = ANY($2::text[])
+                                 AND fd.page_url = ANY($3::text[]) AND fd.evidence ? 'image_status'""",
+                            run_id, list(IMAGE_FINDING_RULES), list(renders))
+    n = 0
+    for r in rows:
+        target = (r["subject"] or "").split("|")[-1]
+        view = image_render.cross_check(target, r["page_url"], renders[r["page_url"]])
+        await pool.execute("UPDATE findings SET evidence = evidence || $2::jsonb WHERE id = $1", r["id"], {"browser": view})
+        n += 1
+    return n
 
 
 async def _affected(pool, site_id: int, rules: List[str]):
