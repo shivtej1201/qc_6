@@ -616,6 +616,9 @@ def _client_run(row) -> Dict[str, Any]:
     run = dict(row)
     if isinstance(run.get("options"), dict):
         run["options"] = {k: v for k, v in run["options"].items() if k not in _RUN_SEED_LISTS}
+        sm = run["options"].get("_sitemap_audit")
+        if isinstance(sm, dict) and "details" in sm:    # per-file details (up to ~50 KB): no screen reads them; counts stay
+            run["options"]["_sitemap_audit"] = {k: v for k, v in sm.items() if k != "details"}
     return run
 
 

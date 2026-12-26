@@ -24,10 +24,11 @@ page request is `LINK_NOT_VERIFIED` / held, never "broken".
 3. **Per-check summary** (`qc6/sitemap_audit.summarise`, stored as `runs.options["_sitemap_audit"]`): files read,
    indexes, outcome counts (`ok`, `not_found`, `invalid`, `too_large`, `server_error`, `blocked`, `unreachable`,
    `failed`), URLs listed / extracted, duplicates, rejected, files with format issues, completeness, and details of up
-   to 20 problem files (bounded: about 5 KB for 20 failing files with ordinary addresses; up to about 92 KB with
-   very long addresses, messages and format issues; it is also sent with each check in the API's run payload). Saved with the check's seed list, so only when discovery
-   finds pages. **Known gap:** when discovery fails (CDN 403, no pages, NoSeeds) the summary is built but not saved;
-   neither are checks started from a URL list or resumed checks (they don't read the sitemap again).
+   to 20 problem files (bounded: about 5 KB for 20 failing files with ordinary addresses, at most about 50 KB with very
+   long addresses and messages). Saved with the check's seed list when discovery finds pages, and on its own when
+   discovery fails (CDN refusal, no pages, NoSeeds) so the evidence of the refusal is kept. The API's run payload
+   (`_client_run`) sends the counts only, not the per-file details. Checks started from a URL list and resumed checks
+   don't read the sitemap again: no summary.
 
 Evidence only: **no new rule, no finding, no score, no fix-lifecycle change, no migration, no API change** (an additive
 key in a check's options; keys starting with `_` are internal). No extra request: the counts come from bytes already read.
@@ -46,5 +47,5 @@ key in a check's options; keys starting with `_` are internal). No extra request
 `tests/test_sitemap_audit.py` (12): each format check, the 50,000 boundary, malformed XML / wrong root still failing,
 an index with a nested index, a self-loop and a loop back, duplicates within and across files, gzip, 404, invalid XML,
 403 (reported as `blocked`), a redirect to another sitemap, an oversized file (`too_large`), a timeout (`unreachable`,
-never `not_found`), the bounded summary, and `discover_urls` returning it in the check's options (also when the CDN
-refuses; saving it in that case is the known gap above).
+never `not_found`), the bounded summary, `discover_urls` returning it in the check's options, a real check
+(`execute_run` on PostgreSQL) saving it on success and when the CDN refuses, and the run payload without details.

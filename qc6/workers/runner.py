@@ -279,6 +279,18 @@ async def journey_stage(pool, browser, run_id: int, site: Dict[str, Any], fast: 
     return {"journeys": len(rows), "journeys_passed": passed, "journey_lifecycle": moved, **{f"journey_{k}": v for k, v in applied.items()}}
 
 
+async def _keep_sitemap_audit(pool, run_id: int, opts: Dict[str, Any]) -> None:
+    """Discovery failed (CDN refusal, no pages): the sitemap summary it built is still the check's evidence, so it is
+    saved before the error ends the check (a successful discovery saves it with the seed list)."""
+    if opts.get("_sitemap_audit") is None:
+        return
+    try:
+        await pool.execute("UPDATE runs SET options = options || $2::jsonb WHERE id = $1", run_id,
+                           {"_sitemap_audit": opts["_sitemap_audit"]})
+    except Exception:                    # never hide the discovery error behind a bookkeeping one
+        log.warning("run %s: could not save the sitemap summary", run_id, exc_info=True)
+
+
 async def execute_run(pool, run_id: int, browser=None, fast_journeys: bool = False) -> Dict[str, Any]:
     """Run the stages of one check. Stages already finished (a resumed run) are skipped. Pause: set the run to
     'pausing'; the coverage crawl stops at its checkpoint, visitors finish the page they're on, journeys stop between
@@ -369,7 +381,11 @@ async def execute_run(pool, run_id: int, browser=None, fast_journeys: bool = Fal
             try:
                 urls = opts.get("_urls") or await check_seeds(site, opts)
             except NoSeeds as e:
+                await _keep_sitemap_audit(pool, run_id, opts)
                 await events.record(pool, run_id, "no_seeds", str(e), sitemaps=e.tried[:20])
+                raise
+            except Exception:
+                await _keep_sitemap_audit(pool, run_id, opts)       # a refused / empty sitemap: its evidence stays
                 raise
             if not urls:
                 raise RuntimeError("No pages found: the sitemap is empty or could not be read.")

@@ -36,10 +36,10 @@ def summarise(res: Dict[str, Any]) -> Dict[str, Any]:
         "rejected": int(res.get("rejected_count") or 0),
         "format_issue_files": sum(1 for s in files if s.get("format_issues")),
         "complete": res.get("extraction_completeness") or ("COMPLETE" if res.get("complete") else "PARTIAL"),
-        "details": [{"url": str(s.get("sitemap_url") or "")[:500], "parent": str(s.get("parent_sitemap_url") or "")[:500],
+        "details": [{"url": str(s.get("sitemap_url") or "")[:300], "parent": str(s.get("parent_sitemap_url") or "")[:300],
                      "depth": s.get("depth", 0), "outcome": outcome(s), "http_status": s.get("http_status"),
                      "urls": int(s.get("urls_found") or 0), "size_bytes": int(s.get("size_bytes") or 0),
-                     "format_issues": list(s.get("format_issues") or [])[:8],
+                     "format_issues": [str(x)[:200] for x in list(s.get("format_issues") or [])[:8]],
                      "error": str(s.get("error_message") or "")[:200]}
                     for s in problems[:MAX_DETAILS]],
         "details_omitted": max(0, len(problems) - MAX_DETAILS),

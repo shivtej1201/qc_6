@@ -227,3 +227,51 @@ def test_a_blocked_sitemap_is_reported_as_blocked(site):
     with pytest.raises(RuntimeError, match="refused to show QC its sitemap"):
         asyncio.run(discover_urls({"id": 1, "base_url": b, "primary_host": "127.0.0.1", "access_token": "t", "settings": {}}, opts))
     assert opts["_sitemap_audit"]["outcomes"] == {"blocked": 1}
+
+
+# --- the summary is saved with the check, also when discovery fails (real execute_run on PostgreSQL) -----------------
+def _real_check(pg_pool, tmp_path, monkeypatch, extra):
+    from spider_site import SpiderSite
+    from test_fix_verification import _go
+    from qc6 import services
+    from qc6.settings import settings
+    from qc6.workers.runner import CLAIM_SQL, execute_run
+    monkeypatch.setattr(settings, "data_dir", str(tmp_path))
+    with SpiderSite(sitemap=True, extra=extra) as s:
+        async def body(pool):
+            ws = await services.create_workspace(pool, "Example Co", "owner@example.test", "Owner")
+            sid = await services.create_site(pool, ws["workspace_id"], "Example", s.base, {"rate_rps": 50})
+            rid = await services.start_run(pool, sid, "coverage", {})
+            assert await pool.fetchval(CLAIM_SQL, "w-sm") == rid
+            raised = None
+            try:
+                await execute_run(pool, rid)
+            except Exception as e:                                  # noqa: BLE001 - the failing case raises
+                raised = e
+            r = await pool.fetchrow("SELECT status, options FROM runs WHERE id = $1", rid)
+            return raised, r["status"], dict(r["options"] or {})
+        return _go(pg_pool, body)
+
+
+def test_a_real_check_saves_the_summary(pg_pool, tmp_path, monkeypatch):
+    raised, status, opts = _real_check(pg_pool, tmp_path, monkeypatch, None)
+    assert raised is None and status == "completed"
+    sm = opts["_sitemap_audit"]
+    assert sm["files"] >= 1 and sm["outcomes"].get("ok", 0) >= 1
+
+
+def test_a_refused_sitemap_still_saves_the_summary(pg_pool, tmp_path, monkeypatch):
+    raised, status, opts = _real_check(pg_pool, tmp_path, monkeypatch,
+                                       lambda b: {"/sitemap.xml": (403, {"Content-Type": "text/html"}, "Access Denied")})
+    assert status == "failed"                           # the check still fails as before
+    sm = opts.get("_sitemap_audit")
+    assert sm is not None and sm["outcomes"] == {"blocked": 1} and sm["details"][0]["outcome"] == "blocked"
+
+
+def test_the_run_payload_keeps_counts_not_file_details():
+    from qc6.api.app import _client_run
+    big = {"files": 30, "outcomes": {"not_found": 30}, "details": [{"url": "https://www.example.com/s.xml"}] * 20}
+    out = _client_run({"id": 1, "options": {"_sitemap_audit": big, "_urls": ["x"], "max_pages": 5}})
+    assert out["options"]["_sitemap_audit"] == {"files": 30, "outcomes": {"not_found": 30}}
+    assert "_urls" not in out["options"] and out["options"]["max_pages"] == 5
+    assert big["details"]                               # the stored summary itself is not changed
