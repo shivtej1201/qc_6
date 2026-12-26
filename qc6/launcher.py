@@ -135,6 +135,10 @@ class WorkerSupervisor:
         self.cmd = list(cmd or [sys.executable, "-m", "qc6.workers.runner"])
         self.cwd, self.env = cwd, env
         self.popen_kw = dict(popen_kw or {})
+        if _win():                             # stop() sends Ctrl+Break: safe only to a process in its own group.
+            # Without the flag Windows delivers it to every process on the console (the shell included).
+            self.popen_kw["creationflags"] = (self.popen_kw.get("creationflags", 0)
+                                              | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x200))
         self.poll_s = poll_s
         self.backoff = tuple(backoff or self.BACKOFF_S)
         self.out = out
