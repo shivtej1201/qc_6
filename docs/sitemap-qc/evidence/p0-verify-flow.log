@@ -1,0 +1,21 @@
+2026-12-26T23:29:59.050Z baseline check 9
+2026-12-26T23:30:57.351Z run 9 completed
+2026-12-26T23:30:57.372Z fix 21 status open verification {"state":"still_open","run":9,"reason":"The check found the problem again."}
+2026-12-26T23:30:57.383Z spot recheck of a sitemap fix -> 409 {"title":"This fix needs a whole-site check","detail":"This problem depends on the whole site (its sitemap files, the links between pages or pages that repeat each other), so checking its pages alone 
+2026-12-26T23:30:57.388Z runs before/after 5 5
+2026-12-26T23:30:59.099Z shot p0-01-sitemap-fix-not-checked
+2026-12-26T23:30:59.161Z whole-site check from the fix 10
+2026-12-26T23:31:00.834Z shot p0-02-check-under-way
+2026-12-26T23:31:00.841Z second request while running -> 201 {"run_id":10,"kind":"coverage","scope":"site","joined":true,"pages":null}
+2026-12-26T23:31:20.943Z run 10 completed
+2026-12-26T23:31:20.961Z fix 21 status open verification {"state":"still_open","run":10,"reason":"The check found the problem again."}
+2026-12-26T23:31:24.771Z open drawer refreshed itself to still_open
+2026-12-26T23:31:25.835Z shot p0-03-still-open-found-again
+2026-12-26T23:31:26.562Z whole-site check after the repair 11
+2026-12-26T23:31:34.613Z run 11 completed
+2026-12-26T23:31:34.632Z fix 21 status verified verification {"state":"verified","run":11,"reason":null}
+2026-12-26T23:31:36.332Z shot p0-04-verified
+2026-12-26T23:31:37.392Z shot p0-05-history
+2026-12-26T23:31:39.074Z shot p0-06-page-fix-keeps-spot-check
+2026-12-26T23:31:39.104Z fix 1 status open verification {"state":"not_started","run":null,"reason":null}
+2026-12-26T23:31:39.104Z page errors []

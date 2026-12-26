@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { api, type AIDraft, type AIText, type Fix, type FixImpact, type FixStatus, type Member, type SeoState, type Site } from "../api";
+import { api, type AIDraft, type AIText, type Fix, type FixImpact, type FixStatus, type FixVerification, type Member, type SeoState, type Site } from "../api";
 import { NotScored, SEO_STATE_HELP, SEO_STATE_LABEL } from "./PageSeo";
 import { go } from "../main";
 import { flash, slideIn, useViewMotion } from "../motion";
@@ -140,6 +140,15 @@ function FixDrawer({ id, members, onChanged, tickets }: { id: number; members: M
     } catch (e: any) { toast(e.detail || e.message); } finally { setBusy(false); }
   };
 
+  // while the check that will judge this fix is under way, refresh the fix every few seconds, so the panel moves on
+  // to verified / still open / failed by itself instead of showing "under way" until it is reopened
+  const verifying = d.data?.verification?.state === "running";
+  useEffect(() => {
+    if (!verifying) return;
+    const t = window.setInterval(() => d.reload(), 5000);
+    return () => window.clearInterval(t);
+  }, [verifying]);
+
   const f: Fix | undefined = d.data?.fix;
   // P7.1: in the same fixed, clipping layer as the shared Drawer, on document.body. Inside the page, the panel was
   // positioned against the document: its entrance slide widened the page, and scrolling the page moved it away.
@@ -171,17 +180,33 @@ function FixDrawer({ id, members, onChanged, tickets }: { id: number; members: M
               <div><h3>How to fix</h3><p>{f.texts.fix}</p></div>
               <div><h3>How we'll know</h3><p>{f.texts.verify}</p></div>
             </div>
+            {d.data.verification && f.status !== "superseded" && <VerificationSection v={d.data.verification} />}
             {f.status === "verified" && <ImpactSection fixId={id} />}
             <AISection fixId={id} onChanged={() => d.reload()} />
             {f.status === "superseded" && <p className="muted">This issue was replaced by more specific issues (one per address or a more precise check). Its pages, history and ticket are kept here for reference; work on the issues that replaced it.</p>}
             {f.status !== "superseded" && <div className="row">
               {f.status !== "in_progress" && f.status !== "verified" && <button className="btn" disabled={busy} onClick={() => change({ status: "in_progress" }, "Marked as in progress.")}>Start working</button>}
               {["open", "in_progress"].includes(f.status) && <button className="btn primary" disabled={busy} onClick={() => change({ status: "fixed_pending_check" }, "Marked fixed. The next check will confirm it.")}>I've fixed it</button>}
-              {f.status !== "verified" && f.source !== "journey" && <button className="btn" disabled={busy} onClick={async () => {
-                setBusy(true);
-                try { const r = await api.recheckFix(id); toast(`Checking ${count(r.pages)} page${r.pages === 1 ? "" : "s"} now. It's confirmed when every one is clean.`); go("live", { run: r.run_id }); }
-                catch (e: any) { toast(e.detail || e.title || e.message); } finally { setBusy(false); }
-              }}>Check this fix now</button>}
+              {f.status !== "verified" && f.source !== "journey" && (() => {
+                const v = d.data!.verification;
+                const site = v?.scope === "site";
+                const running = v?.state === "running";
+                return <button className="btn" disabled={busy || (site && running)} title={site && running ? "A whole-site check that will judge this fix is already under way" : undefined}
+                  onClick={async () => {
+                    setBusy(true);
+                    try {
+                      const r = await api.recheckFix(id, site);
+                      toast(r.scope === "site"
+                        ? (r.joined ? `Check ${r.run_id} of the whole site is already under way. It will judge this fix when it finishes.`
+                          : `Started check ${r.run_id} of the whole site. The fix is confirmed only if that check reads every sitemap file and the problem is gone.`)
+                        : `Checking ${count(r.pages ?? 0)} page${r.pages === 1 ? "" : "s"} now. It's confirmed when every one is clean.`);
+                      go("live", { run: r.run_id });
+                    } catch (e: any) {
+                      if (e.data?.needs === "site_check") d.reload();               // an older view of this fix: show the whole-site option
+                      toast(e.detail || e.title || e.message);
+                    } finally { setBusy(false); }
+                  }}>{site ? "Check the whole site now" : "Check this fix now"}</button>;
+              })()}
               {f.status !== "wont_fix" && f.status !== "verified" && <button className="btn quiet" disabled={busy} onClick={() => change({ status: "wont_fix" }, "Marked as won't fix.")}>Won't fix</button>}
               {(f.status === "wont_fix" || f.status === "verified") && <button className="btn" disabled={busy} onClick={() => change({ status: "open" }, "Reopened.")}>Reopen</button>}
               {f.ticket_url ? <a className="btn quiet" href={f.ticket_url} target="_blank" rel="noopener noreferrer">Open ticket</a>
@@ -254,7 +279,7 @@ const UNSURE: Record<string, string> = {
   visits_incomplete: "some visits didn't load, so the access challenge can't be confirmed gone",
 };
 
-function eventText(e: { kind: string; detail: any; actor: string | null }, members: Member[]): string {
+export function eventText(e: { kind: string; detail: any; actor: string | null; run_id?: number | null }, members: Member[]): string {
   const who = e.actor || "The check";
   switch (e.kind) {
     case "found": return `Found on ${count(e.detail?.pages)} page${e.detail?.pages === 1 ? "" : "s"}`;
@@ -271,10 +296,33 @@ function eventText(e: { kind: string; detail: any; actor: string | null }, membe
     case "superseded": return `Replaced by ${count((e.detail?.successors || []).length)} more specific issue${(e.detail?.successors || []).length === 1 ? "" : "s"}`;
     case "replaces": return `Takes over from issue #${e.detail?.fix} (${e.detail?.rule}, was ${String(e.detail?.status || "").replace(/_/g, " ")})`;
     case "remap_reversed": return "The change to a more specific issue was undone";
+    case "recheck": return e.detail?.scope === "site"
+      ? (e.detail?.joined ? `${who} asked for a whole-site check: joined check ${e.run_id ?? ""} already under way`.trimEnd()
+        : `${who} started a whole-site check${e.run_id ? ` (check ${e.run_id})` : ""} to confirm it`)
+      : `${e.actor ? `${e.actor} checked` : "Checked"} its ${count(e.detail?.pages)} page${e.detail?.pages === 1 ? "" : "s"} on their own${e.run_id ? ` (check ${e.run_id})` : ""}`;
     default: return e.kind;
   }
 }
 
+
+const VERIFY_LABEL: Record<FixVerification["state"], string> = {
+  not_started: "Not checked yet", running: "Check under way", verified: "Verified", still_open: "Still open", failed: "Check didn't finish",
+};
+
+/** Where confirming this fix stands. A whole-site fix says why a check of its pages can't confirm it. */
+export function VerificationSection({ v }: { v: FixVerification }) {
+  const run = v.run;
+  return (
+    <section className="verify-box" aria-labelledby="verify-h" data-state={v.state}>
+      <p className="section-label mt-5" id="verify-h">Confirming the fix</p>
+      <p className="m-0"><b>{VERIFY_LABEL[v.state]}</b>
+        {run && <> · <a href={`#/live?run=${run.id}`}>check {run.id}</a>{run.whole_site ? " (whole site)" : " (its pages)"}</>}</p>
+      {v.reason && <p className="m-0 mt-1">{v.reason}</p>}
+      {v.scope === "site" && v.state !== "verified" && <p className="faint m-0 mt-1">{v.why}</p>}
+      {v.scope === "journey" && v.state !== "verified" && <p className="faint m-0 mt-1">Journey problems are checked by running the journey again (Journeys, Run now).</p>}
+    </section>
+  );
+}
 
 function AISection({ fixId, onChanged }: { fixId: number; onChanged: () => void }) {
   const st = useLoad(() => api.aiStatus().catch(() => null), []);

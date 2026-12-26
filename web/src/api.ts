@@ -3,6 +3,16 @@ export class ApiError extends Error {
   constructor(public status: number, public title: string, public detail: string, public data: Record<string, any> = {}) { super(detail || title); }
 }
 
+/** How a fix is confirmed, and where the latest confirmation asked for it stands (GET /api/v2/fixes/{id}). */
+export interface FixVerification {
+  scope: "pages" | "site" | "journey";
+  why: string | null;
+  state: "not_started" | "running" | "verified" | "still_open" | "failed";
+  reason: string | null;
+  run: { id: number; kind: string; status: string; whole_site: boolean; created_at: string; finished_at: string | null;
+         error: string | null; sitemap_complete: boolean | null } | null;
+}
+
 async function req<T>(method: string, path: string, body?: unknown): Promise<T> {
   const headers: Record<string, string> = { "X-QC-Requested-With": "qc6" };      // QC's own sign-in: proves the request is the app's
   const user = localStorageGet("qc6-user");
@@ -343,10 +353,12 @@ export const api = {
   seoCompare: (sid: number, a: number, b: number) => req<SeoCompare>("GET", `/api/v2/sites/${sid}/seo/compare?a=${a}&b=${b}`),
   pageSeo: (sid: number, url: string, run?: number | null) =>
     req<PageSeo>("GET", `/api/v2/sites/${sid}/page/seo?${new URLSearchParams({ url, ...(run ? { run: String(run) } : {}) })}`),
-  recheckFix: (id: number) => req<{ run_id: number; pages: number; kind: string }>("POST", `/api/v2/fixes/${id}/recheck`),
+  recheckFix: (id: number, wholeSite = false) => req<{ run_id: number; pages: number | null; kind: string; scope: "pages" | "site"; joined?: boolean }>(
+    "POST", `/api/v2/fixes/${id}/recheck`, wholeSite ? { whole_site: true } : undefined),
   fixImpact: (id: number) => req<FixImpact>("GET", `/api/v2/fixes/${id}/impact`),
   fix: (id: number) => req<{ fix: Fix; pages: string[]; examples: { page_url: string; screenshot: string }[]; measurements?: Measurement[];
-    events: { kind: string; detail: any; created_at: string; actor: string | null }[]; page_history?: Record<string, string> }>("GET", `/api/v2/fixes/${id}`),
+    events: { kind: string; detail: any; created_at: string; actor: string | null; run_id?: number | null }[]; page_history?: Record<string, string>;
+    verification?: FixVerification }>("GET", `/api/v2/fixes/${id}`),
   patchFix: (id: number, b: Record<string, unknown>) => req<Fix>("PATCH", `/api/v2/fixes/${id}`, b),
   runs: (sid: number) => req<{ runs: Run[] }>("GET", `/api/v2/sites/${sid}/runs`),
   aiStatus: () => req<{ ready: boolean; reachable: boolean; model: string; models: string[]; help: string | null;

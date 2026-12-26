@@ -96,7 +96,26 @@ In the problem panel:
 | **Start working** | Status becomes *In progress*. |
 | **I've fixed it** | Status becomes *Waiting for check*. The next whole-site check decides. |
 | **Won't fix** | Accept it as is. Agree this with your QC lead. |
-| **Check this fix now** | Runs a spot check of the fix's pages. **For sitemap problems this does not verify the fix.** Sitemap problems are judged only by a whole-site check. When we tried it on a sitemap fix, a 1-page check ran and the fix stayed open. |
+| **Check the whole site now** | Shown instead of *Check this fix now* for sitemap problems (and other problems that depend on the whole site). Starts a whole-site check, or joins the one already under way: QC never starts a second. The fix is verified only if that check reads every sitemap file and the problem is gone. |
+| **Check this fix now** | Page problems only: a spot check of the fix's pages. It confirms the fix when every page is clean. Unchanged. |
+
+**Confirming the fix** in the panel shows where it stands, and updates by itself while a check is under way:
+
+| State | Meaning |
+|---|---|
+| Not checked yet | Nobody has asked for a check from this fix yet. |
+| Check under way | The check is queued, running or paused. The panel links to it. |
+| Verified | A whole-site check confirmed it. The panel links to that check. |
+| Still open | The check found the problem again, or could not judge it (for example, a sitemap file was refused or timed out). The reason is shown. |
+| Check didn't finish | The check failed or was cancelled. It decided nothing; start it again. |
+
+A sitemap problem shows why: it depends on the whole site, so checking its pages alone cannot confirm it.
+
+![The fix panel before a check](screenshots/19-fix-confirming-not-checked.png)
+
+![Still open: the whole-site check found it again](screenshots/20-fix-still-open.png)
+
+![Verified by the whole-site check, with its history](screenshots/21-fix-verified-history.png)
 
 ## 7. Check the score
 
@@ -164,7 +183,7 @@ The site or its CDN refused QC. That says nothing about the file, so QC raises n
 By decision of the product owner, SITEMAP_FORMAT_INVALID is medium severity but does not count in the score. Fix it anyway: search engines may skip the file.
 
 **I fixed the sitemap but the problem is still open.**
-Run **Check the site now**. **Check this fix now** does not verify sitemap problems. If the problem is still open after the whole-site check, open the sitemap address yourself and compare it with the evidence in *Why it matters*.
+Open the fix and click **Check the whole site now** (or run **Check the site now**). Read *Confirming the fix*: it says whether the check found the problem again or could not judge it. If the problem is still open after the whole-site check, open the sitemap address yourself and compare it with the evidence in *Why it matters*.
 
 **Does QC check future `<lastmod>` dates?**
 No. QC checks that each date is a real W3C date. It does not check whether the date is in the future.
