@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { api, type MailForm, type MailSettings, type Site } from "../api";
-import { allErrors, mailSchema, splitAddresses, type MailValues } from "../lib/forms";
+import { allErrors, mailSchema, splitAddresses, type MailInput, type MailValues } from "../lib/forms";
 import { useViewMotion } from "../motion";
 import { ErrorBox, Icon, useLoad, useToast } from "../ui";
 import { PageHeader, Skeleton } from "../components/ui";
@@ -18,7 +18,7 @@ export function MailView({ site }: { site: Site; params: URLSearchParams }) {
   const toast = useToast();
   const cur = useLoad(() => api.mail(), []);
   const runs = useLoad(() => api.runs(site.id), [site.id], "runs");
-  const fm = useForm<MailValues>({ resolver: zodResolver(mailSchema), defaultValues: EMPTY });
+  const fm = useForm<MailInput, unknown, MailValues>({ resolver: zodResolver(mailSchema), defaultValues: EMPTY });
   const { register, watch, setValue, reset, formState } = fm;
   const f = watch();
   const [busy, setBusy] = useState<"" | "save" | "test" | "send">("");
