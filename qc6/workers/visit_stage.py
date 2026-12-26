@@ -319,7 +319,10 @@ async def annotate_image_findings(pool, run_id: int, results: List[VisitResult])
     n = 0
     for r in rows:
         target = (r["subject"] or "").split("|")[-1]
-        view = image_render.cross_check(target, r["page_url"], renders[r["page_url"]])
+        # The browser's view never reclassifies the finding: a page can show an image the crawler could not fetch (or
+        # the reverse) for reasons neither side can prove (cookies, the user agent, a CDN). Shown next to the
+        # crawler's verdict; the rule, fix, status and score are unchanged.
+        view = {**image_render.cross_check(target, r["page_url"], renders[r["page_url"]]), "overrides_finding": False}
         await pool.execute("UPDATE findings SET evidence = evidence || $2::jsonb WHERE id = $1", r["id"], {"browser": view})
         n += 1
     return n

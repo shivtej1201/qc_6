@@ -195,3 +195,35 @@ def test_a_full_check_adds_the_browser_view_to_image_findings(pg_pool, tmp_path,
     fb = got["gone2.png"][1]["browser"]
     assert fb["verdict"] == "TEMPLATE_MISMATCH" and fb["current_src"].endswith("/img/placeholder.png")
     assert "ok.png" not in got                                    # a valid image raises nothing
+
+
+def test_the_browser_view_never_reclassifies_a_finding():
+    """The browser renders an image the crawler called broken (RENDERS_IN_BROWSER): the finding gets the browser's
+    view as evidence, marked overrides_finding = false, and nothing else is written: no rule, fix, status or score."""
+    from qc6.workers.visit import VisitResult
+    from qc6.workers.visit_stage import annotate_image_findings
+    page_url, img = "https://site.example.test/p", "https://site.example.test/a.png"
+
+    class Pool:
+        def __init__(self):
+            self.sql = []
+
+        async def fetch(self, q, *a):
+            self.sql.append(q)
+            return [{"id": 7, "page_url": page_url, "subject": f"img|{img}"}]
+
+        async def execute(self, q, *a):
+            self.sql.append((q, a))
+
+    pool = Pool()
+    visit = VisitResult(url=page_url, device="desktop", template_id=None,
+                        render_diff={"images_render": [el(src=img, current=img, w=40, h=30)]})
+    assert asyncio.run(annotate_image_findings(pool, 1, [visit])) == 1
+    writes = [w for w in pool.sql if isinstance(w, tuple)]
+    assert len(writes) == 1
+    q, (fid, ev) = writes[0]
+    assert q.strip() == "UPDATE findings SET evidence = evidence || $2::jsonb WHERE id = $1" and fid == 7
+    assert ev["browser"]["status"] == "rendered" and ev["browser"]["verdict"] == "RENDERS_IN_BROWSER"
+    assert ev["browser"]["overrides_finding"] is False
+    assert list(ev) == ["browser"]                                   # only the browser key is added
+    assert not any(isinstance(w, str) and w.lstrip().upper().startswith(("UPDATE", "INSERT", "DELETE")) for w in pool.sql)

@@ -60,14 +60,17 @@ budget, scroll so lazy images load). No new browser, service, dependency or requ
   `BROKEN_IN_BROWSER` (load or decode error in the browser too), `TEMPLATE_MISMATCH` (the single element referencing the
   address shows a different address, decoded: fallback / placeholder / responsive source), or no verdict (`pending`:
   lazy, never loaded; `not_on_page`; `ambiguous`: several elements, mixed results).
-* Evidence only: rule, severity, fix and status are unchanged. A visit-only check has no crawler findings of its own;
-  an earlier check's findings are never rewritten.
+* **Evidence only, never a reclassification.** The view is stored as `evidence.browser` with `overrides_finding: false`;
+  the rule, severity, fix, status and score stay as the crawler classified them. A browser can show an image the crawler
+  couldn't fetch (or the reverse) for reasons neither side can prove (cookies, user agent, CDN rules), so a browser
+  verdict is not sufficient proof to change a finding. A visit-only check has no crawler findings of its own; an earlier
+  check's findings are never rewritten.
 * Limits: only pages the visit plan samples (up to 25 per template); background / CSS images are not `<img>` elements.
 
 ## Not done
 * Adding `BROKEN_IMAGE` candidate pages to the visit plan (more browser time; separate decision).
-* Changing a finding because of the browser's view (for example `RENDERS_IN_BROWSER` -> not verified): a rule /
-  lifecycle change, left for the owner.
+* Changing a finding because of the browser's view: deliberately not done (above). It would need stronger proof than one
+  browser visit and an owner decision on the rule / lifecycle.
 
 ## Tests
 `tests/test_image_audit_accuracy.py` (36): sniffing, the verdict matrix, the mapping (links unchanged), and end to end
@@ -75,6 +78,7 @@ budget, scroll so lazy images load). No new browser, service, dependency or requ
 `data-src` image, an HTML 200, garbage bytes, 404, 500, a redirect to a valid image, a robots-blocked image and an
 unreachable host.
 
-`tests/test_image_render.py` (9): every browser status, the evidence fields, the script in real Chromium (valid, 404,
+`tests/test_image_render.py` (10): every browser status, the evidence fields, the script in real Chromium (valid, 404,
 decode error, lazy never scrolled to, `onerror` placeholder -> TEMPLATE_MISMATCH), and a real full check on PostgreSQL
-in which the visits add `evidence.browser` to the crawler's findings.
+in which the visits add `evidence.browser` to the crawler's findings, and a contradicting browser view (renders what the
+crawler called broken) that only adds evidence.
