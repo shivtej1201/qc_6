@@ -291,14 +291,51 @@ async def apply(pool, run_id: int, site_id: int, items: Iterable[Item],
                                        row["id"], run_id, {"pages": n})
                 else:
                     updated += 1
-                await conn.executemany(
-                    "INSERT INTO findings (run_id, fix_id, page_url, subject, evidence, source) VALUES ($1,$2,$3,$4,$5,$6) "
-                    "ON CONFLICT DO NOTHING",
-                    [(run_id, row["id"], r.page_url, r.subject, r.evidence, r.source) for r in stored_rows(g["rows"])])
+                if not FINDINGS_COPY:
+                    await conn.executemany(
+                        "INSERT INTO findings (run_id, fix_id, page_url, subject, evidence, source) VALUES ($1,$2,$3,$4,$5,$6) "
+                        "ON CONFLICT DO NOTHING",
+                        [(run_id, row["id"], r.page_url, r.subject, r.evidence, r.source) for r in stored_rows(g["rows"])])
+            if FINDINGS_COPY:
+                await insert_findings(conn, run_id, ((ids[key], r) for key, g in groups.items()
+                                                     for r in stored_rows(g["rows"])))
             await record_counts(conn, run_id, ids, counts)
             remapped = await remap.finish(conn, site_id, run_id, plan, ids)
     return {"fixes_new": new, "fixes_updated": updated, "findings": sum(len(g["rows"]) for g in groups.values()),
             **({f"fixes_{k}": v for k, v in remapped.items()} if remapped else {})}
+
+
+# PERF-1E: a check's findings go in with COPY (into a temporary table dropped at commit) and one INSERT ... SELECT in
+# the same transaction, instead of one INSERT per row: the same rows, in the same order (so the same row first when two
+# collide), the same ON CONFLICT DO NOTHING, all or nothing with the rest of apply(). QC6_FINDINGS_COPY=0: row by row.
+FINDINGS_COPY = os.environ.get("QC6_FINDINGS_COPY", "1").strip() != "0"
+FINDINGS_BATCH = 50_000                       # rows per COPY round: bounded memory however large the check
+
+
+async def insert_findings(conn, run_id: int, rows) -> int:
+    """rows: (fix_id, Item) in the order they used to be inserted. Must run inside apply()'s transaction."""
+    await conn.execute("""CREATE TEMP TABLE IF NOT EXISTS qc6_findings_load (seq BIGINT, fix_id BIGINT, page_url TEXT,
+                          subject TEXT, evidence TEXT, source TEXT) ON COMMIT DROP""")
+    seq, batch = 0, []
+
+    async def flush():
+        if batch:
+            await conn.copy_records_to_table("qc6_findings_load", records=batch,
+                                             columns=["seq", "fix_id", "page_url", "subject", "evidence", "source"])
+            batch.clear()
+    for fix_id, r in rows:
+        # evidence as the JSON text the jsonb codec would send (qc6.db.pool: json.dumps); the server parses it the same
+        batch.append((seq, fix_id, r.page_url, r.subject, json.dumps(r.evidence), r.source))
+        seq += 1
+        if len(batch) >= FINDINGS_BATCH:
+            await flush()
+    await flush()
+    if seq:
+        await conn.execute("""INSERT INTO findings (run_id, fix_id, page_url, subject, evidence, source)
+                              SELECT $1, fix_id, page_url, subject, evidence::jsonb, source FROM qc6_findings_load
+                               ORDER BY seq ON CONFLICT DO NOTHING""", run_id)
+        await conn.execute("TRUNCATE qc6_findings_load")      # a second apply() in the same transaction starts empty
+    return seq
 
 
 # Problems that depend on other pages (links into a page, duplicates, the sitemap): a spot check can't judge them, so it
@@ -351,7 +388,13 @@ async def not_inspected(pool, site_id: int, sources: List[str], rule_pages: Dict
                                  AND f.status = ANY($4::text[]) GROUP BY f.id, f.rule""",
                             site_id, sources, list(rule_pages), list(VERIFIABLE_STATES))
     handled = set(handled)
-    return {r["id"] for r in rows if not set(r["pages"]) <= (rule_pages[r["rule"]] | handled)}
+    return {r["id"] for r in rows if not judged_on_all(r["pages"], rule_pages[r["rule"]], handled)}
+
+
+def judged_on_all(pages: Iterable[str], judged: set, handled: set) -> bool:
+    """Every page is in judged or in handled: set(pages) <= (judged | handled), without building that union for each
+    fix (PERF-1F: one union of every page per fix made this step quadratic, 279 s at 100,000 pages)."""
+    return all(p in judged or p in handled for p in pages)
 
 
 async def spot_pages(pool, run_id: int) -> Optional[set]:

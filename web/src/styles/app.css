@@ -119,9 +119,6 @@ tbody tr.click:hover, tbody tr.click:focus-visible { background: var(--surface-2
 td.title { min-width: 280px; font-weight: 500; }
 td .sub { display: block; font-weight: 400; font-size: 12.5px; color: var(--text-3); margin-top: 2px; }
 
-.drawer-back { position: fixed; inset: 0; background: rgba(15, 21, 25, 0.38); z-index: 40; }
-.drawer { position: fixed; top: 0; right: 0; bottom: 0; width: min(560px, 100%); background: var(--surface); border-left: 1px solid var(--line);
-  box-shadow: var(--e-2); z-index: 41; display: flex; flex-direction: column; padding: 22px; overflow-y: auto; gap: 4px; }
 .qa { display: grid; gap: 14px; margin: 18px 0; }
 .qa div { border-left: 2px solid var(--line); padding-left: 12px; }
 .qa h3 { font-size: 13px; color: var(--text-3); font-weight: 500; margin-bottom: 2px; }

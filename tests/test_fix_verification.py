@@ -2206,6 +2206,10 @@ def test_images_off_end_to_end(pg_pool, tmp_path, monkeypatch):
             assert verified == 0                                                 # no false verified event
             return before, await state(pool, sid)
         before, after = _go(pg_pool, body)
-    assert {r for r, _ in before} == {"BROKEN_IMAGE", "IMAGE_ALT_MISSING"}, before
-    assert {u.rsplit("/", 1)[-1] for r, u in before if r == "BROKEN_IMAGE"} == {"missing.png", "old.png"}
+    # /old.png redirects to /new.png, whose body is bytes: spider_site encodes str bodies, so its handler fails and the
+    # connection closes without an answer. QC got no answer for that image: LINK_NOT_VERIFIED, no longer BROKEN_IMAGE
+    # ("restore the image") - the image audit accuracy change. The gate itself is the same: images off changes nothing.
+    assert {r for r, _ in before} == {"BROKEN_IMAGE", "IMAGE_ALT_MISSING", "LINK_NOT_VERIFIED"}, before
+    assert {u.rsplit("/", 1)[-1] for r, u in before if r == "BROKEN_IMAGE"} == {"missing.png"}
+    assert {u.rsplit("/", 1)[-1] for r, u in before if r == "LINK_NOT_VERIFIED"} == {"old.png"}
     assert set(before.values()) == {"open"} and after == before

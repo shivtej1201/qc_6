@@ -38,8 +38,8 @@ from qc6.components import component as component_of
 from qc6.product import extract as product_extract
 from qc6.settings import settings
 from qc6.domain import rule_checkers as RC
-from qc6.workers.analysis import (REMOVED, VERIFIABLE_STATES, Item, apply, close_run, covered_pages, not_inspected, notify,
-                                  page_outcome, page_outcomes, snapshot_score, spot_pages, truncation)
+from qc6.workers.analysis import (REMOVED, VERIFIABLE_STATES, Item, apply, close_run, covered_pages, judged_on_all, not_inspected,
+                                  notify, page_outcome, page_outcomes, snapshot_score, spot_pages, truncation)
 
 log = logging.getLogger("qc6.coverage")
 
@@ -254,14 +254,21 @@ def map_issue(r: sqlite3.Row, template_id: Optional[int], host: str) -> Optional
     if code == "REDIRECT_LOOP" and r["category"] != "SOURCE_PAGE" and target:
         return Item("REDIRECT_LOOP", page, "coverage", template_id, target, {"value": (r["detail"] or "a redirect loop")[:120]}, ev)
     if code in ("REDIRECT_CHAIN", "IMAGE_REDIRECT_CHAIN") and target:
+        if code == "IMAGE_REDIRECT_CHAIN":
+            ev["image_status"] = "REDIRECTED"
         hops = r["hop_count"] if "hop_count" in r.keys() and r["hop_count"] else None
         return Item("REDIRECT_CHAIN", page, "coverage", template_id, target,
                     {"value": f"{hops} redirects" if hops else (r["detail"] or "2 or more redirects")[:120],
                      "subject": r["final_url"] or "the final address"}, ev)
     if code in LINK_BROKEN and r["category"] != "SOURCE_PAGE":
-        rule = "BROKEN_IMAGE" if "IMAGE" in el or r["category"] in ("IMAGE", "BROKEN_IMAGE") else "BROKEN_LINK"
+        image = "IMAGE" in el or r["category"] in ("IMAGE", "BROKEN_IMAGE")
+        rule = "BROKEN_LINK" if not image else ("LINK_NOT_VERIFIED" if code in v5_map.IMAGE_UNVERIFIED else "BROKEN_IMAGE")
+        if image:
+            ev["image_status"] = v5_map.IMAGE_STATUS[rule]
         return Item(rule, page, "coverage", template_id, target, {"value": r["http_status"] or code}, ev)
     if code in ("REDIRECTED", "IMAGE_REDIRECTED"):
+        if code == "IMAGE_REDIRECTED":
+            ev["image_status"] = "REDIRECTED"
         return Item("REDIRECTED_LINK", page, "coverage", template_id, target, {"value": r["final_url"] or "the final address"}, ev)
     if code in DIRECT:
         rule = DIRECT[code]
@@ -354,6 +361,8 @@ def _mapped(m: "v5_map.Mapping", r, code: str, page: str, target: str, template_
     else:
         key = fx.legacy_page_key(code, template_id, urllib.parse.urlsplit(page).path or "/")
     ev = {**ev, "target": target} if target and m.subject != "target" else ev
+    if code.startswith("IMAGE_") and m.rule in v5_map.IMAGE_STATUS:     # the image status model, as evidence
+        ev = {**ev, "image_status": v5_map.IMAGE_STATUS[m.rule]}
     if m.rule == "HEAVY_ASSET" and (n := E.bytes_from_text(detail)) is not None:   # V5's image size: crawler estimate
         ev = {**ev, "measurements": E.transfer("file size", n)}
     return Item(m.rule, at, "coverage", template_id if m.template else None, subject, {"value": value}, ev,
@@ -379,6 +388,34 @@ def crawl_progress(c: sqlite3.Connection, job: str) -> Dict[str, Any]:
     f["pages_total"] = f["urls_discovered"]
     f["pages_done"] = f["urls_discovered"] - f["pages_pending"]
     return f
+
+
+def read_progress(db_path: str, job: str) -> Dict[str, Any]:
+    """crawl_progress on its own read-only connection. Run in a worker thread (asyncio.to_thread) during the crawl: the
+    figures scan every page row of the check (about 15 ms at 10,000 pages, growing with the page count), and on the
+    event loop that time would pause every fetch of the check."""
+    c = sqlite3.connect(ro_uri(db_path), uri=True, timeout=1)
+    try:
+        return crawl_progress(c, job)
+    finally:
+        c.close()
+
+
+def pipeline_figures(eng) -> Dict[str, Any]:
+    """Worker observability for the progress line: pipeline queue depths, pages now being fetched, retries so far and
+    the achieved fetch rate. Read-only; a figure the engine cannot give is left out rather than guessed."""
+    out: Dict[str, Any] = {}
+    try:
+        out["queues"] = eng.queue_depths()
+        m = eng.metrics
+        el = max(1e-6, time.monotonic() - m["started_monotonic"])
+        out["retries"] = int(m.get("retries", 0))
+        out["requests_per_sec"] = round(m["http_requests"] / el, 2)
+        out["primary_requests_per_sec"] = round(m["primary_requests"] / el, 2)
+        out["target_rps"] = eng.target_rps
+    except Exception:                                 # noqa: BLE001 - figures only; never fail the crawl over them
+        pass
+    return out
 
 
 def identity_headers(site: Dict[str, Any]) -> Dict[str, str]:
@@ -490,17 +527,16 @@ async def run_coverage(pool, run_id: int, site: Dict[str, Any], urls: List[str],
     async def progress_loop():
         while True:
             await asyncio.sleep(2.0)
-            try:
-                c = sqlite3.connect(ro_uri(db_path), uri=True, timeout=1)
-                prog = crawl_progress(c, job)
-                c.close()
+            try:                                      # off the event loop: the figures scan every page row of the check
+                prog = await asyncio.to_thread(read_progress, db_path, job)
             except sqlite3.Error:
                 continue
             try:
                 await record_minute(prog["pages_done"], prog["pages_failed"] + prog["pages_http_error"], prog.pop("_ms"))
             except Exception:
                 log.warning("per-minute figures for run %s not saved", run_id)
-            prog.update(stage="coverage", spider=bool(eng.spider), current_depth=eng._spider_depth_now if eng.spider else None)
+            prog.update(stage="coverage", spider=bool(eng.spider), current_depth=eng._spider_depth_now if eng.spider else None,
+                        pipeline=pipeline_figures(eng))
             async with pool.acquire() as conn:
                 await conn.execute("UPDATE runs SET progress = progress || $2::jsonb WHERE id = $1", run_id, prog)
                 await notify(conn, run_id, "progress", **prog)
@@ -871,7 +907,7 @@ async def _generic_not_inspected(pool, site_id: int, rule_pages: Dict[str, set],
                                  AND f.subject = ANY($2::text[]) AND f.status = ANY($3::text[])
                                GROUP BY f.id, f.subject""", site_id, sorted(codes), list(VERIFIABLE_STATES))
     handled = set(handled)
-    return {r["id"] for r in rows if not set(r["pages"]) <= (rule_pages[codes[r["subject"]]] | handled)}
+    return {r["id"] for r in rows if not judged_on_all(r["pages"], rule_pages[codes[r["subject"]]], handled)}
 
 
 async def _image_audit_fixes(pool, site_id: int, handled: Iterable[str] = ()) -> set:
@@ -1031,11 +1067,18 @@ async def import_coverage(pool, run_id: int, site: Dict[str, Any], db_path: str,
                  for r in pages])
 
     # issues -> findings -> fixes
-    issues = c.execute("SELECT * FROM on_page_issues WHERE job_id = ?", (job,)).fetchall()
+    # PERF-FU-04: the V5 rows are mapped as they are read, never all held at once (174 MB of a 715 MB import high on
+    # the 10K mixed check, kept until the end of the import only for their count)
+    issues_read = [0]
+
+    def _issue_rows():
+        for r in c.execute("SELECT * FROM on_page_issues WHERE job_id = ?", (job,)):
+            issues_read[0] += 1
+            yield r
+    items, unmapped = map_issues(_issue_rows(), lambda u: db_tpl.get(page_tpl.get(u, -1)), site["primary_host"])
     v5_html, return_judged = _v5_html_facts(c, job)      # pages V5 parsed as HTML; hreflang return-link decidable
     orphan_ran = _v5_orphan_ran(c, job)                  # V5 checks orphans only with 2+ pages answering 2xx
     c.close()
-    items, unmapped = map_issues(issues, lambda u: db_tpl.get(page_tpl.get(u, -1)), site["primary_host"])
     if products:                                       # product pages: is the product's data complete?
         from qc6.presets import page_type_label
         from qc6.product import problems as product_problems
@@ -1228,7 +1271,7 @@ async def import_coverage(pool, run_id: int, site: Dict[str, Any], db_path: str,
     # a spot check doesn't speak for the whole site: no health score from it
     sc = await snapshot_score(pool, run_id, site["id"], len(pages)) if spot is None else {"score": None}
     steps.done("lifecycle_and_score")
-    summary = {"pages": len(pages), "templates": len(db_tpl), "issues_v5": len(issues), "unmapped_v5_codes": unmapped, "v5_duplicates_dropped": overlaps, **applied, "lifecycle": moved,
+    summary = {"pages": len(pages), "templates": len(db_tpl), "issues_v5": issues_read[0], "unmapped_v5_codes": unmapped, "v5_duplicates_dropped": overlaps, **applied, "lifecycle": moved,
                "page_weight": {k: weight[k] for k in ("measured", "assets", "seconds")} if weight else None,
                "link_graph": graph,
                "score": sc.get("score"), "trust_gate": pkg.get("final_qc_status"), "zip": pkg.get("zip_path"),
