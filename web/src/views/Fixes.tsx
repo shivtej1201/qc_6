@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { api, type AIDraft, type AIText, type Fix, type FixImpact, type FixStatus, type Member, type SeoState, type Site } from "../api";
 import { NotScored, SEO_STATE_HELP, SEO_STATE_LABEL } from "./PageSeo";
 import { go } from "../main";
@@ -120,7 +121,9 @@ function FixDrawer({ id, members, onChanged, tickets }: { id: number; members: M
 
   useEffect(() => {
     const prev = document.activeElement as HTMLElement | null;
-    slideIn(panel.current, back.current);
+    // the panel's entrance is the CSS drawer-in animation (components.css); only the backdrop fades in here, so the
+    // panel is never moved by two animations at once (P7.1)
+    slideIn(null, back.current);
     closeBtn.current?.focus();
     const esc = (e: KeyboardEvent) => { if (e.key === "Escape") close(); };
     document.addEventListener("keydown", esc);
@@ -138,10 +141,12 @@ function FixDrawer({ id, members, onChanged, tickets }: { id: number; members: M
   };
 
   const f: Fix | undefined = d.data?.fix;
-  return (
-    <>
+  // P7.1: in the same fixed, clipping layer as the shared Drawer, on document.body. Inside the page, the panel was
+  // positioned against the document: its entrance slide widened the page, and scrolling the page moved it away.
+  return createPortal(
+    <div className="drawer-layer">
       <div className="drawer-back" ref={back} onClick={close} />
-      <aside className="drawer" ref={panel} role="dialog" aria-modal="true" aria-labelledby="fix-title">
+      <aside className="drawer fix-drawer" ref={panel} role="dialog" aria-modal="true" aria-labelledby="fix-title">
         <div className="row justify-between items-start flex-nowrap">
           <div>{f && <Sev s={f.severity} />}<h2 id="fix-title" className="mt-1.5">{f ? f.title : "Loading…"}</h2></div>
           <button className="btn quiet" ref={closeBtn} onClick={close} aria-label="Close">Close</button>
@@ -225,7 +230,8 @@ function FixDrawer({ id, members, onChanged, tickets }: { id: number; members: M
           </>
         )}
       </aside>
-    </>
+    </div>,
+    document.body,
   );
 }
 
