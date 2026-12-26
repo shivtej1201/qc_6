@@ -66,7 +66,7 @@ def test_schedule_respects_per_host_and_overall_limits_and_checks_each_url_once(
         e._note_recheck("dest", u, e._dest_record(u, "internal", _res("Timeout", None, "Response timeout")))
     now, peak, calls = {}, {}, []
 
-    async def fetch(client, url, need_body=False, kind="", timeout=None):
+    async def fetch(client, url, need_body=False, kind="", timeout=None, **kw):
         host = url.split("/")[2]
         now[host] = now.get(host, 0) + 1
         now["*"] = now.get("*", 0) + 1
@@ -99,7 +99,7 @@ def test_site_alone_uses_its_crawl_floor(monkeypatch):
         e._note_recheck("dest", u, e._dest_record(u, "internal", _res("Timeout", None, "Response timeout")))
     now, peak, n = [0], [0], [0]
 
-    async def fetch(client, url, need_body=False, kind="", timeout=None):
+    async def fetch(client, url, need_body=False, kind="", timeout=None, **kw):
         now[0] += 1
         n[0] += 1
         peak[0] = max(peak[0], now[0])
@@ -120,7 +120,7 @@ def test_old_schedule_is_one_setting_away(monkeypatch):
         e._note_recheck("dest", u, e._dest_record(u, "internal", _res("Timeout", None, "Response timeout")))
     now, peak = [0], [0]
 
-    async def fetch(client, url, need_body=False, kind="", timeout=None):
+    async def fetch(client, url, need_body=False, kind="", timeout=None, **kw):
         now[0] += 1
         peak[0] = max(peak[0], now[0])
         for _ in range(5):
@@ -143,7 +143,7 @@ def test_hosts_take_turns(monkeypatch):
     e._note_recheck("dest", u, e._dest_record(u, "external", _res("Timeout", None, "t")))
     seen = []
 
-    async def fetch(client, url, need_body=False, kind="", timeout=None):
+    async def fetch(client, url, need_body=False, kind="", timeout=None, **kw):
         seen.append(url.split("/")[2])
         return _res("Timeout", None, "t")
     _run_recheck(e, monkeypatch, fetch)
@@ -164,7 +164,7 @@ def test_still_failing_stays_temporary_and_recovered_keeps_its_first_answer(monk
              "https://site.test/busy": _res("2xx", 200, "OK"),
              "https://cdn.test/img.png": _res("SSL", None, "SSL handshake failed")}
 
-    async def fetch(client, url, need_body=False, kind="", timeout=None):
+    async def fetch(client, url, need_body=False, kind="", timeout=None, **kw):
         return again[url]
     out = _run_recheck(e, monkeypatch, fetch)
     slow, busy, img = out[("dest", "https://site.test/slow")], out[("dest", "https://site.test/busy")], \
@@ -213,7 +213,7 @@ def test_restart_lists_unchecked_network_failures_again(tmp_path, monkeypatch):
     assert got[("dest", "https://other.test/x")]["url_scope"] == "external"
     assert got[("image", "https://cdn.test/a.png")]["image_type"] == "HTTPS_IMAGE"
 
-    async def fetch(client, url, need_body=False, kind="", timeout=None):        # the second check, after the restart
+    async def fetch(client, url, need_body=False, kind="", timeout=None, **kw):        # the second check, after the restart
         return _res("2xx", 200, "OK") if "blip" in url else _res("Timeout", None, "Response timeout")
     out = _run_recheck(e, monkeypatch, fetch)
     assert len(out) == 5
