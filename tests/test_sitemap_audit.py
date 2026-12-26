@@ -439,3 +439,64 @@ def test_real_checks_find_hold_and_verify_sitemap_fixes(pg_pool, tmp_path, monke
             f3 = await fixes()
             assert set(f3.values()) == {"verified"}, f3
         _go(pg_pool, body)
+
+
+# ------------------------------------------------------------------- sitemap QC accuracy (documentation run findings)
+
+def test_lastmod_must_be_a_real_date_and_time():
+    def bad(values):
+        body = "".join(f"<url><loc>https://s.ex/{i}</loc><lastmod>{v}</lastmod></url>" for i, v in enumerate(values))
+        return parse(f'<urlset {NS}>{body}</urlset>'.encode())[1]
+    assert bad(["2026-12-01", "2026-12-01T10:00Z", "2026-12-01T10:00:00+05:30", "2024-02-29", "2026-12-31T23:59:59.5Z"]) == []
+    assert bad(["2026-13-45", "2026-02-30", "2025-02-29", "2026-12-01T25:00Z", "2026-12-01T10:61:00Z"]) == \
+        ["5 <lastmod> values are not W3C dates"]
+
+
+def test_recovered_malformed_xml_is_reported_as_a_format_problem():
+    xml = urlset(["https://s.ex/a", "https://s.ex/b"]).replace(b"</url><url>", b"</url><url", 1)
+    r = SitemapExtractor().parse_sitemap_xml(xml, "https://s.ex/sitemap.xml")
+    assert r["recovered_from_malformed_xml"] and [u["loc"] for u in r["urls"]] == ["https://s.ex/a", "https://s.ex/b"]
+    issues = format_issues(r["format"], "urlset", len(r["urls"]))
+    assert len(issues) == 1 and "not well-formed XML" in issues[0] and "2 <loc> addresses" in issues[0]
+    rec = _rec({"url": f"{E}/malformed.xml", "outcome": "ok", "format_issues": issues})
+    assert [r for r, *_ in findings(rec)] == ["SITEMAP_FORMAT_INVALID"]
+
+
+def test_gone_timeout_empty_and_refused_child_are_told_apart(site):
+    b = site.base
+    site.pages["/robots.txt"] = (200, {"Content-Type": "text/plain"}, b"User-agent: *\nAllow: /\n")
+    kids = [f"{b}/gone.xml", f"{b}/slow.xml", f"{b}/empty.xml", f"{b}/ok.xml", "http://no-such-host.invalid/sitemap.xml"]
+    site.xml("/index.xml", (f'<sitemapindex {NS}>' + "".join(f"<sitemap><loc>{k}</loc></sitemap>" for k in kids)
+                            + "</sitemapindex>").encode())
+    site.pages["/gone.xml"] = (410, {"Content-Type": "text/html"}, b"Gone")
+    site.xml("/slow.xml", urlset([f"{b}/s"]))
+    site.delays["/slow.xml"] = 3
+    site.xml("/empty.xml", b"")
+    site.xml("/ok.xml", urlset([f"{b}/a"]))
+    site.xml("/broken.xml", b"<urlset><url><loc>oops</url>")
+    res = _extract([f"{b}/index.xml", f"{b}/broken.xml"], timeout=1.0)
+    by = {s["sitemap_url"].replace(b, ""): s for s in res["sitemap_sources"]}
+    assert by["/gone.xml"]["classification"] == "SITEMAP_HTTP_410" and outcome(by["/gone.xml"]) == "not_found"
+    assert by["/slow.xml"]["classification"] == "SITEMAP_TIMEOUT" and "timeout" in by["/slow.xml"]["error_message"]
+    assert outcome(by["/slow.xml"]) == "unreachable"
+    assert by["/empty.xml"]["error_message"] == "the sitemap answered HTTP 200 with an empty body"
+    refused = by["http://no-such-host.invalid/sitemap.xml"]
+    assert refused["classification"] == "SITEMAP_REJECTED" and outcome(refused) == "rejected"
+    assert refused["parent_sitemap_url"] == f"{b}/index.xml" and refused["depth"] == 1
+    assert res["hierarchy_summary"]["invalid_xml"] == 1 and res["hierarchy_summary"]["not_found_404"] == 0
+
+    from qc6.sitemap_audit import file_records
+    rec = file_records(res)
+    got = {(r, u.replace(b, "")) for r, u, _v, _e in findings(rec)}
+    assert ("SITEMAP_UNAVAILABLE", "/gone.xml") in got and ("SITEMAP_FORMAT_INVALID", "/empty.xml") in got
+    assert not any(u.endswith(("slow.xml", "sitemap.xml")) for _r, u in got)    # timeout / refused: no finding
+    j = judged(rec)            # a refused child was never read: the tree is not complete, only conclusive files judged
+    assert j != {} and "http://no-such-host.invalid/sitemap.xml" not in j["SITEMAP_UNAVAILABLE"]
+    assert f"{b}/gone.xml" in j["SITEMAP_UNAVAILABLE"] and f"{b}/slow.xml" not in j["SITEMAP_UNAVAILABLE"]
+
+
+def test_a_download_stopped_at_the_size_limit_does_not_claim_zero_bytes():
+    rec = _rec({"url": f"{E}/huge.xml", "outcome": "too_large", "urls": 0, "size_bytes": 0})
+    (rule, _u, value, _e), = findings(rec)
+    assert rule == "SITEMAP_TOO_LARGE"
+    assert value == "over 52,428,800 bytes: QC stopped downloading at the limit (limits: 50,000 addresses, 50 MB)"
