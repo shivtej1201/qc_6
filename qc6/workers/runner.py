@@ -189,6 +189,8 @@ async def discover_urls(site: Dict[str, Any], opts: Dict[str, Any], progress_cal
         res = await ex.extract_all(sitemaps, progress_callback=progress_callback)
     finally:
         await ex.close()
+    from qc6.sitemap_audit import summarise          # the sitemap files themselves: evidence only (no finding, no score)
+    opts["_sitemap_audit"] = summarise(res)
     if not res.get("unique_urls"):
         if (res.get("hierarchy_summary") or {}).get("blocked_by_waf_or_403"):
             raise RuntimeError(
