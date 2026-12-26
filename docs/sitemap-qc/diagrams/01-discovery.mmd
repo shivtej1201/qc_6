@@ -1,0 +1,14 @@
+flowchart TD
+  A[Whole-site check starts<br/>qc6/workers/runner.py discover_urls] --> B{URL list given<br/>in the check options?}
+  B -- yes --> L[Use the list<br/>no sitemap is read]
+  B -- no --> C{Sitemap address in the<br/>check options or the site's<br/>Settings &rarr; Sitemap address?}
+  C -- yes --> E[Start from that address]
+  C -- no --> D[GET base_url/robots.txt<br/>timeout 15 s, SSRF-safe transport]
+  D --> D1{HTTP 200 and<br/>Sitemap: lines?}
+  D1 -- yes --> E2[Start from every Sitemap: line]
+  D1 -- no --> E3[Start from base_url/sitemap.xml]
+  E --> X[SitemapExtractor.extract_all]
+  E2 --> X
+  E3 --> X
+  X --> S[summarise &rarr; runs.options._sitemap_audit<br/>file_records &rarr; runs/ID/sitemap_files.json.gz]
+  S --> P[Page list: dedupe, site scope, max_pages]

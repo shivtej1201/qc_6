@@ -1,0 +1,375 @@
+[
+    {
+        "id": 7,
+        "fix_id": 7,
+        "rule": "NOT_IN_SITEMAP",
+        "subject": "",
+        "kind": "found",
+        "run_id": 1,
+        "detail": {
+            "pages": 3
+        },
+        "created_at": "2026-12-26T18:43:38.336921+00:00"
+    },
+    {
+        "id": 10,
+        "fix_id": 10,
+        "rule": "SITEMAP_FORMAT_INVALID",
+        "subject": "http://faulty-site.test:8765/sitemaps/malformed.xml",
+        "kind": "found",
+        "run_id": 1,
+        "detail": {
+            "pages": 1
+        },
+        "created_at": "2026-12-26T18:43:38.336921+00:00"
+    },
+    {
+        "id": 11,
+        "fix_id": 11,
+        "rule": "SITEMAP_FORMAT_INVALID",
+        "subject": "http://faulty-site.test:8765/sitemaps/not-a-sitemap.xml",
+        "kind": "found",
+        "run_id": 1,
+        "detail": {
+            "pages": 1
+        },
+        "created_at": "2026-12-26T18:43:38.336921+00:00"
+    },
+    {
+        "id": 12,
+        "fix_id": 12,
+        "rule": "SITEMAP_FORMAT_INVALID",
+        "subject": "http://faulty-site.test:8765/sitemaps/empty.xml",
+        "kind": "found",
+        "run_id": 1,
+        "detail": {
+            "pages": 1
+        },
+        "created_at": "2026-12-26T18:43:38.336921+00:00"
+    },
+    {
+        "id": 13,
+        "fix_id": 13,
+        "rule": "SITEMAP_FORMAT_INVALID",
+        "subject": "http://faulty-site.test:8765/sitemaps/wrong-namespace.xml",
+        "kind": "found",
+        "run_id": 1,
+        "detail": {
+            "pages": 1
+        },
+        "created_at": "2026-12-26T18:43:38.336921+00:00"
+    },
+    {
+        "id": 14,
+        "fix_id": 14,
+        "rule": "SITEMAP_FORMAT_INVALID",
+        "subject": "http://faulty-site.test:8765/sitemaps/bad-locs.xml",
+        "kind": "found",
+        "run_id": 1,
+        "detail": {
+            "pages": 1
+        },
+        "created_at": "2026-12-26T18:43:38.336921+00:00"
+    },
+    {
+        "id": 15,
+        "fix_id": 15,
+        "rule": "SITEMAP_DUPLICATE_URLS",
+        "subject": "http://faulty-site.test:8765/sitemaps/duplicates.xml",
+        "kind": "found",
+        "run_id": 1,
+        "detail": {
+            "pages": 1
+        },
+        "created_at": "2026-12-26T18:43:38.336921+00:00"
+    },
+    {
+        "id": 16,
+        "fix_id": 16,
+        "rule": "SITEMAP_FORMAT_INVALID",
+        "subject": "http://faulty-site.test:8765/sitemaps/bad-lastmod.xml",
+        "kind": "found",
+        "run_id": 1,
+        "detail": {
+            "pages": 1
+        },
+        "created_at": "2026-12-26T18:43:38.336921+00:00"
+    },
+    {
+        "id": 17,
+        "fix_id": 17,
+        "rule": "SITEMAP_FORMAT_INVALID",
+        "subject": "http://faulty-site.test:8765/sitemaps/unexpected.xml",
+        "kind": "found",
+        "run_id": 1,
+        "detail": {
+            "pages": 1
+        },
+        "created_at": "2026-12-26T18:43:38.336921+00:00"
+    },
+    {
+        "id": 18,
+        "fix_id": 18,
+        "rule": "SITEMAP_TOO_LARGE",
+        "subject": "http://faulty-site.test:8765/sitemaps/too-many.xml",
+        "kind": "found",
+        "run_id": 1,
+        "detail": {
+            "pages": 1
+        },
+        "created_at": "2026-12-26T18:43:38.336921+00:00"
+    },
+    {
+        "id": 19,
+        "fix_id": 19,
+        "rule": "SITEMAP_DUPLICATE_URLS",
+        "subject": "http://faulty-site.test:8765/sitemaps/too-many.xml",
+        "kind": "found",
+        "run_id": 1,
+        "detail": {
+            "pages": 1
+        },
+        "created_at": "2026-12-26T18:43:38.336921+00:00"
+    },
+    {
+        "id": 20,
+        "fix_id": 20,
+        "rule": "SITEMAP_TOO_LARGE",
+        "subject": "http://faulty-site.test:8765/sitemaps/oversize.xml",
+        "kind": "found",
+        "run_id": 1,
+        "detail": {
+            "pages": 1
+        },
+        "created_at": "2026-12-26T18:43:38.336921+00:00"
+    },
+    {
+        "id": 21,
+        "fix_id": 21,
+        "rule": "SITEMAP_UNAVAILABLE",
+        "subject": "http://faulty-site.test:8765/sitemaps/missing.xml",
+        "kind": "found",
+        "run_id": 1,
+        "detail": {
+            "pages": 1
+        },
+        "created_at": "2026-12-26T18:43:38.336921+00:00"
+    },
+    {
+        "id": 22,
+        "fix_id": 22,
+        "rule": "SITEMAP_UNAVAILABLE",
+        "subject": "http://faulty-site.test:8765/sitemaps/gone.xml",
+        "kind": "found",
+        "run_id": 1,
+        "detail": {
+            "pages": 1
+        },
+        "created_at": "2026-12-26T18:43:38.336921+00:00"
+    },
+    {
+        "id": 51,
+        "fix_id": 51,
+        "rule": "SITEMAP_UNAVAILABLE",
+        "subject": "http://nositemap-site.test:8765/sitemap.xml",
+        "kind": "found",
+        "run_id": 4,
+        "detail": {
+            "pages": 1
+        },
+        "created_at": "2026-12-26T18:45:59.045059+00:00"
+    },
+    {
+        "id": 57,
+        "fix_id": 57,
+        "rule": "ROBOTS_TXT_SITEMAP",
+        "subject": "none",
+        "kind": "found",
+        "run_id": 4,
+        "detail": {
+            "pages": 1
+        },
+        "created_at": "2026-12-26T18:45:59.045059+00:00"
+    },
+    {
+        "id": 59,
+        "fix_id": 10,
+        "rule": "SITEMAP_FORMAT_INVALID",
+        "subject": "http://faulty-site.test:8765/sitemaps/malformed.xml",
+        "kind": "verified",
+        "run_id": 5,
+        "detail": {
+            "to": "verified",
+            "from": "open"
+        },
+        "created_at": "2026-12-26T18:47:03.741386+00:00"
+    },
+    {
+        "id": 60,
+        "fix_id": 11,
+        "rule": "SITEMAP_FORMAT_INVALID",
+        "subject": "http://faulty-site.test:8765/sitemaps/not-a-sitemap.xml",
+        "kind": "verified",
+        "run_id": 5,
+        "detail": {
+            "to": "verified",
+            "from": "open"
+        },
+        "created_at": "2026-12-26T18:47:03.741386+00:00"
+    },
+    {
+        "id": 61,
+        "fix_id": 22,
+        "rule": "SITEMAP_UNAVAILABLE",
+        "subject": "http://faulty-site.test:8765/sitemaps/gone.xml",
+        "kind": "verified",
+        "run_id": 5,
+        "detail": {
+            "to": "verified",
+            "from": "open"
+        },
+        "created_at": "2026-12-26T18:47:03.741386+00:00"
+    },
+    {
+        "id": 62,
+        "fix_id": 12,
+        "rule": "SITEMAP_FORMAT_INVALID",
+        "subject": "http://faulty-site.test:8765/sitemaps/empty.xml",
+        "kind": "verified",
+        "run_id": 5,
+        "detail": {
+            "to": "verified",
+            "from": "open"
+        },
+        "created_at": "2026-12-26T18:47:03.741386+00:00"
+    },
+    {
+        "id": 63,
+        "fix_id": 13,
+        "rule": "SITEMAP_FORMAT_INVALID",
+        "subject": "http://faulty-site.test:8765/sitemaps/wrong-namespace.xml",
+        "kind": "verified",
+        "run_id": 5,
+        "detail": {
+            "to": "verified",
+            "from": "open"
+        },
+        "created_at": "2026-12-26T18:47:03.741386+00:00"
+    },
+    {
+        "id": 64,
+        "fix_id": 14,
+        "rule": "SITEMAP_FORMAT_INVALID",
+        "subject": "http://faulty-site.test:8765/sitemaps/bad-locs.xml",
+        "kind": "verified",
+        "run_id": 5,
+        "detail": {
+            "to": "verified",
+            "from": "open"
+        },
+        "created_at": "2026-12-26T18:47:03.741386+00:00"
+    },
+    {
+        "id": 65,
+        "fix_id": 15,
+        "rule": "SITEMAP_DUPLICATE_URLS",
+        "subject": "http://faulty-site.test:8765/sitemaps/duplicates.xml",
+        "kind": "verified",
+        "run_id": 5,
+        "detail": {
+            "to": "verified",
+            "from": "open"
+        },
+        "created_at": "2026-12-26T18:47:03.741386+00:00"
+    },
+    {
+        "id": 66,
+        "fix_id": 16,
+        "rule": "SITEMAP_FORMAT_INVALID",
+        "subject": "http://faulty-site.test:8765/sitemaps/bad-lastmod.xml",
+        "kind": "verified",
+        "run_id": 5,
+        "detail": {
+            "to": "verified",
+            "from": "open"
+        },
+        "created_at": "2026-12-26T18:47:03.741386+00:00"
+    },
+    {
+        "id": 67,
+        "fix_id": 17,
+        "rule": "SITEMAP_FORMAT_INVALID",
+        "subject": "http://faulty-site.test:8765/sitemaps/unexpected.xml",
+        "kind": "verified",
+        "run_id": 5,
+        "detail": {
+            "to": "verified",
+            "from": "open"
+        },
+        "created_at": "2026-12-26T18:47:03.741386+00:00"
+    },
+    {
+        "id": 68,
+        "fix_id": 18,
+        "rule": "SITEMAP_TOO_LARGE",
+        "subject": "http://faulty-site.test:8765/sitemaps/too-many.xml",
+        "kind": "verified",
+        "run_id": 5,
+        "detail": {
+            "to": "verified",
+            "from": "open"
+        },
+        "created_at": "2026-12-26T18:47:03.741386+00:00"
+    },
+    {
+        "id": 69,
+        "fix_id": 19,
+        "rule": "SITEMAP_DUPLICATE_URLS",
+        "subject": "http://faulty-site.test:8765/sitemaps/too-many.xml",
+        "kind": "verified",
+        "run_id": 5,
+        "detail": {
+            "to": "verified",
+            "from": "open"
+        },
+        "created_at": "2026-12-26T18:47:03.741386+00:00"
+    },
+    {
+        "id": 70,
+        "fix_id": 20,
+        "rule": "SITEMAP_TOO_LARGE",
+        "subject": "http://faulty-site.test:8765/sitemaps/oversize.xml",
+        "kind": "verified",
+        "run_id": 5,
+        "detail": {
+            "to": "verified",
+            "from": "open"
+        },
+        "created_at": "2026-12-26T18:47:03.741386+00:00"
+    },
+    {
+        "id": 71,
+        "fix_id": 21,
+        "rule": "SITEMAP_UNAVAILABLE",
+        "subject": "http://faulty-site.test:8765/sitemaps/missing.xml",
+        "kind": "verified",
+        "run_id": 5,
+        "detail": {
+            "to": "verified",
+            "from": "open"
+        },
+        "created_at": "2026-12-26T18:47:03.741386+00:00"
+    },
+    {
+        "id": 72,
+        "fix_id": 51,
+        "rule": "SITEMAP_UNAVAILABLE",
+        "subject": "http://nositemap-site.test:8765/sitemap.xml",
+        "kind": "recheck",
+        "run_id": 6,
+        "detail": {
+            "pages": 1
+        },
+        "created_at": "2026-12-26T19:00:30.330113+00:00"
+    }
+]

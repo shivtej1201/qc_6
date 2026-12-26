@@ -1,0 +1,14 @@
+flowchart TD
+  R[File records of the check] --> O{Outcome conclusive?<br/>ok, not_found, invalid, too_large}
+  O -- no: blocked, server_error,<br/>unreachable, rejected, failed --> HOLD[No finding<br/>existing fixes held unchanged]
+  O -- yes --> N{Which outcome?}
+  N -- not_found --> U[SITEMAP_UNAVAILABLE<br/>high, scored]
+  N -- invalid --> FI[SITEMAP_FORMAT_INVALID<br/>medium, not scored]
+  N -- too_large, or over 50,000 / 50 MB --> TL[SITEMAP_TOO_LARGE<br/>high, scored]
+  N -- ok with repeats --> DU[SITEMAP_DUPLICATE_URLS<br/>low, scored]
+  N -- ok with format issues --> FI
+  U --> FX[One finding per rule and sitemap file<br/>subject = the sitemap address]
+  FI --> FX
+  TL --> FX
+  DU --> FX
+  FX --> FL[Existing fix lifecycle: a new fix opens<br/>or an open fix is seen again]
