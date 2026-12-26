@@ -6,6 +6,16 @@ import threading
 from email import message_from_bytes, policy
 
 
+def _unfolded(msg):
+    """A subject too long for one line is sent folded right after "Subject:" (valid: unfolding gives "Subject: [QC] ...").
+    Python 3.13 parses it without the leading blank; 3.11 and early 3.12 keep it (" [QC] ..."). Read it the 3.13 way so
+    the tests check the subject, not the parser version."""
+    s = msg.get("Subject")
+    if s is not None and str(s) != str(s).lstrip():
+        msg.replace_header("Subject", str(s).lstrip())
+    return msg
+
+
 class _Handler(socketserver.StreamRequestHandler):
     def handle(self):
         sink = self.server.sink
@@ -47,7 +57,7 @@ class _Handler(socketserver.StreamRequestHandler):
                     if l2 in (b".\r\n", b""):
                         break
                     buf += l2[1:] if l2.startswith(b"..") else l2
-                sink.messages.append({**mail, "msg": message_from_bytes(buf, policy=policy.default)})
+                sink.messages.append({**mail, "msg": _unfolded(message_from_bytes(buf, policy=policy.default))})
                 mail = {"from": None, "to": [], "auth": mail["auth"]}
                 w("250 queued")
             elif up == "QUIT":
