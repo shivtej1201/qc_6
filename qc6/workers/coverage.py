@@ -38,8 +38,8 @@ from qc6.components import component as component_of
 from qc6.product import extract as product_extract
 from qc6.settings import settings
 from qc6.domain import rule_checkers as RC
-from qc6.workers.analysis import (REMOVED, VERIFIABLE_STATES, Item, apply, close_run, covered_pages, not_inspected, notify,
-                                  page_outcome, page_outcomes, snapshot_score, spot_pages, truncation)
+from qc6.workers.analysis import (REMOVED, VERIFIABLE_STATES, Item, apply, close_run, covered_pages, judged_on_all, not_inspected,
+                                  notify, page_outcome, page_outcomes, snapshot_score, spot_pages, truncation)
 
 log = logging.getLogger("qc6.coverage")
 
@@ -907,7 +907,7 @@ async def _generic_not_inspected(pool, site_id: int, rule_pages: Dict[str, set],
                                  AND f.subject = ANY($2::text[]) AND f.status = ANY($3::text[])
                                GROUP BY f.id, f.subject""", site_id, sorted(codes), list(VERIFIABLE_STATES))
     handled = set(handled)
-    return {r["id"] for r in rows if not set(r["pages"]) <= (rule_pages[codes[r["subject"]]] | handled)}
+    return {r["id"] for r in rows if not judged_on_all(r["pages"], rule_pages[codes[r["subject"]]], handled)}
 
 
 async def _image_audit_fixes(pool, site_id: int, handled: Iterable[str] = ()) -> set:

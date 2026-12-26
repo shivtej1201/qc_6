@@ -357,7 +357,13 @@ async def not_inspected(pool, site_id: int, sources: List[str], rule_pages: Dict
                                  AND f.status = ANY($4::text[]) GROUP BY f.id, f.rule""",
                             site_id, sources, list(rule_pages), list(VERIFIABLE_STATES))
     handled = set(handled)
-    return {r["id"] for r in rows if not set(r["pages"]) <= (rule_pages[r["rule"]] | handled)}
+    return {r["id"] for r in rows if not judged_on_all(r["pages"], rule_pages[r["rule"]], handled)}
+
+
+def judged_on_all(pages: Iterable[str], judged: set, handled: set) -> bool:
+    """Every page is in judged or in handled: set(pages) <= (judged | handled), without building that union for each
+    fix (PERF-1F: one union of every page per fix made this step quadratic, 279 s at 100,000 pages)."""
+    return all(p in judged or p in handled for p in pages)
 
 
 async def spot_pages(pool, run_id: int) -> Optional[set]:
