@@ -6,7 +6,7 @@ import os
 import urllib.parse
 from collections import defaultdict
 from dataclasses import dataclass, field
-from typing import Any, Dict, Iterable, List, Optional
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from qc6.domain import fixes as fx
 from qc6.domain import rules as R
@@ -33,6 +33,37 @@ async def notify(conn, run_id: int, event: str, **data) -> None:
 
 
 MAX_PAGES_PER_FIX = int(os.environ.get("QC6_MAX_PAGES_PER_FIX", "20000"))   # example pages stored per fix per check
+# B8: which pages a capped fix stores. "pages" (default): MAX_PAGES_PER_FIX distinct pages chosen by address, the same
+# whatever order the pages were crawled in, duplicates never counted. "legacy": the first MAX_PAGES_PER_FIX rows in crawl
+# order (before B8), for one release as a rollback.
+FINDINGS_CAP_MODE = os.environ.get("QC6_FINDINGS_CAP_MODE", "pages").strip().lower()
+
+
+def _evidence_key(r: "Item") -> Tuple[str, str]:
+    return json.dumps(r.evidence, sort_keys=True, default=str), r.source or ""
+
+
+def stored_rows(rows: List["Item"]) -> List["Item"]:
+    """The findings one fix stores for this check (B8).
+
+    One row per (page, subject): where a page gave the same subject more than once, the row kept is chosen by its
+    evidence and source (the smallest), not by which came first. A fix found on more than MAX_PAGES_PER_FIX pages keeps
+    the rows of the first MAX_PAGES_PER_FIX page addresses in sorted order. So the stored set depends only on what was
+    found, never on crawl order, and duplicates no longer use up the cap. The rows stay in the order they were found
+    (row ids, and so "first finding" picks, follow it as before). Counts (pages_affected, fix_counts) are not affected:
+    they are worked out from every page before this."""
+    if FINDINGS_CAP_MODE == "legacy":
+        return rows[:MAX_PAGES_PER_FIX]
+    pages = {r.page_url for r in rows}
+    keep = pages if len(pages) <= MAX_PAGES_PER_FIX else set(sorted(pages)[:MAX_PAGES_PER_FIX])
+    best: Dict[Tuple[str, str], Tuple[Tuple[str, str], "Item"]] = {}      # insertion order = first appearance
+    for r in rows:
+        if r.page_url not in keep:
+            continue
+        k, ek = (r.page_url, r.subject), _evidence_key(r)
+        if k not in best or ek < best[k][0]:
+            best[k] = (ek, r)                              # an update keeps its first-appearance position
+    return [r for _, r in best.values()]
 
 
 # Which pages of a check may verify their fixes (Phase 3.1). A fix that a check didn't find is only "verified" when
@@ -264,10 +295,10 @@ async def apply(pool, run_id: int, site_id: int, items: Iterable[Item],
                     await conn.executemany(
                         "INSERT INTO findings (run_id, fix_id, page_url, subject, evidence, source) VALUES ($1,$2,$3,$4,$5,$6) "
                         "ON CONFLICT DO NOTHING",
-                        [(run_id, row["id"], r.page_url, r.subject, r.evidence, r.source) for r in g["rows"][:MAX_PAGES_PER_FIX]])
+                        [(run_id, row["id"], r.page_url, r.subject, r.evidence, r.source) for r in stored_rows(g["rows"])])
             if FINDINGS_COPY:
                 await insert_findings(conn, run_id, ((ids[key], r) for key, g in groups.items()
-                                                     for r in g["rows"][:MAX_PAGES_PER_FIX]))
+                                                     for r in stored_rows(g["rows"])))
             await record_counts(conn, run_id, ids, counts)
             remapped = await remap.finish(conn, site_id, run_id, plan, ids)
     return {"fixes_new": new, "fixes_updated": updated, "findings": sum(len(g["rows"]) for g in groups.values()),

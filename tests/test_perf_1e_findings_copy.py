@@ -47,7 +47,11 @@ async def _run(pool, ws, name, copy, monkeypatch):
     return summary, [tuple(r) for r in rows], [strip(r) for r in counts]
 
 
-def test_copy_path_writes_the_same_findings_in_the_same_order(pg_pool, monkeypatch):
+@pytest.mark.parametrize("cap_mode, stored", [("legacy", 20 + 10 + 20),   # first 20 rows: a colliding pair uses 2
+                                              ("pages", 20 + 20 + 20)])   # B8: 20 distinct pages, one row each
+def test_copy_path_writes_the_same_findings_in_the_same_order(pg_pool, monkeypatch, cap_mode, stored):
+    monkeypatch.setattr(analysis, "FINDINGS_CAP_MODE", cap_mode)
+
     async def go():
         pool = await pg_pool()
         ws = (await services.create_workspace(pool, "Copy Co", "c@copy.test", "Chen"))["workspace_id"]
@@ -58,11 +62,11 @@ def test_copy_path_writes_the_same_findings_in_the_same_order(pg_pool, monkeypat
 
     (s_old, r_old, c_old), (s_new, r_new, c_new) = asyncio.run(go())
     assert s_new == s_old
-    assert len(r_old) == 20 + 10 + 20 and len(r_new) == len(r_old)   # 20-row cap; colliding pairs keep one row
+    assert len(r_old) == stored and len(r_new) == len(r_old)        # 20 cap; colliding pairs keep one row
     assert r_new == r_old                                           # row for row, in insertion order
     assert c_new == c_old and c_old                                 # fix counts read back from findings agree
     first = [r for r in r_old if r[0].startswith("BROKEN_LINK")][0]
-    assert '"status": 404' in first[3]                              # the first of two colliding rows was kept
+    assert '"status": 404' in first[3]      # legacy: the first of two colliding rows; B8: the smallest evidence (also it)
 
 
 def test_copy_rolls_back_with_the_rest_of_apply(pg_pool, monkeypatch):
