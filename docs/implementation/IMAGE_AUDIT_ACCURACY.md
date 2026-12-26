@@ -32,7 +32,7 @@ per-host budgets and the second check of transient failures; none of that change
 | BROKEN | `BROKEN_IMAGE` (confirmed 4xx/5xx, HTML or invalid bytes, empty, broken redirect / loop) |
 | REDIRECTED | `REDIRECTED_LINK`, `REDIRECT_CHAIN` (original and final address kept) |
 | BLOCKED_OR_UNVERIFIED | `LINK_NOT_VERIFIED`, `LINK_ACCESS_DENIED`, `LINK_BLOCKED_BY_ROBOTS`, `LINK_TO_PRIVATE_ADDRESS`, `LINK_REDIRECT_UNRESOLVED` |
-| TEMPLATE_MISMATCH | not implemented: needs page-level browser checks (below) |
+| TEMPLATE_MISMATCH | evidence `browser.verdict` on the existing finding, full checks only (see Browser check below) |
 
 No rule, severity, weight, score formula, fix key, migration or API changes. `LINK_NOT_VERIFIED` is an existing rule.
 
@@ -42,14 +42,43 @@ No rule, severity, weight, score formula, fix key, migration or API changes. `LI
 * The V5 CSV package (`on_page_csv_packager`, "broken images" counts) is unchanged.
 * Memory: at most 64 KB per image request in flight (bounded by the image workers), released when the record is built.
 
-## Not implemented (needs a separate decision)
-Page-level checks in a real browser (`complete && naturalWidth > 0`, lazy loading, `currentSrc` vs the audited URL,
-TEMPLATE_MISMATCH). Proposal: an optional, bounded confirmation pass for `BROKEN_IMAGE` candidates only (at most N
-pages per image, reusing the visit stage's Chromium), so a direct HTTP verdict is cross-checked before "restore" is
-recommended. It adds browser time to checks with broken images and needs its own approval.
+## Evidence on image findings (branch `feature/image-evidence-browser`, stacked on this PR)
+`qc6.workers.coverage.image_evidence`, on every image finding (columns V5 already stores; evidence only, the fix key is
+unchanged): `initial_status` (when it differs), `final_url`, `hops`, `reference` (element / attribute), `as_written`
+(the address in the HTML, when it differs), `bytes` (sniffed format and size), `content_check` (`NOT_AN_IMAGE_CONTENT_TYPE`
+/ `CONTENT_TYPE_MISMATCH` / `EMPTY_IMAGE`), `second_check` (`confirmed`: failed twice; `recovered`: worked the second time).
+
+## Browser check (same branch)
+`qc6/image_render.py`, run inside the existing visit stage (`qc6/workers/visit.py`: Chromium, SSRF route guard, host
+budget, scroll so lazy images load). No new browser, service, dependency or request.
+* After the scroll each `<img>` is recorded in the visit (`render_diff.images_render`, up to 100 per visit; a short wait,
+  at most 2.5 s, for images still loading): `src`, `data-src`, srcset / `<picture>`, `currentSrc`, `complete`, natural and
+  rendered size, `loading`. An init script keeps the `src` the HTML gave when a page script replaces it (an `onerror`
+  fallback).
+* In a **full check** (crawl and visits share the run) the crawler's image findings on visited pages get
+  `evidence.browser`: `RENDERS_IN_BROWSER` (the browser decoded the address: crawler verdict contradicted),
+  `BROKEN_IN_BROWSER` (load or decode error in the browser too), `TEMPLATE_MISMATCH` (the single element referencing the
+  address shows a different address, decoded: fallback / placeholder / responsive source), or no verdict (`pending`:
+  lazy, never loaded; `not_on_page`; `ambiguous`: several elements, mixed results).
+* **Evidence only, never a reclassification.** The view is stored as `evidence.browser` with `overrides_finding: false`;
+  the rule, severity, fix, status and score stay as the crawler classified them. A browser can show an image the crawler
+  couldn't fetch (or the reverse) for reasons neither side can prove (cookies, user agent, CDN rules), so a browser
+  verdict is not sufficient proof to change a finding. A visit-only check has no crawler findings of its own; an earlier
+  check's findings are never rewritten.
+* Limits: only pages the visit plan samples (up to 25 per template); background / CSS images are not `<img>` elements.
+
+## Not done
+* Adding `BROKEN_IMAGE` candidate pages to the visit plan (more browser time; separate decision).
+* Changing a finding because of the browser's view: deliberately not done (above). It would need stronger proof than one
+  browser visit and an owner decision on the rule / lifecycle.
 
 ## Tests
 `tests/test_image_audit_accuracy.py` (36): sniffing, the verdict matrix, the mapping (links unchanged), and end to end
 (engine → packager → QC6 findings) on a local site with valid JPEG / PNG / WebP, an octet-stream JPEG, a lazy
 `data-src` image, an HTML 200, garbage bytes, 404, 500, a redirect to a valid image, a robots-blocked image and an
 unreachable host.
+
+`tests/test_image_render.py` (10): every browser status, the evidence fields, the script in real Chromium (valid, 404,
+decode error, lazy never scrolled to, `onerror` placeholder -> TEMPLATE_MISMATCH), and a real full check on PostgreSQL
+in which the visits add `evidence.browser` to the crawler's findings, and a contradicting browser view (renders what the
+crawler called broken) that only adds evidence.

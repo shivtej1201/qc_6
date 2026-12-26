@@ -12,6 +12,7 @@ import time
 import json
 import logging
 import os
+import re
 import sqlite3
 import threading
 import traceback
@@ -243,6 +244,47 @@ def human(code: str) -> str:
     return code.replace("_", " ").capitalize()
 
 
+_IMG_BYTES = re.compile(r"image bytes: ([A-Z0-9]+)(?: (\d+)x(\d+))?")
+
+
+def _col(r, name: str):
+    return r[name] if name in r.keys() else None
+
+
+def image_evidence(r) -> Dict[str, Any]:
+    """What an image finding rests on, from the V5 row (evidence only: never part of the fix's identity). The request
+    chain (first status, final address, hops), how the page referenced the image (element / attribute and the address
+    as written), the sniffed format and size of the bytes when they were read, and whether the result came from the
+    end-of-crawl second check (confirmed = failed twice; recovered = worked the second time)."""
+    out: Dict[str, Any] = {}
+    detail = str(_col(r, "detail") or "")
+    first, final, hops = _col(r, "initial_status"), _col(r, "final_url"), _col(r, "hop_count")
+    target = _col(r, "subject_url") or _col(r, "found_url") or ""
+    if first is not None and first != _col(r, "http_status"):
+        out["initial_status"] = first
+    if final and final != target:
+        out["final_url"] = str(final)[:500]
+    if hops:
+        out["hops"] = int(hops)
+    if _col(r, "element_type"):
+        out["reference"] = str(_col(r, "element_type"))[:40]
+    found = _col(r, "found_url")
+    if found and found != target:
+        out["as_written"] = str(found)[:500]
+    m = _IMG_BYTES.search(detail)
+    if m:
+        out["bytes"] = {"format": m.group(1), **({"width": int(m.group(2)), "height": int(m.group(3))} if m.group(2) else {})}
+    for code in ("NOT_AN_IMAGE_CONTENT_TYPE", "CONTENT_TYPE_MISMATCH", "EMPTY_IMAGE"):
+        if code in detail:
+            out["content_check"] = code
+            break
+    if "confirmed on a second check" in detail:
+        out["second_check"] = "confirmed"
+    elif "worked on a second check" in detail:
+        out["second_check"] = "recovered"
+    return out
+
+
 def map_issue(r: sqlite3.Row, template_id: Optional[int], host: str) -> Optional[Item]:
     code, el = r["rule_code"], (r["element_type"] or "").upper()
     page = r["page_url"]
@@ -256,6 +298,7 @@ def map_issue(r: sqlite3.Row, template_id: Optional[int], host: str) -> Optional
     if code in ("REDIRECT_CHAIN", "IMAGE_REDIRECT_CHAIN") and target:
         if code == "IMAGE_REDIRECT_CHAIN":
             ev["image_status"] = "REDIRECTED"
+            ev.update(image_evidence(r))
         hops = r["hop_count"] if "hop_count" in r.keys() and r["hop_count"] else None
         return Item("REDIRECT_CHAIN", page, "coverage", template_id, target,
                     {"value": f"{hops} redirects" if hops else (r["detail"] or "2 or more redirects")[:120],
@@ -265,10 +308,12 @@ def map_issue(r: sqlite3.Row, template_id: Optional[int], host: str) -> Optional
         rule = "BROKEN_LINK" if not image else ("LINK_NOT_VERIFIED" if code in v5_map.IMAGE_UNVERIFIED else "BROKEN_IMAGE")
         if image:
             ev["image_status"] = v5_map.IMAGE_STATUS[rule]
+            ev.update(image_evidence(r))
         return Item(rule, page, "coverage", template_id, target, {"value": r["http_status"] or code}, ev)
     if code in ("REDIRECTED", "IMAGE_REDIRECTED"):
         if code == "IMAGE_REDIRECTED":
             ev["image_status"] = "REDIRECTED"
+            ev.update(image_evidence(r))
         return Item("REDIRECTED_LINK", page, "coverage", template_id, target, {"value": r["final_url"] or "the final address"}, ev)
     if code in DIRECT:
         rule = DIRECT[code]
@@ -362,7 +407,7 @@ def _mapped(m: "v5_map.Mapping", r, code: str, page: str, target: str, template_
         key = fx.legacy_page_key(code, template_id, urllib.parse.urlsplit(page).path or "/")
     ev = {**ev, "target": target} if target and m.subject != "target" else ev
     if code.startswith("IMAGE_") and m.rule in v5_map.IMAGE_STATUS:     # the image status model, as evidence
-        ev = {**ev, "image_status": v5_map.IMAGE_STATUS[m.rule]}
+        ev = {**ev, "image_status": v5_map.IMAGE_STATUS[m.rule], **image_evidence(r)}
     if m.rule == "HEAVY_ASSET" and (n := E.bytes_from_text(detail)) is not None:   # V5's image size: crawler estimate
         ev = {**ev, "measurements": E.transfer("file size", n)}
     return Item(m.rule, at, "coverage", template_id if m.template else None, subject, {"value": value}, ev,
