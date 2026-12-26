@@ -888,9 +888,9 @@ QA / UAT / Dev hosts also become problems (`ENV_URL_QA` / `_UAT` / `_DEV`, one p
 Template + Component like every other issue.
 
 Policy per site, `settings.host_policy` (all optional):
-`{"primary_domain": "bajajfinserv.in", "allowed_subdomains": ["api", "cdn*"], "qa_patterns": [...],
+`{"primary_domain": "example.com", "allowed_subdomains": ["api", "cdn*"], "qa_patterns": [...],
 "uat_patterns": [...], "dev_patterns": [...], "flag": ["QA", "UAT", "Dev / staging"], "external_allowed": ["youtube.com"]}`.
-The primary domain defaults to the registrable domain of the crawled host (www.bajajfinserv.in → bajajfinserv.in).
+The primary domain defaults to the registrable domain of the crawled host (www.example.com → example.com).
 Patterns are globs on each subdomain label. A site's own patterns replace the defaults.
 
 ## Post-crawl work, background reports, disk retention
