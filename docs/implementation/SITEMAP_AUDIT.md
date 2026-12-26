@@ -24,7 +24,8 @@ page request is `LINK_NOT_VERIFIED` / held, never "broken".
 3. **Per-check summary** (`qc6/sitemap_audit.summarise`, stored as `runs.options["_sitemap_audit"]`): files read,
    indexes, outcome counts (`ok`, `not_found`, `invalid`, `too_large`, `server_error`, `blocked`, `unreachable`,
    `failed`), URLs listed / extracted, duplicates, rejected, files with format issues, completeness, and details of up
-   to 20 problem files (bounded: about 6 KB at most). Saved with the check's seed list, so only when discovery
+   to 20 problem files (bounded: about 5 KB for 20 failing files with ordinary addresses; up to about 92 KB with
+   very long addresses, messages and format issues; it is also sent with each check in the API's run payload). Saved with the check's seed list, so only when discovery
    finds pages. **Known gap:** when discovery fails (CDN 403, no pages, NoSeeds) the summary is built but not saved;
    neither are checks started from a URL list or resumed checks (they don't read the sitemap again).
 
