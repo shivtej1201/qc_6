@@ -122,8 +122,8 @@ that finished while the stream was silent shown as finished after one refresh.
 | Suite | Result |
 |---|---|
 | Ruff on every changed Python file | passed |
-| `tests/test_connection_recovery.py` | see the full suite |
-| Full backend suite (`pytest`, every test module) | added to the pull request when the run has finished |
+| `tests/test_connection_recovery.py` | 20 passed (in the full suite run below) |
+| Full backend suite (`pytest`, every test module, Python 3.13, Linux) | **3188 passed, 0 failed, 0 skipped** in 28 min 56 s, on the code of commit 616d9ca (the run started on that exact source tree before the commit was made; only this report changed since) |
 | CI (Linux 3.11 / 3.12 + web / 3.13, macOS 3.12, Windows 3.12, Ruff, Wheels) | in the pull request |
 
 ## 7. Running them yourself
