@@ -46,6 +46,10 @@ jobs:
         if: matrix.python == '3.12'
         working-directory: web
         run: npm ci && npm run build
+      - name: Web app lint (ESLint; rules in web/eslint.config.js, warnings capped by --max-warnings)
+        if: matrix.python == '3.12'
+        working-directory: web
+        run: npm run lint
       - name: Web app unit tests (Vitest, with a coverage report; no threshold)
         if: matrix.python == '3.12'
         working-directory: web
