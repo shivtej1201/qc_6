@@ -100,6 +100,12 @@ def data_dir_and_key() -> None:
 
 def port_free(port: int) -> bool:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        if not _win():
+            # As uvicorn binds its own socket: the connections a just-stopped QC closed wait in TIME_WAIT on this port
+            # for about a minute, and only SO_REUSEADDR lets a bind through them. A program listening on the port is
+            # still refused. (On Windows SO_REUSEADDR would let two programs share the port, and TIME_WAIT doesn't
+            # block a plain bind there.)
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         try:
             s.bind(("127.0.0.1", port))
             return True
