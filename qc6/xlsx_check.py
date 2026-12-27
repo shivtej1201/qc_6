@@ -206,11 +206,21 @@ def _styles(z: zipfile.ZipFile, names: List[str], problems: List[str]) -> Tuple[
     return max(len(xf_list), 1), date_xfs
 
 
+def _iterparse(z: zipfile.ZipFile, part: str):
+    """ET.iterparse over one part, closing the part's stream when the loop ends. A part left open keeps the workbook
+    file open after the ZipFile is closed, until garbage collection, and Windows can't delete an open file."""
+    fh = z.open(part)
+    try:
+        yield from ET.iterparse(fh)
+    finally:
+        fh.close()
+
+
 def _shared_strings(z: zipfile.ZipFile, names: List[str], problems: List[str]) -> int:
     if "xl/sharedStrings.xml" not in names:
         return 0
     n = 0
-    for _, el in ET.iterparse(z.open("xl/sharedStrings.xml")):
+    for _, el in _iterparse(z, "xl/sharedStrings.xml"):
         if el.tag == M + "si":
             k = _text_len(el)
             if k > MAX_TEXT:
@@ -261,7 +271,7 @@ def _sheet(z: zipfile.ZipFile, part: str, title: str, xf_count: int, sst_count: 
         if bad <= limit:
             problems.append(f"{p}: {msg}")
 
-    for _, el in ET.iterparse(z.open(part)):
+    for _, el in _iterparse(z, part):
         tag = el.tag
         if tag == M + "c":
             ref = el.get("r", "")
