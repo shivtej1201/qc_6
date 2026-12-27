@@ -20,6 +20,7 @@ import urllib.parse
 from contextlib import asynccontextmanager
 from typing import Any, Dict, List, Optional, Tuple
 
+import anyio
 import httpx
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
@@ -2138,8 +2139,13 @@ async def stream(run: int, request: Request, me=Depends(current_member)):
                         yield ": keep-alive\n\n"
                         last_beat = time.monotonic()
         finally:
-            await conn.remove_listener("qc6", on_msg)
-            await pool.release(conn)
+            # When the browser goes away Starlette cancels this stream, and inside that cancellation every await is
+            # cancelled again before it finishes: the connection was never given back, and after ten closed Live
+            # pages (the pool's size) no request could get one. Shielded, and bounded by the release timeout (after
+            # which asyncpg closes the connection). Releasing also ends the LISTEN: the pool resets the connection,
+            # which removes its listeners.
+            with anyio.CancelScope(shield=True):
+                await pool.release(conn, timeout=10)
     return StreamingResponse(gen(), media_type="text/event-stream", headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
 
 
