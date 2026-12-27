@@ -1,5 +1,7 @@
 # QC V6 — one image, several entry points.  docker build -t qc6 .
-FROM mcr.microsoft.com/playwright/python:v1.49.0-jammy
+# The Playwright image of the same version as requirements.txt's playwright pin, so its browsers are the ones that
+# Playwright drives. Ubuntu 24.04 (noble) has Python 3.12; QC needs 3.11+ (pyproject.toml requires-python).
+FROM mcr.microsoft.com/playwright/python:v1.63.0-noble
 WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
