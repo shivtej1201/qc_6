@@ -44,6 +44,18 @@ def test_normalise_address_refuses(address):
         ident.normalise_address(address)
 
 
+@pytest.mark.parametrize("address", ["https://exa mple.com", "exa mple.com", "https://example .com/", "https://exam\u00a0ple.com",
+                                     "https://exam\x00ple.com"])
+def test_normalise_address_refuses_spaces_in_the_host(address):
+    """E2E D-03: a host with a space (or another blank or control character) is not a site address."""
+    with pytest.raises(ident.AddressError):
+        ident.normalise_address(address)
+
+
+def test_normalise_address_keeps_spaces_outside_the_host():
+    assert ident.normalise_address("https://example.com/a page") == ("https://example.com", "example.com")
+
+
 def test_dotless_hosts_only_for_new_check_rule():
     assert ident.normalise_address("http://intranet/")[1] == "intranet"
     assert ident.normalise_address("http://localhost:9/", allow_dotless=False)[1] == "localhost"
