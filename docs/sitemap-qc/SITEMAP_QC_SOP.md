@@ -1,8 +1,8 @@
 ---
 title: "Sitemap QC — Standard Operating Procedure"
 subtitle: "CrawlPulse QC V6 · before, during and after a Sitemap QC run"
-version: "1.0"
-date: "26 December 2026"
+version: "1.1"
+date: "27 December 2026"
 ---
 
 # Sitemap QC — Standard Operating Procedure
@@ -10,7 +10,7 @@ date: "26 December 2026"
 | | |
 |---|---|
 | Product | CrawlPulse QC V6, version 6.0.0 |
-| Document | SOP, version 1.0, 26 December 2026 |
+| Document | SOP, version 1.1, 27 December 2026 (Sitemap files screen; confirming fixes with a whole-site check) |
 | Owner | QC lead |
 | Applies to | Every Sitemap QC run on a site in CrawlPulse QC V6 |
 
@@ -71,6 +71,7 @@ Run Sitemap QC the same way every time, so that results are complete, comparable
 1. Open **Problems** and type `sitemap` in the search box. Review every sitemap fix:
    - **What's wrong** and **Why it matters** hold the evidence: the HTTP status, address count, size, or the exact format problems.
    - A **Not scored** badge marks SITEMAP_FORMAT_INVALID. It still needs fixing.
+   - Open **Sitemap files** for the same check. Every file the check read is listed with its HTTP status, download result, attempts, response time, addresses, size, redirects, validation and findings. Files under **No clear answer** were not judged: note them as *incomplete*.
 2. Assign an owner to each fix, or mark it **Won't fix** with the QC lead's approval.
 3. Check **Health & trends** → *What the score is made of* for the points each scored sitemap fix costs.
 4. Export:
@@ -83,13 +84,13 @@ Run Sitemap QC the same way every time, so that results are complete, comparable
    |---|---|
    | Check number and date | |
    | Sitemap fixes, open by rule | |
-   | Blocked or unreachable sitemaps | |
+   | Blocked or unreachable sitemaps (Sitemap files → *No clear answer*) | |
    | Overall | Pass / Fail / Incomplete |
 
    - **Pass:** no open sitemap fix.
    - **Fail:** at least one open sitemap fix.
    - **Incomplete:** any sitemap was blocked, rate-limited, gave a 5xx, timed out, or the tree was cut.
-6. After the site owner corrects the sitemaps, run **Check the site now** again. Confirm the fixes move to **Verified**.
+6. After the site owner corrects the sitemaps, open a sitemap fix and click **Check the whole site now** (or run **Check the site now**). One whole-site check covers every fix of the site. *Confirming the fix* shows **Running**, then **Verified**, **Still open** or **Failed**. A fix stays open when the check could not read the whole tree.
 
 ### Checklist
 

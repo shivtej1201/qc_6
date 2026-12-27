@@ -1,8 +1,8 @@
 ---
 title: "Sitemap QC — Complete Report"
 subtitle: "CrawlPulse QC V6 · feature verification, QC execution, per-site Sitemap QC reports"
-version: "1.0"
-date: "26 December 2026"
+version: "1.1"
+date: "27 December 2026"
 ---
 
 # Sitemap QC — Complete Report
@@ -10,7 +10,7 @@ date: "26 December 2026"
 | | |
 |---|---|
 | Product | CrawlPulse QC V6 (package `qc6`, version 6.0.0) |
-| Document | Sitemap QC Complete Report, version 1.0 |
+| Document | Sitemap QC Complete Report, version 1.1 (27 December 2026: notes in italics mark what the functional-completion changes altered; the findings of the documentation run are unchanged) |
 | Date | 26 December 2026, times in UTC |
 | Code state tested | commit `4210acb`, branch `sitemap-qc/accuracy-and-docs` (based on `main` at `c34f7ea`) |
 | Test sites | `good-site.test`, `faulty-site.test`, `nositemap-site.test`, `bench-site.test`: local fixture sites on one machine. No live website was tested. |
@@ -123,7 +123,7 @@ The categories are those of the brief. "Tested" means an automated test in the r
   | #3 | No-sitemap site | API, `kind: full` | — | failed in 0.4 s: `NO_SEEDS` |
   | #4 | No-sitemap site | API, `kind: full`, follow internal links on | — | completed in 11.9 s |
   | #5 | Faulty site | UI: **Check the site now** | fixed | completed in 40.9 s |
-  | #6 | No-sitemap site | API behind **Check this fix now**, on fix 51 (`POST /api/v2/fixes/51/recheck`) | — | completed: a 1-page spot check; fix 51 stayed open (expected for a cross-page rule) |
+  | #6 | No-sitemap site | API behind **Check this fix now**, on fix 51 (`POST /api/v2/fixes/51/recheck`) | — | completed: a 1-page spot check; fix 51 stayed open (expected for a cross-page rule). *Later: a sitemap fix no longer offers a spot check; **Check the whole site now** starts or joins a whole-site check.* |
 
 - **Test type:** every result below is a **fixture test**. No live website was tested.
 
@@ -480,7 +480,7 @@ These are genuine limitations, not test gaps:
 2. **No retry for sitemap fetches.** A transient 5xx or timeout holds the fixes until a later check reads the file. *(Later: transient failures are now retried within limits; a 500 is still final.)*
 3. **Sequential fetching.** One file that never answers adds 15 s, and each such file adds another 15 s.
 4. **Future and missing `<lastmod>` are not detected by V6.** The rules exist only for imported V5 history.
-5. **`<lastmod>` check is stricter than W3C for short forms.** Year-only (`2026`) and year-month (`2026-12`) values are reported as invalid, although the W3C Datetime note allows them.
+5. **`<lastmod>` check is stricter than W3C for short forms.** Year-only (`2026`) and year-month (`2026-12`) values are reported as invalid, although the W3C Datetime note allows them. *(Later: both forms are accepted, impossible time-zone offsets are rejected, and missing and future dates are counted per file without findings; see the technical specification §5.)*
 6. **Only a whole-site check produces sitemap findings.** A URL-list check started from New check → Sitemap does not.
 7. **No live-site test.** All results come from local fixtures. Network latency on real sites will make each file fetch slower than the loopback times above.
 8. **Excel compatibility** was checked by structure and row counts only, not in Microsoft Excel.

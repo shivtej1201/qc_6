@@ -1,8 +1,8 @@
 ---
 title: "Sitemap QC — User Guide"
 subtitle: "CrawlPulse QC V6 · running Sitemap QC and acting on the results"
-version: "1.0"
-date: "26 December 2026"
+version: "1.1"
+date: "27 December 2026"
 ---
 
 # Sitemap QC — User Guide
@@ -10,7 +10,7 @@ date: "26 December 2026"
 | | |
 |---|---|
 | Product | CrawlPulse QC V6, version 6.0.0 |
-| Document | User guide, version 1.0, 26 December 2026 |
+| Document | User guide, version 1.1, 27 December 2026 (functional completion: whole-site fix confirmation, Sitemap files screen, retries, `<lastmod>` forms) |
 | Audience | Anyone who runs checks or fixes sitemap problems |
 
 Every screenshot in this guide was taken from the real app, running checks on local test sites (`faulty-site.test`). The numbers in the screenshots are real results of those checks.

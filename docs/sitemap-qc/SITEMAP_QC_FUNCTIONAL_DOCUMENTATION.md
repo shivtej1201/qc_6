@@ -1,8 +1,8 @@
 ---
 title: "Sitemap QC — Functional Documentation"
 subtitle: "CrawlPulse QC V6 · what Sitemap QC does, in plain terms"
-version: "1.0"
-date: "26 December 2026"
+version: "1.1"
+date: "27 December 2026"
 ---
 
 # Sitemap QC — Functional Documentation
@@ -10,7 +10,7 @@ date: "26 December 2026"
 | | |
 |---|---|
 | Product | CrawlPulse QC V6, version 6.0.0 |
-| Document | Functional documentation, version 1.0, 26 December 2026 |
+| Document | Functional documentation, version 1.1, 27 December 2026 (functional completion: whole-site fix confirmation, Sitemap files screen, retries, `<lastmod>` forms) |
 | Audience | QC analysts, SEO leads, product owners |
 
 ## 1. Purpose

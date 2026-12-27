@@ -1,8 +1,8 @@
 ---
 title: "Sitemap QC — QA and Test Report"
 subtitle: "CrawlPulse QC V6 · automated tests, fixture scenarios, defects and results"
-version: "1.0"
-date: "26 December 2026"
+version: "1.1"
+date: "27 December 2026"
 ---
 
 # Sitemap QC — QA and Test Report
@@ -10,8 +10,8 @@ date: "26 December 2026"
 | | |
 |---|---|
 | Product | CrawlPulse QC V6, version 6.0.0 |
-| Document | QA and test report, version 1.0, 26 December 2026 |
-| Code state tested | commit `4210acb` (branch `sitemap-qc/accuracy-and-docs`, based on `main` `c34f7ea`) |
+| Document | QA and test report, version 1.1, 27 December 2026 (§7 added: functional completion) |
+| Code state tested | §1–§6: commit `4210acb` (branch `sitemap-qc/accuracy-and-docs`, based on `main` `c34f7ea`). §7: branches `sitemap-qc/p0-fix-verification`, `-p1-inventory-resilience`, `-p2-lastmod-consistency`, based on `main` `df3f315` |
 | Test environment | Linux, 4 CPUs, 15 GB RAM; Python 3.13; PostgreSQL 16; Chromium (Playwright) |
 
 ## 1. Summary
@@ -110,7 +110,7 @@ The detailed per-scenario table, with HTTP status, response time, URLs, findings
 | SQ-22 | No sitemap at all | /sitemap.xml tried; NO_SEEDS without link following; UNAVAILABLE with it | check #3 NO_SEEDS; check #4 fix 51 | Pass |
 | SQ-23 | Corrections published | all 13 fixes verified | 13 verified, events at 18:47:03 UTC | Pass |
 
-Extra observation: **Check this fix now** on sitemap fix 51 ran a 1-page spot check (check #6). The fix stayed open, which is expected because sitemap rules are cross-page. The toast says "It's confirmed when every one is clean", which may mislead for sitemap fixes. See Release document §5, item 4.
+Extra observation: **Check this fix now** on sitemap fix 51 ran a 1-page spot check (check #6). The fix stayed open, which is expected because sitemap rules are cross-page. The toast says "It's confirmed when every one is clean", which may mislead for sitemap fixes. See Release document §5, item 4. *(Later: fixed in the functional-completion work, see §7, FC-1.)*
 
 ## 5. Report validation
 
@@ -132,3 +132,60 @@ Extra observation: **Check this fix now** on sitemap fix 51 ran a 1-page spot ch
 | Sitemaps over 100,000 addresses | Not needed for the brief (largest tier 100K). The page limit applies to larger trees. |
 | 1,000,000 addresses | Explicitly out of scope. |
 | Windows and macOS for the new tests | The full CI matrix runs when the pull request is opened (see the release document). |
+
+## 7. Functional completion (P0–P2)
+
+Work done after the documentation package was merged (`main` `df3f315`), as three stacked branches. The phase baseline is in `evidence/NEXT_PHASE_BASELINE.md`.
+
+### 7.1 Defects found and fixed
+
+| ID | Found in | Defect | Fix | Regression test |
+|---|---|---|---|---|
+| FC-1 | P0 | **Check again** on a site-wide (sitemap) problem ran a one-page spot check. That check cannot judge the problem, but the screen could read as if the fix had been checked. | Site-wide fixes are confirmed only by a whole-site check (join the running one or start one); the fix shows *not started / running / verified / still open / failed* with its evidence. | `test_sitemap_fix_verification.py` |
+| FC-2 | P0 | Two simultaneous start requests for one site could both pass the busy test and start two checks. | Per-site advisory lock around the busy test and the insert. | `test_sitemap_fix_verification.py` (simultaneous starts) |
+| FC-3 | P1 | A non-200 HTTP answer such as 401 was classified as a connection error and reported as "unreachable". | Classified as `SITEMAP_HTTP_<code>`, outcome `failed`. | `test_sitemap_retries.py` |
+| FC-4 | P1 | Transient download failures (429, 502-504, timeouts, resets) were never retried. | Bounded retries: 3 attempts at most (2 for a timeout), Retry-After honoured up to 30 s, 30 s per check, attempts recorded. | `test_sitemap_retries.py` |
+| FC-5 | P2 | `<lastmod>` values `YYYY` and `YYYY-MM` were reported as invalid; impossible offsets such as `+24:00` were accepted. | All W3C Datetime forms accepted; offsets checked. Missing and future dates counted as evidence, without findings. | `test_sitemap_lastmod.py` |
+| FC-6 | #148 CI | The Excel structural check left each part's stream open until garbage collection; Windows could not delete the checked workbook (WinError 32). The failure was already on `main` `0656944`. | Streams closed when each loop ends (merged with #148 as `7c19d77`). | `test_xlsx_check.py::test_the_check_leaves_no_file_open` |
+
+The e2e route and menu tests failed once on the P2 branch because they must list every menu entry deliberately; *Sitemap files* was added to both lists. This was a test registration step, not a product defect.
+
+### 7.2 New tests
+
+| File | Tests | What it covers |
+|---|---:|---|
+| `tests/test_sitemap_fix_verification.py` | 15 | scope detection; 409 for a site-wide one-page check; join versus start, never two checks; simultaneous starts; each state; failed, cancelled and interrupted checks; incomplete tree; page-level spot checks unchanged; history kept |
+| `tests/test_sitemap_retries.py` | 21 | 404, 410, 403, 401, 429, 500, 502, 503, 504; Retry-After in seconds and as an HTTP date; a Retry-After beyond 30 s; timeout; DNS; certificate; safety rejection; invalid XML; oversize; recovery; budget; one request at a time; redirect |
+| `tests/test_sitemap_inventory.py` | 3 | real checks of an index, nested index, repeats, 404, invalid XML, redirect and 503; older records; a missing record; a cancelled check; workspace isolation |
+| `tests/test_sitemap_lastmod.py` | 37 | valid and invalid forms; earliest-moment comparison; missing and future counts without findings; malformed values still reported; record fields; no new producer of the V5 date rules |
+| `tests/test_sitemap_report_consistency.py` | 1 | four real checks (broken, repeated, partly repaired, repaired): fixes, findings, inventory, summary, workbook problem rows and *QC Problems* sheet, and PDF problem figures agree; one finding per rule and file; fix identity kept; verification only on a complete tree |
+| `tests/test_xlsx_check.py` | +1 | no file handle left open after the check |
+| `web/src/views/__tests__/fix-verification.test.tsx` | 6 | the verification panel and the whole-site button |
+| `web/src/views/__tests__/sitemap-inventory.test.tsx` | 6 | the Sitemap files table, filters, detail, empty states, `<lastmod>` text |
+
+### 7.3 Results
+
+| Run | Code | Result |
+|---|---|---|
+| Related backend set after P1 (14 files) | P1 tree | 299 passed, 0 failed, 0 skipped |
+| Sitemap, report and extraction set after P2 (9 files) | P2 tree | 145 passed |
+| Full backend suite | `884b658` (P2, before the menu tests listed the new entry) | 3156 passed, 2 failed (the two menu tests; fixed in `73d1a1b`, both pass) |
+| **Full backend suite, final P2 code with `main` `df3f315` merged in** | `827d22f` | **3159 passed, 0 failed, 0 skipped** (27 min 27 s). Later commits only remove two unused imports from new tests and change documentation. |
+| Full backend suite, #148 with the Windows fix | `7c19d77` | 3082 passed, 0 failed |
+| CI on `7c19d77` | Linux 3.11, 3.12, 3.13; macOS 3.12; Windows 3.12; wheels | all passed (Windows: 3077 passed, 5 skipped) |
+| Frontend (Vitest) | P2 tree `827d22f` | 97 passed in 15 files |
+| TypeScript (`tsc --noEmit`) | `827d22f` | no errors |
+| Production build (`npm run build`) | `827d22f` | built; the committed `web/dist` is identical |
+| Lint | — | no ESLint or Python linter is configured in the repository. An unconfigured pyflakes pass (ruff `F` rules) over the changed Python files found 12 issues that already exist on `main` (left unchanged) and 2 unused imports in new test files (removed). |
+
+The real-app walk-throughs are in `evidence/p0-verify-flow.log` (screenshots 19–23) and `evidence/p1-inventory-flow.log` (screenshots 24–26). Performance before and after is in the performance report §4.1.
+
+### 7.4 Not tested in this phase
+
+| Item | Reason |
+|---|---|
+| Microsoft Excel | Not available here; structural checks only. |
+| Live websites | Local fixture sites only. |
+| 1,000,000 addresses | Out of scope. |
+| Python 3.11 and 3.12 locally | Only 3.13 is installed here; CI runs 3.11, 3.12 and 3.13 on Linux. |
+

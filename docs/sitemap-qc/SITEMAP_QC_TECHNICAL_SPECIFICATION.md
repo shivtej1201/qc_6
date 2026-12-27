@@ -1,8 +1,8 @@
 ---
 title: "Sitemap QC — Technical Specification"
 subtitle: "CrawlPulse QC V6 · how sitemap files are found, read, validated, judged and reported"
-version: "1.0"
-date: "26 December 2026"
+version: "1.1"
+date: "27 December 2026"
 ---
 
 # Sitemap QC — Technical Specification
@@ -10,7 +10,7 @@ date: "26 December 2026"
 | | |
 |---|---|
 | Product | CrawlPulse QC V6, version 6.0.0 |
-| Document | Technical specification, version 1.0, 26 December 2026 |
+| Document | Technical specification, version 1.1, 27 December 2026 (functional completion: whole-site fix confirmation, Sitemap files screen, retries, `<lastmod>` forms) |
 | Code state | commit `4210acb` (branch `sitemap-qc/accuracy-and-docs`) |
 | Audience | Developers and maintainers |
 

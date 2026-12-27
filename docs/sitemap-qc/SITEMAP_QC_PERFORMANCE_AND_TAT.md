@@ -1,8 +1,8 @@
 ---
 title: "Sitemap QC — Performance and Turnaround Time"
 subtitle: "CrawlPulse QC V6 · measured stage timings, benchmark matrix, TAT estimation"
-version: "1.0"
-date: "26 December 2026"
+version: "1.1"
+date: "27 December 2026"
 ---
 
 # Sitemap QC — Performance and Turnaround Time (TAT)
@@ -10,7 +10,7 @@ date: "26 December 2026"
 | | |
 |---|---|
 | Product | CrawlPulse QC V6, version 6.0.0 |
-| Document | Performance and TAT, version 1.0, 26 December 2026 |
+| Document | Performance and TAT, version 1.1, 27 December 2026 (functional completion: whole-site fix confirmation, Sitemap files screen, retries, `<lastmod>` forms) |
 | Code state | commit `4210acb` |
 | Machine | Linux, 4 CPUs, 15 GB RAM, local SSD; PostgreSQL 16 on the same machine |
 | Network | Loopback only: the fixture server ran on 127.0.0.1 |
