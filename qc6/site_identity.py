@@ -39,7 +39,7 @@ def normalise_address(address: str, *, allow_dotless: bool = True) -> Tuple[str,
     u = urllib.parse.urlsplit(raw if "://" in raw else "https://" + raw)
     try:
         host = (u.hostname or "").lower().rstrip(".")
-        port = u.port
+        u.port                                   # reading it raises ValueError on a malformed port
     except ValueError:
         raise AddressError("That address has a port QC can't read. Use a number, for example https://example.com:8443")
     if u.scheme not in ("http", "https") or not host:

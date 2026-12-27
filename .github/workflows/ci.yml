@@ -52,6 +52,19 @@ jobs:
         run: npm run test:coverage
       - run: python -m pytest -q
 
+  lint:
+    # Python lint (Ruff; rules in pyproject.toml, guide in docs/engineering-quality/PYTHON_LINTING_GUIDE.md). Runs on the
+    # oldest supported Python, which is the rule target (py311).
+    name: "Lint · Python (Ruff)"
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11" }
+      - run: pip install -r requirements-lint.txt
+      - run: ruff check --output-format github .
+
   wheels:
     name: "Wheels · every package installs without compiling (macOS, Windows, Linux; Python 3.11-3.13)"
     # every package must install without compiling on macOS (Apple Silicon + Intel), Windows and Linux, Python 3.11-3.13

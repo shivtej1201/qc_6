@@ -21,7 +21,7 @@ from contextlib import asynccontextmanager
 from typing import Any, Dict, List, Optional, Tuple
 
 import httpx
-from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -874,7 +874,6 @@ async def internal_ticket_attachment(site_id: int, tid: int, request: Request, m
 @app.get("/api/v2/sites/{site_id}/internal-tickets.csv")
 async def internal_tickets_csv(site_id: int, request: Request, view: str = "to_raise", me=Depends(current_member)):
     """The tickets as a sheet: one row per issue ticket with its full text."""
-    import csv
     import io
     from qc6 import internal_tickets as it
     s = await site_for(site_id, me)
@@ -1356,7 +1355,7 @@ def _list_out(j: Dict[str, Any]) -> Dict[str, Any]:
 async def make_list(body: ListIn, me=Depends(current_member)):
     """A URL list from a sitemap (read in the background, with live progress), one address, or a pasted list."""
     from qc6 import jobs
-    from qc6.url_lists import ListError, from_text
+    from qc6.url_lists import ListError
     can_edit(me)
     pool = await get_pool()
     try:
@@ -1496,7 +1495,6 @@ async def list_rejects(lid: int, me=Depends(current_member)):
     rows = await repo.list_list_rejects_for_list_rejects(pool, lid)
 
     def gen():
-        import csv as _csv
         import json as _json
         buf = io.StringIO()
         w = sheet_safe.writer(buf)                                # SEC-1B: uploaded values
@@ -2530,7 +2528,6 @@ async def log_urls_csv(site_id: int, aid: int, view: str = "all", bot: Optional[
     await site_for(site_id, me)
     pool = await get_pool()
     _, rows = await _log_rows(site_id, aid, view, bot or None, 1_000_000, 0, pool)
-    import csv
     import io
     buf = io.StringIO()
     w = sheet_safe.writer(buf)                                    # SEC-1B: URLs from server logs
@@ -2661,7 +2658,7 @@ async def segments_summary(site_id: int, run: Optional[int] = None, me=Depends(c
 async def site_structure(site_id: int, run: Optional[int] = None, me=Depends(current_member)):
     """The site's shape in the latest (or a given) check: a folder tree three levels deep (pages, OK / redirect / error
     pages and pages with open problems per folder), pages per click depth, and the topics found in the text."""
-    site = await site_for(site_id, me)
+    await site_for(site_id, me)                       # workspace check: 404 for a site outside it
     pool = await get_pool()
     try:
         rid = await _inventory_run(site_id, run, pool)
@@ -3381,7 +3378,6 @@ async def search_urls(site_id: int, show: str = "all", q: str = Query("", max_le
 async def search_urls_csv(site_id: int, show: str = "all", q: str = Query("", max_length=300), sort: str = "clicks",
                           dir: str = "desc", me=Depends(current_member)):
     """The same report as a sheet: every matching URL, no paging."""
-    import csv
     _search_args(show, sort, dir)
     x = await _search_scope(site_id, me)
     pool, q = x["pool"], q.strip()
@@ -3537,7 +3533,6 @@ async def search_queries(site_id: int, show: str = "all", q: str = Query("", max
 @app.get("/api/v2/sites/{site_id}/growth/queries.csv")
 async def search_queries_csv(site_id: int, show: str = "all", q: str = Query("", max_length=300), sort: str = "clicks",
                              dir: str = "desc", me=Depends(current_member)):
-    import csv
     _query_args(show, sort, dir)
     x = await _search_scope(site_id, me)
     pool, q, brand = x["pool"], q.strip(), _brand(x["site"])

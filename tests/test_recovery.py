@@ -91,7 +91,6 @@ def test_worker_stops_cleanly_and_hands_the_check_back(migrated, tmp_path, monke
 
     async def go():
         import asyncpg
-        from qc6.db import pool as P
         from qc6.db.pool import _init
         pool = await asyncpg.create_pool(migrated, min_size=1, max_size=4, init=_init)
         monkeypatch.setattr(R, "get_pool", lambda: asyncio.sleep(0, pool))

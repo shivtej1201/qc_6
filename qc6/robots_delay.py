@@ -57,7 +57,6 @@ def parse(text: str, token: str = QC_TOKEN) -> Optional[float]:
 async def fetch(site: Dict, allow_local: bool) -> Optional[float]:
     """Read the site's robots.txt (honest identity, pinned connection) and return its Crawl-delay for QC."""
     import httpx
-    from qc6.settings import settings
     from qc6.site_access import httpx_hook
     from qc6.workers.coverage import identity_headers
     from qcv5.crawler.safe_net import safe_transport

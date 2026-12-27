@@ -18,8 +18,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from qc6 import intake, services
 from qc6 import sheet_safe
-from qc6.site_access import is_site_host
-from qc6.url_lists import MAX_URLS, ListError, _clean, for_site
+from qc6.url_lists import MAX_URLS, ListError, _clean
 
 log = logging.getLogger("qc6.jobs")
 _tasks: Dict[int, asyncio.Task] = {}
@@ -429,7 +428,7 @@ async def jobs(pool, workspace_id: int, limit: int = 30) -> List[Dict[str, Any]]
 
 
 async def get(pool, workspace_id: int, lid: int) -> Optional[Dict[str, Any]]:
-    for j in await pool.fetch(f"""
+    for j in await pool.fetch("""
         SELECT l.id, l.site_id, l.source, l.label, l.status, l.url_count, l.progress, l.note, l.error, l.created_at, l.updated_at,
                s.primary_host, r.id AS run_id, r.status AS run_status, r.kind AS run_kind, r.progress AS run_progress,
                r.summary AS run_summary, r.error AS run_error, r.started_at AS run_started, r.finished_at AS run_finished,

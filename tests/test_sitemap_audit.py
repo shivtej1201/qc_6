@@ -278,7 +278,7 @@ def test_the_run_payload_keeps_counts_not_file_details():
 
 
 # --- native findings: per-file records -> findings -> judged set ---------------------------------------------------
-from qc6.sitemap_audit import CONCLUSIVE, FILE_RULES, file_records, findings, judged      # noqa: E402
+from qc6.sitemap_audit import FILE_RULES, file_records, findings, judged      # noqa: E402
 
 E = "https://www.example.com"
 

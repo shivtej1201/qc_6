@@ -138,7 +138,6 @@ def test_sign_in_and_two_factor_in_browser(app_url):
 def test_self_signup_in_browser(app_url, monkeypatch):
     """With sign-up on: Create an account, the form's own checks (domain, short password, mismatch), the e-mail, the
     link page making the account, then signing in with the chosen password. axe clean on each screen."""
-    import urllib.parse
     from playwright.async_api import async_playwright
     sent = []
     monkeypatch.setattr(A, "_mail", lambda to, subject, text: sent.append((to, subject, text)))

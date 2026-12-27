@@ -21,7 +21,6 @@ def env(migrated, tmp_path_factory):
     settings.data_dir = str(tmp_path_factory.mktemp("jobs"))
     site = FixtureSite()
     import asyncpg
-    from qc6.db.pool import _init
 
     async def wipe():
         c = await asyncpg.connect(migrated)

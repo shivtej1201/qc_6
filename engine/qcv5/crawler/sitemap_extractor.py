@@ -1,6 +1,5 @@
 import asyncio
 import gzip
-import io
 import re
 import time
 import urllib.parse

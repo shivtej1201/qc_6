@@ -75,8 +75,8 @@ FAULTS = {
     "text over 32,767 characters": (SHEET, lambda s: s.replace("</sheetData>", '<row r="7"><c r="A7" t="inlineStr"><is><t>'
                                                                + "x" * 32768 + "</t></is></c></row></sheetData>"),
                                     "32,768 characters"),
-    "style index out of range": (SHEET, lambda s: re.sub(r'<c r="B2"( s="\d+")?', '<c r="B2" s="999"', s, 1), "style 999"),
-    "shared string index out of range": (SHEET, lambda s: re.sub(r'(<c r="B2"[^>]*t="s"[^>]*><v>)\d+', r"\g<1>9999", s, 1),
+    "style index out of range": (SHEET, lambda s: re.sub(r'<c r="B2"( s="\d+")?', '<c r="B2" s="999"', s, count=1), "style 999"),
+    "shared string index out of range": (SHEET, lambda s: re.sub(r'(<c r="B2"[^>]*t="s"[^>]*><v>)\d+', r"\g<1>9999", s, count=1),
                                          "shared string 9999"),
     "cells out of order": (SHEET, lambda s: s.replace('<c r="B2"', '<c r="A2"', 1), "repeated or out of order"),
     "cell beyond XFD": (SHEET, lambda s: s.replace('<c r="B2"', '<c r="XFE2"', 1), "outside A1:XFD1048576"),
@@ -84,8 +84,8 @@ FAULTS = {
                            "merged ranges overlap"),
     "broken formula": (SHEET, lambda s: s.replace("COUNTA(A2:A2)", "COUNTA((A2:A2)"), "does not parse"),
     "column too wide": (SHEET, lambda s: s.replace("<sheetData", '<cols><col min="1" max="1" width="300" customWidth="1"/></cols><sheetData', 1)
-                        if "<cols>" not in s else re.sub(r'width="[\d.]+"', 'width="300"', s, 1), "300 wide"),
-    "date serial out of range": (SHEET, lambda s: re.sub(r'(<c r="C2"[^>]*><v>)[\d.]+', r"\g<1>3000000", s, 1),
+                        if "<cols>" not in s else re.sub(r'width="[\d.]+"', 'width="300"', s, count=1), "300 wide"),
+    "date serial out of range": (SHEET, lambda s: re.sub(r'(<c r="C2"[^>]*><v>)[\d.]+', r"\g<1>3000000", s, count=1),
                                  "outside Excel's date range"),
     "invalid autofilter": (SHEET, lambda s: s.replace('<autoFilter ref="A1:C2"', '<autoFilter ref="A1:ZZZZ2"'), "autofilter"),
     "hyperlink address over 2,079 characters": ("xl/worksheets/_rels/sheet1.xml.rels",

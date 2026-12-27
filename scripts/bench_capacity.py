@@ -11,7 +11,18 @@ env: BENCH_ROOT (code tree), BENCH_PAGES (default 10000), BENCH_RATE (site rate_
 
 Writes BENCH_OUT/result.json and BENCH_OUT/samples.jsonl (one line a second: CPU per thread group of this process,
 fixture server CPU, postgres CPU, RSS, I/O)."""
-import asyncio, hashlib, json, os, resource, socket, sqlite3, subprocess, sys, threading, time
+import asyncio
+import gc as _gc
+import hashlib
+import json
+import os
+import resource
+import socket
+import sqlite3
+import subprocess
+import sys
+import threading
+import time
 ROOT = os.environ["BENCH_ROOT"]
 OUT = os.environ["BENCH_OUT"]
 os.makedirs(OUT, exist_ok=True)
@@ -215,7 +226,6 @@ def digests(rid, sid, base):
             "pg_largest_tables": {r["relname"]: r["b"] for r in sizes}}
 
 
-import gc as _gc
 GC = {"collections": [0, 0, 0], "seconds": [0.0, 0.0, 0.0], "_t": 0.0}
 def _gc_cb(phase, info):
     if phase == "start":
@@ -227,7 +237,6 @@ EPOCH = time.time() - time.monotonic()
 
 
 def crawl_outcomes(db):
-    import sqlite3
     c = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
     try:
         q = lambda sql: c.execute(sql).fetchall()  # noqa: E731

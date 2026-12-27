@@ -21,7 +21,7 @@ existing score doesn't move. The exclusions (JS, CSS, tag managers, tracking...)
 audited here.
 
 Site setting `host_policy` (all optional):
-  {"primary_domain": "bajajfinserv.in",
+  {"primary_domain": "example-shop.test",
    "allowed_subdomains": ["api", "images", "cdn*"],
    "qa_patterns": [...], "uat_patterns": [...], "dev_patterns": [...],     # globs on each subdomain label
    "flag": ["QA", "UAT", "Dev / staging"],                                  # which classes become problems
@@ -34,7 +34,7 @@ import ipaddress
 import os
 import sqlite3
 import urllib.parse
-from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from qc6.components import component as component_of
 from qc6.settings import settings

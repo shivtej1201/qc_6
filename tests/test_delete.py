@@ -1,6 +1,5 @@
 """Delete checks, journeys and sites, with their files; refusals; what is kept."""
 import asyncio
-import glob
 import os
 
 os.environ["QC6_ALLOW_PRIVATE_TARGETS"] = "true"

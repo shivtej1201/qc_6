@@ -36,7 +36,7 @@ class BrowserPool:
         for page in self.pages:
             try:
                 await page.close()
-            except:
+            except BaseException:   # as broad as the bare `except:` it replaces
                 pass
         if self.context: await self.context.close()
         if self.browser: await self.browser.close()

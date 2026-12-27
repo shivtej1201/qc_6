@@ -26,10 +26,9 @@ raised, the two swap keys; if the new type has a raised ticket of its own, nothi
 """
 from __future__ import annotations
 
-import json
 import re
 from dataclasses import dataclass, field
-from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 LOCK_NS = 0x5136      # advisory-lock namespace for per-site apply() serialisation ('Q6')
 OPENISH = ("open", "in_progress", "fixed_pending_check")

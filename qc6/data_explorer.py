@@ -15,7 +15,7 @@ import re
 import sqlite3
 import threading
 import time
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Optional
 
 from qc6.sqlite_ro import ro_uri
 from qc6.settings import settings
