@@ -207,3 +207,42 @@ def test_windows_worker_gets_its_own_process_group(monkeypatch):
     assert launcher.WorkerSupervisor(cmd=SLEEPER, popen_kw={"creationflags": 0x8}).popen_kw["creationflags"] == flag | 0x8
     monkeypatch.setattr(launcher, "_win", lambda: False)
     assert "creationflags" not in launcher.WorkerSupervisor(cmd=SLEEPER).popen_kw
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX signals; Windows stops the worker with CTRL_BREAK")
+def test_launcher_stopped_with_sigterm_stops_its_worker_too(tmp_path):
+    """E2E D-06: `kill`, a service manager or `docker stop` sends SIGTERM to the launcher. uvicorn shuts down and then
+    raises the signal again, which with the default SIGTERM action ended the launcher before it stopped its worker: the
+    worker went on running (and claiming checks) without the app. The worker must get its own SIGTERM and stop."""
+    url = os.environ.get("QC6_TEST_DATABASE_URL")
+    if not url:
+        pytest.skip("QC6_TEST_DATABASE_URL not set")
+    from urllib.parse import urlsplit, urlunsplit
+    u = urlsplit(url)
+    url = urlunsplit(u._replace(path=u.path.rstrip("/") + "_launcher_term"))
+    port = _free_port()
+    env = {**os.environ, "QC6_DATABASE_URL": url, "QC6_DATA_DIR": str(tmp_path / "data"), "PORT": str(port),
+           "QC6_NO_BROWSER": "1", "PYTHONUNBUFFERED": "1"}
+    env.pop("QC6_PORT", None)
+    log = open(tmp_path / "launcher.log", "w+")
+    root = os.path.dirname(os.path.dirname(os.path.abspath(launcher.__file__)))
+    p = subprocess.Popen([PY, "-m", "qc6.launcher"], cwd=root, env=env, stdout=log, stderr=subprocess.STDOUT)
+    worker = None
+    try:
+        assert _until(lambda: len(_runner_pids(p.pid)) == 1, 60), open(tmp_path / "launcher.log").read()
+        worker = _runner_pids(p.pid)[0]
+        assert _until(lambda: "ready" in open(tmp_path / "launcher.log").read(), 30)
+        p.send_signal(signal.SIGTERM)                      # what kill, a service manager or docker stop sends
+        p.wait(timeout=45)
+    finally:
+        if p.poll() is None:
+            kids = _children(p.pid)
+            p.kill()
+            for k in kids:
+                k.kill()
+    import psutil
+    alive = worker is not None and psutil.pid_exists(worker) and psutil.Process(worker).status() != psutil.STATUS_ZOMBIE
+    if alive:
+        psutil.Process(worker).kill()                      # don't leave it running after the test
+    assert not alive, "the launcher stopped but its worker is still running"
+    assert "stopped" in open(tmp_path / "launcher.log").read().split("Shutting down")[-1]   # the worker said so
