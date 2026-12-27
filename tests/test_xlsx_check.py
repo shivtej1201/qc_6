@@ -167,3 +167,26 @@ def test_every_workbook_the_suite_writes_is_checked(tmp_path):
     recorded = conftest._XLSX_PROBLEMS[:]
     conftest._XLSX_PROBLEMS.clear()                   # this test planted the fault itself
     assert recorded and recorded[0][0] == str(bad) and any("reserved" in p for p in recorded[0][1])
+
+
+def test_the_check_leaves_no_file_open(tmp_path):
+    """Windows can't delete a file that is still open: check() must close the workbook, member streams included,
+    without waiting for garbage collection (it failed on the Windows runner as WinError 32)."""
+    import gc
+    path = ex._write_xlsx(iter([["QC REPORT"], ["PROBLEMS"], ["Problem no.", "What's wrong"], [1, "x" * 50]]), {"name": "s"}, 1)
+    try:
+        was = gc.isenabled()
+        gc.disable()
+        try:
+            assert xlsx_check.check(path) == []
+            fd_dir = "/proc/self/fd"
+            if os.path.isdir(fd_dir):                          # Linux: no descriptor may still point at the file
+                real = os.path.realpath(path)
+                assert not [f for f in os.listdir(fd_dir) if os.path.realpath(os.path.join(fd_dir, f)) == real]
+            os.replace(path, path + ".moved")                  # Windows refuses this while the file is open
+            os.replace(path + ".moved", path)
+        finally:
+            if was:
+                gc.enable()
+    finally:
+        os.unlink(path)
