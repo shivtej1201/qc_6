@@ -5,7 +5,6 @@ Covers: no check yet, a check under way, a check that didn't read the sitemaps, 
 older version, and a full tree (nested index, a good file with repeats, 404, invalid XML, a redirect, a server that
 keeps failing) with filters, search, paging, findings linked to their fixes, and no internal paths in the answer.
 """
-import asyncio
 import gzip
 import json
 import os
