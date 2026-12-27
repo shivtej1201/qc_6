@@ -146,7 +146,7 @@ that finished while the stream was silent shown as finished after one refresh.
 | Ruff on every changed Python file | passed |
 | `tests/test_connection_recovery.py` | 22 passed. The outage-heavy six were also run 5 times in a row with three processes keeping the CPU busy: 5 of 5 passed |
 | Full backend suite (`pytest`, every test module, Python 3.13, Linux) | **3190 passed, 0 failed, 0 skipped** in 29 min, on the product code of commit ff47ef4. Two tests changed after that run started (a wait instead of a fixed sleep in one connection test, a wait for the site switcher in `tests/test_e2e_routes.py`). Both were then run again: passed |
-| CI (Linux 3.11 / 3.12 + web / 3.13, macOS 3.12, Windows 3.12, Ruff, Wheels) | in the pull request |
+| CI (Linux 3.11 / 3.12 + web / 3.13, macOS 3.12, Windows 3.12, Ruff, Wheels) | All 7 jobs passed on cd59055 (run 52120455485), which has the same code as this report's commit: full suites on Linux 3.11, 3.12 and 3.13, macOS 3.12 and Windows 3.12, plus Ruff and Wheels. Earlier runs and what they found are in §3 |
 
 ## 7. Running them yourself
 
@@ -174,3 +174,25 @@ python scripts/connection_recovery_e2e.py --out out --data data --dsn postgresql
 | An outage longer than the 15-minute recovery window, on the real app | Not run (it would take over 15 minutes). The past-the-window behaviour is covered by `test_wait_for_db_keeps_paused_past_the_window_and_never_gives_up` and the banner test. |
 | Workers on several computers sharing one database | Not run. Limit documented in DESIGN.md §9: such a check may be handed over once and cost one attempt. |
 | Microsoft Excel | Not relevant to this feature; no Excel claim is made. |
+
+## 9. Merging together with the E2E fixes (#156)
+
+The E2E defect fixes (#156) touch the same code in three places, plus `web/dist`. A trial merge of both onto main (in a
+scratch tree, not pushed) gave these conflicts and passed both PRs' tests with the resolution below (49 backend tests
+across the stream, launcher, connection-recovery, recovery, worker and other touched modules; Vitest 117 of 117):
+
+- `qc6/api/app.py`, the `finally` of `/api/v2/stream`. This PR checks `_listener_gone` but awaits `remove_listener`
+  and `release` unshielded. When a browser closes a Live page, Starlette cancels the stream and those awaits are
+  cancelled before they finish, so the connection is never given back (#156's D-05: ten closed Live pages exhaust the
+  pool). **This PR alone still has that leak.** Keep both changes:
+
+  ```python
+  with anyio.CancelScope(shield=True):
+      if not _listener_gone(conn):
+          await conn.remove_listener("qc6", on_msg)
+          await pool.release(conn, timeout=10)
+  ```
+
+- `qc6/launcher.py`, `port_free`: both PRs make the same TIME_WAIT change (`SO_REUSEADDR` on POSIX). Keep either comment.
+- `web/src/views/Live.tsx`: keep this PR's outage condition and #156's `PageHeader` around the `ErrorBox`.
+- `web/dist`: rebuild after merging.
