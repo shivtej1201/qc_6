@@ -9,7 +9,6 @@ Four real checks of one local site, on PostgreSQL:
     verified, the removed child's fix stays open (the tree wasn't read whole, so "no longer listed" proves nothing);
  4. the server answers too: the removed child's fix is verified.
 """
-import asyncio
 import os
 
 os.environ["QC6_ALLOW_PRIVATE_TARGETS"] = "true"
