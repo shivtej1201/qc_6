@@ -22,7 +22,7 @@ export function SegmentedControl<T extends string>({ label, value, options, onCh
       {options.map((o, i) => (
         <button key={o.value} ref={(el) => { refs.current[i] = el; }} type="button" aria-pressed={o.value === value}
           tabIndex={i === idx ? 0 : -1} onClick={() => onChange(o.value)}>
-          {o.label}{o.count !== undefined && o.count !== null ? <span className="seg-count"> · {o.count}</span> : null}
+          {o.label}{o.count !== undefined && o.count !== null ? <>{" "}<span className="seg-count">· {o.count}</span></> : null}
         </button>
       ))}
     </div>

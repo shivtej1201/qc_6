@@ -178,7 +178,7 @@ function Detail({ site, c, toast }: { site: Site; c: ReportCheck; toast: (m: str
           {c.can.summary ? (
             <div className="row flex-wrap">
               <a className="btn" href={`/api/v2/sites/${site.id}/report.html?run=${c.id}`} target="_blank" rel="noopener noreferrer">
-                <Icon name="search" />Preview<span className="sr-only"> (opens in a new tab)</span></a>
+                <Icon name="search" />Preview{" "}<span className="sr-only">(opens in a new tab)</span></a>
               <MadeOnRequest url={`/api/v2/sites/${site.id}/report.pdf?run=${c.id}`} label="PDF summary" text="Download PDF" />
             </div>
           ) : <p className="faint">{c.spot ? "Spot checks have no summary of their own; their pages are in the files below." : "Made for completed checks only."}</p>}
