@@ -21,15 +21,16 @@ Timing figures come from one machine that was also running other test work. Trea
 
 Script: `scripts/connection_recovery_e2e.py` (see §7 to run it). It starts QC, starts checks, stops the database
 while they run, watches QC through its API, its status files and the browser, starts the database again, and then
-reads the results straight from the database.
+reads the results straight from the database. The run below was made on the final code, with defect 6 (§3) fixed, on
+a fresh database and data folder. An earlier run, before defect 6 was found, had the same outcome in every scenario.
 
 | | Scenario | What happened | Result |
 |---|---|---|---|
-| A | Normal recovery (21 s outage) | The check paused by itself 5.7 s after the database stopped. The banner and the Live screen said "Paused: connection lost", showing the checkpoint (30 of 30 pages saved) and no Pause or Resume button. API calls got `503 DATABASE_UNAVAILABLE` with `Retry-After: 5`. It resumed 7.6 s after the database was back and completed. The banner said "Connection restored … resuming automatically", and Live showed "Completed" by itself once it had finished. | **PASS** |
-| B | Extended outage (150 s) | Paused and kept trying. Gaps between attempts grew 1, 1, 3, 7, 11, 15, 18, 15, 29, 25 s and never went over the 30 s cap. 12 attempts in all. Resumed 7.1 s after the database was back. **Same run id, attempt counter still 1, no "worker lost" event.** | **PASS** |
-| C | Restart during the outage | QC was stopped 6.5 s into the outage. Its worker's status file and the crawl's working file stayed. QC was started again while the database was still down: the launcher waited and said so. QC was answering 13.5 s after the database came back. The check was taken over from its checkpoint and completed 120 s after the database was back. Because the worker process really ended, this used one attempt (attempts = 2) and logged one "worker lost" event, as designed. | **PASS** |
+| A | Normal recovery (21 s outage) | The check paused by itself 5.7 s after the database stopped. The banner and the Live screen said "Paused: connection lost", showing the checkpoint (30 pages saved) and no Pause or Resume button. API calls got `503 DATABASE_UNAVAILABLE` with `Retry-After: 5`. It resumed 7.6 s after the database was back and completed. The banner said "Connection restored … resuming automatically", and Live showed "Completed" by itself once it had finished. | **PASS** |
+| B | Extended outage (151 s) | Paused and kept trying: 13 attempts, with gaps of 1, 2, 3, 8, 11, 23, 18, 16, 19, 20 and 18 s, never over the 30 s cap. Resumed 18.2 s after the database was back. **Same run id, attempt counter still 1, no "worker lost" event.** | **PASS** |
+| C | Restart during the outage | QC was stopped 6.0 s into the outage. Its worker's status file and the crawl's working file stayed. QC was started again while the database was still down: the launcher waited and said so. QC was answering 1.5 s after the database came back. The check was taken over from its checkpoint and completed 120 s after the database was back. Because the worker process really ended, this used one attempt (attempts = 2) and logged one "worker lost" event, as designed. | **PASS** |
 | D | Data integrity against a control check | The same site was checked twice, once without an outage and once with a 15 s outage in the middle. Both had 30 pages and 406 findings. The page sets and finding sets are **identical**: no page or finding only in one of them, no duplicates. | **PASS** |
-| E | Two checks, two workers, one outage | Two sites were checked at once by two worker processes. One 26 s outage paused both (both listed as paused). Each resumed **exactly once** (one `connection_lost`, one `connection_restored`, one `resumed` event each) and completed: 30 pages / 406 findings and 39 pages / 546 findings, no duplicates, attempts 1 each. | **PASS** |
+| E | Two checks, two workers, one outage | Two sites were checked at once by two worker processes. One 26 s outage paused both; both were listed as paused, and the first API request of each got a 503 on a connection that stayed open. Each resumed **exactly once** (one `connection_lost`, one `connection_restored`, one `resumed` line each) and completed, with no duplicates and attempts 1 each: 30 pages and 406 findings, and 39 pages and 546 findings. | **PASS** |
 
 Across all five scenarios, checked in the database afterwards:
 
@@ -37,9 +38,10 @@ Across all five scenarios, checked in the database afterwards:
 |---|---|
 | Checks completed | 7 of 7 (A, B, C, the D control, the D outage check, and both E checks); none failed |
 | Duplicate pages / duplicate findings | 0 / 0 in every check |
-| Report packages | 7 of 7 built (109–118 KB each). The last was still queued when the script stopped QC, and was built 4 s after QC was started again. |
+| Timeline | every outage has exactly one lost, one restored and one resumed line; its count in `runs.progress.connection` is 1 |
+| Report packages | 7 of 7 built (110–118 KB each). Six were still queued when the script stopped QC after the last scenario; they were built within 10 s of QC being started again. |
 | Run ids | every check kept its id through its outage |
-| Structured events in the log | 6 `connection_lost`, 6 `operation_paused`, 36 `reconnect_attempt`, 5 `connection_restored`, 5 `operation_resumed` (C's worker was closed during its outage, so it never reported a restore) |
+| Structured events in the log | 6 `connection_lost`, 6 `operation_paused`, 38 `reconnect_attempt`, 5 `connection_restored`, 5 `operation_resumed` (C's worker was closed during its outage, so it never reported a restore) |
 | Secrets | no connection string, password or token in the log or the status files (searched for `postgresql://`, `password`, `token=`) |
 
 Screenshots (from scenario A, kept with the run's evidence, not committed): the banner and Live screen while paused,
@@ -47,21 +49,23 @@ the "connection restored" banner, and Live after completion.
 
 ### Measurements
 
-| Measure | A | B | D | E |
+| Measure | A | B | D | E (two checks) |
 |---|---|---|---|---|
-| Outage length | 21.0 s | 150.4 s | 15.3 s | 25.9 s |
-| Database stopped → pause seen | 5.7 s | 6.7 s | 6.2 s | 1.6 s |
-| Reconnection attempts made | 6 | 12 | 5 | 6 (each check) |
-| Longest gap between attempts | 6 s | 29.1 s | 3 s | 4 s |
-| Database back → resumed | 7.6 s | 7.1 s | < 1 s | < 1 s (seen at the next poll) |
-| Check length, start to finish | 132 s | 276 s | 116 s (control 106 s) | 137 s and 169 s |
+| Outage length | 20.9 s | 151.0 s | 15.3 s | 25.9 s |
+| Database stopped → pause seen | 5.7 s | 6.2 s | 6.2 s | 1.6 s |
+| Reconnection attempts made | 6 | 13 | 5 | 7 and 6 |
+| Outage as the worker saw it (lost → usable) | 23.2 s | 162.8 s | 11.6 s | 47.0 s and 21.8 s |
+| Database back → resumed | 7.6 s | 18.2 s | 2.5 s | up to 21 s |
+| Check length, start to finish | 130 s | 270 s | 118 s (control 105 s) | 157 s and 165 s |
 
 The pause is detected at the worker's next database write (progress is written every few seconds), which is why it
-takes 2 to 7 s. The extra length of the D outage check over its control (10 s) is about the outage itself.
+takes 2 to 7 s. The time from the database's return to the resume depends on where the backoff stands: with
+attempts 1, 2, 4, 8, 16 s apart and then at most 30 s (with jitter), a worker resumes at most about 30 s after the
+database is back. The D outage check took 13 s longer than its control, about the length of the outage.
 
-## 3. Defects found by the real-app runs, and fixed
+## 3. Defects found, and fixed
 
-Every one of these passed the automated tests before it was found. Each now has a regression test that fails
+Defects 1 to 5 were found by the real-app runs; every one of them had passed the automated tests. Each now has a regression test that fails
 without its fix and passes with it (both directions were run).
 
 | # | Found in | Defect | Fix | Regression test |
@@ -135,8 +139,8 @@ that finished while the stream was silent shown as finished after one refresh.
 | Suite | Result |
 |---|---|
 | Ruff on every changed Python file | passed |
-| `tests/test_connection_recovery.py` | 20 passed (in the full suite run below) |
-| Full backend suite (`pytest`, every test module, Python 3.13, Linux) | **3188 passed, 0 failed, 0 skipped** in 28 min 56 s, on the code of commit 616d9ca (the run started on that exact source tree before the commit was made; only this report changed since) |
+| `tests/test_connection_recovery.py` | 22 passed. The outage-heavy six were also run 5 times in a row with three processes keeping the CPU busy: 5 of 5 passed |
+| Full backend suite (`pytest`, every test module, Python 3.13, Linux) | **3190 passed, 0 failed, 0 skipped** in 29 min, on the product code of commit ff47ef4. Two tests changed after that run started (a wait instead of a fixed sleep in one connection test, a wait for the site switcher in `tests/test_e2e_routes.py`). Both were then run again: passed |
 | CI (Linux 3.11 / 3.12 + web / 3.13, macOS 3.12, Windows 3.12, Ruff, Wheels) | in the pull request |
 
 ## 7. Running them yourself
