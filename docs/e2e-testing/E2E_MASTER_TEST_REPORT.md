@@ -16,7 +16,7 @@ No public site was contacted and no response was mocked.
 10 are fixed in
 [shivtej1201/qc_6#156](https://github.com/shivtej1201/qc_6/pull/156), each with a regression test that fails without its
 fix. Two P3s are open. On the fixed code, every check that ran passed except the open P3 D-10. main as tested is not
-ready for release (three P1s). With #156 it is ready, subject to its CI and review (RELEASE_READINESS_ASSESSMENT.md).
+ready for release (three P1s). With #156 it is ready, subject to its review and its CI. Six of seven jobs passed; the macOS job has not run, because no GitHub macOS runner was available in three attempts (RELEASE_READINESS_ASSESSMENT.md).
 
 | | |
 |---|---|

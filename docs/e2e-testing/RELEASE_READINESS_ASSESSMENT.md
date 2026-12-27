@@ -9,7 +9,8 @@
 
   It also has five P2 defects (D-03, D-04, D-06, D-08, D-11).
 - **main with #156 (9b4d0a4): ready, on three conditions.**
-  1. #156's CI is green on 9b4d0a4 (run 52129001169 on 9b4d0a4: in_progress 4, queued 1, success 2).
+  1. #156's CI is green on 9b4d0a4. Now: run 52129001169 on 9b4d0a4: cancelled 1, success 6. The macOS job never got a runner in three attempts,
+     so it has to be re-run when GitHub has macOS capacity (main, #155 and #157 passed on macOS).
   2. #156 is reviewed and merged, which only the owner may do.
   3. If #155 is merged too, it is merged with the resolution in DEFECT_AND_REGRESSION_REGISTER.md. Otherwise #155
      brings D-05 back.

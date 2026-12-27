@@ -25,23 +25,32 @@ window. These stay BLOCKED here, never PASS.
 | main | 9ba9f33 | 52081208123 | Linux · Python 3.13 · full suite | success |
 | main | 9ba9f33 | 52081208123 | Lint · Python (Ruff) | success |
 | main | 9ba9f33 | 52081208123 | Wheels · every package installs without compiling (macOS, Windows, Linux; Python 3.11-3.13) | success |
-| #155 (connection recovery) | cd59055 | 52120455485 | macOS · Python 3.12 · full suite | success |
-| #155 (connection recovery) | cd59055 | 52120455485 | Linux · Python 3.12 · full suite + web app | success |
-| #155 (connection recovery) | cd59055 | 52120455485 | Windows · Python 3.12 · full suite | success |
-| #155 (connection recovery) | cd59055 | 52120455485 | Lint · Python (Ruff) | success |
-| #155 (connection recovery) | cd59055 | 52120455485 | Linux · Python 3.11 · full suite | success |
-| #155 (connection recovery) | cd59055 | 52120455485 | Wheels · every package installs without compiling (macOS, Windows, Linux; Python 3.11-3.13) | success |
-| #155 (connection recovery) | cd59055 | 52120455485 | Linux · Python 3.13 · full suite | success |
-| #156 final | 9b4d0a4 | 52129001169 | macOS · Python 3.12 · full suite | queued |
-| #156 final | 9b4d0a4 | 52129001169 | Linux · Python 3.11 · full suite | in_progress |
-| #156 final | 9b4d0a4 | 52129001169 | Linux · Python 3.13 · full suite | in_progress |
+| #155 | cd59055 | 52120455485 | macOS · Python 3.12 · full suite | success |
+| #155 | cd59055 | 52120455485 | Linux · Python 3.12 · full suite + web app | success |
+| #155 | cd59055 | 52120455485 | Windows · Python 3.12 · full suite | success |
+| #155 | cd59055 | 52120455485 | Lint · Python (Ruff) | success |
+| #155 | cd59055 | 52120455485 | Linux · Python 3.11 · full suite | success |
+| #155 | cd59055 | 52120455485 | Wheels · every package installs without compiling (macOS, Windows, Linux; Python 3.11-3.13) | success |
+| #155 | cd59055 | 52120455485 | Linux · Python 3.13 · full suite | success |
+| #156 final | 9b4d0a4 | 52129001169 | macOS · Python 3.12 · full suite | cancelled |
+| #156 final | 9b4d0a4 | 52129001169 | Windows · Python 3.12 · full suite | success |
+| #156 final | 9b4d0a4 | 52129001169 | Linux · Python 3.13 · full suite | success |
+| #156 final | 9b4d0a4 | 52129001169 | Linux · Python 3.11 · full suite | success |
 | #156 final | 9b4d0a4 | 52129001169 | Lint · Python (Ruff) | success |
+| #156 final | 9b4d0a4 | 52129001169 | Linux · Python 3.12 · full suite + web app | success |
 | #156 final | 9b4d0a4 | 52129001169 | Wheels · every package installs without compiling (macOS, Windows, Linux; Python 3.11-3.13) | success |
-| #156 final | 9b4d0a4 | 52129001169 | Windows · Python 3.12 · full suite | in_progress |
-| #156 final | 9b4d0a4 | 52129001169 | Linux · Python 3.12 · full suite + web app | in_progress |
+| #157 (these docs) | 2d99b7b | 52130931440 | Linux · Python 3.11 · full suite | success |
+| #157 (these docs) | 2d99b7b | 52130931440 | Linux · Python 3.12 · full suite + web app | success |
+| #157 (these docs) | 2d99b7b | 52130931440 | Wheels · every package installs without compiling (macOS, Windows, Linux; Python 3.11-3.13) | success |
+| #157 (these docs) | 2d99b7b | 52130931440 | Linux · Python 3.13 · full suite | success |
+| #157 (these docs) | 2d99b7b | 52130931440 | macOS · Python 3.12 · full suite | success |
+| #157 (these docs) | 2d99b7b | 52130931440 | Windows · Python 3.12 · full suite | success |
+| #157 (these docs) | 2d99b7b | 52130931440 | Lint · Python (Ruff) | success |
 
-`cancelled` means the run was superseded by a newer push to the same branch (CI cancels in-progress runs on the same
-branch). It is not a failure.
+Each row is the latest attempt of the job. **#156's macOS job has not run.** On run 52129001169 (#156 at 9b4d0a4) it
+was attempted three times (15:18, 16:23 and 16:39 UTC on 2026-12-27), and each time it was cancelled before it started
+because no GitHub-hosted macOS runner picked it up ("not acquired by Runner … capacity constraints"). It has no result,
+and it is not counted as a pass. The runs on #156's older heads (8720f77, b8048fb, 2afa564) hit the same, or were cancelled when a newer push superseded them, and are not listed.
 
 ## Platform-specific behaviour checked here
 
