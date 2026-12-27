@@ -1,0 +1,134 @@
+[
+ {
+  "id": "D-09",
+  "priority": "P1",
+  "area": "Security (SSRF)",
+  "title": "With a proxy on this machine (HTTPS_PROXY=http://127.0.0.1:<p>), every connection to 127.0.0.1 on any port skipped the address check; a check of http://127.0.0.1:<other port>/ read that service's robots.txt",
+  "found_by": "P-S1, second instance without QC6_ALLOW_PRIVATE_TARGETS (2 requests reached the local service)",
+  "status": "Fixed in PR",
+  "fix": "engine/qcv5/crawler/safe_net.py: the proxy is exempted by (host, port), not host alone",
+  "test": "tests/test_safe_net_proxy.py (4 tests, real sockets)",
+  "pr": "#156"
+ },
+ {
+  "id": "D-05",
+  "priority": "P1",
+  "area": "Live updates / API",
+  "title": "Each Live page left behind leaked one database connection (the release in the stream's finally was cancelled with the stream); after 10, every API call and shutdown hung",
+  "found_by": "Hung launcher during pass 1; reproduced with 10 closed streams (API timed out after 15 s)",
+  "status": "Fixed in PR",
+  "fix": "qc6/api/app.py: release in a shielded cancel scope with a timeout",
+  "test": "tests/test_stream_release.py (12 streams, real uvicorn, pg_stat_activity)",
+  "pr": "#156"
+ },
+ {
+  "id": "D-06",
+  "priority": "P2",
+  "area": "Launcher / worker",
+  "title": "SIGTERM to the launcher stopped the server but left the worker process running",
+  "found_by": "Orphaned workers after stopping launchers during pass 1",
+  "status": "Fixed in PR",
+  "fix": "qc6/launcher.py: on POSIX, SIGTERM becomes SystemExit(143) so the worker is stopped",
+  "test": "tests/test_worker_supervision.py::test_launcher_stopped_with_sigterm_stops_its_worker_too",
+  "pr": "#156"
+ },
+ {
+  "id": "D-12",
+  "priority": "P1",
+  "area": "Docker (docker compose up --build)",
+  "title": "The Docker image could not be built, so the documented Docker install (README 'Docker') could not start: the base image (Playwright 1.49, Ubuntu 22.04) has Python 3.10 while requirements.txt needs 3.11+ (fastapi 0.164.0 'No matching distribution found'), and its browsers were 1.49's against a Playwright 1.63 pin",
+  "found_by": "C-12 (pass 2): docker build failed at pip install on main's Dockerfile and requirements.txt",
+  "status": "Fixed in PR",
+  "fix": "Dockerfile: FROM mcr.microsoft.com/playwright/python:v1.63.0-noble (the pinned Playwright version; Ubuntu 24.04, Python 3.12)",
+  "test": "tests/test_dockerfile.py (2 tests: image version = playwright pin; the image's Python meets requires-python) + C-12 run end to end twice on 9b4d0a4",
+  "pr": "#156"
+ },
+ {
+  "id": "D-11",
+  "priority": "P2",
+  "area": "Launcher (restart)",
+  "title": "Starting QC right after stopping it was refused for about a minute with \"Something is already using port … (another QC window?)\": the launcher's port check bound without SO_REUSEADDR, so the stopped server's TIME_WAIT connections counted as another program",
+  "found_by": "P-I3 (pass 3): Ctrl+C then start again was refused for 120 s. A/B under the same conditions: b8048fb refused, 2afa564 answered in 0.5 s; pass 4 (9b4d0a4): P-I3 PASS twice",
+  "status": "Fixed in PR",
+  "fix": "qc6/launcher.py: port_free() sets SO_REUSEADDR on POSIX, as uvicorn does; a real listener is still refused; Windows unchanged",
+  "test": "tests/test_launcher_port.py (2 tests, real sockets; POSIX)",
+  "pr": "#156"
+ },
+ {
+  "id": "D-08",
+  "priority": "P2",
+  "area": "Fix management",
+  "title": "\"Check this fix now\" could never verify a fix after a narrower spot check had seen it: it rechecked the spot check's pages, not the pages the fix is judged on",
+  "found_by": "W-E2 (pass 2): a 30-page fix got a 1-page recheck",
+  "status": "Fixed in PR",
+  "fix": "qc6/fix_tools.py: fix_pages() reads the pages of last_seen_run",
+  "test": "tests/test_fix_recheck_pages.py (real crawls)",
+  "pr": "#156"
+ },
+ {
+  "id": "D-03",
+  "priority": "P2",
+  "area": "Site management (validation)",
+  "title": "A site address with a space, a no-break space or a control character in the host was accepted",
+  "found_by": "W-B2-1 (passes 1 and 2)",
+  "status": "Fixed in PR",
+  "fix": "qc6 normalise_address refuses such hosts with a plain message",
+  "test": "tests/test_sites_wp3.py::test_normalise_address_refuses_spaces_in_the_host (+1)",
+  "pr": "#156"
+ },
+ {
+  "id": "D-04",
+  "priority": "P2",
+  "area": "Reports",
+  "title": "Reports with ?run= naming another site's check quietly showed a different check as if it were the one asked for",
+  "found_by": "Reports deep-link checks (pass 1)",
+  "status": "Fixed in PR",
+  "fix": "web Reports: says the check isn't this site's and which one is shown",
+  "test": "web/src/views/__tests__/reports-run-param.test.tsx (3)",
+  "pr": "#156"
+ },
+ {
+  "id": "D-07",
+  "priority": "P3",
+  "area": "Frontend (phone)",
+  "title": "On a phone (390 and 360 px) the Live screen's spot-check and import notices didn't wrap, so the page scrolled sideways",
+  "found_by": "R-data-phone-live (pass 2)",
+  "status": "Fixed in PR",
+  "fix": "web Live: the notices may wrap",
+  "test": "tests/test_e2e_live_notice.py (real browser)",
+  "pr": "#156"
+ },
+ {
+  "id": "D-01",
+  "priority": "P3",
+  "area": "Frontend (accessibility)",
+  "title": "Site and Live screens showed no page heading (h1) for an unknown or invalid id or a failed load",
+  "found_by": "RI-*-site?id=999999, site?id=abc, live?run=999999 (passes 1 and 2)",
+  "status": "Fixed in PR",
+  "fix": "web Site and Live: page heading above the not-found message and the error box",
+  "test": "web/src/views/__tests__/site-states.test.tsx (3), live-states.test.tsx (2)",
+  "pr": "#156"
+ },
+ {
+  "id": "D-10",
+  "priority": "P3",
+  "area": "Frontend (shell)",
+  "title": "A tab opened before any site existed keeps showing New check on every screen, under that screen's title (e.g. 'Command Center'), after a site is added elsewhere (another tab, the CLI, the API), until the page is reloaded. The shell loads the site list once (main.tsx:226) and reloads it only when a site is created from that tab's Start screen",
+  "found_by": "R-data-tablet-today and R-data-phone-today (pass 2), R-data-tablet-today and R-data-phone-today (pass 3): screenshot shows the 'Command Center' bar over the New check form while a site with a finished check exists",
+  "status": "Open (recommended fix below)",
+  "fix": "Recommended: while the shell knows no site, reload the site list on navigation (main.tsx, one effect), and title the screen 'New check' when that is what it shows. Not changed in this round: the shell has no component test yet to hold a regression test",
+  "test": "",
+  "pr": ""
+ },
+ {
+  "id": "D-02",
+  "priority": "P3",
+  "area": "Build",
+  "title": "Tailwind also scans the committed web/dist, so a build can depend on the previous build's output",
+  "found_by": "Rebuilding web/dist for #156",
+  "status": "Open (needs its own change)",
+  "fix": "Not fixed: changing what Tailwind scans can change the committed CSS; it needs its own review",
+  "test": "",
+  "pr": ""
+ }
+]

@@ -1,0 +1,1644 @@
+{
+ "routes_total": 174,
+ "api_routes": 167,
+ "passes": [
+  {
+   "pass": 2,
+   "sha": "9ba9f33",
+   "label": "main",
+   "records": 605,
+   "results": 388,
+   "superseded": 217,
+   "counts": {
+    "PASS": 368,
+    "FAIL": 16,
+    "WITHDRAWN (test error)": 4
+   },
+   "by_area": {
+    "API": {
+     "PASS": 2
+    },
+    "Sitemap QC": {
+     "PASS": 6
+    },
+    "audit findings": {
+     "PASS": 1
+    },
+    "crawl lifecycle": {
+     "PASS": 6
+    },
+    "entry points (command line)": {
+     "PASS": 8,
+     "FAIL": 1
+    },
+    "fix management": {
+     "PASS": 3,
+     "FAIL": 1
+    },
+    "frontend route": {
+     "PASS": 212,
+     "WITHDRAWN (test error)": 3,
+     "FAIL": 1
+    },
+    "frontend route (invalid input)": {
+     "FAIL": 10,
+     "PASS": 46
+    },
+    "navigation": {
+     "PASS": 53
+    },
+    "programme": {
+     "WITHDRAWN (test error)": 1
+    },
+    "reports and exports": {
+     "PASS": 17
+    },
+    "restart": {
+     "FAIL": 1,
+     "PASS": 1
+    },
+    "security": {
+     "FAIL": 1
+    },
+    "settings": {
+     "PASS": 5
+    },
+    "site management": {
+     "PASS": 7,
+     "FAIL": 1
+    },
+    "worker": {
+     "PASS": 1
+    }
+   },
+   "requests_logged": 3541,
+   "server_errors_logged": {},
+   "upstream_refusals_logged": {
+    "POST /api/v2/mail/test": 3
+   },
+   "unmatched_requests": {
+    "GET (no route) /api/v2/health": {
+     "404": 60
+    }
+   },
+   "sweep_calls": 147,
+   "sweep_server_errors": [],
+   "failures": [
+    {
+     "id": "RI-empty-desktop-site?id=999999",
+     "area": "frontend route (invalid input)",
+     "actual": "{'what': 'unknown site id', 'h1': [], 'hash': '#/site?id=999999', 'errorbox': [], 'problems': ['no visible h1']}"
+    },
+    {
+     "id": "RI-empty-desktop-site?id=abc",
+     "area": "frontend route (invalid input)",
+     "actual": "{'what': 'non-numeric site id', 'h1': [], 'hash': '#/site?id=abc', 'errorbox': [], 'problems': ['no visible h1']}"
+    },
+    {
+     "id": "RI-empty-phone-site?id=999999",
+     "area": "frontend route (invalid input)",
+     "actual": "{'what': 'unknown site id', 'h1': [], 'hash': '#/site?id=999999', 'errorbox': [], 'problems': ['no visible h1']}"
+    },
+    {
+     "id": "RI-empty-phone-site?id=abc",
+     "area": "frontend route (invalid input)",
+     "actual": "{'what': 'non-numeric site id', 'h1': [], 'hash': '#/site?id=abc', 'errorbox': [], 'problems': ['no visible h1']}"
+    },
+    {
+     "id": "W-B2-1",
+     "area": "site management",
+     "actual": "{'aria_invalid': None, 'message': [], 'rows_added': 1}"
+    },
+    {
+     "id": "W-E2",
+     "area": "fix management",
+     "actual": "{'fix_id': 7, 'run_id': 9, 'spot_and_urls': [['t', '1']], 'pages_affected': '30', 'status_after': 'open'}"
+    },
+    {
+     "id": "R-data-phone-live",
+     "area": "frontend route",
+     "actual": "{'what': 'menu: Live crawl', 'h1': ['Live crawl'], 'title': 'Live crawl \u00b7 CrawlPulse', 'hash': '#/live', 'errorbox': [], 'problems': ['page scrolls sideways by 190px', 'after refresh: page scrolls sideways by 190px']}"
+    },
+    {
+     "id": "RI-data-desktop-site?id=999999",
+     "area": "frontend route (invalid input)",
+     "actual": "{'what': 'unknown site id', 'h1': [], 'hash': '#/site?id=999999', 'errorbox': [], 'problems': ['no visible h1']}"
+    },
+    {
+     "id": "RI-data-desktop-site?id=abc",
+     "area": "frontend route (invalid input)",
+     "actual": "{'what': 'non-numeric site id', 'h1': [], 'hash': '#/site?id=abc', 'errorbox': [], 'problems': ['no visible h1']}"
+    },
+    {
+     "id": "RI-data-desktop-live?run=999999",
+     "area": "frontend route (invalid input)",
+     "actual": "{'what': 'unknown check id', 'h1': [], 'hash': '#/live?run=999999', 'errorbox': ['Run not found\\n\\nTry again'], 'problems': ['no visible h1']}"
+    },
+    {
+     "id": "RI-data-phone-site?id=999999",
+     "area": "frontend route (invalid input)",
+     "actual": "{'what': 'unknown site id', 'h1': [], 'hash': '#/site?id=999999', 'errorbox': [], 'problems': ['no visible h1']}"
+    },
+    {
+     "id": "RI-data-phone-site?id=abc",
+     "area": "frontend route (invalid input)",
+     "actual": "{'what': 'non-numeric site id', 'h1': [], 'hash': '#/site?id=abc', 'errorbox': [], 'problems': ['no visible h1']}"
+    },
+    {
+     "id": "RI-data-phone-live?run=999999",
+     "area": "frontend route (invalid input)",
+     "actual": "{'what': 'unknown check id', 'h1': [], 'hash': '#/live?run=999999', 'errorbox': ['Run not found\\n\\nTry again'], 'problems': ['no visible h1']}"
+    },
+    {
+     "id": "P-S1",
+     "area": "security",
+     "actual": "{'by_target': {'http://127.0.0.1:46467/': {'run': 'completed', 'pages': '-/fetch_failed'}, 'http://localhost:46467/': {'run': 'failed', 'pages': ''}, 'http://good-site.test:46467/': {'run': 'failed', 'pages': ''}, 'http://0.0.0.0:46467/': {'run': 'failed', 'pages': ''}, 'http://[::1]:46467/': {'run': 'failed', 'pages': ''}, 'http://10.1.2.3/': {'run': 'failed', 'pages': ''}, 'http://192.168.0.10/'"
+    },
+    {
+     "id": "P-I2",
+     "area": "restart",
+     "actual": "{'stopped_within_60s': False, 'seconds': 60.0, 'needed_second_ctrl_c': True, 'had_to_kill': True, 'worker_still_running': True}"
+    },
+    {
+     "id": "C-12",
+     "area": "entry points (command line)",
+     "actual": "{'build': 'failed at RUN pip install -r requirements.txt', 'error': \"Could not find a version that satisfies the requirement fastapi==0.164.0 ... Requires-Python >=3.11 (the base image's Python is 3.10)\", 'log': 'docker_build2.log'}"
+    }
+   ],
+   "withdrawn": [
+    {
+     "id": "R-data-desktop-journeys?run=1",
+     "reason": "Test error: the route list sent a check id to journeys?run=, which takes a journey-run id. 'Journey run not found' is the right answer. The route list no longer does this."
+    },
+    {
+     "id": "R-data-tablet-journeys?run=1",
+     "reason": "Test error: as R-data-desktop-journeys?run=1."
+    },
+    {
+     "id": "R-data-phone-journeys?run=1",
+     "reason": "Test error: as R-data-desktop-journeys?run=1."
+    },
+    {
+     "id": "PHASE-restart",
+     "reason": "Test error: the harness read a killed worker's zombie entry and crashed before stopping anything. Fixed in the harness; the rerun's P-I2 and P-I3 records are the results."
+    }
+   ],
+   "blocked": [],
+   "superseded_records": [
+    {
+     "id": "RN-empty-#/sites",
+     "result": "PASS",
+     "at": "2026-12-27T14:14:35"
+    },
+    {
+     "id": "W-F1",
+     "result": "FAIL",
+     "at": "2026-12-27T14:15:58"
+    },
+    {
+     "id": "W-F2",
+     "result": "FAIL",
+     "at": "2026-12-27T14:15:58"
+    },
+    {
+     "id": "W-F3",
+     "result": "FAIL",
+     "at": "2026-12-27T14:15:58"
+    },
+    {
+     "id": "W-F4",
+     "result": "FAIL",
+     "at": "2026-12-27T14:15:58"
+    },
+    {
+     "id": "W-F5",
+     "result": "FAIL",
+     "at": "2026-12-27T14:15:58"
+    },
+    {
+     "id": "W-F6",
+     "result": "FAIL",
+     "at": "2026-12-27T14:15:58"
+    },
+    {
+     "id": "W-E3",
+     "result": "FAIL",
+     "at": "2026-12-27T14:15:58"
+    },
+    {
+     "id": "W-E4",
+     "result": "FAIL",
+     "at": "2026-12-27T14:15:59"
+    },
+    {
+     "id": "W-E1",
+     "result": "PASS",
+     "at": "2026-12-27T14:16:01"
+    },
+    {
+     "id": "W-E2",
+     "result": "PASS",
+     "at": "2026-12-27T14:16:06"
+    },
+    {
+     "id": "W-D1",
+     "result": "PASS",
+     "at": "2026-12-27T14:16:07"
+    },
+    {
+     "id": "R-data-desktop-today",
+     "result": "PASS",
+     "at": "2026-12-27T14:16:42"
+    },
+    {
+     "id": "R-data-desktop-sites",
+     "result": "PASS",
+     "at": "2026-12-27T14:16:42"
+    },
+    {
+     "id": "R-data-desktop-start",
+     "result": "PASS",
+     "at": "2026-12-27T14:16:43"
+    },
+    {
+     "id": "R-data-desktop-live",
+     "result": "PASS",
+     "at": "2026-12-27T14:16:44"
+    },
+    {
+     "id": "R-data-desktop-queue",
+     "result": "PASS",
+     "at": "2026-12-27T14:16:45"
+    },
+    {
+     "id": "R-data-desktop-schedules",
+     "result": "PASS",
+     "at": "2026-12-27T14:16:45"
+    },
+    {
+     "id": "R-data-desktop-site?id=4&tab=history",
+     "result": "PASS",
+     "at": "2026-12-27T14:16:46"
+    },
+    {
+     "id": "R-data-desktop-insights",
+     "result": "PASS",
+     "at": "2026-12-27T14:16:47"
+    },
+    {
+     "id": "R-data-desktop-performance",
+     "result": "PASS",
+     "at": "2026-12-27T14:16:47"
+    },
+    {
+     "id": "R-data-desktop-seo",
+     "result": "PASS",
+     "at": "2026-12-27T14:16:48"
+    },
+    {
+     "id": "R-data-desktop-pages",
+     "result": "PASS",
+     "at": "2026-12-27T14:16:49"
+    },
+    {
+     "id": "R-data-desktop-sitemaps",
+     "result": "PASS",
+     "at": "2026-12-27T14:16:50"
+    },
+    {
+     "id": "R-data-desktop-links",
+     "result": "PASS",
+     "at": "2026-12-27T14:16:50"
+    },
+    {
+     "id": "R-data-desktop-links?d=images",
+     "result": "PASS",
+     "at": "2026-12-27T14:16:51"
+    },
+    {
+     "id": "R-data-desktop-fixes",
+     "result": "PASS",
+     "at": "2026-12-27T14:16:52"
+    },
+    {
+     "id": "R-data-desktop-tickets",
+     "result": "PASS",
+     "at": "2026-12-27T14:16:53"
+    },
+    {
+     "id": "R-data-desktop-reports",
+     "result": "PASS",
+     "at": "2026-12-27T14:16:54"
+    },
+    {
+     "id": "R-data-desktop-email",
+     "result": "PASS",
+     "at": "2026-12-27T14:16:54"
+    },
+    {
+     "id": "R-data-desktop-growth",
+     "result": "PASS",
+     "at": "2026-12-27T14:16:55"
+    },
+    {
+     "id": "R-data-desktop-logs",
+     "result": "PASS",
+     "at": "2026-12-27T14:16:56"
+    },
+    {
+     "id": "R-data-desktop-journeys",
+     "result": "PASS",
+     "at": "2026-12-27T14:16:56"
+    },
+    {
+     "id": "R-data-desktop-data",
+     "result": "PASS",
+     "at": "2026-12-27T14:16:57"
+    },
+    {
+     "id": "R-data-desktop-custom",
+     "result": "PASS",
+     "at": "2026-12-27T14:16:58"
+    },
+    {
+     "id": "R-data-desktop-settings",
+     "result": "PASS",
+     "at": "2026-12-27T14:16:59"
+    },
+    {
+     "id": "R-data-desktop-connections",
+     "result": "PASS",
+     "at": "2026-12-27T14:16:59"
+    },
+    {
+     "id": "R-data-desktop-design",
+     "result": "PASS",
+     "at": "2026-12-27T14:17:00"
+    },
+    {
+     "id": "R-data-desktop-account",
+     "result": "PASS",
+     "at": "2026-12-27T14:17:01"
+    },
+    {
+     "id": "R-data-desktop-site?id=4&tab=overview",
+     "result": "PASS",
+     "at": "2026-12-27T14:17:01"
+    },
+    {
+     "id": "R-data-desktop-site?id=4&tab=settings",
+     "result": "PASS",
+     "at": "2026-12-27T14:17:02"
+    },
+    {
+     "id": "R-data-desktop-site?id=4&tab=danger",
+     "result": "PASS",
+     "at": "2026-12-27T14:17:03"
+    },
+    {
+     "id": "R-data-desktop-page?url=http%3A%2F%2Fgood-site.test%3A8765%2Farchive%2Fpage-01",
+     "result": "PASS",
+     "at": "2026-12-27T14:17:04"
+    },
+    {
+     "id": "R-data-desktop-live?run=1",
+     "result": "PASS",
+     "at": "2026-12-27T14:17:04"
+    },
+    {
+     "id": "R-data-desktop-reports?run=1",
+     "result": "PASS",
+     "at": "2026-12-27T14:17:05"
+    },
+    {
+     "id": "R-data-desktop-seo?run=1",
+     "result": "PASS",
+     "at": "2026-12-27T14:17:06"
+    },
+    {
+     "id": "R-data-desktop-sitemaps?run=1",
+     "result": "PASS",
+     "at": "2026-12-27T14:17:06"
+    },
+    {
+     "id": "R-data-desktop-queue?run=1",
+     "result": "PASS",
+     "at": "2026-12-27T14:17:07"
+    },
+    {
+     "id": "R-data-desktop-fixes?view=done",
+     "result": "PASS",
+     "at": "2026-12-27T14:17:09"
+    },
+    {
+     "id": "R-data-desktop-fixes?layout=list",
+     "result": "PASS",
+     "at": "2026-12-27T14:17:09"
+    },
+    {
+     "id": "R-data-desktop-pages?tab=compare",
+     "result": "PASS",
+     "at": "2026-12-27T14:17:10"
+    },
+    {
+     "id": "R-data-desktop-links?d=links&f=broken",
+     "result": "PASS",
+     "at": "2026-12-27T14:17:11"
+    },
+    {
+     "id": "R-data-desktop-tickets?view=internal",
+     "result": "PASS",
+     "at": "2026-12-27T14:17:12"
+    },
+    {
+     "id": "R-data-desktop-growth?tab=queries",
+     "result": "PASS",
+     "at": "2026-12-27T14:17:12"
+    },
+    {
+     "id": "R-data-desktop-custom?tab=extract",
+     "result": "PASS",
+     "at": "2026-12-27T14:17:13"
+    },
+    {
+     "id": "R-data-desktop-sitemaps?show=all",
+     "result": "PASS",
+     "at": "2026-12-27T14:17:14"
+    },
+    {
+     "id": "R-data-tablet-today",
+     "result": "FAIL",
+     "at": "2026-12-27T14:17:14"
+    },
+    {
+     "id": "R-data-tablet-sites",
+     "result": "PASS",
+     "at": "2026-12-27T14:17:15"
+    },
+    {
+     "id": "R-data-tablet-start",
+     "result": "PASS",
+     "at": "2026-12-27T14:17:16"
+    },
+    {
+     "id": "R-data-tablet-live",
+     "result": "PASS",
+     "at": "2026-12-27T14:17:16"
+    },
+    {
+     "id": "R-data-tablet-queue",
+     "result": "PASS",
+     "at": "2026-12-27T14:17:17"
+    },
+    {
+     "id": "R-data-tablet-schedules",
+     "result": "PASS",
+     "at": "2026-12-27T14:17:18"
+    },
+    {
+     "id": "R-data-tablet-site?id=4&tab=history",
+     "result": "PASS",
+     "at": "2026-12-27T14:17:18"
+    },
+    {
+     "id": "R-data-tablet-insights",
+     "result": "PASS",
+     "at": "2026-12-27T14:17:19"
+    },
+    {
+     "id": "R-data-tablet-performance",
+     "result": "PASS",
+     "at": "2026-12-27T14:17:20"
+    },
+    {
+     "id": "R-data-tablet-seo",
+     "result": "PASS",
+     "at": "2026-12-27T14:17:21"
+    },
+    {
+     "id": "R-data-tablet-pages",
+     "result": "PASS",
+     "at": "2026-12-27T14:17:21"
+    },
+    {
+     "id": "R-data-tablet-sitemaps",
+     "result": "PASS",
+     "at": "2026-12-27T14:17:22"
+    },
+    {
+     "id": "R-data-tablet-links",
+     "result": "PASS",
+     "at": "2026-12-27T14:17:23"
+    },
+    {
+     "id": "R-data-tablet-links?d=images",
+     "result": "PASS",
+     "at": "2026-12-27T14:17:24"
+    },
+    {
+     "id": "R-data-tablet-fixes",
+     "result": "PASS",
+     "at": "2026-12-27T14:17:24"
+    },
+    {
+     "id": "R-data-tablet-tickets",
+     "result": "PASS",
+     "at": "2026-12-27T14:17:25"
+    },
+    {
+     "id": "R-data-tablet-reports",
+     "result": "PASS",
+     "at": "2026-12-27T14:17:26"
+    },
+    {
+     "id": "R-data-tablet-email",
+     "result": "PASS",
+     "at": "2026-12-27T14:17:26"
+    },
+    {
+     "id": "R-data-tablet-growth",
+     "result": "PASS",
+     "at": "2026-12-27T14:17:27"
+    },
+    {
+     "id": "R-data-tablet-logs",
+     "result": "PASS",
+     "at": "2026-12-27T14:17:28"
+    },
+    {
+     "id": "R-data-tablet-journeys",
+     "result": "PASS",
+     "at": "2026-12-27T14:17:28"
+    },
+    {
+     "id": "R-data-tablet-data",
+     "result": "PASS",
+     "at": "2026-12-27T14:17:29"
+    },
+    {
+     "id": "R-data-tablet-custom",
+     "result": "PASS",
+     "at": "2026-12-27T14:17:30"
+    },
+    {
+     "id": "R-data-tablet-settings",
+     "result": "PASS",
+     "at": "2026-12-27T14:17:30"
+    },
+    {
+     "id": "R-data-tablet-connections",
+     "result": "PASS",
+     "at": "2026-12-27T14:17:31"
+    },
+    {
+     "id": "R-data-tablet-design",
+     "result": "PASS",
+     "at": "2026-12-27T14:17:32"
+    },
+    {
+     "id": "R-data-tablet-account",
+     "result": "PASS",
+     "at": "2026-12-27T14:17:33"
+    },
+    {
+     "id": "R-data-tablet-site?id=4&tab=overview",
+     "result": "PASS",
+     "at": "2026-12-27T14:17:33"
+    },
+    {
+     "id": "R-data-tablet-site?id=4&tab=settings",
+     "result": "PASS",
+     "at": "2026-12-27T14:17:34"
+    },
+    {
+     "id": "R-data-tablet-site?id=4&tab=danger",
+     "result": "PASS",
+     "at": "2026-12-27T14:17:35"
+    },
+    {
+     "id": "R-data-tablet-page?url=http%3A%2F%2Fgood-site.test%3A8765%2Farchive%2Fpage-01",
+     "result": "PASS",
+     "at": "2026-12-27T14:17:35"
+    },
+    {
+     "id": "R-data-tablet-live?run=1",
+     "result": "PASS",
+     "at": "2026-12-27T14:17:36"
+    },
+    {
+     "id": "R-data-tablet-reports?run=1",
+     "result": "PASS",
+     "at": "2026-12-27T14:17:37"
+    },
+    {
+     "id": "R-data-tablet-seo?run=1",
+     "result": "PASS",
+     "at": "2026-12-27T14:17:37"
+    },
+    {
+     "id": "R-data-tablet-sitemaps?run=1",
+     "result": "PASS",
+     "at": "2026-12-27T14:17:38"
+    },
+    {
+     "id": "R-data-tablet-queue?run=1",
+     "result": "PASS",
+     "at": "2026-12-27T14:17:39"
+    },
+    {
+     "id": "R-data-tablet-fixes?view=done",
+     "result": "PASS",
+     "at": "2026-12-27T14:17:40"
+    },
+    {
+     "id": "R-data-tablet-fixes?layout=list",
+     "result": "PASS",
+     "at": "2026-12-27T14:17:41"
+    },
+    {
+     "id": "R-data-tablet-pages?tab=compare",
+     "result": "PASS",
+     "at": "2026-12-27T14:17:41"
+    },
+    {
+     "id": "R-data-tablet-links?d=links&f=broken",
+     "result": "PASS",
+     "at": "2026-12-27T14:17:42"
+    },
+    {
+     "id": "R-data-tablet-tickets?view=internal",
+     "result": "PASS",
+     "at": "2026-12-27T14:17:43"
+    },
+    {
+     "id": "R-data-tablet-growth?tab=queries",
+     "result": "PASS",
+     "at": "2026-12-27T14:17:43"
+    },
+    {
+     "id": "R-data-tablet-custom?tab=extract",
+     "result": "PASS",
+     "at": "2026-12-27T14:17:44"
+    },
+    {
+     "id": "R-data-tablet-sitemaps?show=all",
+     "result": "PASS",
+     "at": "2026-12-27T14:17:45"
+    },
+    {
+     "id": "R-data-phone-today",
+     "result": "FAIL",
+     "at": "2026-12-27T14:17:45"
+    },
+    {
+     "id": "R-data-phone-sites",
+     "result": "PASS",
+     "at": "2026-12-27T14:17:46"
+    },
+    {
+     "id": "R-data-phone-start",
+     "result": "PASS",
+     "at": "2026-12-27T14:17:47"
+    },
+    {
+     "id": "R-data-phone-live",
+     "result": "FAIL",
+     "at": "2026-12-27T14:17:47"
+    },
+    {
+     "id": "R-data-phone-queue",
+     "result": "PASS",
+     "at": "2026-12-27T14:17:48"
+    },
+    {
+     "id": "R-data-phone-schedules",
+     "result": "PASS",
+     "at": "2026-12-27T14:17:49"
+    },
+    {
+     "id": "R-data-phone-site?id=4&tab=history",
+     "result": "PASS",
+     "at": "2026-12-27T14:17:49"
+    },
+    {
+     "id": "R-data-phone-insights",
+     "result": "PASS",
+     "at": "2026-12-27T14:17:50"
+    },
+    {
+     "id": "R-data-phone-performance",
+     "result": "PASS",
+     "at": "2026-12-27T14:17:51"
+    },
+    {
+     "id": "R-data-phone-seo",
+     "result": "PASS",
+     "at": "2026-12-27T14:17:52"
+    },
+    {
+     "id": "R-data-phone-pages",
+     "result": "PASS",
+     "at": "2026-12-27T14:17:53"
+    },
+    {
+     "id": "R-data-phone-sitemaps",
+     "result": "PASS",
+     "at": "2026-12-27T14:17:53"
+    },
+    {
+     "id": "R-data-phone-links",
+     "result": "PASS",
+     "at": "2026-12-27T14:17:54"
+    },
+    {
+     "id": "R-data-phone-links?d=images",
+     "result": "PASS",
+     "at": "2026-12-27T14:17:55"
+    },
+    {
+     "id": "R-data-phone-fixes",
+     "result": "PASS",
+     "at": "2026-12-27T14:17:55"
+    },
+    {
+     "id": "R-data-phone-tickets",
+     "result": "PASS",
+     "at": "2026-12-27T14:17:56"
+    },
+    {
+     "id": "R-data-phone-reports",
+     "result": "PASS",
+     "at": "2026-12-27T14:17:57"
+    },
+    {
+     "id": "R-data-phone-email",
+     "result": "PASS",
+     "at": "2026-12-27T14:17:58"
+    },
+    {
+     "id": "R-data-phone-growth",
+     "result": "PASS",
+     "at": "2026-12-27T14:17:58"
+    },
+    {
+     "id": "R-data-phone-logs",
+     "result": "PASS",
+     "at": "2026-12-27T14:17:59"
+    },
+    {
+     "id": "R-data-phone-journeys",
+     "result": "PASS",
+     "at": "2026-12-27T14:17:59"
+    },
+    {
+     "id": "R-data-phone-data",
+     "result": "PASS",
+     "at": "2026-12-27T14:18:00"
+    },
+    {
+     "id": "R-data-phone-custom",
+     "result": "PASS",
+     "at": "2026-12-27T14:18:01"
+    },
+    {
+     "id": "R-data-phone-settings",
+     "result": "PASS",
+     "at": "2026-12-27T14:18:01"
+    },
+    {
+     "id": "R-data-phone-connections",
+     "result": "PASS",
+     "at": "2026-12-27T14:18:02"
+    },
+    {
+     "id": "R-data-phone-design",
+     "result": "PASS",
+     "at": "2026-12-27T14:18:03"
+    },
+    {
+     "id": "R-data-phone-account",
+     "result": "PASS",
+     "at": "2026-12-27T14:18:04"
+    },
+    {
+     "id": "R-data-phone-site?id=4&tab=overview",
+     "result": "PASS",
+     "at": "2026-12-27T14:18:04"
+    },
+    {
+     "id": "R-data-phone-site?id=4&tab=settings",
+     "result": "PASS",
+     "at": "2026-12-27T14:18:05"
+    },
+    {
+     "id": "R-data-phone-site?id=4&tab=danger",
+     "result": "PASS",
+     "at": "2026-12-27T14:18:05"
+    },
+    {
+     "id": "R-data-phone-page?url=http%3A%2F%2Fgood-site.test%3A8765%2Farchive%2Fpage-01",
+     "result": "PASS",
+     "at": "2026-12-27T14:18:06"
+    },
+    {
+     "id": "R-data-phone-live?run=1",
+     "result": "PASS",
+     "at": "2026-12-27T14:18:07"
+    },
+    {
+     "id": "R-data-phone-reports?run=1",
+     "result": "PASS",
+     "at": "2026-12-27T14:18:07"
+    },
+    {
+     "id": "R-data-phone-seo?run=1",
+     "result": "PASS",
+     "at": "2026-12-27T14:18:08"
+    },
+    {
+     "id": "R-data-phone-sitemaps?run=1",
+     "result": "PASS",
+     "at": "2026-12-27T14:18:09"
+    },
+    {
+     "id": "R-data-phone-queue?run=1",
+     "result": "PASS",
+     "at": "2026-12-27T14:18:09"
+    },
+    {
+     "id": "R-data-phone-fixes?view=done",
+     "result": "PASS",
+     "at": "2026-12-27T14:18:11"
+    },
+    {
+     "id": "R-data-phone-fixes?layout=list",
+     "result": "PASS",
+     "at": "2026-12-27T14:18:11"
+    },
+    {
+     "id": "R-data-phone-pages?tab=compare",
+     "result": "PASS",
+     "at": "2026-12-27T14:18:12"
+    },
+    {
+     "id": "R-data-phone-links?d=links&f=broken",
+     "result": "PASS",
+     "at": "2026-12-27T14:18:13"
+    },
+    {
+     "id": "R-data-phone-tickets?view=internal",
+     "result": "PASS",
+     "at": "2026-12-27T14:18:13"
+    },
+    {
+     "id": "R-data-phone-growth?tab=queries",
+     "result": "PASS",
+     "at": "2026-12-27T14:18:14"
+    },
+    {
+     "id": "R-data-phone-custom?tab=extract",
+     "result": "PASS",
+     "at": "2026-12-27T14:18:15"
+    },
+    {
+     "id": "R-data-phone-sitemaps?show=all",
+     "result": "PASS",
+     "at": "2026-12-27T14:18:15"
+    },
+    {
+     "id": "RI-data-desktop-site?id=999999",
+     "result": "FAIL",
+     "at": "2026-12-27T14:18:35"
+    },
+    {
+     "id": "RI-data-desktop-site?id=abc",
+     "result": "FAIL",
+     "at": "2026-12-27T14:18:55"
+    },
+    {
+     "id": "RI-data-desktop-page?url=http%3A%2F%2Fnot-crawled.test%2Fx",
+     "result": "PASS",
+     "at": "2026-12-27T14:18:55"
+    },
+    {
+     "id": "RI-data-desktop-live?run=999999",
+     "result": "FAIL",
+     "at": "2026-12-27T14:19:16"
+    },
+    {
+     "id": "RI-data-desktop-reports?run=999999",
+     "result": "PASS",
+     "at": "2026-12-27T14:19:16"
+    },
+    {
+     "id": "RI-data-desktop-seo?run=999999",
+     "result": "PASS",
+     "at": "2026-12-27T14:19:16"
+    },
+    {
+     "id": "RI-data-desktop-sitemaps?run=999999",
+     "result": "PASS",
+     "at": "2026-12-27T14:19:16"
+    },
+    {
+     "id": "RI-data-desktop-queue?run=999999",
+     "result": "PASS",
+     "at": "2026-12-27T14:19:16"
+    },
+    {
+     "id": "RI-data-desktop-journeys?run=999999",
+     "result": "PASS",
+     "at": "2026-12-27T14:19:16"
+    },
+    {
+     "id": "RI-data-desktop-fixes?fix=999999",
+     "result": "PASS",
+     "at": "2026-12-27T14:19:16"
+    },
+    {
+     "id": "RI-data-desktop-start?job=999999",
+     "result": "PASS",
+     "at": "2026-12-27T14:19:17"
+    },
+    {
+     "id": "RI-data-desktop-no-such-screen",
+     "result": "PASS",
+     "at": "2026-12-27T14:19:17"
+    },
+    {
+     "id": "RI-data-desktop-reset?token=x",
+     "result": "PASS",
+     "at": "2026-12-27T14:19:17"
+    },
+    {
+     "id": "RI-data-desktop-verify?token=x",
+     "result": "PASS",
+     "at": "2026-12-27T14:19:17"
+    },
+    {
+     "id": "RI-data-phone-site?id=999999",
+     "result": "FAIL",
+     "at": "2026-12-27T14:19:37"
+    },
+    {
+     "id": "RI-data-phone-site?id=abc",
+     "result": "FAIL",
+     "at": "2026-12-27T14:19:57"
+    },
+    {
+     "id": "RI-data-phone-page?url=http%3A%2F%2Fnot-crawled.test%2Fx",
+     "result": "PASS",
+     "at": "2026-12-27T14:19:57"
+    },
+    {
+     "id": "RI-data-phone-live?run=999999",
+     "result": "FAIL",
+     "at": "2026-12-27T14:20:17"
+    },
+    {
+     "id": "RI-data-phone-reports?run=999999",
+     "result": "PASS",
+     "at": "2026-12-27T14:20:17"
+    },
+    {
+     "id": "RI-data-phone-seo?run=999999",
+     "result": "PASS",
+     "at": "2026-12-27T14:20:17"
+    },
+    {
+     "id": "RI-data-phone-sitemaps?run=999999",
+     "result": "PASS",
+     "at": "2026-12-27T14:20:18"
+    },
+    {
+     "id": "RI-data-phone-queue?run=999999",
+     "result": "PASS",
+     "at": "2026-12-27T14:20:18"
+    },
+    {
+     "id": "RI-data-phone-journeys?run=999999",
+     "result": "PASS",
+     "at": "2026-12-27T14:20:18"
+    },
+    {
+     "id": "RI-data-phone-fixes?fix=999999",
+     "result": "PASS",
+     "at": "2026-12-27T14:20:18"
+    },
+    {
+     "id": "RI-data-phone-start?job=999999",
+     "result": "PASS",
+     "at": "2026-12-27T14:20:18"
+    },
+    {
+     "id": "RI-data-phone-no-such-screen",
+     "result": "PASS",
+     "at": "2026-12-27T14:20:18"
+    },
+    {
+     "id": "RI-data-phone-reset?token=x",
+     "result": "PASS",
+     "at": "2026-12-27T14:20:18"
+    },
+    {
+     "id": "RI-data-phone-verify?token=x",
+     "result": "PASS",
+     "at": "2026-12-27T14:20:19"
+    },
+    {
+     "id": "RN-data-#/today",
+     "result": "PASS",
+     "at": "2026-12-27T14:20:19"
+    },
+    {
+     "id": "RN-data-#/sites",
+     "result": "PASS",
+     "at": "2026-12-27T14:20:19"
+    },
+    {
+     "id": "RN-data-#/start",
+     "result": "PASS",
+     "at": "2026-12-27T14:20:19"
+    },
+    {
+     "id": "RN-data-#/live",
+     "result": "PASS",
+     "at": "2026-12-27T14:20:19"
+    },
+    {
+     "id": "RN-data-#/queue",
+     "result": "PASS",
+     "at": "2026-12-27T14:20:19"
+    },
+    {
+     "id": "RN-data-#/schedules",
+     "result": "PASS",
+     "at": "2026-12-27T14:20:19"
+    },
+    {
+     "id": "RN-data-#/site?id=4&tab=history",
+     "result": "PASS",
+     "at": "2026-12-27T14:20:19"
+    },
+    {
+     "id": "RN-data-#/insights",
+     "result": "PASS",
+     "at": "2026-12-27T14:20:19"
+    },
+    {
+     "id": "RN-data-#/performance",
+     "result": "PASS",
+     "at": "2026-12-27T14:20:19"
+    },
+    {
+     "id": "RN-data-#/seo",
+     "result": "PASS",
+     "at": "2026-12-27T14:20:19"
+    },
+    {
+     "id": "RN-data-#/pages",
+     "result": "PASS",
+     "at": "2026-12-27T14:20:20"
+    },
+    {
+     "id": "RN-data-#/sitemaps",
+     "result": "PASS",
+     "at": "2026-12-27T14:20:20"
+    },
+    {
+     "id": "RN-data-#/links",
+     "result": "PASS",
+     "at": "2026-12-27T14:20:20"
+    },
+    {
+     "id": "RN-data-#/links?d=images",
+     "result": "PASS",
+     "at": "2026-12-27T14:20:20"
+    },
+    {
+     "id": "RN-data-#/fixes",
+     "result": "PASS",
+     "at": "2026-12-27T14:20:20"
+    },
+    {
+     "id": "RN-data-#/tickets",
+     "result": "PASS",
+     "at": "2026-12-27T14:20:20"
+    },
+    {
+     "id": "RN-data-#/reports",
+     "result": "PASS",
+     "at": "2026-12-27T14:20:20"
+    },
+    {
+     "id": "RN-data-#/email",
+     "result": "PASS",
+     "at": "2026-12-27T14:20:20"
+    },
+    {
+     "id": "RN-data-#/growth",
+     "result": "PASS",
+     "at": "2026-12-27T14:20:20"
+    },
+    {
+     "id": "RN-data-#/logs",
+     "result": "PASS",
+     "at": "2026-12-27T14:20:21"
+    },
+    {
+     "id": "RN-data-#/journeys",
+     "result": "PASS",
+     "at": "2026-12-27T14:20:21"
+    },
+    {
+     "id": "RN-data-#/data",
+     "result": "PASS",
+     "at": "2026-12-27T14:20:21"
+    },
+    {
+     "id": "RN-data-#/custom",
+     "result": "PASS",
+     "at": "2026-12-27T14:20:21"
+    },
+    {
+     "id": "RN-data-#/settings",
+     "result": "PASS",
+     "at": "2026-12-27T14:20:21"
+    },
+    {
+     "id": "RN-data-#/connections",
+     "result": "PASS",
+     "at": "2026-12-27T14:20:21"
+    },
+    {
+     "id": "RN-data-#/design",
+     "result": "PASS",
+     "at": "2026-12-27T14:20:21"
+    },
+    {
+     "id": "RB-data",
+     "result": "FAIL",
+     "at": "2026-12-27T14:20:22"
+    },
+    {
+     "id": "P-H1",
+     "result": "PASS",
+     "at": "2026-12-27T14:34:37"
+    },
+    {
+     "id": "P-H2",
+     "result": "FAIL",
+     "at": "2026-12-27T14:34:52"
+    },
+    {
+     "id": "P-H3",
+     "result": "PASS",
+     "at": "2026-12-27T14:34:52"
+    },
+    {
+     "id": "P-H4",
+     "result": "PASS",
+     "at": "2026-12-27T14:34:52"
+    },
+    {
+     "id": "P-H5",
+     "result": "FAIL",
+     "at": "2026-12-27T14:34:53"
+    },
+    {
+     "id": "P-API1",
+     "result": "PASS",
+     "at": "2026-12-27T14:34:53"
+    },
+    {
+     "id": "P-API2",
+     "result": "FAIL",
+     "at": "2026-12-27T14:34:53"
+    },
+    {
+     "id": "P-S1",
+     "result": "FAIL",
+     "at": "2026-12-27T14:34:54"
+    },
+    {
+     "id": "P-I1",
+     "result": "FAIL",
+     "at": "2026-12-27T14:41:36"
+    },
+    {
+     "id": "P-I1",
+     "result": "FAIL",
+     "at": "2026-12-27T14:42:15"
+    },
+    {
+     "id": "C-1",
+     "result": "PASS",
+     "at": "2026-12-27T15:07:16"
+    },
+    {
+     "id": "C-2",
+     "result": "PASS",
+     "at": "2026-12-27T15:07:17"
+    },
+    {
+     "id": "C-3",
+     "result": "PASS",
+     "at": "2026-12-27T15:07:18"
+    },
+    {
+     "id": "C-4",
+     "result": "PASS",
+     "at": "2026-12-27T15:07:19"
+    },
+    {
+     "id": "C-5",
+     "result": "PASS",
+     "at": "2026-12-27T15:07:19"
+    },
+    {
+     "id": "C-6",
+     "result": "PASS",
+     "at": "2026-12-27T15:07:21"
+    },
+    {
+     "id": "C-7",
+     "result": "PASS",
+     "at": "2026-12-27T15:07:21"
+    },
+    {
+     "id": "C-8",
+     "result": "PASS",
+     "at": "2026-12-27T15:07:21"
+    }
+   ]
+  },
+  {
+   "pass": 3,
+   "sha": "b8048fb",
+   "label": "fixes",
+   "records": 393,
+   "results": 380,
+   "superseded": 13,
+   "counts": {
+    "PASS": 377,
+    "FAIL": 3
+   },
+   "by_area": {
+    "API": {
+     "PASS": 2
+    },
+    "Sitemap QC": {
+     "PASS": 6
+    },
+    "audit findings": {
+     "PASS": 1
+    },
+    "crawl lifecycle": {
+     "PASS": 6
+    },
+    "entry points (command line)": {
+     "PASS": 8
+    },
+    "fix management": {
+     "PASS": 4
+    },
+    "frontend route": {
+     "PASS": 208,
+     "FAIL": 2
+    },
+    "frontend route (invalid input)": {
+     "PASS": 56
+    },
+    "navigation": {
+     "PASS": 53
+    },
+    "reports and exports": {
+     "PASS": 17
+    },
+    "restart": {
+     "PASS": 1,
+     "FAIL": 1
+    },
+    "security": {
+     "PASS": 1
+    },
+    "settings": {
+     "PASS": 5
+    },
+    "site management": {
+     "PASS": 8
+    },
+    "worker": {
+     "PASS": 1
+    }
+   },
+   "requests_logged": 2364,
+   "server_errors_logged": {},
+   "upstream_refusals_logged": {
+    "POST /api/v2/mail/test": 1
+   },
+   "unmatched_requests": {},
+   "sweep_calls": 147,
+   "sweep_server_errors": [],
+   "failures": [
+    {
+     "id": "R-data-tablet-today",
+     "area": "frontend route",
+     "actual": "{'what': 'menu: Command Center', 'h1': ['New check'], 'title': 'Command Center \u00b7 CrawlPulse', 'hash': '#/today', 'errorbox': [], 'problems': [\"refresh changed the screen: ['New check'] -> ['Command Center']\"]}"
+    },
+    {
+     "id": "R-data-phone-today",
+     "area": "frontend route",
+     "actual": "{'what': 'menu: Command Center', 'h1': ['New check'], 'title': 'Command Center \u00b7 CrawlPulse', 'hash': '#/today', 'errorbox': [], 'problems': [\"refresh changed the screen: ['New check'] -> ['Command Center']\"]}"
+    },
+    {
+     "id": "P-I3",
+     "area": "restart",
+     "actual": "{'started': False, 'seconds_to_answer': 120.3, 'before': ['3', '9', '229', '72', '15'], 'after': ['3', '9', '229', '72', '15'], 'report_download': None, 'launcher_pid': 12625}"
+    }
+   ],
+   "withdrawn": [],
+   "blocked": [],
+   "superseded_records": [
+    {
+     "id": "RN-empty-#/sites",
+     "result": "PASS",
+     "at": "2026-12-27T14:47:03"
+    },
+    {
+     "id": "P-API1",
+     "result": "PASS",
+     "at": "2026-12-27T14:53:19"
+    },
+    {
+     "id": "P-API2",
+     "result": "PASS",
+     "at": "2026-12-27T14:53:19"
+    },
+    {
+     "id": "P-I2",
+     "result": "PASS",
+     "at": "2026-12-27T14:54:26"
+    },
+    {
+     "id": "P-I3",
+     "result": "FAIL",
+     "at": "2026-12-27T14:56:26"
+    },
+    {
+     "id": "C-1",
+     "result": "PASS",
+     "at": "2026-12-27T14:51:06"
+    },
+    {
+     "id": "C-2",
+     "result": "PASS",
+     "at": "2026-12-27T14:51:07"
+    },
+    {
+     "id": "C-3",
+     "result": "PASS",
+     "at": "2026-12-27T14:51:08"
+    },
+    {
+     "id": "C-4",
+     "result": "PASS",
+     "at": "2026-12-27T14:51:09"
+    },
+    {
+     "id": "C-5",
+     "result": "PASS",
+     "at": "2026-12-27T14:51:09"
+    },
+    {
+     "id": "C-6",
+     "result": "PASS",
+     "at": "2026-12-27T14:51:11"
+    },
+    {
+     "id": "C-7",
+     "result": "PASS",
+     "at": "2026-12-27T14:51:11"
+    },
+    {
+     "id": "C-8",
+     "result": "PASS",
+     "at": "2026-12-27T14:51:11"
+    }
+   ]
+  },
+  {
+   "pass": 4,
+   "sha": "9b4d0a4",
+   "label": "final",
+   "records": 13,
+   "results": 8,
+   "superseded": 5,
+   "counts": {
+    "PASS": 6,
+    "BLOCKED": 2
+   },
+   "by_area": {
+    "API": {
+     "PASS": 2
+    },
+    "entry points (command line)": {
+     "PASS": 2,
+     "BLOCKED": 2
+    },
+    "restart": {
+     "PASS": 2
+    }
+   },
+   "requests_logged": 328,
+   "server_errors_logged": {},
+   "upstream_refusals_logged": {},
+   "unmatched_requests": {},
+   "sweep_calls": 147,
+   "sweep_server_errors": [],
+   "failures": [],
+   "withdrawn": [],
+   "blocked": [
+    {
+     "id": "C-10",
+     "area": "entry points (command line)",
+     "actual": "BLOCKED: no macOS machine here. CI's macOS job checks start.sh's syntax, that start.sh and start.command are executable, and that find_server finds the Mac's PostgreSQL, then runs the full suite; it does not start QC with start.command."
+    },
+    {
+     "id": "C-11",
+     "area": "entry points (command line)",
+     "actual": "BLOCKED: no Windows machine here. CI's Windows job runs the full suite under Windows; it does not start QC with start.bat."
+    }
+   ],
+   "superseded_records": [
+    {
+     "id": "P-API1",
+     "result": "PASS",
+     "at": "2026-12-27T15:18:25"
+    },
+    {
+     "id": "P-API2",
+     "result": "PASS",
+     "at": "2026-12-27T15:18:25"
+    },
+    {
+     "id": "P-I2",
+     "result": "PASS",
+     "at": "2026-12-27T15:18:26"
+    },
+    {
+     "id": "P-I3",
+     "result": "PASS",
+     "at": "2026-12-27T15:18:27"
+    },
+    {
+     "id": "C-12",
+     "result": "PASS",
+     "at": "2026-12-27T15:19:26"
+    }
+   ]
+  }
+ ],
+ "defects": [
+  {
+   "id": "D-09",
+   "priority": "P1",
+   "area": "Security (SSRF)",
+   "title": "With a proxy on this machine (HTTPS_PROXY=http://127.0.0.1:<p>), every connection to 127.0.0.1 on any port skipped the address check; a check of http://127.0.0.1:<other port>/ read that service's robots.txt",
+   "found_by": "P-S1, second instance without QC6_ALLOW_PRIVATE_TARGETS (2 requests reached the local service)",
+   "status": "Fixed in PR",
+   "fix": "engine/qcv5/crawler/safe_net.py: the proxy is exempted by (host, port), not host alone",
+   "test": "tests/test_safe_net_proxy.py (4 tests, real sockets)",
+   "pr": "#156"
+  },
+  {
+   "id": "D-05",
+   "priority": "P1",
+   "area": "Live updates / API",
+   "title": "Each Live page left behind leaked one database connection (the release in the stream's finally was cancelled with the stream); after 10, every API call and shutdown hung",
+   "found_by": "Hung launcher during pass 1; reproduced with 10 closed streams (API timed out after 15 s)",
+   "status": "Fixed in PR",
+   "fix": "qc6/api/app.py: release in a shielded cancel scope with a timeout",
+   "test": "tests/test_stream_release.py (12 streams, real uvicorn, pg_stat_activity)",
+   "pr": "#156"
+  },
+  {
+   "id": "D-06",
+   "priority": "P2",
+   "area": "Launcher / worker",
+   "title": "SIGTERM to the launcher stopped the server but left the worker process running",
+   "found_by": "Orphaned workers after stopping launchers during pass 1",
+   "status": "Fixed in PR",
+   "fix": "qc6/launcher.py: on POSIX, SIGTERM becomes SystemExit(143) so the worker is stopped",
+   "test": "tests/test_worker_supervision.py::test_launcher_stopped_with_sigterm_stops_its_worker_too",
+   "pr": "#156"
+  },
+  {
+   "id": "D-12",
+   "priority": "P1",
+   "area": "Docker (docker compose up --build)",
+   "title": "The Docker image could not be built, so the documented Docker install (README 'Docker') could not start: the base image (Playwright 1.49, Ubuntu 22.04) has Python 3.10 while requirements.txt needs 3.11+ (fastapi 0.164.0 'No matching distribution found'), and its browsers were 1.49's against a Playwright 1.63 pin",
+   "found_by": "C-12 (pass 2): docker build failed at pip install on main's Dockerfile and requirements.txt",
+   "status": "Fixed in PR",
+   "fix": "Dockerfile: FROM mcr.microsoft.com/playwright/python:v1.63.0-noble (the pinned Playwright version; Ubuntu 24.04, Python 3.12)",
+   "test": "tests/test_dockerfile.py (2 tests: image version = playwright pin; the image's Python meets requires-python) + C-12 run end to end twice on 9b4d0a4",
+   "pr": "#156"
+  },
+  {
+   "id": "D-11",
+   "priority": "P2",
+   "area": "Launcher (restart)",
+   "title": "Starting QC right after stopping it was refused for about a minute with \"Something is already using port \u2026 (another QC window?)\": the launcher's port check bound without SO_REUSEADDR, so the stopped server's TIME_WAIT connections counted as another program",
+   "found_by": "P-I3 (pass 3): Ctrl+C then start again was refused for 120 s. A/B under the same conditions: b8048fb refused, 2afa564 answered in 0.5 s; pass 4 (9b4d0a4): P-I3 PASS twice",
+   "status": "Fixed in PR",
+   "fix": "qc6/launcher.py: port_free() sets SO_REUSEADDR on POSIX, as uvicorn does; a real listener is still refused; Windows unchanged",
+   "test": "tests/test_launcher_port.py (2 tests, real sockets; POSIX)",
+   "pr": "#156"
+  },
+  {
+   "id": "D-08",
+   "priority": "P2",
+   "area": "Fix management",
+   "title": "\"Check this fix now\" could never verify a fix after a narrower spot check had seen it: it rechecked the spot check's pages, not the pages the fix is judged on",
+   "found_by": "W-E2 (pass 2): a 30-page fix got a 1-page recheck",
+   "status": "Fixed in PR",
+   "fix": "qc6/fix_tools.py: fix_pages() reads the pages of last_seen_run",
+   "test": "tests/test_fix_recheck_pages.py (real crawls)",
+   "pr": "#156"
+  },
+  {
+   "id": "D-03",
+   "priority": "P2",
+   "area": "Site management (validation)",
+   "title": "A site address with a space, a no-break space or a control character in the host was accepted",
+   "found_by": "W-B2-1 (passes 1 and 2)",
+   "status": "Fixed in PR",
+   "fix": "qc6 normalise_address refuses such hosts with a plain message",
+   "test": "tests/test_sites_wp3.py::test_normalise_address_refuses_spaces_in_the_host (+1)",
+   "pr": "#156"
+  },
+  {
+   "id": "D-04",
+   "priority": "P2",
+   "area": "Reports",
+   "title": "Reports with ?run= naming another site's check quietly showed a different check as if it were the one asked for",
+   "found_by": "Reports deep-link checks (pass 1)",
+   "status": "Fixed in PR",
+   "fix": "web Reports: says the check isn't this site's and which one is shown",
+   "test": "web/src/views/__tests__/reports-run-param.test.tsx (3)",
+   "pr": "#156"
+  },
+  {
+   "id": "D-07",
+   "priority": "P3",
+   "area": "Frontend (phone)",
+   "title": "On a phone (390 and 360 px) the Live screen's spot-check and import notices didn't wrap, so the page scrolled sideways",
+   "found_by": "R-data-phone-live (pass 2)",
+   "status": "Fixed in PR",
+   "fix": "web Live: the notices may wrap",
+   "test": "tests/test_e2e_live_notice.py (real browser)",
+   "pr": "#156"
+  },
+  {
+   "id": "D-01",
+   "priority": "P3",
+   "area": "Frontend (accessibility)",
+   "title": "Site and Live screens showed no page heading (h1) for an unknown or invalid id or a failed load",
+   "found_by": "RI-*-site?id=999999, site?id=abc, live?run=999999 (passes 1 and 2)",
+   "status": "Fixed in PR",
+   "fix": "web Site and Live: page heading above the not-found message and the error box",
+   "test": "web/src/views/__tests__/site-states.test.tsx (3), live-states.test.tsx (2)",
+   "pr": "#156"
+  },
+  {
+   "id": "D-10",
+   "priority": "P3",
+   "area": "Frontend (shell)",
+   "title": "A tab opened before any site existed keeps showing New check on every screen, under that screen's title (e.g. 'Command Center'), after a site is added elsewhere (another tab, the CLI, the API), until the page is reloaded. The shell loads the site list once (main.tsx:226) and reloads it only when a site is created from that tab's Start screen",
+   "found_by": "R-data-tablet-today and R-data-phone-today (pass 2), R-data-tablet-today and R-data-phone-today (pass 3): screenshot shows the 'Command Center' bar over the New check form while a site with a finished check exists",
+   "status": "Open (recommended fix below)",
+   "fix": "Recommended: while the shell knows no site, reload the site list on navigation (main.tsx, one effect), and title the screen 'New check' when that is what it shows. Not changed in this round: the shell has no component test yet to hold a regression test",
+   "test": "",
+   "pr": ""
+  },
+  {
+   "id": "D-02",
+   "priority": "P3",
+   "area": "Build",
+   "title": "Tailwind also scans the committed web/dist, so a build can depend on the previous build's output",
+   "found_by": "Rebuilding web/dist for #156",
+   "status": "Open (needs its own change)",
+   "fix": "Not fixed: changing what Tailwind scans can change the committed CSS; it needs its own review",
+   "test": "",
+   "pr": ""
+  }
+ ],
+ "operations_total": 174,
+ "operations_by_class": {
+  "exercised (success seen)": 74,
+  "not exercised": 22,
+  "exercised (refusals only)": 78
+ },
+ "operation_coverage_pct": 87.4,
+ "operation_success_coverage_pct": 42.5
+}
