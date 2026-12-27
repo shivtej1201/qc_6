@@ -73,6 +73,7 @@ def main():
     events = load("sitemap_fix_events.json")
     scores = load("score_snapshots.json")
     matrix = [json.loads(l) for l in open(os.path.join(EV, "stage-timing-matrix.jsonl"), encoding="utf-8")]
+    matrix2 = [json.loads(l) for l in open(os.path.join(EV, "stage-timing-matrix-p2.jsonl"), encoding="utf-8")]
 
     wb = Workbook()
     ws = wb.active
@@ -80,12 +81,12 @@ def main():
     for line in [
         ["Sitemap QC results workbook"],
         ["Product", "CrawlPulse QC V6, version 6.0.0"],
-        ["Document version", "1.0, 26 December 2026 (UTC)"],
-        ["Code state", "commit 4210acb, branch sitemap-qc/accuracy-and-docs"],
+        ["Document version", "1.1, 27 December 2026 (UTC): adds the benchmark matrix re-measured after the functional-completion changes"],
+        ["Code state", "commit 4210acb, branch sitemap-qc/accuracy-and-docs; Benchmark after changes: commit 32f8323, branch sitemap-qc/p2-lastmod-consistency"],
         ["Test sites", "local fixture sites (good-site.test, faulty-site.test, nositemap-site.test, bench-site.test); no live website"],
-        ["Sources", "docs/sitemap-qc/evidence/*.json, *.json.gz, *.tsv, stage-timing-matrix.jsonl; SITEMAP_QC_COMPLETE_REPORT.md"],
+        ["Sources", "docs/sitemap-qc/evidence/*.json, *.json.gz, *.tsv, stage-timing-matrix.jsonl, stage-timing-matrix-p2.jsonl; SITEMAP_QC_COMPLETE_REPORT.md"],
         ["Validation", "structure and row counts (qc6.xlsx_check, openpyxl); not opened in Microsoft Excel"],
-        ["Sheets", "Feature status, Checks, Sitemap inventory, Findings, Fix events, Score, Scenarios, Benchmark matrix, Stage timings, Fixture requests"],
+        ["Sheets", "Feature status, Checks, Sitemap inventory, Findings, Fix events, Score, Scenarios, Benchmark matrix, Stage timings, Benchmark after changes, Fixture requests"],
     ]:
         ws.append(line)
     ws["A1"].font = Font(bold=True, size=14)
@@ -165,6 +166,16 @@ def main():
             st.append([tier, k, round(statistics.median(x["stages"][k]["s"] for x in reps), 4),
                        reps[0]["stages"][k]["calls"], len(reps)])
     sheet(wb, "Stage timings", ["Tier", "Stage (nested timers; do not add up)", "Median seconds", "Calls", "Runs"], st)
+
+    before = {t: statistics.median(d["r"]["discover_s"] for d in ds if d["rep"] != "mem") for t, ds in by.items()}
+    m2 = []
+    for d in matrix2:
+        r = d["r"] or {}
+        b = before.get(d["test"]) if d["rep"] != "mem" else None
+        m2.append([d["test"], d["rep"], r.get("pages"), r.get("files"), r.get("discover_s"), b, r.get("maxrss_mb"),
+                   r.get("tracemalloc_peak_mb"), (r.get("summary") or {}).get("complete"), r.get("findings")])
+    sheet(wb, "Benchmark after changes", ["Tier", "Run", "Addresses", "Files", "Discovery (s)", "Before: median (s)",
+                                          "Peak RSS (MB)", "Python heap peak (MB)", "Tree", "Findings"], m2)
 
     fr = []
     for name in ("run1-fixture-requests.tsv", "run5-fixture-requests.tsv"):

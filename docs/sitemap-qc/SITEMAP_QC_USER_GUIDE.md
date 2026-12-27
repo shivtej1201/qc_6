@@ -1,8 +1,8 @@
 ---
 title: "Sitemap QC — User Guide"
 subtitle: "CrawlPulse QC V6 · running Sitemap QC and acting on the results"
-version: "1.0"
-date: "26 December 2026"
+version: "1.1"
+date: "27 December 2026"
 ---
 
 # Sitemap QC — User Guide
@@ -10,7 +10,7 @@ date: "26 December 2026"
 | | |
 |---|---|
 | Product | CrawlPulse QC V6, version 6.0.0 |
-| Document | User guide, version 1.0, 26 December 2026 |
+| Document | User guide, version 1.1, 27 December 2026 (functional completion: whole-site fix confirmation, Sitemap files screen, retries, `<lastmod>` forms) |
 | Audience | Anyone who runs checks or fixes sitemap problems |
 
 Every screenshot in this guide was taken from the real app, running checks on local test sites (`faulty-site.test`). The numbers in the screenshots are real results of those checks.
@@ -196,7 +196,7 @@ By decision of the product owner, SITEMAP_FORMAT_INVALID is medium severity but 
 Open the fix and click **Check the whole site now** (or run **Check the site now**). Read *Confirming the fix*: it says whether the check found the problem again or could not judge it. If the problem is still open after the whole-site check, open the sitemap address yourself and compare it with the evidence in *Why it matters*.
 
 **Does QC check future `<lastmod>` dates?**
-No. QC checks that each date is a real W3C date. It does not check whether the date is in the future.
+QC checks that each date is a real W3C date (`2026`, `2026-12`, `2026-12-01` or a full date and time with a time zone). It counts dates more than a day in the future, and entries without a date, and shows both in **Sitemap files** for each file. Neither raises a problem: the date is optional, and a future date is still a valid date.
 
 **My site has more than 300,000 pages.**
 The check stops reading sitemaps at **Most pages in one check**. Sitemaps after that point are not judged. Raise the limit only if the server can handle the larger check.

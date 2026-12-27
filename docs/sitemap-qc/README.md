@@ -25,9 +25,9 @@ This folder documents Sitemap QC as it is implemented. It was verified by runnin
 
 | Folder | Contents |
 |---|---|
-| [`screenshots/`](screenshots/) | 18 screenshots of the real app (1440 × 900 at 2×), numbered in the order of the user guide |
+| [`screenshots/`](screenshots/) | Screenshots of the real app at 2×: 01–18 from the first documentation run (1440 × 900); 19–23 confirming a fix (P0); 24–26 the Sitemap files screen (1440 × 1000) |
 | [`diagrams/`](diagrams/) | 6 Mermaid diagrams: discovery, nested processing, validation pipeline, finding generation, fix verification, report generation. Each comes as `.mmd` source with `.svg` and `.png` renders. |
-| [`evidence/`](evidence/) | Check records (`runs.json`); per-file sitemap records of each check (`run*-sitemap_files.json.gz`); sitemap fixes and fix events; score snapshots; fixture request logs; stage-timing matrix (`stage-timing-matrix.jsonl`) |
+| [`evidence/`](evidence/) | Check records (`runs.json`); per-file sitemap records of each check (`run*-sitemap_files.json.gz`); sitemap fixes and fix events; score snapshots; fixture request logs; stage-timing matrices (`stage-timing-matrix.jsonl`, and `stage-timing-matrix-p2.jsonl` after the functional-completion changes); the functional-completion baseline (`NEXT_PHASE_BASELINE.md`) and the real-app walk-through logs (`p0-verify-flow.log`, `p1-inventory-flow.log`) |
 | [`evidence/tools/`](evidence/tools/) | Fixture server, benchmark sitemap generator, stage-timing harness, matrix runner, screenshot scripts, diagram renderer, and the builders of the workbook, PDFs and ZIP |
 | [`pdf/`](pdf/) | The 7 PDFs |
 | [`excel/`](excel/) | `SITEMAP_QC_RESULTS.xlsx`, built from the evidence; the app's own exports for checks #1, #2 and #5 (full workbook, management workbook, summary PDF) |

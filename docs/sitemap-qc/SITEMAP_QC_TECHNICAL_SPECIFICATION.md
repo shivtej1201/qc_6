@@ -1,8 +1,8 @@
 ---
 title: "Sitemap QC — Technical Specification"
 subtitle: "CrawlPulse QC V6 · how sitemap files are found, read, validated, judged and reported"
-version: "1.0"
-date: "26 December 2026"
+version: "1.1"
+date: "27 December 2026"
 ---
 
 # Sitemap QC — Technical Specification
@@ -10,7 +10,7 @@ date: "26 December 2026"
 | | |
 |---|---|
 | Product | CrawlPulse QC V6, version 6.0.0 |
-| Document | Technical specification, version 1.0, 26 December 2026 |
+| Document | Technical specification, version 1.1, 27 December 2026 (functional completion: whole-site fix confirmation, Sitemap files screen, retries, `<lastmod>` forms) |
 | Code state | commit `4210acb` (branch `sitemap-qc/accuracy-and-docs`) |
 | Audience | Developers and maintainers |
 
@@ -134,16 +134,13 @@ The reader gives each file a classification. `qc6/sitemap_audit.py` maps it to a
 | Relative `<loc>` | Read against the sitemap address and reported. | "N `<loc>` addresses are relative …" |
 | Non-http(s) `<loc>` | Skipped. | "N `<loc>` addresses are not http(s) URLs (skipped)" |
 | Unexpected elements | Elements the protocol does not allow in that root. | "N elements a `<urlset>` may not contain (…; ignored)" |
-| `<lastmod>` | Must match `YYYY-MM-DD` or `YYYY-MM-DDThh:mm[:ss[.f]](Z\|±hh:mm)` **and** be a real date and time (`lastmod_ok`). | "N `<lastmod>` values are not W3C dates" |
+| `<lastmod>` | Must be a W3C Datetime: `YYYY`, `YYYY-MM`, `YYYY-MM-DD` or `YYYY-MM-DDThh:mm[:ss[.f]](Z\|±hh:mm)`, **and** a real date and time with a real time-zone offset (`lastmod_ok`). | "N `<lastmod>` values are not W3C dates" |
 | Address count | More than 50,000 entries in one file. | "N entries: more than the 50,000 a sitemap file may list" |
 | Repeats | An address already seen in this file or in an earlier sitemap of the same extraction. | counted in `duplicates` |
 
 Validation never changes which addresses are extracted, with two exceptions: skipped empty and non-http(s) entries.
 
-Two limitations of the `<lastmod>` check:
-
-- Year-only and year-month forms (`2026`, `2026-12`) are reported as invalid, although the W3C note allows them.
-- Future dates are not checked.
+Missing and future `<lastmod>` values are counted per file and kept in the file record as `lastmod: {missing, invalid, future}` (`lastmod_stats`), shown in the Sitemap files detail. They raise **no finding**: `<lastmod>` is optional in the protocol, and a future date is still a valid date. *Future* means more than one day after the check (`LASTMOD_FUTURE_GRACE_S`, for time zones and clocks), comparing the earliest moment the value can mean (`lastmod_when`: a date without a time is midnight UTC). The rules SITEMAP_LASTMOD_FUTURE and SITEMAP_LASTMOD_MISSING keep their catalogue entries for imported V5 history and still have no V6 producer; producing them would be a new finding and needs an owner decision. Before this version, `YYYY` and `YYYY-MM` were reported as invalid and offsets such as `+24:00` were accepted.
 
 ## 6. Data saved with a check
 

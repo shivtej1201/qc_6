@@ -1,8 +1,8 @@
 ---
 title: "Sitemap QC — Functional Documentation"
 subtitle: "CrawlPulse QC V6 · what Sitemap QC does, in plain terms"
-version: "1.0"
-date: "26 December 2026"
+version: "1.1"
+date: "27 December 2026"
 ---
 
 # Sitemap QC — Functional Documentation
@@ -10,7 +10,7 @@ date: "26 December 2026"
 | | |
 |---|---|
 | Product | CrawlPulse QC V6, version 6.0.0 |
-| Document | Functional documentation, version 1.0, 26 December 2026 |
+| Document | Functional documentation, version 1.1, 27 December 2026 (functional completion: whole-site fix confirmation, Sitemap files screen, retries, `<lastmod>` forms) |
 | Audience | QC analysts, SEO leads, product owners |
 
 ## 1. Purpose
@@ -24,7 +24,7 @@ A sitemap tells search engines which pages a site wants them to find. Sitemap QC
 | Sitemap | An XML file that lists page addresses (`<urlset>`). |
 | Sitemap index | An XML file that lists other sitemaps (`<sitemapindex>`). An index can list further indexes (nested). |
 | `<loc>` | The address of one page, or of one sitemap in an index. |
-| `<lastmod>` | The date a page last changed, in W3C format (`2026-12-01` or `2026-12-01T10:00:00+00:00`). |
+| `<lastmod>` | The date a page last changed, in W3C format (`2026`, `2026-12`, `2026-12-01` or `2026-12-01T10:00:00+00:00`). Optional. |
 | Whole-site check | A check started with **Check the site now**, by a schedule, or by the API with kind `full`. Only this kind of check runs Sitemap QC findings. |
 | Finding | One problem found by one check. |
 | Fix | One thing to fix, tracked across checks. A sitemap fix is about one sitemap file and one rule. |

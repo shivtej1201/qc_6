@@ -1,8 +1,8 @@
 ---
 title: "Sitemap QC — Release and Maintenance"
 subtitle: "CrawlPulse QC V6 · release contents, checks before release, maintenance"
-version: "1.0"
-date: "26 December 2026"
+version: "1.1"
+date: "27 December 2026"
 ---
 
 # Sitemap QC — Release and Maintenance
@@ -10,7 +10,7 @@ date: "26 December 2026"
 | | |
 |---|---|
 | Product | CrawlPulse QC V6, version 6.0.0 |
-| Document | Release and maintenance, version 1.0, 26 December 2026 |
+| Document | Release and maintenance, version 1.1, 27 December 2026 (functional completion: whole-site fix confirmation, Sitemap files screen, retries, `<lastmod>` forms) |
 | Branch | `sitemap-qc/accuracy-and-docs`, based on `main` `c34f7ea` |
 | Status | Ready for review. Not merged, not deployed. |
 
@@ -78,8 +78,8 @@ These need an owner decision before any work starts:
 2. ~~**Retry for transient sitemap failures.**~~ Done as asked in the Sitemap QC functional-completion brief (§4): bounded retries of timeouts, failed connections, 429 and 502–504 only, one file at a time, `Retry-After` honoured up to 30 s, at most 30 s per check (technical specification §4). Request rates, worker counts and concurrency are unchanged.
 3. **Concurrent sitemap fetches.** The reader is sequential, so a slow file delays the rest. This is a behaviour change and needs approval.
 4. ~~**"Check this fix now" on sitemap fixes.**~~ Done: a whole-site fix offers **Check the whole site now**, which starts or joins a whole-site check, and the fix shows its verification state (see the technical specification, *Confirming a fix*).
-5. **Future and missing `<lastmod>` in V6.** The rules exist with V5 texts but have no V6 producer.
-6. **`<lastmod>` short forms.** `YYYY` and `YYYY-MM` are valid W3C forms, but V6 flags them.
+5. **Future and missing `<lastmod>` in V6.** Counted per file as evidence (Sitemap files) without findings. Raising findings from them would be new rule behaviour: the rules exist with V5 texts but have no V6 producer, and need an owner decision.
+6. ~~**`<lastmod>` short forms.**~~ Done: `YYYY` and `YYYY-MM` are accepted; impossible time-zone offsets are rejected.
 7. **SITEMAP_FORMAT_INVALID scoring.** Medium severity, unscored by owner decision. Any change needs a new decision.
 
 ## 6. Maintenance

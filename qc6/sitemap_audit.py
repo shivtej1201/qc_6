@@ -80,6 +80,8 @@ def file_records(res: Dict[str, Any]) -> Dict[str, Any]:
                       "redirects": int(s.get("redirects") or 0),
                       "final_url": str(s.get("final_url") or "")[:2000],
                       "attempts": int(s.get("attempts") or 0),
+                      "lastmod": {k: int((s.get("lastmod") or {}).get(k) or 0) for k in ("missing", "invalid", "future")}
+                      if isinstance(s.get("lastmod"), dict) else None,
                       "attempt_log": [{k: a.get(k) for k in ("attempt", "http_status", "ms", "result", "reason", "wait_s")}
                                       for a in (s.get("attempt_log") or [])[:5]]})
     cut = any(str(e).startswith(_CUT) for e in res.get("errors") or [])

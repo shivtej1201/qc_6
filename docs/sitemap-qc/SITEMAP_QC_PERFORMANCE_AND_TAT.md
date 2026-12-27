@@ -1,8 +1,8 @@
 ---
 title: "Sitemap QC — Performance and Turnaround Time"
 subtitle: "CrawlPulse QC V6 · measured stage timings, benchmark matrix, TAT estimation"
-version: "1.0"
-date: "26 December 2026"
+version: "1.1"
+date: "27 December 2026"
 ---
 
 # Sitemap QC — Performance and Turnaround Time (TAT)
@@ -10,7 +10,7 @@ date: "26 December 2026"
 | | |
 |---|---|
 | Product | CrawlPulse QC V6, version 6.0.0 |
-| Document | Performance and TAT, version 1.0, 26 December 2026 |
+| Document | Performance and TAT, version 1.1, 27 December 2026 (functional completion: whole-site fix confirmation, Sitemap files screen, retries, `<lastmod>` forms) |
 | Code state | commit `4210acb` |
 | Machine | Linux, 4 CPUs, 15 GB RAM, local SSD; PostgreSQL 16 on the same machine |
 | Network | Loopback only: the fixture server ran on 127.0.0.1 |
@@ -73,7 +73,7 @@ Sitemap-stage figures for the two real-app sites, from `stage_bench.py`:
 | Summary, file records, findings | < 0.001 s | < 0.001 s |
 | Save file records (gzip) | 0.0005 s (326 bytes) | 0.0007 s (1,355 bytes) |
 | Peak RSS | 65.8 MB | 148.1 MB |
-| Retries | 0 (the reader did not retry when this was measured; it now retries transient failures only, see the technical specification §4) | 0 |
+| Retries | 0 (the reader did not retry when this was measured; it now retries transient failures only, see the technical specification §4 and §4.1 below) | 0 |
 
 ## 4. Benchmark matrix (sitemap stage)
 
@@ -115,6 +115,24 @@ Reading the matrix:
 - On loopback the HTTP fetch is a small share. On a real network it is not (§5).
 
 The raw results are in `evidence/stage-timing-matrix.jsonl`.
+
+### 4.1 Re-measured after the functional-completion changes (retries, `<lastmod>` forms and counts, inventory fields)
+
+The same matrix (`run_matrix.py`, same fixture, same machine, three timed runs and one memory run per tier), on the new code. Raw results: `evidence/stage-timing-matrix-p2.jsonl`. 1,000,000 was not run.
+
+| Tier | Discovery: runs 1 / 2 / 3 | Median | Before (§4) | Change | Peak RSS (timed runs) | Python heap peak | Retries |
+|---|---|---:|---:|---:|---:|---:|---:|
+| Small, 1,000 | 0.183 / 0.171 / 0.154 s | **0.171 s** | 0.161 s | +6 % | 66.5 MB | 13.5 MB | 0 |
+| Medium, 10,000 | 0.524 / 0.567 / 0.506 s | **0.524 s** | 0.491 s | +7 % | 77.4 MB | 23.3 MB | 0 |
+| Large, 50,000 | 2.007 / 1.941 / 1.921 s | **1.941 s** | 2.012 s | −4 % | 122.5 MB | 67.4 MB | 0 |
+| Stress, 100,000 | 4.110 / 4.075 / 3.972 s | **4.075 s** | 4.114 s | −1 % | 170.7 MB | 108.2 MB | 0 |
+| Stress gzip, 100,000 | 3.935 / 3.972 / 3.832 s | **3.935 s** | 3.963 s | −1 % | 164.8 MB | 115.1 MB | 0 |
+
+Stage medians at 100,000 (new code): HTTP fetch 0.054 s (3 calls), parse/extract/validate 1.038 s, robots test per page 0.707 s, page dedupe 0.650 s, reader total 3.267 s, saving the file records 0.0008 s.
+
+To separate the code from the machine, the old tree (before these changes) and the new tree were also run back to back once each: 50,000 took 2.153 s (old) and 1.959 s (new), 100,000 took 3.881 s (old) and 4.080 s (new), with the same peak RSS (122.4 / 122.5 MB and 170.5 / 170.7 MB). The differences are within run-to-run noise; there is no measurable cost from the per-entry future-date check or the larger file records. The memory runs (with `tracemalloc`) show a higher RSS (261.5 MB at 100,000) because tracing itself uses memory; compare memory runs only with memory runs.
+
+Retry overhead: none on a healthy site (one attempt per file in every run above). On a failing file it is bounded: at most 3 attempts (2 for a timeout) and at most 30 s of waits and retried requests per check. In the real check of the Faulty site (check 13), the one file that timed out cost 15.0 s more (a second 15 s attempt after a 0.6 s wait); the 429 file asked for 120 s and was not waited for; the 500 file is final and was not retried.
 
 ## 5. TAT estimation method
 
