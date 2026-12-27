@@ -39,7 +39,7 @@ The app opens **Live crawl**. The check is queued first. QC then reads the sitem
 
 ![Live crawl: pages are being checked](screenshots/04-running-in-progress.png)
 
-Reading the sitemaps usually takes a few seconds. A sitemap that never answers adds 15 seconds before QC moves on.
+Reading the sitemaps usually takes a few seconds. A sitemap that never answers adds 15 seconds, and QC asks it once more (another 15 seconds) before it moves on. A busy server (429, 502, 503, 504) is asked up to 3 times, waiting as long as the site asks, up to 30 seconds.
 
 When the check finishes, Live crawl shows **Completed** with the pages checked, the real-browser visits, and how long it took.
 
@@ -51,7 +51,17 @@ When the check finishes, Live crawl shows **Completed** with the pages checked, 
 
 ![All pages: pages found via the sitemap](screenshots/06-inventory-pages-found-via-sitemap.png)
 
-The app has no screen that lists the sitemap **files** one by one. Problem files appear in **Problems** (section 5). The full per-file list for the test checks is in `excel/SITEMAP_QC_RESULTS.xlsx` in this package.
+**Sitemap files** (under *Intelligence*) lists every sitemap file a whole-site check read: its type (index or pages), the HTTP answer, whether it was read, the addresses it lists, its size, the response time, redirects, how many times QC asked, the validation result and its sitemap problems. Pick another check at the top right. *With problems* shows the files with a finding, format notes or no clear answer; *No clear answer* shows the files QC could not judge (refused, rate-limited, server error, no answer, not fetched).
+
+![Sitemap files: every file of check 13](screenshots/24-sitemap-files.png)
+
+![Sitemap files: only the files with problems](screenshots/25-sitemap-files-problems.png)
+
+Click a file to see its details: where it is listed, what happened, each attempt and why QC asked again or stopped, the format notes, and its findings with a link to each problem.
+
+![A sitemap file that timed out: two attempts, not judged](screenshots/26-sitemap-file-detail.png)
+
+The screen shows checks made with this version in full. For older checks, type, response time, redirects and attempts were not recorded and stay empty.
 
 ## 5. Review sitemap problems
 

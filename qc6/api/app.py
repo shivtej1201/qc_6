@@ -2995,6 +2995,21 @@ async def run_report_zip(run_id: int, me=Depends(current_member)):
     return await download_report(rid, me)
 
 
+@app.get("/api/v2/sites/{site_id}/sitemap-files")
+async def sitemap_files(site_id: int, run: Optional[int] = None, show: str = "all", q: str = Query("", max_length=300),
+                        offset: int = Query(0, ge=0), limit: int = Query(200, ge=1, le=1000), me=Depends(current_member)):
+    """The sitemap inventory of a check (default: the latest one that read the sitemaps): every sitemap file with its
+    answer, size, addresses, time, redirects, attempts, validation and findings (qc6.sitemap_inventory). Read-only."""
+    await site_for(site_id, me)
+    from qc6 import sitemap_inventory
+    if show not in sitemap_inventory.FILTERS:
+        raise problem(400, "Unknown filter", f"Use one of: {', '.join(sitemap_inventory.FILTERS)}.")
+    out = await sitemap_inventory.inventory(await get_pool(), site_id, settings.data_dir, run, show, q, offset, limit)
+    if out is None:
+        raise problem(404, "Check not found", "This site has no check with that number.")
+    return out
+
+
 @app.get("/api/v2/runs/{run_id}/queue")
 async def run_queue(run_id: int, state: str = "all", q: str = Query("", max_length=300), offset: int = Query(0, ge=0),
                     limit: int = Query(100, ge=1, le=500), me=Depends(current_member)):

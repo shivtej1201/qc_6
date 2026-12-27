@@ -71,7 +71,17 @@ def file_records(res: Dict[str, Any]) -> Dict[str, Any]:
                       "urls": int(s.get("urls_found") or 0), "size_bytes": int(s.get("size_bytes") or 0),
                       "duplicates": int(s.get("duplicates") or 0),
                       "format_issues": [str(x)[:300] for x in (s.get("format_issues") or [])],
-                      "error": str(s.get("error_message") or "")[:300]})
+                      "error": str(s.get("error_message") or "")[:300],
+                      # for the inventory (additive: records of older checks don't have them)
+                      "kind": {"INDEX": "index", "URLSET": "urlset"}.get(str(s.get("kind") or ""), ""),
+                      "depth": int(s.get("depth") or 0),
+                      "response_time_ms": s.get("response_time_ms"),
+                      "content_type": str(s.get("content_type") or "")[:120],
+                      "redirects": int(s.get("redirects") or 0),
+                      "final_url": str(s.get("final_url") or "")[:2000],
+                      "attempts": int(s.get("attempts") or 0),
+                      "attempt_log": [{k: a.get(k) for k in ("attempt", "http_status", "ms", "result", "reason", "wait_s")}
+                                      for a in (s.get("attempt_log") or [])[:5]]})
     cut = any(str(e).startswith(_CUT) for e in res.get("errors") or [])
     return {"files": files, "cut": cut}
 

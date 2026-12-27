@@ -51,8 +51,8 @@ How to read this report:
 
   The fixes are in commit `4210acb`, with four new automated tests.
 - **Gaps that remain** (see §10):
-  - No screen or report sheet lists the sitemap files one by one. The per-file inventory exists only in the saved check data and in this package.
-  - Sitemap fetches are not retried.
+  - No screen or report sheet lists the sitemap files one by one. The per-file inventory exists only in the saved check data and in this package. *(Later: the Sitemap files screen was added; see the user guide §4.)*
+  - Sitemap fetches are not retried. *(Later: bounded retries of transient failures were added; see the technical specification §4. The figures in this report were measured before.)*
   - Future `<lastmod>` dates are not detected by V6.
   - Results were not opened in Microsoft Excel.
 
@@ -477,7 +477,7 @@ The full method and tables are in [SITEMAP_QC_PERFORMANCE_AND_TAT.md](SITEMAP_QC
 These are genuine limitations, not test gaps:
 
 1. **No per-file inventory screen or sheet.** The per-file records are saved with each check but not shown. Problem files appear only through their findings. Section 4.3 and `excel/SITEMAP_QC_RESULTS.xlsx` were built from the saved records.
-2. **No retry for sitemap fetches.** A transient 5xx or timeout holds the fixes until a later check reads the file.
+2. **No retry for sitemap fetches.** A transient 5xx or timeout holds the fixes until a later check reads the file. *(Later: transient failures are now retried within limits; a 500 is still final.)*
 3. **Sequential fetching.** One file that never answers adds 15 s, and each such file adds another 15 s.
 4. **Future and missing `<lastmod>` are not detected by V6.** The rules exist only for imported V5 history.
 5. **`<lastmod>` check is stricter than W3C for short forms.** Year-only (`2026`) and year-month (`2026-12`) values are reported as invalid, although the W3C Datetime note allows them.

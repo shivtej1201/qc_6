@@ -12,6 +12,7 @@ from qcv5.core.config import settings
 from qcv5.crawler.robots_rules import Robots
 from qcv5.crawler.url_normalizer import URLNormalizer
 from qcv5.crawler.diagnostics_403 import Diagnostics403
+from qcv5.crawler.retry_policy import RETRY_AFTER_CAP_SEC, TRANSIENT_STATUSES, retry_after_seconds, retry_delay
 
 SITEMAP_NS = "http://www.sitemaps.org/schemas/sitemap/0.9"
 SITEMAP_MAX_URLS = 50_000                       # sitemaps.org per-file limits (the 50 MB one: max_response_size)
@@ -136,9 +137,17 @@ class SitemapExtractor:
         concurrency: int = 5,
         allow_local: bool = False,
         browser_pool: Optional[Any] = None,
-        use_browser_fallback: bool = True
+        use_browser_fallback: bool = True,
+        max_attempts: int = 3,
+        retry_budget_s: float = 30.0,
     ):
         self.max_depth = max_depth
+        # Retries of TRANSIENT failures only (retry_policy: timeouts, connection errors, 429, 502-504), one file at a
+        # time like every other sitemap request: at most max_attempts requests per file (a timeout: 2, each costs up to
+        # `timeout`), and at most retry_budget_s seconds of waiting and retried requests per extraction in all.
+        self.max_attempts = max(1, int(max_attempts))
+        self.retry_budget_s = max(0.0, float(retry_budget_s))
+        self._retry_spent = 0.0
         self.max_response_size = max_response_size
         self.max_urls = max_urls
         self.timeout = timeout
@@ -374,6 +383,60 @@ class SitemapExtractor:
         finally:
             if page and self.browser_pool:
                 self.browser_pool.release_page(page)
+
+    @staticmethod
+    def transient(status: int, diag: Optional[Dict[str, Any]]) -> Optional[str]:
+        """Why this answer is worth asking again ('timeout', 'connection', 'HTTP 503' ...), or None for a final answer:
+        the site's own 4xx (except 429) and 500, an oversized file, a DNS or certificate failure, a safety refusal."""
+        if status in TRANSIENT_STATUSES:
+            return f"HTTP {status}"
+        if status != 0 or not diag:
+            return None
+        what = str(diag.get("what_happened") or "").lower()
+        if "size exceeded limit" in what or "ssl" in what or "cert" in what:
+            return None
+        if "name or service not known" in what or "nodename nor servname" in what or "getaddrinfo" in what \
+                or "dns" in what or "no address associated" in what:
+            return None
+        return "timeout" if "timeout" in what else "connection"
+
+    async def _fetch_retrying(self, url: str):
+        """_safe_fetch() with bounded retries of transient failures. Returns its 5 values and the attempt log
+        [{attempt, http_status, ms, result: ok|retried|final, reason, wait_s}]."""
+        log: List[Dict[str, Any]] = []
+        attempt = 0
+        while True:
+            attempt += 1
+            t0 = time.perf_counter()
+            async with self.semaphore:
+                body, status, headers, redirects, diag = await self._safe_fetch(url)
+            ms = round((time.perf_counter() - t0) * 1000.0, 1)
+            if attempt > 1:
+                self._retry_spent += ms / 1000.0
+            why = self.transient(status, diag) if (status != 200 or not body) else None
+            entry = {"attempt": attempt, "http_status": status, "ms": ms, "result": "ok" if why is None else "final",
+                     "reason": why or "", "wait_s": 0.0}
+            log.append(entry)
+            if why is None:
+                if status != 200 or not body:
+                    entry["result"] = "final"
+                return body, status, headers, redirects, diag, log
+            limit = 2 if why == "timeout" else self.max_attempts
+            if attempt >= limit:
+                entry["reason"] += f"; no retry left ({limit} attempts at most)"
+                return body, status, headers, redirects, diag, log
+            ra_raw = (headers or {}).get("retry-after") or (headers or {}).get("Retry-After")
+            asked = retry_after_seconds(ra_raw)
+            if asked is not None and asked > RETRY_AFTER_CAP_SEC:
+                entry["reason"] += f"; the site asked QC to wait {asked:.0f} s, more than the {RETRY_AFTER_CAP_SEC:.0f} s QC waits"
+                return body, status, headers, redirects, diag, log
+            wait = retry_delay(attempt, ra_raw)
+            if self._retry_spent + wait > self.retry_budget_s:
+                entry["reason"] += f"; this check's retry time ({self.retry_budget_s:.0f} s) is used up"
+                return body, status, headers, redirects, diag, log
+            entry["result"], entry["wait_s"] = "retried", round(wait, 2)
+            self._retry_spent += wait
+            await asyncio.sleep(wait)
 
     async def _safe_fetch(self, url: str) -> Tuple[bytes, int, Dict[str, str], List[Dict[str, Any]], Optional[Dict[str, Any]]]:
         """
@@ -623,6 +686,7 @@ class SitemapExtractor:
         Detects cycles, enforces limits, checks robots.txt, normalizes and deduplicates URLs.
         """
         visited_sitemaps: Set[str] = set()
+        self._retry_spent = 0.0                  # the retry time budget is per extraction
         queue: List[Tuple[str, str, int]] = [] # (sitemap_url, parent_url, depth)
         
         for u in entry_sitemap_urls:
@@ -654,13 +718,13 @@ class SitemapExtractor:
                 errors.append(f"Exceeded maximum sitemap nesting depth of {self.max_depth} for '{current_sitemap}'.")
                 continue
 
-            # Fetch sitemap
-            t_fetch = time.perf_counter()
-            async with self.semaphore:
-                body, status_code, headers, redirects, diag = await self._safe_fetch(current_sitemap)
+            # Fetch sitemap (transient failures retried within the limits; every attempt recorded)
+            body, status_code, headers, redirects, diag, attempt_log = await self._fetch_retrying(current_sitemap)
             fetch_meta = {"content_type": str((headers or {}).get("content-type") or (headers or {}).get("Content-Type") or "")[:120],
-                          "response_time_ms": round((time.perf_counter() - t_fetch) * 1000.0, 1),
-                          "size_bytes": len(body or b""), "redirects": len(redirects or [])}
+                          "response_time_ms": attempt_log[-1]["ms"] if attempt_log else 0.0,
+                          "size_bytes": len(body or b""), "redirects": len(redirects or []),
+                          "final_url": str((redirects or [{}])[-1].get("to") or "")[:2000] if redirects else "",
+                          "attempts": len(attempt_log), "attempt_log": attempt_log}
 
             if diag:
                 diagnostics.append({
@@ -688,6 +752,9 @@ class SitemapExtractor:
                 elif not body and status_code == 200:
                     classification = "SITEMAP_EMPTY"
                     error_msg = "the sitemap answered HTTP 200 with an empty body"
+                elif status_code >= 400 or 100 <= status_code < 200 or 200 < status_code < 300:
+                    classification = f"SITEMAP_HTTP_{status_code}"   # another answer from the site (401, 405 ...): an
+                    #                                                  HTTP error, not a connection failure ("failed")
                 else:
                     err_lower = error_msg.lower()
                     if "size exceeded limit" in err_lower:      # over the 50 MB per-file limit: the site's file, not the network
@@ -781,7 +848,7 @@ class SitemapExtractor:
                                              "disallowed address, a scheme other than http(s), or a host name that "
                                              "does not resolve)",
                             "classification": "SITEMAP_REJECTED", "content_type": "", "response_time_ms": 0.0,
-                            "size_bytes": 0, "redirects": 0})
+                            "size_bytes": 0, "redirects": 0, "final_url": "", "attempts": 0, "attempt_log": []})
             else:
                 # Process URLs in urlset
                 urls_found = len(parsed["urls"])

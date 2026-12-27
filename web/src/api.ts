@@ -500,6 +500,8 @@ export const api = {
   siteReports: (sid: number) => req<{ checks: ReportCheck[] }>("GET", `/api/v2/sites/${sid}/reports`),
   queue: (runId: number, state: string, q: string, offset: number, limit = 100) =>
     req<RunQueue>("GET", `/api/v2/runs/${runId}/queue?${new URLSearchParams({ state, q, offset: String(offset), limit: String(limit) })}`),
+  sitemapFiles: (sid: number, run: number | null, show: string, q: string, offset: number, limit = 200) =>
+    req<SitemapInventory>("GET", `/api/v2/sites/${sid}/sitemap-files?${new URLSearchParams({ ...(run ? { run: String(run) } : {}), show, q, offset: String(offset), limit: String(limit) })}`),
   retryFailed: (runId: number) => req<{ list_id: number; urls: number }>("POST", `/api/v2/runs/${runId}/queue/retry-failed`),
   factsCsvUrl: (runId: number, dataset: string, filter: string) => `/api/v2/runs/${runId}/export/${dataset}.csv?${new URLSearchParams({ filter })}`,
   presets: (sid: number) => req<{ current: string; rate_rps: number | null; pages: number | null; presets: { id: string; label: string;
@@ -575,6 +577,23 @@ export interface ReportCheck { id: number; kind: string; status: string; spot: s
   created_at: string | null; finished_at: string | null; can: { summary: boolean; page_reports: boolean; package: boolean };
   package: RunReport | null; package_pending: "queued" | "building" | null }
 
+/* A whole-site check's sitemap files (GET /api/v2/sites/{id}/sitemap-files, qc6.sitemap_inventory). Fields a check made
+   before this version didn't record are null. */
+export type SitemapValidation = "valid" | "issues" | "invalid" | "too_large" | "not_found" | "unread";
+export interface SitemapAttempt { attempt: number; http_status: number; ms: number; result: "ok" | "retried" | "final"; reason: string; wait_s: number }
+export interface SitemapFileRow { url: string; parent: string; kind: "index" | "urlset" | null; depth: number | null; outcome: string;
+  validation: SitemapValidation; http_status: number | null; classification: string; urls: number | null; size_bytes: number | null;
+  duplicates: number; response_time_ms: number | null; content_type: string | null; redirects: number | null; final_url: string | null;
+  attempts: number | null; attempt_log: SitemapAttempt[]; format_issues: string[]; error: string;
+  findings: { rule: string; value: string; fix_id: number | null; fix_status: FixStatus | null }[] }
+export interface SitemapInventory {
+  checks: { id: number; kind: string; status: string; created_at: string; finished_at: string | null }[];
+  run: { id: number; kind: string; status: string; created_at: string; finished_at: string | null; spot: boolean } | null;
+  state: "none" | "not_read" | "reading" | "no_record" | "ok";
+  summary: { complete?: string; files?: number; indexes?: number; outcomes?: Record<string, number>; urls_listed?: number;
+    urls_extracted?: number; duplicates?: number; rejected?: number; format_issue_files?: number; cut?: boolean } | null;
+  counts: { all: number; problems: number; ok: number; unread: number } | null;
+  files: SitemapFileRow[]; total: number; offset: number; limit: number }
 export interface RunQueue { run_status: string; started_at: string | null; finished_at: string | null;
   counts: { QUEUED: number; COMPLETED: number; FAILED: number; EXCLUDED: number; TOTAL: number }; total: number; offset: number; limit: number;
   rows: { id: number; url: string; state: string; attempts: number; status: number | null; ms: number | null; done_at: string | null;

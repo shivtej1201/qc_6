@@ -35,9 +35,9 @@ A sitemap tells search engines which pages a site wants them to find. Sitemap QC
 ## 3. What a whole-site check does with sitemaps
 
 1. **Finds the sitemaps.** It uses the **Sitemap address** in Settings if one is set. Otherwise it uses the `Sitemap:` lines in robots.txt, and otherwise `/sitemap.xml` on the site.
-2. **Reads every file.** It follows sitemap indexes up to 5 levels deep, follows redirects, and opens gzip files.
+2. **Reads every file.** It follows sitemap indexes up to 5 levels deep, follows redirects, and opens gzip files. A transient failure (timeout, failed connection, 429, 502, 503, 504) is asked again, at most 3 times (a timeout twice), one file at a time; a 404, 410, 403, 500, invalid file or safety refusal is not.
 3. **Validates each file** against the sitemaps.org protocol: well-formed XML, the right namespace, absolute http(s) addresses, valid dates, only allowed elements, at most 50,000 addresses and 50 MB, and no repeated addresses.
-4. **Keeps a record of every file** with the check: address, parent, HTTP status, outcome, addresses found, size, repeats and format problems.
+4. **Keeps a record of every file** with the check: address, parent, type, HTTP status, outcome, addresses found, size, response time, redirects, attempts, repeats and format problems.
 5. **Raises findings** for problems that are the site's own answer about a file.
 6. **Checks the pages** the sitemaps list, up to the check's page limit.
 7. **Updates the fixes.** Problems found again stay open. Problems that are gone are verified, but only when every sitemap file gave a conclusive answer.
@@ -106,10 +106,11 @@ Three V5 rules appear only for sites imported from V5. No V6 check raises them:
 | Problems | Every sitemap fix with severity, a Not scored badge where it applies, status and history. Use the search box ("sitemap") to list them. |
 | Command Center | Health score, open fixes, latest check. |
 | Health & trends | What the score is made of, including sitemap fixes and their points. |
+| Sitemap files | Every sitemap file of a whole-site check: type, HTTP answer, read or not, addresses, size, time, redirects, attempts, validation and findings, with filters and a detail panel per file. |
 | History, and Compare two checks | Every check, and differences between two checks. |
 | Reports | Summary PDF, the complete report (ZIP), and workbooks. Sitemap fixes are in *QC Problems* and *QC Problem Pages*; pages per sitemap in *Sitemap Progress*. |
 
-Not available in the app: a screen or sheet that lists every sitemap file with its status. The data is saved with each check. This documentation package provides it as `excel/SITEMAP_QC_RESULTS.xlsx` for the fixture checks.
+Not available yet: a workbook sheet that lists every sitemap file. The **Sitemap files** screen shows them; for the fixture checks this package also provides `excel/SITEMAP_QC_RESULTS.xlsx`.
 
 ## 9. Business rules (fixed)
 
@@ -119,3 +120,4 @@ Not available in the app: a screen or sheet that lists every sitemap file with i
 - A sitemap fix is never verified by a spot check or a URL-list check. From its panel it offers **Check the whole site now**, which starts a whole-site check or joins the one under way, never a second one.
 - The fix panel shows the verification state: not checked yet, check under way, verified, still open (with the reason) or check didn't finish.
 - A sitemap fix is verified only when the re-check read the whole sitemap tree with conclusive answers.
+- Retries change nothing about what a file's answer means: a file that recovers on a later attempt is judged on that answer; one that never gives a clear answer stays not judged.
