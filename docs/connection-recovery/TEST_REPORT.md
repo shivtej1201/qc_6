@@ -83,6 +83,11 @@ of a second, which a slower runner produced:
 |---|---|---|---|---|
 | 6 | CI (Linux, Python 3.12), keeps-dropping test | When the connection dropped again while an outage was being written to the timeline, that outage's lines and its count were lost (each line was written on its own, and a failed line was only logged). A drop during the claim re-assert would have escaped as an error of the check. | An outage's lines and its count are written in one transaction, keyed to the outage so a second write never doubles it. An outage not written is kept and written after the next reconnection. Any loss while resuming is one more outage. | `test_connection_lost_again_while_an_outage_is_recorded`, `test_outage_record_is_written_whole_once_or_not_at_all` |
 
+Later CI runs found two more test-only timing assumptions, also fixed. The keeps-dropping test treated "not paused" as
+"resumed", so it could cut again while the worker was still RESUMING; it now waits until the worker has cleared its
+status file. In the two-worker test, worker B's check could finish before the cut on a slow Windows runner; B now has
+more pages at a gentler rate, and the test checks that both checks are still running when the connections drop.
+
 CI also failed two tests for a reason in the tests themselves: their second site was `localhost`, which on the CI
 machines resolves to `::1`. QC's address guard refuses that address, so those checks failed on a website error, as
 designed. The tests now use a second fixture server on 127.0.0.1. The guard is unchanged.

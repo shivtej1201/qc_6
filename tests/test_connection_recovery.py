@@ -413,7 +413,10 @@ def test_connection_that_keeps_dropping_still_finishes_once(site_srv, fast, prox
             if task.done():
                 break
             outages += 1
-            await _wait(lambda: not _paused(fast, rid), timeout=60)     # resumed before the next cut
+            # running again before the next cut: the worker clears its status file only once it has resumed (not
+            # while it is still RESUMING, i.e. re-asserting its claim and writing the outage)
+            await _wait(lambda: task.done() or not any((st.get("operation") or {}).get("id") == rid
+                                                       for st in connectivity.read_statuses(str(fast))), timeout=60)
         await asyncio.wait_for(task, 180)
         direct = await _direct(migrated)
         f = await _facts(direct, rid)
@@ -540,13 +543,16 @@ def test_one_worker_resumes_while_another_is_still_recovering(site_srv, site_srv
         pool_a, pool_b = await _pool(pa.dsn(migrated)), await _pool(pb.dsn(migrated))
         _, ra, _ = await _new_check(pool_a, site_srv, "Worker A", n=5)
         ws = await services.create_workspace(pool_b, "Worker B Co", "wb@conn.test", "WB")
+        # B has more pages at a gentler rate, so it is still crawling when the connections drop, also on a slow machine
         sb = await services.create_site(pool_b, ws["workspace_id"], "Worker B", site_srv_b.base,
-                                        {"rate_rps": 6, "visitors": 1})
-        rb = await services.start_run(pool_b, sb, "coverage", {"urls": site_srv_b.urls(per_template=5),
+                                        {"rate_rps": 2, "visitors": 1})
+        rb = await services.start_run(pool_b, sb, "coverage", {"urls": site_srv_b.urls(per_template=8),
                                                                "images": False})
         assert await pool_b.fetchval(CLAIM_SQL, "w-conn-b") == rb
         ta, tb = asyncio.create_task(execute_run(pool_a, ra)), asyncio.create_task(execute_run(pool_b, rb))
         await _wait(lambda: _pg_pages_done(pool_a, ra, 1))
+        await _wait(lambda: _pg_pages_done(pool_b, rb, 1))
+        assert not ta.done() and not tb.done()                         # both still at work when the connections drop
         pa.cut()
         pb.cut()
         await _wait(lambda: _paused(fast, ra), timeout=90)
