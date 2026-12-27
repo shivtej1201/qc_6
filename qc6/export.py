@@ -332,6 +332,18 @@ def _write_xlsx(source: Iterable[List[Any]], site: Dict[str, Any], run_id: int) 
     os.close(fd)
     wb = xlsxwriter.Workbook(path, {"constant_memory": True, "strings_to_urls": False, "strings_to_formulas": False,
                                     "strings_to_numbers": False})
+    try:
+        _fill_xlsx(wb, source, site, run_id)
+        wb.close()
+        xlsx_style.compact(path, "one_sheet")            # Phase 3.4: only when the setting enables this kind
+    except BaseException:
+        xlsx_style.discard(wb, path)                     # a failed export leaves nothing in the temp folder
+        raise
+    return path
+
+
+def _fill_xlsx(wb, source: Iterable[List[Any]], site: Dict[str, Any], run_id: int) -> None:
+    """The one-sheet report's content (_write_xlsx), written into wb."""
     wb.set_properties(xlsx_style.properties(f"QC report: {site.get('name') or ''}", str(site.get("name") or ""), run_id,
                                             "One-sheet report"))
     ws = wb.add_worksheet("QC report")
@@ -449,9 +461,6 @@ def _write_xlsx(source: Iterable[List[Any]], site: Dict[str, Any], run_id: int) 
         ch.set_chartarea({"border": {"color": LINE}})
         ch.set_size({"width": 520, "height": 240})
         ws.insert_chart(2, 5, ch, {"x_offset": 10, "y_offset": 4, "object_position": 3})
-    wb.close()
-    xlsx_style.compact(path, "one_sheet")                # Phase 3.4: only when the setting enables this kind
-    return path
 
 
 async def zip_file(pool, site: Dict[str, Any], run_id: int, csv_name: str) -> str:
@@ -459,10 +468,14 @@ async def zip_file(pool, site: Dict[str, Any], run_id: int, csv_name: str) -> st
     import zipfile
     fd, path = tempfile.mkstemp(suffix=".zip")
     os.close(fd)
-    with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as z:
-        with z.open(csv_name, "w", force_zip64=True) as f:
-            async for chunk in csv_stream(pool, site, run_id):
-                f.write(chunk)
+    try:
+        with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as z:
+            with z.open(csv_name, "w", force_zip64=True) as f:
+                async for chunk in csv_stream(pool, site, run_id):
+                    f.write(chunk)
+    except BaseException:
+        _unlink(path)                                    # a failed export leaves nothing in the temp folder
+        raise
     return path
 
 

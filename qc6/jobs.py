@@ -527,14 +527,18 @@ def urls_xlsx(rows: List[List[Any]], label: str) -> str:
     fd, path = tempfile.mkstemp(suffix=".xlsx")
     os.close(fd)
     wb = xlsxwriter.Workbook(path, {"constant_memory": True, "strings_to_urls": False, "strings_to_formulas": False})
-    st = X.XwStyle(wb)
-    st.set_properties(X.properties(f"URL list - {label}", "", None, "URL list"))
-    ws = wb.add_worksheet("URLs")
-    st.list_sheet(ws, HEAD, [8, 100, 40, 50])
-    write = st.row_writer(HEAD, X.link_column(HEAD) if len(rows) <= X.link_max_rows() else None)
-    for i, row in enumerate(rows, 1):
-        write(ws, i, row)
-    st.autofilter(ws, 0, len(rows), len(HEAD))
-    wb.close()
-    X.compact(path, "url_list")                          # Phase 3.4: only when the setting enables this kind
+    try:
+        st = X.XwStyle(wb)
+        st.set_properties(X.properties(f"URL list - {label}", "", None, "URL list"))
+        ws = wb.add_worksheet("URLs")
+        st.list_sheet(ws, HEAD, [8, 100, 40, 50])
+        write = st.row_writer(HEAD, X.link_column(HEAD) if len(rows) <= X.link_max_rows() else None)
+        for i, row in enumerate(rows, 1):
+            write(ws, i, row)
+        st.autofilter(ws, 0, len(rows), len(HEAD))
+        wb.close()
+        X.compact(path, "url_list")                      # Phase 3.4: only when the setting enables this kind
+    except BaseException:
+        X.discard(wb, path)                              # a failed export leaves nothing in the temp folder
+        raise
     return path
