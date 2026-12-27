@@ -73,6 +73,21 @@ a.stat:hover { border-color: var(--text-3); }
 .empty-action { margin-top: var(--sp-2); }
 .notice.partial { border-left: 4px solid var(--marker); }
 
+/* ---- connection lost / restored (ConnectionBanner) ---- */
+.conn-banner { margin: var(--sp-3) var(--sp-4) 0; padding: 12px 16px; border-radius: var(--r-md); display: grid; gap: 6px;
+  border: 1px solid color-mix(in srgb, var(--medium) 45%, var(--line)); border-left: 4px solid var(--medium);
+  background: color-mix(in srgb, var(--medium) 6%, var(--surface)); }
+.conn-banner.restored { border-color: color-mix(in srgb, var(--good) 45%, var(--line)); border-left-color: var(--good);
+  background: color-mix(in srgb, var(--good) 6%, var(--surface)); }
+.conn-title { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-weight: 600; color: var(--text); }
+.conn-body { margin: 0; color: var(--text-2); max-width: 80ch; }
+.conn-ops { margin: 4px 0 0; padding: 0; list-style: none; display: grid; gap: 6px; }
+.conn-op { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; font-size: var(--fs-sm); }
+.conn-id, .conn-facts, .conn-reason { color: var(--text-2); }
+.conn-facts { font-variant-numeric: tabular-nums; }
+.conn-reason, .conn-long { flex-basis: 100%; }
+.conn-long { color: var(--text); }
+
 /* ---- tables ---- */
 .dt { display: grid; gap: var(--sp-2); min-width: 0; }
 .th-sort { border: 0; background: none; padding: 0; font: inherit; color: inherit; letter-spacing: inherit; text-transform: inherit;

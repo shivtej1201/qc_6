@@ -201,6 +201,9 @@ async def build(pool, report_id: int) -> Dict[str, Any]:
         return {"id": report_id, "kind": kind, "path": path, "size": size, "seconds": detail["seconds"]}
     except Exception as e:
         _unlink(part, run_id)
+        from qc6 import connectivity
+        if await connectivity.classify(pool, e):            # not the report's fault: queued again once the database is back
+            raise connectivity.ConnectionLost(e) from e
         msg = str(e) if isinstance(e, (LookupError, RuntimeError)) and str(e) else f"{type(e).__name__}: {e}"
         await pool.execute("""UPDATE reports SET status = 'failed', error = $2, finished_at = now(),
                               detail = detail || jsonb_build_object('seconds', $3::float) WHERE id = $1""",

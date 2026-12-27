@@ -72,7 +72,7 @@ UPDATE runs SET
                ELSE error END,
   finished_at = CASE WHEN (status = 'running' AND attempts >= $2) OR status = 'cancelling' THEN now() ELSE finished_at END,
   worker_id = NULL
-WHERE status IN ('running', 'pausing', 'cancelling') AND (
+WHERE status IN ('running', 'pausing', 'cancelling') AND NOT (id = ANY($4::bigint[])) AND (
   -- no heartbeat for a while (a run claimed before heartbeats existed counts from when it started)
   (heartbeat_at IS NOT NULL AND heartbeat_at < now() - make_interval(secs => $1))
   OR (worker_id IS NOT NULL AND COALESCE(heartbeat_at, started_at, created_at) < now() - make_interval(secs => $1))
@@ -84,8 +84,24 @@ RETURNING id, status"""
 WORKER_QUIET_S = 45      # a worker writes workers.last_seen at least every HEARTBEAT_S; three missed means it's gone
 
 
+def waiting_checks(data_dir: Optional[str] = None) -> List[int]:
+    """Checks whose worker on this computer is alive but waiting for the database (its status file is fresh and says
+    paused, reconnecting or resuming). Their heartbeats are old only because the database was away: they are not
+    lost, and taking them over would cost the check one of its MAX_ATTEMPTS for nothing."""
+    from qc6 import connectivity
+    ids = []
+    for st in connectivity.read_statuses(data_dir or settings.data_dir):
+        op = st.get("operation") or {}
+        if st.get("state") in connectivity.WAITING_STATES and op.get("kind") == "check":
+            try:
+                ids.append(int(op["id"]))
+            except (KeyError, TypeError, ValueError):
+                continue
+    return ids
+
+
 async def recover_stale(pool, stale_s: float = STALE_S, max_attempts: int = MAX_ATTEMPTS) -> List[Dict[str, Any]]:
-    out = [dict(r) for r in await pool.fetch(RECOVER_SQL, float(stale_s), max_attempts, float(WORKER_QUIET_S))]
+    out = [dict(r) for r in await pool.fetch(RECOVER_SQL, float(stale_s), max_attempts, float(WORKER_QUIET_S), waiting_checks())]
     if out:
         from qc6 import events
         for r in out:
@@ -136,11 +152,33 @@ async def worker_counts(pool) -> Dict[str, int]:
     return {"total": total, "busy": busy, "idle": total - busy}
 
 
+# The control of each check this process runs (pause / cancel / stop flags), so the heartbeat can stop a check whose
+# claim another worker took over while this one could not reach the database.
+_controls: Dict[int, Dict[str, Any]] = {}
+# Set while the worker drains (SIGTERM / Ctrl+C): a wait for the database ends and the check is handed on.
+_shutdown: Dict[str, Optional[asyncio.Event]] = {"event": None}
+
+
+def _give_up_claim(run_id: int, why: str) -> None:
+    control = _controls.get(run_id)
+    if control is None or control.get("lost_claim"):
+        return
+    log.warning("run %s: %s; this worker stops it without writing more", run_id, why)
+    control.update(lost_claim=True, pause=True)
+    control["stop"].set()
+    if control.get("engine") is not None:
+        control["engine"].request_stop()
+
+
 async def _heartbeat(pool, run_id: int) -> None:
     while True:
         await asyncio.sleep(HEARTBEAT_S)
         try:
-            await pool.execute("UPDATE runs SET heartbeat_at = now() WHERE id = $1 AND worker_id = $2", run_id, settings.worker_id)
+            done = await pool.execute("UPDATE runs SET heartbeat_at = now() WHERE id = $1 AND worker_id = $2", run_id, settings.worker_id)
+            if done == "UPDATE 0":
+                r = await pool.fetchrow("SELECT status, worker_id FROM runs WHERE id = $1", run_id)
+                if r is not None and r["status"] in ("queued", "running", "pausing", "cancelling") and r["worker_id"] != settings.worker_id:
+                    _give_up_claim(run_id, "another worker took the check over after a lost connection")
             await worker_seen(pool, run_id)
         except Exception:                       # a missed beat is fine; three in a row and another worker takes over
             log.warning("heartbeat for run %s failed", run_id)
@@ -340,7 +378,7 @@ async def _keep_sitemap_audit(pool, run_id: int, opts: Dict[str, Any]) -> None:
         log.warning("run %s: could not save the sitemap summary", run_id, exc_info=True)
 
 
-async def execute_run(pool, run_id: int, browser=None, fast_journeys: bool = False) -> Dict[str, Any]:
+async def _execute_once(pool, run_id: int, browser=None, fast_journeys: bool = False) -> Dict[str, Any]:
     """Run the stages of one check. Stages already finished (a resumed run) are skipped. Pause: set the run to
     'pausing'; the coverage crawl stops at its checkpoint, visitors finish the page they're on, journeys stop between
     journeys, and the run becomes 'paused'. Resume puts it back in the queue."""
@@ -353,10 +391,15 @@ async def execute_run(pool, run_id: int, browser=None, fast_journeys: bool = Fal
     control: Dict[str, Any] = {"pause": False, "cancel": False, "engine": None, "stop": asyncio.Event()}
     own_pw = None
 
+    _controls[run_id] = control
+
     async def watch():
         while True:
             await asyncio.sleep(1.0)
-            st = await pool.fetchval("SELECT status FROM runs WHERE id = $1", run_id)
+            try:
+                st = await pool.fetchval("SELECT status FROM runs WHERE id = $1", run_id)
+            except Exception:                    # the database is away for a moment: keep watching (connectivity)
+                continue
             if st in ("pausing", "cancelling", "cancelled", None):      # pause, cancel, or the check was deleted
                 control["pause"] = True
                 control["cancel"] = st != "pausing"
@@ -378,6 +421,8 @@ async def execute_run(pool, run_id: int, browser=None, fast_journeys: bool = Fal
                            run_id, summary, {"stages_done": done_stages})
 
     async def paused() -> Dict[str, Any]:
+        if control.get("lost_claim"):            # another worker carries the check on: write nothing more here
+            return {**summary, "handed_over": True}
         if control["cancel"]:                    # cancelled while running: 'cancelling' becomes 'cancelled' once stopped
             await pool.execute("UPDATE runs SET status = CASE WHEN status = 'cancelling' THEN 'cancelled' ELSE status END, "
                                "summary = $2, finished_at = COALESCE(finished_at, now()) WHERE id = $1", run_id, summary)
@@ -498,6 +543,11 @@ async def execute_run(pool, run_id: int, browser=None, fast_journeys: bool = Fal
             await notify(conn, run_id, "completed", score=sc.get("score"))
         await after_run_hooks(pool, run_id, site, summary)
     except Exception as e:
+        from qc6 import connectivity
+        if not isinstance(e, connectivity.ConnectionLost) and await connectivity.classify(pool, e):
+            raise connectivity.ConnectionLost(e) from e      # pause and wait (execute_run), never "failed"
+        if isinstance(e, connectivity.ConnectionLost):
+            raise
         log.error("run %s failed: %s", run_id, traceback.format_exc())
         code = getattr(e, "code", None)
         if code:                                     # a known failure: stable code + plain message (API: error_code)
@@ -515,10 +565,85 @@ async def execute_run(pool, run_id: int, browser=None, fast_journeys: bool = Fal
             log.warning("schedule alert for run %s: %s", run_id, traceback.format_exc())
     finally:
         watcher.cancel()
+        _controls.pop(run_id, None)
         if own_pw is not None:
             await browser.close()
             await own_pw.stop()
     return summary
+
+
+def _local_checkpoint(run_id: int) -> Dict[str, Any]:
+    """What is saved for sure, read from the check's own working file on disk (the database may be away)."""
+    path = os.path.join(settings.data_dir, "runs", str(run_id), "coverage.db")
+    if not os.path.exists(path):
+        return {}
+    try:
+        from qc6.workers.coverage import read_progress
+        p = read_progress(path, f"RUN{run_id}")
+        return {k: p[k] for k in ("pages_done", "pages_total", "pages_failed", "pages_pending") if k in p}
+    except Exception:
+        return {}
+
+
+async def _write_probe(conn) -> None:
+    """The write half of "the database is usable": the worker's own registry row (harmless, and needed anyway)."""
+    import socket
+    await conn.execute("INSERT INTO workers (id, last_seen, hostname, pid, status) VALUES ($1, now(), $2, $3, 'reconnecting') "
+                       "ON CONFLICT (id) DO UPDATE SET last_seen = now(), status = 'reconnecting'",
+                       settings.worker_id, socket.gethostname()[:120], os.getpid())
+
+
+async def execute_run(pool, run_id: int, browser=None, fast_journeys: bool = False) -> Dict[str, Any]:
+    """Run one check (_execute_once). When the database connection is lost the check is not failed: it is paused
+    (PAUSED_CONNECTION_LOST, kept in the local status file while the database can't be written), the worker waits for
+    the connection with bounded backoff, then re-asserts its claim and carries on from the last committed checkpoint
+    under the same run id. The stages resume as after a pause: finished stages are skipped, pages already crawled stay
+    in the working file, and every database write of a stage is idempotent (unique keys, ON CONFLICT), so nothing is
+    done twice. If another worker took the check over meanwhile, this one stops and leaves it to that worker."""
+    from qc6 import connectivity
+    owner: Any = ...                             # read inside the loop: the database may already be away here
+    outages = 0
+    while True:
+        try:
+            if owner is ...:
+                owner = await pool.fetchval("SELECT worker_id FROM runs WHERE id = $1", run_id)
+            out = await _execute_once(pool, run_id, browser, fast_journeys)
+            if outages:
+                connectivity.clear_status(settings.data_dir, settings.worker_id)
+            return out
+        except Exception as e:
+            if isinstance(e, connectivity.ConnectionLost):
+                cl = e
+            elif await connectivity.classify(pool, e):     # lost while reading the check or recording its end
+                cl = connectivity.ConnectionLost(e)
+            else:
+                raise
+            outages += 1
+            checkpoint = _local_checkpoint(run_id)
+            log.warning("run %s: the database connection was lost (%s); paused, waiting for it", run_id, type(cl.cause).__name__)
+            o = await connectivity.wait_for_db(
+                pool, data_dir=settings.data_dir, worker_id=settings.worker_id,
+                operation={"kind": "check", "id": run_id, "name": f"Check {run_id}"},
+                reason=f"{type(cl.cause).__name__} while the check was running", checkpoint=checkpoint,
+                # a connection that keeps dropping waits longer each time: never a rapid retry loop
+                backoff=connectivity.Backoff(base=min(connectivity.BACKOFF_CAP_S, connectivity.BACKOFF_BASE_S * 2 ** (outages - 1))),
+                write=_write_probe, stop=_shutdown["event"], lost_at=cl.at)
+            if o.restored_at is None:            # shutting down: the check stays claimed; the next worker resumes it
+                return {"interrupted": True}
+            if owner is ...:                     # lost before the claim could even be read: read it now
+                owner = await pool.fetchval("SELECT worker_id FROM runs WHERE id = $1", run_id)
+            mine = await pool.fetchval(
+                "UPDATE runs SET heartbeat_at = now() WHERE id = $1 AND worker_id IS NOT DISTINCT FROM $2 "
+                "AND status IN ('running', 'pausing', 'cancelling') RETURNING id", run_id, owner)
+            if mine is None:                     # requeued or taken by another worker meanwhile: it carries on, not us
+                await connectivity.record_outage(pool, run_id, o, resumed=False)
+                connectivity.event("operation_handed_over", category=connectivity.POSTGRESQL, operation=run_id)
+                connectivity.clear_status(settings.data_dir, settings.worker_id)
+                return {"handed_over": True}
+            await connectivity.record_outage(pool, run_id, o)
+            connectivity.event("operation_resumed", category=connectivity.POSTGRESQL, operation=run_id,
+                               attempts=o.attempts, checkpoint=checkpoint or None)
+            connectivity.clear_status(settings.data_dir, settings.worker_id)    # running again: nothing to show
 
 
 async def after_run_hooks(pool, run_id: int, site: Dict[str, Any], summary: Dict[str, Any]) -> None:
@@ -556,18 +681,21 @@ async def _daily_inspections(mod, pool) -> None:
 async def worker_loop(poll_s: float = 2.0) -> None:
     """Claims queued checks one at a time. Ctrl+C / SIGTERM (docker stop, service stop): the check in hand stops at its
     checkpoint and goes back in the queue, so the next worker carries on where it stopped; then the worker exits."""
-    from qc6 import scheduler
-    pool = await get_pool()
+    from qc6 import connectivity, scheduler
+    _shutdown["event"] = asyncio.Event()
+    pool = await _pool_when_reachable()
     log.info("worker %s ready", settings.worker_id)
     last_tick = 0.0
-    state: Dict[str, Any] = {"draining": False, "run": None}
+    state: Dict[str, Any] = {"draining": False, "run": None, "db_back_at": None}
     inspecting: Dict[str, Any] = {"task": None}
 
     def drain() -> None:
         if state["draining"]:
             raise SystemExit(1)                    # asked twice: stop now; the heartbeat timeout hands the check on
         state["draining"] = True
-        asyncio.get_running_loop().create_task(worker_seen(pool, state["run"], "draining"))
+        if _shutdown["event"] is not None:
+            _shutdown["event"].set()               # a wait for the database ends; the check stays claimed for the next worker
+        asyncio.get_running_loop().create_task(_quiet(worker_seen(pool, state["run"], "draining")))
         log.warning("stopping: finishing the page in hand, then handing check %s back to the queue", state["run"])
         if state["run"] is not None:
             async def pause_for_shutdown(rid: int) -> None:
@@ -593,71 +721,146 @@ async def worker_loop(poll_s: float = 2.0) -> None:
     async def report_loop() -> None:
         """Report packages + summary e-mails, beside the checks: a finished check's report is built while the next
         check already crawls."""
+        misses, bo = 0, connectivity.Backoff()
         while not state["draining"]:
             try:
                 await report_package.recover(pool)
                 if await report_package.process_one(pool, settings.worker_id) is None:
                     await asyncio.sleep(3)
+                misses = 0
             except asyncio.CancelledError:
                 raise
-            except Exception:
+            except Exception as e:
+                if connectivity.is_db_connection_error(e) or connectivity.maybe_db_connection_error(e):
+                    misses += 1                    # the database is away: back off (the check loop does the reconnecting)
+                    await asyncio.sleep(bo.delay(misses))
+                    continue
                 log.warning("report loop: %s", traceback.format_exc())
                 await asyncio.sleep(10)
     reports_task = asyncio.create_task(report_loop())
-    while not state["draining"]:
-        if time.monotonic() - last_tick >= 60:
-            last_tick = time.monotonic()
-            from qc6 import runtime_config
-            await runtime_config.apply(pool)           # settings changed in the web app, within a minute
-            try:
-                await prune(pool)
-            except Exception:
-                log.warning("pruning failed: %s", traceback.format_exc())
-            try:
-                for st in await scheduler.tick(pool):
-                    log.info("schedule %s started run %s", st["key"], st["run_id"])
-            except Exception:
-                log.warning("scheduler tick failed: %s", traceback.format_exc())
-            if inspecting.get("task") is None or inspecting["task"].done():   # Google's index status, once a day per site
-                from qc6 import url_inspection
-                inspecting["task"] = asyncio.create_task(_daily_inspections(url_inspection, pool))
-            try:
-                from qc6 import schedules
-                for st in await schedules.tick(pool):
-                    if st.get("started"):
-                        log.info("scheduled check %s started run %s", st["schedule"], st["run_id"])
-            except Exception:
-                log.warning("scheduled checks tick failed: %s", traceback.format_exc())
+
+    async def wait_out(e: BaseException) -> None:
+        """The database went away while the worker was between checks: wait for it, then carry on."""
+        o = await connectivity.wait_for_db(pool, data_dir=settings.data_dir, worker_id=settings.worker_id,
+                                           reason=f"{type(e).__name__} while the worker waited for work", write=_write_probe,
+                                           stop=_shutdown["event"])
+        if o.restored_at is not None:
+            state["db_back_at"] = time.monotonic()
+            connectivity.clear_status(settings.data_dir, settings.worker_id)
+
+    async def tick() -> None:
+        nonlocal last_tick
+        last_tick = time.monotonic()
+        from qc6 import runtime_config
+        await runtime_config.apply(pool)           # settings changed in the web app, within a minute
         try:
-            await worker_seen(pool)
-            for r in await recover_stale(pool):
-                log.warning("run %s lost its worker; now %s", r["id"], r["status"])
+            await prune(pool)
         except Exception:
-            log.warning("stale-run recovery failed: %s", traceback.format_exc())
+            log.warning("pruning failed: %s", traceback.format_exc())
+        try:
+            for st in await scheduler.tick(pool):
+                log.info("schedule %s started run %s", st["key"], st["run_id"])
+        except Exception:
+            log.warning("scheduler tick failed: %s", traceback.format_exc())
+        if inspecting.get("task") is None or inspecting["task"].done():   # Google's index status, once a day per site
+            from qc6 import url_inspection
+            inspecting["task"] = asyncio.create_task(_daily_inspections(url_inspection, pool))
+        try:
+            from qc6 import schedules
+            for st in await schedules.tick(pool):
+                if st.get("started"):
+                    log.info("scheduled check %s started run %s", st["schedule"], st["run_id"])
+        except Exception:
+            log.warning("scheduled checks tick failed: %s", traceback.format_exc())
+
+    async def once() -> None:
+        if time.monotonic() - last_tick >= 60:
+            await tick()
+        await worker_seen(pool)
+        # Right after an outage every heartbeat is old, including those of workers that are reconnecting at this moment:
+        # give them one stale window to beat again before judging anyone gone, so no check is taken from a live worker.
+        back = state["db_back_at"]
+        if back is None or time.monotonic() - back >= STALE_S:
+            try:
+                for r in await recover_stale(pool):
+                    log.warning("run %s lost its worker; now %s", r["id"], r["status"])
+            except Exception as e:
+                if connectivity.is_db_connection_error(e):
+                    raise
+                log.warning("stale-run recovery failed: %s", traceback.format_exc())
         run_id = await claim_next(pool, settings.worker_id)
         if run_id is None:
             await asyncio.sleep(poll_s)
-            continue
+            return
         log.info("claimed run %s", run_id)
         state["run"] = run_id
         import socket
         from qc6 import events
-        await worker_seen(pool, run_id)
-        await events.record(pool, run_id, "worker", f"Picked up by worker {settings.worker_id} on {socket.gethostname()}",
-                            worker=settings.worker_id)
         beat = asyncio.create_task(_heartbeat(pool, run_id))
         try:
+            await worker_seen(pool, run_id)
+            await events.record(pool, run_id, "worker", f"Picked up by worker {settings.worker_id} on {socket.gethostname()}",
+                                worker=settings.worker_id)
             await execute_run(pool, run_id)
         finally:
             beat.cancel()
             state["run"] = None
             if state.get("handed_back") == run_id:   # paused by the shutdown, not by a person: queue it for the next worker
-                await pool.execute("UPDATE runs SET status = 'queued', worker_id = NULL WHERE id = $1 AND status IN ('paused', 'pausing')", run_id)
+                await _quiet(pool.execute("UPDATE runs SET status = 'queued', worker_id = NULL WHERE id = $1 "
+                                          "AND status IN ('paused', 'pausing')", run_id))
+
+    while not state["draining"]:
+        try:
+            await once()
+        except Exception as e:
+            if not await connectivity.classify(pool, e):
+                raise
+            await wait_out(e)
     reports_task.cancel()                  # a report being built goes back in the queue (report_package.recover)
-    await pool.execute("UPDATE reports SET status = 'queued', claimed_by = NULL WHERE status = 'building' AND claimed_by = $1",
-                       settings.worker_id)
-    await pool.execute("DELETE FROM workers WHERE id = $1", settings.worker_id)
+    await _quiet(pool.execute("UPDATE reports SET status = 'queued', claimed_by = NULL WHERE status = 'building' "
+                              "AND claimed_by = $1", settings.worker_id))
+    await _quiet(pool.execute("DELETE FROM workers WHERE id = $1", settings.worker_id))
+    connectivity.clear_status(settings.data_dir, settings.worker_id)
     log.info("worker %s stopped", settings.worker_id)
+
+
+async def _quiet(aw) -> None:
+    """Worker bookkeeping that may be skipped when the database isn't answering (it is redone or recovered later)."""
+    try:
+        await aw
+    except Exception:
+        log.warning("worker bookkeeping skipped (database not answering)")
+
+
+async def _pool_when_reachable():
+    """The connection pool, waiting (bounded backoff, status file) while the database can't be reached at start."""
+    from qc6 import connectivity
+    attempt, bo, since = 0, connectivity.Backoff(), time.time()
+    while True:
+        try:
+            pool = await get_pool()
+            if attempt:
+                connectivity.event("connection_restored", category=connectivity.POSTGRESQL, attempts=attempt,
+                                   seconds=round(time.time() - since, 1), at_start=True)
+                connectivity.clear_status(settings.data_dir, settings.worker_id)
+            return pool
+        except Exception as e:
+            if not (connectivity.is_db_connection_error(e) or connectivity.maybe_db_connection_error(e)):
+                raise
+            attempt += 1
+            wait = bo.delay(attempt) if time.time() - since <= connectivity.RECOVERY_WINDOW_S else connectivity.SLOW_RETRY_S
+            connectivity.event("reconnect_attempt", category=connectivity.POSTGRESQL, attempt=attempt, ok=False, at_start=True)
+            try:
+                connectivity.write_status(settings.data_dir, settings.worker_id, {
+                    "state": "RECONNECTING", "connection": connectivity.POSTGRESQL, "operation": None,
+                    "reason": "the worker is starting and the database can't be reached", "attempts": attempt,
+                    "paused_at": connectivity._now_iso(since), "next_attempt_at": connectivity._now_iso(time.time() + wait),
+                    "window_exceeded": time.time() - since > connectivity.RECOVERY_WINDOW_S})
+            except OSError:
+                pass
+            if _shutdown["event"] is not None and _shutdown["event"].is_set():
+                raise SystemExit(0)
+            await asyncio.sleep(wait)
 
 
 if __name__ == "__main__":

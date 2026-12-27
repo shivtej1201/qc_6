@@ -3,7 +3,8 @@ import { api, type Run, type Site } from "../api";
 import { go } from "../main";
 import { fadeText, useViewMotion } from "../motion";
 import { runKind, Confirm, ErrorBox, Icon, Sev, ago, count, useLoad, useToast } from "../ui";
-import { DataTable, EmptyState, PageHeader, RunStatusBadge, Skeleton, type Column } from "../components/ui";
+import { DataTable, EmptyState, PageHeader, RunStatusBadge, Skeleton, StatusBadge, type Column } from "../components/ui";
+import { STATE_TEXT, pausedCheck, useConnection } from "../connection";
 
 const STEP_TEXT: Record<string, string> = {
   open: "Loading the page", settled: "Page settled", consent: "Answered the cookie banner", read: "Reading", scrolled: "Scrolling down",
@@ -46,6 +47,9 @@ export function LiveView({ site, params }: { site: Site; params: URLSearchParams
       steps: (v.timeline || []).map((s: any) => s.step) })));
   }, [detail.data]);
 
+  // The live stream ends when the database connection behind it is lost; it is opened again once the connection is
+  // back (restoredCount), and the 8-second refresh below keeps the check's state right whatever the stream does.
+  const restoredCount = useConnection((c) => c.restoredCount);
   useEffect(() => {
     if (!run || !["queued", "running", "pausing", "cancelling"].includes(run.status)) return;
     const es = new EventSource(`/api/v2/stream?run=${run.id}`);
@@ -69,21 +73,32 @@ export function LiveView({ site, params }: { site: Site; params: URLSearchParams
       const d = JSON.parse(e.data);
       toast(`Journey "${d.name}" ${d.status === "passed" ? "passed" : `failed at step ${d.failed_step}`}.`);
     });
-    const refresh = window.setInterval(() => { api.run(run.id).then((d) => setFound(d.found)).catch(() => {}); }, 8000);
+    let refresh = 0;
     const finish = () => { es.close(); window.clearInterval(refresh); detail.reload(); runs.reload(); };
+    refresh = window.setInterval(() => {
+      api.run(run.id).then((d) => {
+        setFound(d.found);
+        if (!["queued", "running", "pausing", "cancelling"].includes(d.run.status)) finish();   // ended, stream or not
+        else setRun((r) => (r ? { ...r, status: d.run.status, progress: { ...r.progress, ...d.run.progress } } : r));
+      }).catch(() => {});
+    }, 8000);
     es.addEventListener("completed", finish);
     es.addEventListener("failed", finish);
     es.addEventListener("paused", finish);
     return () => { es.close(); window.clearInterval(refresh); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [run?.id, run?.status === "running" || run?.status === "queued"]);
+  }, [run?.id, run?.status === "running" || run?.status === "queued", restoredCount]);
 
   const [toDelete, setToDelete] = useState<Run | null>(null);
   const [cancelling, setCancelling] = useState(false);
   const [now, setNow] = useState(() => Date.now());
+  const connStatus = useConnection((c) => c.status);
+  const connPhase = useConnection((c) => c.phase);
   const ticking = !!run && ["queued", "running", "pausing", "cancelling"].includes(run.status);
   useEffect(() => { if (!ticking) return; const t = window.setInterval(() => setNow(Date.now()), 1000); return () => window.clearInterval(t); }, [ticking]);
-  if (runs.error || detail.error) return <ErrorBox text={(runs.error || detail.error)!} onRetry={detail.reload} />;
+  // During a connection outage keep showing what was loaded (with the paused state below) rather than the error.
+  const outage = connPhase === "lost" || connPhase === "server";
+  if ((runs.error || detail.error) && !(outage && runs.data && run)) return <ErrorBox text={(runs.error || detail.error)!} onRetry={detail.reload} />;
   if (!runs.data || (runId && !run)) return <div className="view"><PageHeader title="Live crawl" /><Skeleton lines={5} label="Loading the check…" /></div>;
   if (!runId || !run) return (
     <div className="view"><PageHeader title="Live crawl" />
@@ -91,10 +106,19 @@ export function LiveView({ site, params }: { site: Site; params: URLSearchParams
         A check of {site.primary_host} shows here while it runs: pages done, visitors, and what it finds.</EmptyState></div>
   );
 
-  const p = run.progress || {};
+  // Paused because the database connection was lost: the stored status may still say "running" (it can't be written
+  // while the database is away), so the worker's status board decides what this screen shows. It resumes by itself.
+  const lost = connPhase === "lost" ? pausedCheck(connStatus, run.id) : null;
+  // While paused, the stored progress is as last saved before the loss; the worker's checkpoint is newer and is shown.
+  const cp = lost?.checkpoint;
+  const p = cp && cp.pages_done != null
+    ? { ...(run.progress || {}), pages_done: cp.pages_done, pages_total: cp.pages_total ?? run.progress?.pages_total,
+        pages_fetched: cp.pages_done, pages_pending: cp.pages_pending ?? run.progress?.pages_pending,
+        pages_failed: cp.pages_failed ?? run.progress?.pages_failed }
+    : run.progress || {};
   const pagesDone = p.pages_done ?? run.summary?.pages ?? 0, pagesTotal = p.pages_total ?? run.summary?.pages ?? 0;
   const visitsDone = p.visits_done ?? run.summary?.visited ?? 0, visitsTotal = p.visits_total ?? run.summary?.visits_planned ?? 0;
-  const live = ["queued", "running", "pausing", "cancelling"].includes(run.status);
+  const live = !lost && ["queued", "running", "pausing", "cancelling"].includes(run.status);
   const control = async (what: "pause" | "resume" | "cancel" | "retry") => {
     try {
       if (what === "pause") { await api.pauseRun(run.id); toast("Pausing. Visitors finish the page they're on; nothing already checked is lost."); }
@@ -106,14 +130,16 @@ export function LiveView({ site, params }: { site: Site; params: URLSearchParams
   };
   // elapsed and speed from the check's own times and page count (nothing estimated): running for = now - started
   const startMs = run.started_at ? Date.parse(run.started_at) : null;
-  const endMs = live ? now : run.finished_at ? Date.parse(run.finished_at) : null;
+  const endMs = live || lost ? now : run.finished_at ? Date.parse(run.finished_at) : null;
   const elapsed = startMs != null && endMs != null && endMs >= startMs ? (endMs - startMs) / 1000 : null;
   const rate = elapsed && elapsed >= 30 && pagesDone ? pagesDone / (elapsed / 60) : null;
   // PERF-1G: time left, an estimate from the average speed so far, only while the pages of a fixed list are being
   // fetched (a spider crawl keeps finding pages, so its total is not final), after 30 s. Labelled as an estimate.
   const left = timeLeft(live, p.stage, p.spider, rate, pagesDone, pagesTotal);
   const frac = p.stage === "visits" ? (visitsTotal ? visitsDone / visitsTotal : 0) : (pagesTotal ? pagesDone / pagesTotal : 0);
-  const sentence = live
+  const sentence = lost
+    ? `${STATE_TEXT[lost.state]}. ${count(lost.checkpoint?.pages_done ?? pagesDone)} pages are saved; the check resumes automatically from there when the database answers again.`
+    : live
     ? (p.stage === "visits" ? `Visitors have checked ${count(visitsDone)} of ${count(visitsTotal)} sample pages in a real browser.`
       : `${count(pagesDone)} of ${count(pagesTotal)} pages checked.`)
     : run.status === "paused" ? "Paused. Resume to carry on where it stopped." : run.status === "completed" ? `Finished ${ago(run.finished_at)}. ${count(run.summary?.pages)} pages checked${run.summary?.visited ? `, ${count(run.summary.visited)} visited in a real browser` : ""}.`
@@ -122,7 +148,9 @@ export function LiveView({ site, params }: { site: Site; params: URLSearchParams
   const pastCols: Column<Run>[] = [
     { key: "id", header: "Check", numeric: true, className: "nowrap", cell: (r) => `#${r.id}` },
     { key: "what", header: "What", className: "nowrap", cell: (r) => r.spot ? <><span className="spot-tag">spot</span> {r.spot.label}</> : runKind(r) },
-    { key: "status", header: "Status", cell: (r) => <RunStatusBadge status={r.status} /> },
+    { key: "status", header: "Status", cell: (r) => {
+      const l = connPhase === "lost" ? pausedCheck(connStatus, r.id) : null;
+      return l ? <StatusBadge tone="warn" label={STATE_TEXT[l.state]} /> : <RunStatusBadge status={r.status} />; } },
     { key: "finished", header: "Finished", className: "nowrap", cell: (r) => (r.finished_at ? ago(r.finished_at) : "—") },
     { key: "pages", header: "Pages", numeric: true, cell: (r) => count(r.summary?.pages) },
     { key: "act", header: "Actions", className: "nowrap", cell: (r) => <>
@@ -137,23 +165,27 @@ export function LiveView({ site, params }: { site: Site; params: URLSearchParams
       <div className="head">
         <div>
           <h1>Live crawl</h1>
-          <p className="live-of"><b>{live ? "Checking" : "Check"} #{run.id}</b> · {site.primary_host} · {runKind(run)} <RunStatusBadge status={run.status} /></p>
+          <p className="live-of"><b>{live ? "Checking" : "Check"} #{run.id}</b> · {site.primary_host} · {runKind(run)} {lost ? <StatusBadge tone="warn" label={STATE_TEXT[lost.state]} /> : <RunStatusBadge status={run.status} />}</p>
           <p className="lede" ref={lede} aria-live="polite">{sentence}</p>
         </div>
         <div className="head-actions">
-          {run.status === "running" && <button className="btn" onClick={() => control("pause")}><Icon name="pause" />Pause</button>}
+          {!lost && run.status === "running" && <button className="btn" onClick={() => control("pause")}><Icon name="pause" />Pause</button>}
           {run.status === "paused" && <button className="btn primary" onClick={() => control("resume")}><Icon name="play" />Resume</button>}
-          {["paused", "queued", "running", "pausing"].includes(run.status) && <button className="btn quiet" onClick={() => setCancelling(true)}>Cancel…</button>}
+          {!lost && ["paused", "queued", "running", "pausing"].includes(run.status) && <button className="btn quiet" onClick={() => setCancelling(true)}>Cancel…</button>}
           {run.status === "failed" && <button className="btn primary" onClick={() => control("retry")}><Icon name="play" />Retry from where it stopped</button>}
         </div>
       </div>
       <dl className="live-figures" aria-label="Progress">
         <div><dt>Pages</dt><dd className="num">{count(pagesDone)}{pagesTotal ? <small> of {count(pagesTotal)}</small> : null}</dd></div>
         {visitsTotal > 0 && <div><dt>Real-browser visits</dt><dd className="num">{count(visitsDone)}<small> of {count(visitsTotal)}</small></dd></div>}
-        <div><dt>{live ? "Running for" : "Took"}</dt><dd className="num">{elapsed == null ? "—" : duration(elapsed)}</dd></div>
+        <div><dt>{lost ? "Time so far" : live ? "Running for" : "Took"}</dt><dd className="num">{elapsed == null ? "—" : duration(elapsed)}</dd></div>
         {left != null && <div><dt>Time left (estimate)</dt><dd className="num">about {duration(left)}</dd></div>}
         <div><dt>Average speed</dt><dd className="num">{rate == null ? "—" : <>{rate < 10 ? rate.toFixed(1) : count(Math.round(rate))}<small> pages a minute</small></>}</dd></div>
       </dl>
+      {!lost && run.progress?.connection?.outages > 0 && (
+        <p className="faint text-[13px] mt-0 mx-0 mb-3">This check paused {run.progress.connection.outages === 1 ? "once" : `${run.progress.connection.outages} times`} because
+          the database connection was lost, and resumed by itself{run.progress.connection.outages === 1 ? "" : " each time"} from its last saved step.</p>
+      )}
       {run.status === "failed" && <div className="error-box" role="alert"><b>Why it stopped</b><p>{run.error || "The check didn't say why."}</p></div>}
       {cancelling && <Confirm title={`Cancel check #${run.id}?`} confirmText="Cancel the check" onClose={() => setCancelling(false)}
         onConfirm={async () => { setCancelling(false); await control("cancel"); }}>
@@ -165,7 +197,7 @@ export function LiveView({ site, params }: { site: Site; params: URLSearchParams
         V5 kept no page HTML, so page types come from URL patterns; there were no real-browser visits.</p>}
       {live && <div className="progress-line" aria-hidden="true"><i style={{ width: `${(frac * 100).toFixed(1)}%` }} /></div>}
       <p className="faint text-[13px] mt-0 mx-0 mb-5">
-        Stage: {run.status === "paused" ? `paused after ${(p.stages_done || []).length ? (p.stages_done || []).join(", ") : "part of the page check"}` : p.stage === "visits" ? "real-visitor checks" : p.stage === "coverage" ? "every page and link" : p.stage === "analysing" ? "working out problems and scores" : live ? "starting" : "finished"} ·
+        Stage: {lost ? `paused: connection lost (${lost.checkpoint?.stage || p.stage || "in progress"})` : run.status === "paused" ? `paused after ${(p.stages_done || []).length ? (p.stages_done || []).join(", ") : "part of the page check"}` : p.stage === "visits" ? "real-visitor checks" : p.stage === "coverage" ? "every page and link" : p.stage === "analysing" ? "working out problems and scores" : live ? "starting" : "finished"} ·
         Each visitor reads one page at a time and pauses like a person.
       </p>
       {p.urls_discovered != null && (
