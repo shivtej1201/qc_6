@@ -7,7 +7,7 @@ Date: 26 December 2026. Every statement below was checked against the code and i
 | Item | Value |
 |---|---|
 | `main` at the start | `0656944`: merge of PR #147 (release hardening). |
-| PR #148 (Sitemap QC accuracy and documentation) | Merged into `main` after #147, from `4776bda`. `4776bda` is #148's branch with `main` merged in, so CI ran on the combined code. This phase branches from it. |
+| PR #148 (Sitemap QC accuracy and documentation) | Merged into `main` as `df3f315`, from head `7c19d77`. This phase started from `4776bda` (#148's branch with `main` merged in) and merged `df3f315` in once #148 was merged. `7c19d77` added one fix to #148: the Excel structural check left each part's stream open until garbage collection, so Windows could not delete the checked workbook (WinError 32). That failure was already on `main` at `0656944`. With the fix, CI on `7c19d77` passed on Linux (Python 3.11, 3.12, 3.13), macOS, Windows (3077 passed, 5 skipped) and the wheels job; the local full suite passed 3082 of 3082. |
 | PR #147 contents present | `qc6/xlsx_check.py`, `tests/test_xlsx_check.py`, the workbook check hook in `tests/conftest.py`, the blocking Windows job in `.github/workflows/ci.yml`, `docs/release/RELEASE_READINESS_2026-12-26.md`. |
 | PR #148 contents present | `docs/sitemap-qc/` (85 files), the six accuracy fixes in `qc6/sitemap_audit.py` and `engine/qcv5/crawler/sitemap_extractor.py`, 27 tests in `tests/test_sitemap_audit.py`. |
 
