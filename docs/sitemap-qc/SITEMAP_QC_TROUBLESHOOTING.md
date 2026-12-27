@@ -134,11 +134,11 @@ Commands use `curl`, which is available on Windows 10 and later, macOS and Linux
 
 - **Symptoms:** The fix stays open after a re-check.
 - **Causes:**
-  - **Check this fix now** was used. It runs a spot check, which never verifies sitemap problems.
+  - The check that ran was not a whole-site check. (Since this release a sitemap fix offers only **Check the whole site now**; an older script calling the recheck endpoint without `whole_site` gets HTTP 409 `needs: site_check`.)
   - The whole-site check could not read every sitemap: 403, 429, 5xx or timeout, so fixes are held.
   - The page limit cut the tree.
   - The file still has the problem, for example a cached old copy.
-- **Diagnosis:** Was the last check a whole-site check? Did every sitemap answer? Open the address and compare it with the evidence.
+- **Diagnosis:** Open the fix and read *Confirming the fix*: it names the check and says *found the problem again* or why it could not judge it. Did every sitemap answer? Open the address and compare it with the evidence.
 - **Resolution:** Run **Check the site now** after any CDN cache is cleared. Resolve the blocked or slow sitemaps first.
 
 ### T-17 A verified sitemap problem is open again

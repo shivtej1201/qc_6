@@ -77,7 +77,7 @@ These need an owner decision before any work starts:
 1. **Per-file sitemap inventory in the app.** The data is saved with each check (`sitemap_files.json.gz`). A screen or workbook sheet could show it. This would be new UI and report scope.
 2. **Retry for transient sitemap failures (5xx, timeout).** Today there is one attempt. A retry would change request behaviour and needs approval under the rate-limit policy.
 3. **Concurrent sitemap fetches.** The reader is sequential, so a slow file delays the rest. This is a behaviour change and needs approval.
-4. **"Check this fix now" on sitemap fixes.** It runs a spot check that cannot verify a sitemap fix, while the toast says it will confirm the fix. The button could be hidden or reworded for cross-page rules. This is a UI change.
+4. ~~**"Check this fix now" on sitemap fixes.**~~ Done: a whole-site fix offers **Check the whole site now**, which starts or joins a whole-site check, and the fix shows its verification state (see the technical specification, *Confirming a fix*).
 5. **Future and missing `<lastmod>` in V6.** The rules exist with V5 texts but have no V6 producer.
 6. **`<lastmod>` short forms.** `YYYY` and `YYYY-MM` are valid W3C forms, but V6 flags them.
 7. **SITEMAP_FORMAT_INVALID scoring.** Medium severity, unscored by owner decision. Any change needs a new decision.

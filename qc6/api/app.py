@@ -756,12 +756,13 @@ async def get_fix(fix_id: int, me=Depends(current_member)):
         shots = await repo.list_visits_for_get_fix(pool, f["template_id"])
     events = await repo.list_fix_events_for_get_fix(pool, fix_id)
     meas = await repo.list_fix_measurements(pool, fix_id, f["last_seen_run"]) if f["last_seen_run"] else []
-    from qc6 import evidence as E
+    from qc6 import evidence as E, fix_tools
     return {"fix": (await fixes_with_counts(pool, [f]))[0], "pages": [r["page_url"] for r in pages],
             "measurements": [{"page_url": r["page_url"], **r["measurement"],
                               "type_label": E.LABELS.get(r["measurement"].get("type"), "")} for r in meas],
             "page_history": {r["page_url"]: history.remark(hist.get((fix_id, r["page_url"]))) for r in pages},
-            "examples": [dict(r) for r in shots if r["screenshot"]], "events": [dict(e) for e in events]}
+            "examples": [dict(r) for r in shots if r["screenshot"]], "events": [dict(e) for e in events],
+            "verification": await fix_tools.verification(pool, dict(f))}
 
 
 class FixPatch(BaseModel):
@@ -3251,9 +3252,16 @@ async def opportunity_history(site_id: int, url: str, me=Depends(current_member)
 
 
 # ------------------------------------------------------------------ fix tools: check now, impact
+class RecheckBody(BaseModel):
+    whole_site: bool = False
+
+
 @app.post("/api/v2/fixes/{fix_id}/recheck", status_code=201)
-async def recheck_fix(fix_id: int, me=Depends(current_member)):
-    """Check just this fix's pages now (a spot check). It confirms the fix when every page is clean."""
+async def recheck_fix(fix_id: int, body: Optional[RecheckBody] = None, me=Depends(current_member)):
+    """Check this fix now. A problem on its own pages: a spot check of those pages, which confirms the fix when every
+    page is clean. A problem judged over the whole site (sitemap files, links between pages, duplicates): a spot check
+    can't confirm it, so this answers 409 (needs: site_check) unless whole_site is true; then it starts a whole-site
+    check, or joins the whole-site check of the site already under way."""
     from qc6 import fix_tools
     can_edit(me)
     pool = await get_pool()
@@ -3262,9 +3270,11 @@ async def recheck_fix(fix_id: int, me=Depends(current_member)):
         raise problem(404, "Fix not found")
     await _refuse_superseded(pool, f)                   # before a check is created or the site is asked anything
     try:
-        return await fix_tools.recheck(pool, dict(f), me["id"])
+        return await fix_tools.recheck(pool, dict(f), me["id"], whole_site=bool(body and body.whole_site))
     except services.Busy as e:
         raise _start_problem(e)
+    except fix_tools.NeedsSiteCheck as e:
+        raise HTTPException(409, {"title": "This fix needs a whole-site check", "detail": str(e), "needs": "site_check"})
     except services.NotAllowed as e:
         raise problem(409, "This fix can't be checked on its own", str(e))
 

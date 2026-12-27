@@ -234,6 +234,24 @@ Score (`qcv6-health-2.0`):
 
 All sitemap rules are in `CROSS_PAGE_RULES`, so a spot check never verifies them.
 
+### Confirming a fix (`qc6/fix_tools.py`)
+
+- **Scope.** `scope(fix)`: `journey` for journey problems; `site` when `analysis.judged_site_wide(rule, subject)` is true (every sitemap rule, the other cross-page rules and the site-dependent rules); otherwise `pages`.
+- **`POST /api/v2/fixes/{id}/recheck`**, body `{"whole_site": true}` optional:
+  - `pages` scope: unchanged. A spot check of the fix's pages (`coverage`, or `full` for browser-found problems).
+  - `site` scope without `whole_site`: **HTTP 409** `{"needs": "site_check"}`. Nothing is started or recorded.
+  - `site` scope with `whole_site`: joins the whole-site check of the site already under way when it can judge the fix (`full` covers `coverage`). Otherwise it starts one (`coverage`, or `full` for browser-found problems) with `services.start_run`. A spot check or a check of another kind under way: HTTP 409 (*another check isn't finished*).
+  - Response: `run_id`, `kind`, `scope`, `joined`, `pages`. A `recheck` fix event records `{scope, joined, kind}` and the check.
+- **One check per site.** `services.start_run` looks for a check under way and inserts the new one under a per-site advisory lock (`pg_advisory_xact_lock`), so two requests at the same moment cannot both start a check. A whole-site request that loses this race joins the check the other started.
+- **Verification state.** `GET /api/v2/fixes/{id}` returns `verification` = `{scope, why, state, reason, run}`:
+  - `verified`: the fix is verified; `run` is the check named by its `verified` event.
+  - otherwise from the latest `recheck` event (for `site` scope only events naming a whole-site check), and for `site` scope from any later whole-site check of the site:
+    - `running` when that check is queued, running, pausing, paused or cancelling (a check whose worker stopped goes back to the queue);
+    - `failed` when it failed or was cancelled;
+    - `still_open` when it completed: *found again* if it is the fix's `last_seen_run`, otherwise *could not judge* (for sitemap rules: the sitemap tree was cut or a file had no conclusive outcome);
+    - `not_started` when there is no such request.
+- **Verification itself is unchanged.** Only the lifecycle (`close_run`) verifies a fix, and only from a whole-site check that read every sitemap file with a conclusive answer. The state above only reads the events and checks.
+
 ## 9. Reports
 
 ![Report generation](diagrams/06-report-generation.png)

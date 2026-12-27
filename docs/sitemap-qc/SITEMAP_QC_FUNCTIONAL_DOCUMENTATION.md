@@ -116,5 +116,6 @@ Not available in the app: a screen or sheet that lists every sitemap file with i
 - Severity and scoring come from the rule catalogue. Analysts cannot change them.
 - SITEMAP_FORMAT_INVALID is medium and not scored, by owner decision on 26 December 2026.
 - One finding per rule and sitemap file, however many entries in the file are wrong.
-- A sitemap fix is never verified by a spot check or a URL-list check.
+- A sitemap fix is never verified by a spot check or a URL-list check. From its panel it offers **Check the whole site now**, which starts a whole-site check or joins the one under way, never a second one.
+- The fix panel shows the verification state: not checked yet, check under way, verified, still open (with the reason) or check didn't finish.
 - A sitemap fix is verified only when the re-check read the whole sitemap tree with conclusive answers.
