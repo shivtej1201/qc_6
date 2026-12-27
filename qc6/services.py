@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import secrets
-import urllib.parse
 from typing import Any, Dict, List, Optional
 
 from qc6.domain import fixes as fx

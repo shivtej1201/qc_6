@@ -20,7 +20,7 @@ import os
 import sqlite3
 import tempfile
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional
 
 from qc6 import xlsx_style
 from qc6.sqlite_ro import ro_uri
@@ -238,7 +238,6 @@ def build(run: Dict[str, Any], site: Dict[str, Any], d: Dict[str, Any], tickets:
                                   "Management report")
     wb.set_properties({**props, "comments": "Management report: dashboard, pivot summary, non-200 links, tickets"})
     F = _formats(wb)
-    k = d["kpi"]
     dash = wb.add_worksheet("Dashboard")
     piv = wb.add_worksheet("Pivot Summary")
     pos = _pivot(wb, piv, F, d, run, site, source)

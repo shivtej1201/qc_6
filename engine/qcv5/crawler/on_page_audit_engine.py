@@ -127,7 +127,6 @@ def classify_and_normalize_discovered_url(
             "is_http": False,
         }
 
-    lower = href.lower()
     # Explicit scheme check (before urljoin)
     scheme_match = re.match(r"^([a-zA-Z][a-zA-Z0-9+.-]*):", href)
     if scheme_match and not href.startswith("//"):
@@ -4003,7 +4002,7 @@ class OnPageAuditEngine:
             },
             # V6: site-private headers (X-QC-Audit token, staging login) are added per request, only for the site's
             # own hosts, so link checks on other websites never receive them
-            event_hooks={"request": [getattr(self, "site_request_hook")]} if getattr(self, "site_request_hook", None) else None,
+            event_hooks={"request": [self.site_request_hook]} if getattr(self, "site_request_hook", None) else None,
         ) as client:
             await self._wait_for_primary_ready(client, initial_wait=False)
 

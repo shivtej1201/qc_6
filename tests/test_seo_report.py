@@ -20,7 +20,7 @@ from qc6 import seo_report_render as RR  # noqa: E402
 from qc6 import seo_status as S  # noqa: E402
 from qc6 import services  # noqa: E402
 from qc6.settings import settings  # noqa: E402
-from test_seo_relations import LOAN, SHOE, RelSite, html, lang_site_pages  # noqa: E402
+from test_seo_relations import LOAN, RelSite, html, lang_site_pages  # noqa: E402
 
 H = {"X-QC-User": "lead@seorep.test"}
 

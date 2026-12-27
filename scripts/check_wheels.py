@@ -1,7 +1,9 @@
 """Check that every package in requirements.txt has a ready-made wheel on every system QC supports (macOS Apple Silicon
 and Intel, Windows, Linux; Python 3.11-3.13), evaluating the platform markers the way each machine would.
 Usage: python scripts/check_wheels.py requirements.txt   (exit 1 lists what would need compiling)"""
-import subprocess, sys, tempfile
+import subprocess
+import sys
+import tempfile
 from packaging.requirements import Requirement
 TARGETS = {  # name: (pip --platform tags, marker env)
     "macOS Apple Silicon": (["macosx_14_0_arm64"], {"sys_platform": "darwin", "platform_machine": "arm64", "platform_system": "Darwin"}),

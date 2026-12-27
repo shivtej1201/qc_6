@@ -198,8 +198,8 @@ def test_remap_cases_statuses_and_tickets(pg_pool):
         assert await pool.fetchval("SELECT count(*) FROM fixes WHERE site_id = $1 AND status = 'superseded'", sid) == 4
         await _cycle(pool, sid, [])                                      # nothing found: everything else verified
         assert await pool.fetchval("SELECT count(*) FROM fixes WHERE site_id = $1 AND status = 'superseded'", sid) == 4
-        assert not await pool.fetchval(f"SELECT count(*) FROM fixes f WHERE f.site_id = $1 AND f.status NOT IN "
-                                       f"('verified','wont_fix','superseded')", sid)
+        assert not await pool.fetchval("SELECT count(*) FROM fixes f WHERE f.site_id = $1 AND f.status NOT IN "
+                                       "('verified','wont_fix','superseded')", sid)
         sc = await analysis.snapshot_score(pool, rid, sid, 100)
         assert sc["score"] == 100
         # people can't move a superseded fix

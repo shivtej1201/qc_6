@@ -7,7 +7,6 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 os.environ["QC6_ALLOW_PRIVATE_TARGETS"] = "true"
 
-import pytest  # noqa: E402
 
 from qc6 import product as P  # noqa: E402
 from qc6 import services  # noqa: E402

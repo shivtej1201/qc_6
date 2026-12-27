@@ -1,5 +1,4 @@
-import urllib.parse
-from typing import Dict, Optional, Tuple, List, Any
+from typing import Optional, Tuple, List
 from httpx import AsyncClient
 from qcv5.core.config import settings
 from qcv5.crawler.html_parser import Parser

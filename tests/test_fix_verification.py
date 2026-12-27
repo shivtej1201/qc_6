@@ -1451,8 +1451,8 @@ def test_site_dependent_fixes_need_an_uncut_check_where_every_page_answered(pg_p
         rid = await _run(pool, sid)
         await _pages(pool, rid, {A: OK, C: SERVER})
         reach, outs = await covered_pages(pool, rid), await page_outcomes(pool, rid)
-        out = await close_run(pool, rid, sid, ["coverage"], pages=reach, outcomes=outs, judge_cross_page=False,
-                              cross_page_hold={"pages": 1, "example": C, "why": "site_incomplete"})
+        await close_run(pool, rid, sid, ["coverage"], pages=reach, outcomes=outs, judge_cross_page=False,
+                        cross_page_hold={"pages": 1, "example": C, "why": "site_incomplete"})
         f = await _fix(pool, sid, "CANONICAL_TO_BROKEN")
         assert f["status"] == "open" and (await _events(pool, f["id"]))[-1][1]["why"] == "site_incomplete"
         await _check(pool, sid, [], {A: OK, B: OK})
@@ -1571,7 +1571,7 @@ def test_failed_checkers_in_a_real_check_keep_their_fixes(pg_pool, tmp_path, mon
             site.pages["/robots.txt"] = (200, {"Content-Type": "text/plain"},
                                          f"User-agent: *\nDisallow: /private/\nSitemap: {site.base}/sitemap.xml\n")
             site.pages["/c"] = (200, html, page("C fixed", []))
-            r2 = await check(pool, sid)
+            await check(pool, sid)
             st2 = await pool.fetchval("SELECT status FROM fixes WHERE id = $1", robots)
             ev_robots = [k for k, _ in await _events(pool, robots)]
             c_after = {r["id"]: r["status"] for r in await pool.fetch("SELECT id, status FROM fixes WHERE id = ANY($1::bigint[])", on_c)}

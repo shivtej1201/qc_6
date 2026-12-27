@@ -1,6 +1,5 @@
 """Parquet + DuckDB facts store: export in bounded batches, query, and safe CSV."""
 import csv
-import os
 import sqlite3
 
 from qc6 import facts

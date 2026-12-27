@@ -9,7 +9,6 @@ import re
 
 os.environ["QC6_ALLOW_PRIVATE_TARGETS"] = "true"
 
-import pytest  # noqa: E402
 from pypdf import PdfReader  # noqa: E402
 
 from qc6 import pdf_style as ST  # noqa: E402
@@ -96,7 +95,7 @@ def test_formats_and_templates():
 
 # ------------------------------------------------------------------ executive summary (sites/{id}/report.pdf)
 
-def test_summary_pdf_structure_header_footer_and_fonts(pg_pool):
+def test_summary_pdf_structure_header_footer_and_fonts(pg_pool):  # noqa: F811 (pytest fixture imported from another module)
     async def body(pool):
         sid, site, r1, r2, s1, s2 = await _report_world(pool)
         return r1, r2, s2, await report.gather(pool, site)
@@ -185,7 +184,7 @@ def test_empty_check_renders_without_empty_sections():
 
 # ------------------------------------------------------------------ SEO PDFs through their routes
 
-def test_seo_pdfs_through_the_routes(world):
+def test_seo_pdfs_through_the_routes(world):  # noqa: F811 (pytest fixture imported from another module)
     c, rid = world["c"], world["runs"][1]
     found = {}
     for aud, title in (("executive", "SEO report"), ("technical", "Technical SEO report")):
@@ -214,7 +213,7 @@ def test_seo_pdfs_through_the_routes(world):
     assert "Page SEO report" in texts[0]
 
 
-def test_summary_pdf_through_the_route(world):
+def test_summary_pdf_through_the_route(world):  # noqa: F811 (pytest fixture imported from another module)
     c, sid = world["c"], world["site"]
     res = c.get(f"/api/v2/sites/{sid}/report.pdf", headers=H)
     assert res.status_code == 200 and res.headers["content-type"] == "application/pdf"
