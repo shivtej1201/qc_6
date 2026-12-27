@@ -30,6 +30,15 @@ def site_srv():
     s.close()
 
 
+@pytest.fixture(scope="module")
+def site_srv_b():
+    """A second fixture site on its own port, for tests with two sites. (Not "localhost": it can resolve to ::1,
+    which QC never connects to.)"""
+    s = FixtureSite()
+    yield s
+    s.close()
+
+
 @pytest.fixture
 def fast(monkeypatch, tmp_path):
     """Short backoff so an outage of a few seconds sees several reconnection attempts; data under tmp_path."""
@@ -289,7 +298,8 @@ def test_db_outage_during_crawl_pauses_and_resumes_by_itself(site_srv, fast, pro
         await _wait(lambda: _pg_pages_done(pool, rid, 3))
         proxy.cut()
         st = await _wait(lambda: _paused(fast, rid), timeout=90)       # paused by itself, with a checkpoint
-        await asyncio.sleep(2.5)                                       # several failed attempts at 0.2..1 s
+        # several failed attempts (each a refused connect: instant on Linux and macOS, about 2 s on Windows)
+        await _wait(lambda: (_paused(fast, rid) or {}).get("attempts", 0) >= 3, timeout=60)
         attempts_while_down = _paused(fast, rid)["attempts"]
         proxy.restore()
         await asyncio.wait_for(task, 120)
@@ -415,7 +425,80 @@ def test_connection_that_keeps_dropping_still_finishes_once(site_srv, fast, prox
     _assert_recovered(f, n_pages=n, outages=outages)
 
 
-def test_several_checks_paused_by_one_outage_each_resume_exactly_once(site_srv, fast, proxied, migrated):
+def test_connection_lost_again_while_an_outage_is_recorded(site_srv, fast, proxied, migrated, monkeypatch):
+    """Scenario 9, the narrow case: the connection drops again just while the first outage is being written to the
+    check's timeline. That outage is written later, once, as a whole: every outage ends up with its lost, restored
+    and resumed lines and is counted once."""
+    proxy = proxied()
+    calls = []
+    record = connectivity.record_outage
+
+    async def drops_while_recording(pool, run_id, o, resumed=True):
+        calls.append(o.lost_at)
+        if len(calls) == 1:
+            proxy.cut()
+        return await record(pool, run_id, o, resumed=resumed)
+    monkeypatch.setattr(connectivity, "record_outage", drops_while_recording)
+
+    async def go():
+        pool = await _pool(proxy.dsn(migrated))
+        _, rid, urls = await _new_check(pool, site_srv, "Rewrite", n=6)
+        task = asyncio.create_task(execute_run(pool, rid))
+        await _wait(lambda: _pg_pages_done(pool, rid, 1), timeout=90)
+        proxy.cut()
+        await _wait(lambda: _paused(fast, rid), timeout=90)
+        proxy.restore()
+        await _wait(lambda: calls and _paused(fast, rid), timeout=90)       # lost again while recording
+        proxy.restore()
+        await asyncio.wait_for(task, 180)
+        direct = await _direct(migrated)
+        f = await _facts(direct, rid)
+        conn = await direct.fetchval("SELECT progress->'connection'->>'outages' FROM runs WHERE id = $1", rid)
+        await direct.close()
+        await pool.close()
+        return f, conn, len(urls)
+    f, outages_counted, n = asyncio.run(go())
+    _assert_recovered(f, n_pages=n, outages=2)
+    assert outages_counted == "2"
+
+
+def test_outage_record_is_written_whole_once_or_not_at_all(fast, proxied, migrated):
+    """An outage's timeline lines and its count are written together: a lost connection writes none of them (and says
+    so, so the worker keeps it and writes it later), and writing it again never doubles it."""
+    proxy = proxied()
+
+    async def go():
+        pool = await _pool(proxy.dsn(migrated))
+        ws = await services.create_workspace(pool, "Record Co", "record@conn.test", "Record")
+        sid = await services.create_site(pool, ws["workspace_id"], "Record", "http://record-site.test/", {})
+        rid = await services.start_run(pool, sid, "coverage", {"urls": ["http://record-site.test/"]})
+        o = connectivity.Outage(connectivity.POSTGRESQL, {"kind": "check", "id": rid}, time.time() - 5, "test outage",
+                                {"pages_done": 1}, attempts=3, restored_at=time.time())
+        proxy.cut()
+        cut = await connectivity.record_outage(pool, rid, o)
+        proxy.restore()
+        direct = await _direct(migrated)
+
+        async def written():
+            kinds = [r["kind"] for r in await direct.fetch(
+                "SELECT kind FROM run_events WHERE run_id = $1 AND kind IN ('connection_lost', 'connection_restored', "
+                "'resumed') ORDER BY id", rid)]
+            return kinds, await direct.fetchval("SELECT progress->'connection'->>'outages' FROM runs WHERE id = $1", rid)
+        after_cut = await written()
+        first = await connectivity.record_outage(pool, rid, o)
+        again = await connectivity.record_outage(pool, rid, o)
+        after = await written()
+        await pool.execute("UPDATE runs SET status = 'cancelled' WHERE id = $1", rid)
+        await direct.close()
+        await pool.close()
+        return cut, after_cut, first, again, after
+    cut, after_cut, first, again, after = asyncio.run(go())
+    assert cut is False and after_cut == ([], None)
+    assert first is True and again is True
+    assert after == (["connection_lost", "connection_restored", "resumed"], "1")
+
+
+def test_several_checks_paused_by_one_outage_each_resume_exactly_once(site_srv, site_srv_b, fast, proxied, migrated):
     """Scenario 12 and E: two checks of two sites share one database; one outage pauses both; both resume once."""
     proxy = proxied()
 
@@ -423,9 +506,9 @@ def test_several_checks_paused_by_one_outage_each_resume_exactly_once(site_srv, 
         pool = await _pool(proxy.dsn(migrated))
         _, r1, u1 = await _new_check(pool, site_srv, "Multi A", n=6)
         ws = await services.create_workspace(pool, "Multi B Co", "b@conn.test", "B")
-        s2 = await services.create_site(pool, ws["workspace_id"], "Multi B", site_srv.base.replace("127.0.0.1", "localhost"),
+        s2 = await services.create_site(pool, ws["workspace_id"], "Multi B", site_srv_b.base,
                                         {"rate_rps": 6, "visitors": 1})
-        u2 = [u.replace("127.0.0.1", "localhost") for u in site_srv.urls(per_template=6)]
+        u2 = site_srv_b.urls(per_template=6)
         r2 = await services.start_run(pool, s2, "coverage", {"urls": u2, "images": False})
         assert await pool.fetchval(CLAIM_SQL, "w-conn-2") == r2
         t1, t2 = asyncio.create_task(execute_run(pool, r1)), asyncio.create_task(execute_run(pool, r2))
@@ -448,7 +531,7 @@ def test_several_checks_paused_by_one_outage_each_resume_exactly_once(site_srv, 
     assert f1["events"].count("connection_lost") + f2["events"].count("connection_lost") >= 1
 
 
-def test_one_worker_resumes_while_another_is_still_recovering(site_srv, fast, proxied, migrated):
+def test_one_worker_resumes_while_another_is_still_recovering(site_srv, site_srv_b, fast, proxied, migrated):
     """Scenario 13: two workers on separate connections; A's connection comes back first and finishes while B stays
     paused; then B's comes back and B finishes. Neither touches the other's check."""
     pa, pb = proxied(), proxied()
@@ -457,9 +540,9 @@ def test_one_worker_resumes_while_another_is_still_recovering(site_srv, fast, pr
         pool_a, pool_b = await _pool(pa.dsn(migrated)), await _pool(pb.dsn(migrated))
         _, ra, _ = await _new_check(pool_a, site_srv, "Worker A", n=5)
         ws = await services.create_workspace(pool_b, "Worker B Co", "wb@conn.test", "WB")
-        sb = await services.create_site(pool_b, ws["workspace_id"], "Worker B", site_srv.base.replace("127.0.0.1", "localhost"),
+        sb = await services.create_site(pool_b, ws["workspace_id"], "Worker B", site_srv_b.base,
                                         {"rate_rps": 6, "visitors": 1})
-        rb = await services.start_run(pool_b, sb, "coverage", {"urls": [u.replace("127.0.0.1", "localhost") for u in site_srv.urls(per_template=5)],
+        rb = await services.start_run(pool_b, sb, "coverage", {"urls": site_srv_b.urls(per_template=5),
                                                                "images": False})
         assert await pool_b.fetchval(CLAIM_SQL, "w-conn-b") == rb
         ta, tb = asyncio.create_task(execute_run(pool_a, ra)), asyncio.create_task(execute_run(pool_b, rb))

@@ -359,24 +359,37 @@ async def wait_for_db(pool, *, data_dir: str, worker_id: str, operation: Optiona
             await sleep(wait)
 
 
-async def record_outage(pool, run_id: int, o: Outage, resumed: bool = True) -> None:
-    """Put the outage on the check's timeline once the database is back (the times are when things happened)."""
-    from qc6 import events
+async def record_outage(pool, run_id: int, o: Outage, resumed: bool = True) -> bool:
+    """Put the outage on the check's timeline once the database is back (the times are when things happened), and
+    count it in runs.progress.connection. All of it is written in one transaction, marked with the outage's key, so
+    it is there whole or not at all, and writing it again never doubles it. False: not written (the connection was
+    lost again meanwhile); the caller keeps the outage and writes it once the database is back."""
     s = o.summary()
-    await events.record(pool, run_id, "connection_lost",
-                        f"Paused: the database connection was lost ({o.reason}). Work finished before it stays saved.",
-                        state="PAUSED_CONNECTION_LOST", category=o.category, lost_at=s["lost_at"], checkpoint=o.checkpoint)
-    await events.record(pool, run_id, "connection_restored",
-                        f"The database answered again after {s['seconds']:g} s and {o.attempts} reconnection "
-                        f"attempt{'s' if o.attempts != 1 else ''}" + (" (longer than the recovery window)" if o.window_exceeded else ""),
-                        category=o.category, attempts=o.attempts, restored_at=s["restored_at"], seconds=s["seconds"],
-                        window_exceeded=o.window_exceeded)
+    key = f"{o.lost_at:.6f}"
+    rows = [("connection_lost",
+             f"Paused: the database connection was lost ({o.reason}). Work finished before it stays saved.",
+             {"state": "PAUSED_CONNECTION_LOST", "category": o.category, "lost_at": s["lost_at"], "checkpoint": o.checkpoint}),
+            ("connection_restored",
+             f"The database answered again after {s['seconds']:g} s and {o.attempts} reconnection "
+             f"attempt{'s' if o.attempts != 1 else ''}" + (" (longer than the recovery window)" if o.window_exceeded else ""),
+             {"category": o.category, "attempts": o.attempts, "restored_at": s["restored_at"], "seconds": s["seconds"],
+              "window_exceeded": o.window_exceeded})]
     if resumed:
-        await events.record(pool, run_id, "resumed", "Resumed by itself from the last saved checkpoint",
-                            state="RESUMING", checkpoint=o.checkpoint)
+        rows.append(("resumed", "Resumed by itself from the last saved checkpoint", {"state": "RESUMING", "checkpoint": o.checkpoint}))
     try:
-        await pool.execute("""UPDATE runs SET progress = progress || jsonb_build_object('connection',
-                                  jsonb_build_object('outages', COALESCE((progress->'connection'->>'outages')::int, 0) + 1,
-                                                     'last', $2::jsonb)) WHERE id = $1""", run_id, s)
-    except Exception:
-        log.warning("could not save the outage summary of run %s", run_id)
+        async with pool.acquire() as conn:
+            async with conn.transaction():
+                if await conn.fetchval("SELECT 1 FROM run_events WHERE run_id = $1 AND kind = 'connection_lost' "
+                                       "AND data->>'outage' = $2", run_id, key):
+                    return True                  # written before (its reply was lost with the connection)
+                for kind, message, data in rows:
+                    await conn.execute("INSERT INTO run_events (run_id, kind, message, data) VALUES ($1, $2, $3, $4)",
+                                       run_id, kind, message[:500], {**data, "outage": key})
+                await conn.execute("""UPDATE runs SET progress = progress || jsonb_build_object('connection',
+                                          jsonb_build_object('outages', COALESCE((progress->'connection'->>'outages')::int, 0) + 1,
+                                                             'last', $2::jsonb)) WHERE id = $1""", run_id, s)
+        return True
+    except Exception as e:
+        log.warning("could not write the outage of run %s yet (%s); it is kept and written once the database is back",
+                    run_id, type(e).__name__)
+        return False

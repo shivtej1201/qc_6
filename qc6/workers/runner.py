@@ -603,21 +603,31 @@ async def execute_run(pool, run_id: int, browser=None, fast_journeys: bool = Fal
     from qc6 import connectivity
     owner: Any = ...                             # read inside the loop: the database may already be away here
     outages = 0
+    lost: Optional[connectivity.ConnectionLost] = None
+    # Outages not on the check's timeline yet, each with whether the check resumed after it (None: lost again first).
+    # One is written whole once the database takes it; until then it is kept, so a connection that drops again
+    # while an outage is being written loses no line of it.
+    unwritten: List[List[Any]] = []
+
+    async def write_outages() -> None:
+        kept = []
+        for o, resumed in unwritten:
+            if not await connectivity.record_outage(pool, run_id, o, resumed=bool(resumed)):
+                kept.append([o, resumed])
+        unwritten[:] = kept
+
     while True:
         try:
-            if owner is ...:
-                owner = await pool.fetchval("SELECT worker_id FROM runs WHERE id = $1", run_id)
-            out = await _execute_once(pool, run_id, browser, fast_journeys)
-            if outages:
-                connectivity.clear_status(settings.data_dir, settings.worker_id)
-            return out
-        except Exception as e:
-            if isinstance(e, connectivity.ConnectionLost):
-                cl = e
-            elif await connectivity.classify(pool, e):     # lost while reading the check or recording its end
-                cl = connectivity.ConnectionLost(e)
-            else:
-                raise
+            if lost is None:
+                if owner is ...:
+                    owner = await pool.fetchval("SELECT worker_id FROM runs WHERE id = $1", run_id)
+                out = await _execute_once(pool, run_id, browser, fast_journeys)
+                if outages:
+                    connectivity.clear_status(settings.data_dir, settings.worker_id)
+                if unwritten:
+                    await write_outages()
+                return out
+            cl, lost = lost, None
             outages += 1
             checkpoint = _local_checkpoint(run_id)
             log.warning("run %s: the database connection was lost (%s); paused, waiting for it", run_id, type(cl.cause).__name__)
@@ -630,20 +640,30 @@ async def execute_run(pool, run_id: int, browser=None, fast_journeys: bool = Fal
                 write=_write_probe, stop=_shutdown["event"], lost_at=cl.at)
             if o.restored_at is None:            # shutting down: the check stays claimed; the next worker resumes it
                 return {"interrupted": True}
+            entry: List[Any] = [o, None]
+            unwritten.append(entry)
+            # From here on a lost connection is one more outage (the except below), never an error of the check.
             if owner is ...:                     # lost before the claim could even be read: read it now
                 owner = await pool.fetchval("SELECT worker_id FROM runs WHERE id = $1", run_id)
             mine = await pool.fetchval(
                 "UPDATE runs SET heartbeat_at = now() WHERE id = $1 AND worker_id IS NOT DISTINCT FROM $2 "
                 "AND status IN ('running', 'pausing', 'cancelling') RETURNING id", run_id, owner)
+            entry[1] = mine is not None
+            await write_outages()
             if mine is None:                     # requeued or taken by another worker meanwhile: it carries on, not us
-                await connectivity.record_outage(pool, run_id, o, resumed=False)
                 connectivity.event("operation_handed_over", category=connectivity.POSTGRESQL, operation=run_id)
                 connectivity.clear_status(settings.data_dir, settings.worker_id)
                 return {"handed_over": True}
-            await connectivity.record_outage(pool, run_id, o)
             connectivity.event("operation_resumed", category=connectivity.POSTGRESQL, operation=run_id,
                                attempts=o.attempts, checkpoint=checkpoint or None)
             connectivity.clear_status(settings.data_dir, settings.worker_id)    # running again: nothing to show
+        except Exception as e:
+            if isinstance(e, connectivity.ConnectionLost):
+                lost = e
+            elif await connectivity.classify(pool, e):     # lost while reading the check, recording its end or resuming
+                lost = connectivity.ConnectionLost(e)
+            else:
+                raise
 
 
 async def after_run_hooks(pool, run_id: int, site: Dict[str, Any], summary: Dict[str, Any]) -> None:

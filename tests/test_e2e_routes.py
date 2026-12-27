@@ -45,6 +45,8 @@ def test_every_route_at_desk_and_phone_light_and_dark(app_url):  # noqa: F811
             await page.wait_for_selector(".rail nav a.nav")
             nav = await page.evaluate("""() => [...document.querySelectorAll('.rail nav a.nav')].map(a =>
                 [a.getAttribute('href').replace('#/', ''), (a.querySelector('.nav-text') || a).textContent.trim()])""")
+            # the switcher fills in once the site list has loaded, which can come after the menu on a slow machine
+            await page.wait_for_function("() => (document.querySelector('.site-switch select') || {}).value")
             site_id = await page.evaluate("(document.querySelector('.site-switch select') || {}).value || ''")
             first_url = await page.evaluate("""async (sid) => (await (await fetch(`/api/v2/sites/${sid}/pages?q=`)).json()).pages[0].url""", site_id)
             first_page = "#/page?url=" + quote(first_url, safe="")

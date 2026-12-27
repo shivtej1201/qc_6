@@ -63,7 +63,7 @@ The operation (a check or a report job) moves through these states:
   - for a check, a real write: the worker's row in the worker registry.
 
   A successful ping alone is not enough.
-- **RESUMING**: the database is usable again. The worker re-asserts its claim on the check: an `UPDATE` that only succeeds if this worker still owns it and the check is still running. It writes the outage to the check's timeline, then carries on.
+- **RESUMING**: the database is usable again. The worker re-asserts its claim on the check: an `UPDATE` that only succeeds if this worker still owns it and the check is still running. It writes the outage to the check's timeline, then carries on. If the connection drops again during these steps, that is one more outage (back to PAUSED_CONNECTION_LOST), never an error of the check. An outage's timeline lines and its count are written in one transaction, marked with the outage's key: they are there whole or not at all, and writing them again never doubles them. An outage the database did not take is kept and written after the next reconnection, or when the check ends.
 - The **recovery window** (`QC6_DB_RECOVERY_WINDOW_S`, default 15 min) only changes the pace. Past the window, attempts come every `QC6_DB_SLOW_RETRY_S` (60 s), and the status says "away for a long time". The operation is never converted into a failure.
 
 What is stored where:

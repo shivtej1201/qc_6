@@ -72,9 +72,20 @@ without its fix and passes with it (both directions were run).
 | 4 | A | After an outage, Live kept showing "Running" (and "3 of 25 visits") after the check had finished. The live event stream LISTENs on a database connection that had died, yet stayed open with keep-alives only. | The stream ends when its connection is gone. Live opens a new one when the connection is back, and its 8 s refresh now updates the check's status and progress and notices the end. | `test_live_stream_ends_when_its_database_connection_is_lost`; two Live tests in `connection.test.tsx` |
 | 5 | C (diagnostic run) | Restarting QC right after stopping it was refused ("Something is already using port …"), because the port's closed connections were still in TIME_WAIT. | The launcher's port check binds the way the web server does (`SO_REUSEADDR`, not on Windows). A port something listens on is still reported as taken. | `test_launcher_port_check_ignores_time_wait_but_not_a_listener` |
 
+A sixth defect was found by CI rather than by a real-app run. It needs a connection that drops again within a fraction
+of a second, which a slower runner produced:
+
+| # | Found in | Defect | Fix | Regression test |
+|---|---|---|---|---|
+| 6 | CI (Linux, Python 3.12), keeps-dropping test | When the connection dropped again while an outage was being written to the timeline, that outage's lines and its count were lost (each line was written on its own, and a failed line was only logged). A drop during the claim re-assert would have escaped as an error of the check. | An outage's lines and its count are written in one transaction, keyed to the outage so a second write never doubles it. An outage not written is kept and written after the next reconnection. Any loss while resuming is one more outage. | `test_connection_lost_again_while_an_outage_is_recorded`, `test_outage_record_is_written_whole_once_or_not_at_all` |
+
+CI also failed two tests for a reason in the tests themselves: their second site was `localhost`, which on the CI
+machines resolves to `::1`. QC's address guard refuses that address, so those checks failed on a website error, as
+designed. The tests now use a second fixture server on 127.0.0.1. The guard is unchanged.
+
 ## 4. Automated backend tests
 
-`tests/test_connection_recovery.py`, 20 tests. Each outage in them is a real dropped connection through the TCP relay,
+`tests/test_connection_recovery.py`, 22 tests. Each outage in them is a real dropped connection through the TCP relay,
 not a mocked response. Monkeypatching only times a cut to an exact point (inside a transaction, inside a report build)
 and shortens the backoff.
 
@@ -91,6 +102,8 @@ and shortens the backoff.
 | `test_outage_during_audit_and_findings_matches_a_control_check` | Cut inside the findings transaction: rolled back, redone once, identical to a control check |
 | `test_outage_while_reading_sitemaps_pauses_then_completes` | Outage during sitemap discovery |
 | `test_connection_that_keeps_dropping_still_finishes_once` | Three outages in one check; no rapid loop |
+| `test_connection_lost_again_while_an_outage_is_recorded` | Defect 6: lost again while the first outage is being written |
+| `test_outage_record_is_written_whole_once_or_not_at_all` | Defect 6: an outage record is atomic and never doubled |
 | `test_several_checks_paused_by_one_outage_each_resume_exactly_once` | Two checks, one outage |
 | `test_one_worker_resumes_while_another_is_still_recovering` | Two workers, connections back at different times |
 | `test_worker_restart_while_paused_resumes_from_the_checkpoint` | Worker dies while paused; takeover only once its status file is stale |
