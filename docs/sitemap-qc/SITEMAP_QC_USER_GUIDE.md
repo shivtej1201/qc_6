@@ -1,0 +1,176 @@
+---
+title: "Sitemap QC — User Guide"
+subtitle: "CrawlPulse QC V6 · running Sitemap QC and acting on the results"
+version: "1.0"
+date: "26 December 2026"
+---
+
+# Sitemap QC — User Guide
+
+| | |
+|---|---|
+| Product | CrawlPulse QC V6, version 6.0.0 |
+| Document | User guide, version 1.0, 26 December 2026 |
+| Audience | Anyone who runs checks or fixes sitemap problems |
+
+Every screenshot in this guide was taken from the real app, running checks on local test sites (`faulty-site.test`). The numbers in the screenshots are real results of those checks.
+
+## 1. Before you start
+
+- You need a site under **Sites**. Pick it in the site selector at the top left.
+- QC finds the sitemap by itself from robots.txt. To use a specific sitemap, open **Settings** and fill in **Sitemap address**, for example `https://www.example.com/sitemap_index.xml`. Leave it empty to let QC find it.
+
+![Settings: the Sitemap address field (empty: QC finds it from robots.txt)](screenshots/01-configuration-sitemap-address.png)
+
+## 2. Start Sitemap QC
+
+1. Open **Command Center**.
+2. Click **Check the site now**. This is a whole-site check. It reads every sitemap, checks the pages, and judges sitemap problems.
+
+![Command Center: the "Check the site now" button starts a whole-site check](screenshots/02-entry-point-command-center.png)
+
+Other ways to start a whole-site check are a **schedule** and the API. **New check → Sitemap** and spot checks only check pages: they do not judge the sitemap files.
+
+## 3. Follow the check
+
+The app opens **Live crawl**. The check is queued first. QC then reads the sitemaps and starts visiting pages.
+
+![Live crawl: the check is queued](screenshots/03-running-queued.png)
+
+![Live crawl: pages are being checked](screenshots/04-running-in-progress.png)
+
+Reading the sitemaps usually takes a few seconds. A sitemap that never answers adds 15 seconds before QC moves on.
+
+When the check finishes, Live crawl shows **Completed** with the pages checked, the real-browser visits, and how long it took.
+
+![Live crawl: check #1 completed (33 pages, 56 s)](screenshots/05-completed-check-1.png)
+
+## 4. See which pages came from the sitemaps
+
+**All pages** lists every page checked. The *Found via* column says **Sitemap** for pages taken from the sitemaps.
+
+![All pages: pages found via the sitemap](screenshots/06-inventory-pages-found-via-sitemap.png)
+
+The app has no screen that lists the sitemap **files** one by one. Problem files appear in **Problems** (section 5). The full per-file list for the test checks is in `excel/SITEMAP_QC_RESULTS.xlsx` in this package.
+
+## 5. Review sitemap problems
+
+1. Open **Problems**.
+2. Type `sitemap` in the search box (*Find a fix or page type*).
+
+Each row is one problem in one sitemap file, worst first.
+
+![Problems filtered to sitemap problems](screenshots/07-findings-list-sitemap.png)
+
+Click a row to open it. The panel shows:
+
+- **What's wrong**
+- **Why it matters**, with the evidence: here "HTTP 404: the sitemap address doesn't exist"
+- **How to fix**, naming the sitemap address
+- **How we'll know**
+- the sitemap address under *Example pages*
+- the fix's history
+
+![A sitemap could not be fetched: details and evidence](screenshots/08-finding-detail-unavailable.png)
+
+Format problems carry a **Not scored** badge. They do not lower the health score, but search engines may still skip the file, so fix them too.
+
+![A sitemap doesn't follow the sitemap format: Not scored](screenshots/09-finding-detail-format-not-scored.png)
+
+What each problem means:
+
+| Problem | Rule | Severity | What to do |
+|---|---|---|---|
+| A sitemap could not be fetched | SITEMAP_UNAVAILABLE | High | Publish the file, or remove the address from the index |
+| A sitemap is over the size limit | SITEMAP_TOO_LARGE | High | Split it into files of at most 50,000 addresses and 50 MB, listed in an index |
+| A sitemap lists the same address more than once | SITEMAP_DUPLICATE_URLS | Low | List each address once |
+| A sitemap doesn't follow the sitemap format | SITEMAP_FORMAT_INVALID | Medium, not scored | Fix the XML, namespace, addresses, dates or elements named in the evidence |
+
+## 6. Assign and track
+
+In the problem panel:
+
+| Button | What it does |
+|---|---|
+| Owner picker | Choose who owns the fix. |
+| **Start working** | Status becomes *In progress*. |
+| **I've fixed it** | Status becomes *Waiting for check*. The next whole-site check decides. |
+| **Won't fix** | Accept it as is. Agree this with your QC lead. |
+| **Check this fix now** | Runs a spot check of the fix's pages. **For sitemap problems this does not verify the fix.** Sitemap problems are judged only by a whole-site check. When we tried it on a sitemap fix, a 1-page check ran and the fix stayed open. |
+
+## 7. Check the score
+
+**Command Center** shows the health score.
+
+![Command Center after check #1: health 44 of 100](screenshots/10-score-command-center-check-1.png)
+
+**Health & trends** → *What the score is made of* lists the points each problem costs. Here two over-the-limit sitemaps and two missing sitemaps cost 2.1 Technical points each, on a 33-page check.
+
+![Health & trends: sitemap problems in the score breakdown](screenshots/11-score-breakdown-health.png)
+
+## 8. Export the results
+
+Open **Reports**:
+
+- **Download PDF** gives the summary report for people.
+- **Download complete report (ZIP)** gives the full package.
+- The *Report Centre* builds the Excel workbooks:
+  - *Full audit workbook* has the sheets *QC Problems*, *QC Problem Pages* and *Sitemap Progress*.
+  - *Management report* is the other workbook.
+
+![Reports for check #1](screenshots/12-report-export-check-1.png)
+
+## 9. After the sitemaps are corrected: verify
+
+1. Ask the site owner to publish the corrected sitemaps.
+2. Click **Check the site now** again.
+3. When the check completes, open **Problems → Verified**.
+
+![Check #5 completed after the corrections (50 pages, 41 s)](screenshots/13-completed-check-5-after-fixes.png)
+
+All 13 sitemap problems of check #1 moved to **Verified**:
+
+![Problems → Verified: 13 sitemap fixes](screenshots/14-fix-verification-verified-list.png)
+
+The fix panel shows **Verified**, and the history says "The check confirmed it's fixed".
+
+![A verified sitemap fix](screenshots/15-fix-verification-detail.png)
+
+![Command Center after check #5: health 48, 13 confirmed fixed](screenshots/16-score-command-center-check-5.png)
+
+**History** lists both checks. **Compare two checks** shows what changed between them.
+
+![History: check #1 and check #5](screenshots/17-history-two-checks.png)
+
+![Reports for check #5](screenshots/18-report-export-check-5.png)
+
+A fix is verified only if the re-check read **every** sitemap file with a clear answer. If any sitemap answered 403, 429 or 5xx, or did not answer, QC keeps the fixes as they are and does not guess.
+
+## 10. FAQ
+
+**Which check runs Sitemap QC?**
+**Check the site now**, a schedule, or the API with kind `full`. New check → Sitemap and spot checks do not judge sitemap files.
+
+**QC did not find my sitemap.**
+Add a `Sitemap:` line to robots.txt, or fill in Settings → **Sitemap address**. Without either, QC tries `/sitemap.xml`.
+
+**The check failed with "NO_SEEDS: No pages found in the sitemap".**
+QC found no pages to check. Set the sitemap address, upload a URL list, or turn on **Follow internal links** under Settings → Discovery.
+
+**A sitemap answered 403 or 429. Why is there no problem for it?**
+The site or its CDN refused QC. That says nothing about the file, so QC raises nothing and keeps existing fixes unchanged. Ask the site owner to allow QC.
+
+**Why is the format problem "Not scored"?**
+By decision of the product owner, SITEMAP_FORMAT_INVALID is medium severity but does not count in the score. Fix it anyway: search engines may skip the file.
+
+**I fixed the sitemap but the problem is still open.**
+Run **Check the site now**. **Check this fix now** does not verify sitemap problems. If the problem is still open after the whole-site check, open the sitemap address yourself and compare it with the evidence in *Why it matters*.
+
+**Does QC check future `<lastmod>` dates?**
+No. QC checks that each date is a real W3C date. It does not check whether the date is in the future.
+
+**My site has more than 300,000 pages.**
+The check stops reading sitemaps at **Most pages in one check**. Sitemaps after that point are not judged. Raise the limit only if the server can handle the larger check.
+
+**Can I see a list of every sitemap file?**
+Not in the app. The data is saved with each check. Ask a maintainer, or see `excel/SITEMAP_QC_RESULTS.xlsx` for the test checks in this package.

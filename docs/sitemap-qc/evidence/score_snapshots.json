@@ -1,0 +1,810 @@
+[
+    {
+        "id": 1,
+        "run_id": 1,
+        "formula": "qcv6-health-2.0",
+        "score": 43.8,
+        "dimensions": {
+            "links": 85.0,
+            "content": 11.4,
+            "security": 0.0,
+            "technical": 49.2,
+            "performance": 30.0
+        },
+        "explain": {
+            "formula": "qcv6-health-2.0",
+            "dimensions": {
+                "links": {
+                    "top": [
+                        {
+                            "rule": "ORPHAN_PAGE",
+                            "title": "33 Shop pages have no links from the other checked pages",
+                            "fix_id": 6,
+                            "points": 15.0,
+                            "severity": "low",
+                            "pages_affected": 33
+                        }
+                    ],
+                    "fixes": 1,
+                    "other": {
+                        "fixes": 0,
+                        "points": 0
+                    },
+                    "score": 85.0,
+                    "capped": false,
+                    "weight": 0.25,
+                    "points_lost": 15.0
+                },
+                "content": {
+                    "top": [
+                        {
+                            "rule": "DESCRIPTION_TOO_SHORT",
+                            "title": "33 Shop pages have a very short meta description",
+                            "fix_id": 2,
+                            "points": 15.0,
+                            "severity": "low",
+                            "pages_affected": 33
+                        },
+                        {
+                            "rule": "OPEN_GRAPH_INCOMPLETE",
+                            "title": "33 Shop pages have incomplete social sharing tags",
+                            "fix_id": 3,
+                            "points": 15.0,
+                            "severity": "low",
+                            "pages_affected": 33
+                        },
+                        {
+                            "rule": "SCHEMA_MISSING",
+                            "title": "33 Shop pages have no structured data",
+                            "fix_id": 4,
+                            "points": 15.0,
+                            "severity": "low",
+                            "pages_affected": 33
+                        },
+                        {
+                            "rule": "THIN_CONTENT",
+                            "title": "33 Shop pages have very little text",
+                            "fix_id": 5,
+                            "points": 15.0,
+                            "severity": "low",
+                            "pages_affected": 33
+                        },
+                        {
+                            "rule": "H2_MISSING",
+                            "title": "33 Shop pages have no H2 subheadings",
+                            "fix_id": 8,
+                            "points": 15.0,
+                            "severity": "low",
+                            "pages_affected": 33
+                        }
+                    ],
+                    "fixes": 6,
+                    "other": {
+                        "fixes": 1,
+                        "points": 13.64
+                    },
+                    "score": 11.4,
+                    "capped": false,
+                    "weight": 0.2,
+                    "points_lost": 88.64
+                },
+                "security": {
+                    "top": [
+                        {
+                            "rule": "PAGE_NOT_HTTPS",
+                            "title": "33 Shop pages are served over plain http://",
+                            "fix_id": 23,
+                            "points": 70.0,
+                            "severity": "high",
+                            "pages_affected": 33
+                        },
+                        {
+                            "rule": "SECURITY_NO_FRAME_PROTECTION",
+                            "title": "33 Shop pages can be shown inside another site",
+                            "fix_id": 26,
+                            "points": 40.0,
+                            "severity": "medium",
+                            "pages_affected": 33
+                        },
+                        {
+                            "rule": "SECURITY_NO_CSP",
+                            "title": "33 Shop pages have no Content-Security-Policy",
+                            "fix_id": 24,
+                            "points": 15.0,
+                            "severity": "low",
+                            "pages_affected": 33
+                        },
+                        {
+                            "rule": "SECURITY_NO_NOSNIFF",
+                            "title": "33 Shop pages let browsers guess file types",
+                            "fix_id": 25,
+                            "points": 15.0,
+                            "severity": "low",
+                            "pages_affected": 33
+                        },
+                        {
+                            "rule": "SECURITY_NO_REFERRER_POLICY",
+                            "title": "33 Shop pages share full page addresses with other sites",
+                            "fix_id": 27,
+                            "points": 15.0,
+                            "severity": "low",
+                            "pages_affected": 33
+                        }
+                    ],
+                    "fixes": 5,
+                    "other": {
+                        "fixes": 0,
+                        "points": 0
+                    },
+                    "score": 0.0,
+                    "capped": true,
+                    "weight": 0.1,
+                    "points_lost": 155.0
+                },
+                "technical": {
+                    "top": [
+                        {
+                            "rule": "CANONICAL_RELATIVE",
+                            "title": "33 Shop pages have a relative canonical URL",
+                            "fix_id": 9,
+                            "points": 40.0,
+                            "severity": "medium",
+                            "pages_affected": 33
+                        },
+                        {
+                            "rule": "SITEMAP_TOO_LARGE",
+                            "title": "A sitemap is over the size limit",
+                            "fix_id": 18,
+                            "points": 2.12,
+                            "severity": "high",
+                            "pages_affected": 1
+                        },
+                        {
+                            "rule": "SITEMAP_TOO_LARGE",
+                            "title": "A sitemap is over the size limit",
+                            "fix_id": 20,
+                            "points": 2.12,
+                            "severity": "high",
+                            "pages_affected": 1
+                        },
+                        {
+                            "rule": "SITEMAP_UNAVAILABLE",
+                            "title": "A sitemap could not be fetched",
+                            "fix_id": 21,
+                            "points": 2.12,
+                            "severity": "high",
+                            "pages_affected": 1
+                        },
+                        {
+                            "rule": "SITEMAP_UNAVAILABLE",
+                            "title": "A sitemap could not be fetched",
+                            "fix_id": 22,
+                            "points": 2.12,
+                            "severity": "high",
+                            "pages_affected": 1
+                        }
+                    ],
+                    "fixes": 8,
+                    "other": {
+                        "fixes": 3,
+                        "points": 2.27
+                    },
+                    "score": 49.2,
+                    "capped": false,
+                    "weight": 0.35,
+                    "points_lost": 50.76
+                },
+                "performance": {
+                    "top": [
+                        {
+                            "rule": "A11Y_SERIOUS",
+                            "title": "Shop pages: All touch targets must be 24px large, or leave sufficient space",
+                            "fix_id": 28,
+                            "points": 70.0,
+                            "severity": "high",
+                            "pages_affected": 33
+                        }
+                    ],
+                    "fixes": 1,
+                    "other": {
+                        "fixes": 0,
+                        "points": 0
+                    },
+                    "score": 30.0,
+                    "capped": false,
+                    "weight": 0.1,
+                    "points_lost": 70.0
+                }
+            },
+            "pages_total": 33
+        }
+    },
+    {
+        "id": 3,
+        "run_id": 2,
+        "formula": "qcv6-health-2.0",
+        "score": 48.2,
+        "dimensions": {
+            "links": 86.5,
+            "content": 13.0,
+            "security": 0.0,
+            "technical": 60.0,
+            "performance": 30.0
+        },
+        "explain": {
+            "formula": "qcv6-health-2.0",
+            "dimensions": {
+                "links": {
+                    "top": [
+                        {
+                            "rule": "ORPHAN_PAGE",
+                            "title": "27 Pages pages have no links from the other checked pages",
+                            "fix_id": 33,
+                            "points": 13.5,
+                            "severity": "low",
+                            "pages_affected": 27
+                        }
+                    ],
+                    "fixes": 1,
+                    "other": {
+                        "fixes": 0,
+                        "points": 0
+                    },
+                    "score": 86.5,
+                    "capped": false,
+                    "weight": 0.25,
+                    "points_lost": 13.5
+                },
+                "content": {
+                    "top": [
+                        {
+                            "rule": "DESCRIPTION_TOO_SHORT",
+                            "title": "30 Pages pages have a very short meta description",
+                            "fix_id": 29,
+                            "points": 15.0,
+                            "severity": "low",
+                            "pages_affected": 30
+                        },
+                        {
+                            "rule": "OPEN_GRAPH_INCOMPLETE",
+                            "title": "30 Pages pages have incomplete social sharing tags",
+                            "fix_id": 30,
+                            "points": 15.0,
+                            "severity": "low",
+                            "pages_affected": 30
+                        },
+                        {
+                            "rule": "SCHEMA_MISSING",
+                            "title": "30 Pages pages have no structured data",
+                            "fix_id": 31,
+                            "points": 15.0,
+                            "severity": "low",
+                            "pages_affected": 30
+                        },
+                        {
+                            "rule": "THIN_CONTENT",
+                            "title": "30 Pages pages have very little text",
+                            "fix_id": 32,
+                            "points": 15.0,
+                            "severity": "low",
+                            "pages_affected": 30
+                        },
+                        {
+                            "rule": "H2_MISSING",
+                            "title": "30 Pages pages have no H2 subheadings",
+                            "fix_id": 35,
+                            "points": 15.0,
+                            "severity": "low",
+                            "pages_affected": 30
+                        }
+                    ],
+                    "fixes": 6,
+                    "other": {
+                        "fixes": 1,
+                        "points": 12.0
+                    },
+                    "score": 13.0,
+                    "capped": false,
+                    "weight": 0.2,
+                    "points_lost": 87.0
+                },
+                "security": {
+                    "top": [
+                        {
+                            "rule": "PAGE_NOT_HTTPS",
+                            "title": "30 Pages pages are served over plain http://",
+                            "fix_id": 37,
+                            "points": 70.0,
+                            "severity": "high",
+                            "pages_affected": 30
+                        },
+                        {
+                            "rule": "SECURITY_NO_FRAME_PROTECTION",
+                            "title": "30 Pages pages can be shown inside another site",
+                            "fix_id": 40,
+                            "points": 40.0,
+                            "severity": "medium",
+                            "pages_affected": 30
+                        },
+                        {
+                            "rule": "SECURITY_NO_CSP",
+                            "title": "30 Pages pages have no Content-Security-Policy",
+                            "fix_id": 38,
+                            "points": 15.0,
+                            "severity": "low",
+                            "pages_affected": 30
+                        },
+                        {
+                            "rule": "SECURITY_NO_NOSNIFF",
+                            "title": "30 Pages pages let browsers guess file types",
+                            "fix_id": 39,
+                            "points": 15.0,
+                            "severity": "low",
+                            "pages_affected": 30
+                        },
+                        {
+                            "rule": "SECURITY_NO_REFERRER_POLICY",
+                            "title": "30 Pages pages share full page addresses with other sites",
+                            "fix_id": 41,
+                            "points": 15.0,
+                            "severity": "low",
+                            "pages_affected": 30
+                        }
+                    ],
+                    "fixes": 5,
+                    "other": {
+                        "fixes": 0,
+                        "points": 0
+                    },
+                    "score": 0.0,
+                    "capped": true,
+                    "weight": 0.1,
+                    "points_lost": 155.0
+                },
+                "technical": {
+                    "top": [
+                        {
+                            "rule": "CANONICAL_RELATIVE",
+                            "title": "30 Pages pages have a relative canonical URL",
+                            "fix_id": 36,
+                            "points": 40.0,
+                            "severity": "medium",
+                            "pages_affected": 30
+                        }
+                    ],
+                    "fixes": 1,
+                    "other": {
+                        "fixes": 0,
+                        "points": 0
+                    },
+                    "score": 60.0,
+                    "capped": false,
+                    "weight": 0.35,
+                    "points_lost": 40.0
+                },
+                "performance": {
+                    "top": [
+                        {
+                            "rule": "A11Y_SERIOUS",
+                            "title": "Pages pages: All touch targets must be 24px large, or leave sufficient space",
+                            "fix_id": 42,
+                            "points": 70.0,
+                            "severity": "high",
+                            "pages_affected": 30
+                        }
+                    ],
+                    "fixes": 1,
+                    "other": {
+                        "fixes": 0,
+                        "points": 0
+                    },
+                    "score": 30.0,
+                    "capped": false,
+                    "weight": 0.1,
+                    "points_lost": 70.0
+                }
+            },
+            "pages_total": 30
+        }
+    },
+    {
+        "id": 5,
+        "run_id": 4,
+        "formula": "qcv6-health-2.0",
+        "score": 42.6,
+        "dimensions": {
+            "links": 96.2,
+            "content": 10.0,
+            "security": 0.0,
+            "technical": 38.7,
+            "performance": 30.0
+        },
+        "explain": {
+            "formula": "qcv6-health-2.0",
+            "dimensions": {
+                "links": {
+                    "top": [
+                        {
+                            "rule": "ORPHAN_PAGE",
+                            "title": "1 Pages page has no links from the other checked pages",
+                            "fix_id": 48,
+                            "points": 3.75,
+                            "severity": "low",
+                            "pages_affected": 1
+                        }
+                    ],
+                    "fixes": 1,
+                    "other": {
+                        "fixes": 0,
+                        "points": 0
+                    },
+                    "score": 96.2,
+                    "capped": false,
+                    "weight": 0.25,
+                    "points_lost": 3.75
+                },
+                "content": {
+                    "top": [
+                        {
+                            "rule": "TITLE_TOO_SHORT",
+                            "title": "4 Pages pages have a very short title",
+                            "fix_id": 43,
+                            "points": 15.0,
+                            "severity": "low",
+                            "pages_affected": 4
+                        },
+                        {
+                            "rule": "DESCRIPTION_TOO_SHORT",
+                            "title": "4 Pages pages have a very short meta description",
+                            "fix_id": 44,
+                            "points": 15.0,
+                            "severity": "low",
+                            "pages_affected": 4
+                        },
+                        {
+                            "rule": "OPEN_GRAPH_INCOMPLETE",
+                            "title": "4 Pages pages have incomplete social sharing tags",
+                            "fix_id": 45,
+                            "points": 15.0,
+                            "severity": "low",
+                            "pages_affected": 4
+                        },
+                        {
+                            "rule": "SCHEMA_MISSING",
+                            "title": "4 Pages pages have no structured data",
+                            "fix_id": 46,
+                            "points": 15.0,
+                            "severity": "low",
+                            "pages_affected": 4
+                        },
+                        {
+                            "rule": "THIN_CONTENT",
+                            "title": "4 Pages pages have very little text",
+                            "fix_id": 47,
+                            "points": 15.0,
+                            "severity": "low",
+                            "pages_affected": 4
+                        }
+                    ],
+                    "fixes": 6,
+                    "other": {
+                        "fixes": 1,
+                        "points": 15.0
+                    },
+                    "score": 10.0,
+                    "capped": false,
+                    "weight": 0.2,
+                    "points_lost": 90.0
+                },
+                "security": {
+                    "top": [
+                        {
+                            "rule": "PAGE_NOT_HTTPS",
+                            "title": "4 Pages pages are served over plain http://",
+                            "fix_id": 52,
+                            "points": 70.0,
+                            "severity": "high",
+                            "pages_affected": 4
+                        },
+                        {
+                            "rule": "SECURITY_NO_FRAME_PROTECTION",
+                            "title": "4 Pages pages can be shown inside another site",
+                            "fix_id": 55,
+                            "points": 40.0,
+                            "severity": "medium",
+                            "pages_affected": 4
+                        },
+                        {
+                            "rule": "SECURITY_NO_CSP",
+                            "title": "4 Pages pages have no Content-Security-Policy",
+                            "fix_id": 53,
+                            "points": 15.0,
+                            "severity": "low",
+                            "pages_affected": 4
+                        },
+                        {
+                            "rule": "SECURITY_NO_NOSNIFF",
+                            "title": "4 Pages pages let browsers guess file types",
+                            "fix_id": 54,
+                            "points": 15.0,
+                            "severity": "low",
+                            "pages_affected": 4
+                        },
+                        {
+                            "rule": "SECURITY_NO_REFERRER_POLICY",
+                            "title": "4 Pages pages share full page addresses with other sites",
+                            "fix_id": 56,
+                            "points": 15.0,
+                            "severity": "low",
+                            "pages_affected": 4
+                        }
+                    ],
+                    "fixes": 5,
+                    "other": {
+                        "fixes": 0,
+                        "points": 0
+                    },
+                    "score": 0.0,
+                    "capped": true,
+                    "weight": 0.1,
+                    "points_lost": 155.0
+                },
+                "technical": {
+                    "top": [
+                        {
+                            "rule": "CANONICAL_RELATIVE",
+                            "title": "4 Pages pages have a relative canonical URL",
+                            "fix_id": 50,
+                            "points": 40.0,
+                            "severity": "medium",
+                            "pages_affected": 4
+                        },
+                        {
+                            "rule": "SITEMAP_UNAVAILABLE",
+                            "title": "A sitemap could not be fetched",
+                            "fix_id": 51,
+                            "points": 17.5,
+                            "severity": "high",
+                            "pages_affected": 1
+                        },
+                        {
+                            "rule": "ROBOTS_TXT_SITEMAP",
+                            "title": "robots.txt sitemap line: no Sitemap line (recommended, so every crawler finds the sitemap)",
+                            "fix_id": 57,
+                            "points": 3.75,
+                            "severity": "low",
+                            "pages_affected": 1
+                        }
+                    ],
+                    "fixes": 3,
+                    "other": {
+                        "fixes": 0,
+                        "points": 0
+                    },
+                    "score": 38.8,
+                    "capped": false,
+                    "weight": 0.35,
+                    "points_lost": 61.25
+                },
+                "performance": {
+                    "top": [
+                        {
+                            "rule": "A11Y_SERIOUS",
+                            "title": "Pages pages: All touch targets must be 24px large, or leave sufficient space",
+                            "fix_id": 58,
+                            "points": 70.0,
+                            "severity": "high",
+                            "pages_affected": 4
+                        }
+                    ],
+                    "fixes": 1,
+                    "other": {
+                        "fixes": 0,
+                        "points": 0
+                    },
+                    "score": 30.0,
+                    "capped": false,
+                    "weight": 0.1,
+                    "points_lost": 70.0
+                }
+            },
+            "pages_total": 4
+        }
+    },
+    {
+        "id": 7,
+        "run_id": 5,
+        "formula": "qcv6-health-2.0",
+        "score": 47.7,
+        "dimensions": {
+            "links": 85.0,
+            "content": 13.6,
+            "security": 0.0,
+            "technical": 59.1,
+            "performance": 30.0
+        },
+        "explain": {
+            "formula": "qcv6-health-2.0",
+            "dimensions": {
+                "links": {
+                    "top": [
+                        {
+                            "rule": "ORPHAN_PAGE",
+                            "title": "50 Shop pages have no links from the other checked pages",
+                            "fix_id": 6,
+                            "points": 15.0,
+                            "severity": "low",
+                            "pages_affected": 50
+                        }
+                    ],
+                    "fixes": 1,
+                    "other": {
+                        "fixes": 0,
+                        "points": 0
+                    },
+                    "score": 85.0,
+                    "capped": false,
+                    "weight": 0.25,
+                    "points_lost": 15.0
+                },
+                "content": {
+                    "top": [
+                        {
+                            "rule": "DESCRIPTION_TOO_SHORT",
+                            "title": "50 Shop pages have a very short meta description",
+                            "fix_id": 2,
+                            "points": 15.0,
+                            "severity": "low",
+                            "pages_affected": 50
+                        },
+                        {
+                            "rule": "OPEN_GRAPH_INCOMPLETE",
+                            "title": "50 Shop pages have incomplete social sharing tags",
+                            "fix_id": 3,
+                            "points": 15.0,
+                            "severity": "low",
+                            "pages_affected": 50
+                        },
+                        {
+                            "rule": "SCHEMA_MISSING",
+                            "title": "50 Shop pages have no structured data",
+                            "fix_id": 4,
+                            "points": 15.0,
+                            "severity": "low",
+                            "pages_affected": 50
+                        },
+                        {
+                            "rule": "THIN_CONTENT",
+                            "title": "50 Shop pages have very little text",
+                            "fix_id": 5,
+                            "points": 15.0,
+                            "severity": "low",
+                            "pages_affected": 50
+                        },
+                        {
+                            "rule": "H2_MISSING",
+                            "title": "50 Shop pages have no H2 subheadings",
+                            "fix_id": 8,
+                            "points": 15.0,
+                            "severity": "low",
+                            "pages_affected": 50
+                        }
+                    ],
+                    "fixes": 6,
+                    "other": {
+                        "fixes": 1,
+                        "points": 11.4
+                    },
+                    "score": 13.6,
+                    "capped": false,
+                    "weight": 0.2,
+                    "points_lost": 86.4
+                },
+                "security": {
+                    "top": [
+                        {
+                            "rule": "PAGE_NOT_HTTPS",
+                            "title": "50 Shop pages are served over plain http://",
+                            "fix_id": 23,
+                            "points": 70.0,
+                            "severity": "high",
+                            "pages_affected": 50
+                        },
+                        {
+                            "rule": "SECURITY_NO_FRAME_PROTECTION",
+                            "title": "50 Shop pages can be shown inside another site",
+                            "fix_id": 26,
+                            "points": 40.0,
+                            "severity": "medium",
+                            "pages_affected": 50
+                        },
+                        {
+                            "rule": "SECURITY_NO_CSP",
+                            "title": "50 Shop pages have no Content-Security-Policy",
+                            "fix_id": 24,
+                            "points": 15.0,
+                            "severity": "low",
+                            "pages_affected": 50
+                        },
+                        {
+                            "rule": "SECURITY_NO_NOSNIFF",
+                            "title": "50 Shop pages let browsers guess file types",
+                            "fix_id": 25,
+                            "points": 15.0,
+                            "severity": "low",
+                            "pages_affected": 50
+                        },
+                        {
+                            "rule": "SECURITY_NO_REFERRER_POLICY",
+                            "title": "50 Shop pages share full page addresses with other sites",
+                            "fix_id": 27,
+                            "points": 15.0,
+                            "severity": "low",
+                            "pages_affected": 50
+                        }
+                    ],
+                    "fixes": 5,
+                    "other": {
+                        "fixes": 0,
+                        "points": 0
+                    },
+                    "score": 0.0,
+                    "capped": true,
+                    "weight": 0.1,
+                    "points_lost": 155.0
+                },
+                "technical": {
+                    "top": [
+                        {
+                            "rule": "CANONICAL_RELATIVE",
+                            "title": "50 Shop pages have a relative canonical URL",
+                            "fix_id": 9,
+                            "points": 40.0,
+                            "severity": "medium",
+                            "pages_affected": 50
+                        },
+                        {
+                            "rule": "NOT_IN_SITEMAP",
+                            "title": "3 linked pages are missing from the sitemap",
+                            "fix_id": 7,
+                            "points": 0.9,
+                            "severity": "low",
+                            "pages_affected": 3
+                        }
+                    ],
+                    "fixes": 2,
+                    "other": {
+                        "fixes": 0,
+                        "points": 0
+                    },
+                    "score": 59.1,
+                    "capped": false,
+                    "weight": 0.35,
+                    "points_lost": 40.9
+                },
+                "performance": {
+                    "top": [
+                        {
+                            "rule": "A11Y_SERIOUS",
+                            "title": "Shop pages: All touch targets must be 24px large, or leave sufficient space",
+                            "fix_id": 28,
+                            "points": 70.0,
+                            "severity": "high",
+                            "pages_affected": 50
+                        }
+                    ],
+                    "fixes": 1,
+                    "other": {
+                        "fixes": 0,
+                        "points": 0
+                    },
+                    "score": 30.0,
+                    "capped": false,
+                    "weight": 0.1,
+                    "points_lost": 70.0
+                }
+            },
+            "pages_total": 50
+        }
+    }
+]

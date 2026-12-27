@@ -1,0 +1,9 @@
+flowchart LR
+  C[Check finishes] --> P[Post-crawl steps<br/>pages_and_problems, fixes,<br/>lifecycle_and_score, report_package]
+  P --> DB[(PostgreSQL: runs, fixes,<br/>findings, fix_events,<br/>score_snapshots)]
+  P --> RD[runs/ID: sitemap_files.json.gz,<br/>coverage.db, report package]
+  DB --> UI[Screens: Live crawl, Problems,<br/>Command Center, Health &amp; trends]
+  DB --> X1[export.workbook.xlsx<br/>Sitemap Progress, QC Problems,<br/>Tickets ...]
+  DB --> X2[export.report.xlsx<br/>management workbook]
+  DB --> PDF[report.pdf<br/>summary report]
+  RD --> X1
