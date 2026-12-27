@@ -27,9 +27,9 @@ import time
 import urllib.parse
 import zipfile
 from datetime import datetime, timezone
-from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from qcv5.audit.on_page_issue_rules import (ACTIONS, BROKEN_IMAGE_TYPES, BROKEN_STATUS_TYPES, LINK_STATUS_CATEGORIES,
+from qcv5.audit.on_page_issue_rules import (BROKEN_IMAGE_TYPES, BROKEN_STATUS_TYPES, LINK_STATUS_CATEGORIES,
                                   SEVERITY_ORDER, action_for, image_issues, link_issues, source_issues)
 from qcv5.audit.on_page_schema import ensure_on_page_image_schema
 from qcv5.audit.issue_store import IssueSink, apply_lifecycle, compute_score, ensure_issue_schema

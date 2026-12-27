@@ -21,7 +21,7 @@ from contextlib import asynccontextmanager
 from typing import Any, Dict, List, Optional, Tuple
 
 import httpx
-from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -756,12 +756,13 @@ async def get_fix(fix_id: int, me=Depends(current_member)):
         shots = await repo.list_visits_for_get_fix(pool, f["template_id"])
     events = await repo.list_fix_events_for_get_fix(pool, fix_id)
     meas = await repo.list_fix_measurements(pool, fix_id, f["last_seen_run"]) if f["last_seen_run"] else []
-    from qc6 import evidence as E
+    from qc6 import evidence as E, fix_tools
     return {"fix": (await fixes_with_counts(pool, [f]))[0], "pages": [r["page_url"] for r in pages],
             "measurements": [{"page_url": r["page_url"], **r["measurement"],
                               "type_label": E.LABELS.get(r["measurement"].get("type"), "")} for r in meas],
             "page_history": {r["page_url"]: history.remark(hist.get((fix_id, r["page_url"]))) for r in pages},
-            "examples": [dict(r) for r in shots if r["screenshot"]], "events": [dict(e) for e in events]}
+            "examples": [dict(r) for r in shots if r["screenshot"]], "events": [dict(e) for e in events],
+            "verification": await fix_tools.verification(pool, dict(f))}
 
 
 class FixPatch(BaseModel):
@@ -873,7 +874,6 @@ async def internal_ticket_attachment(site_id: int, tid: int, request: Request, m
 @app.get("/api/v2/sites/{site_id}/internal-tickets.csv")
 async def internal_tickets_csv(site_id: int, request: Request, view: str = "to_raise", me=Depends(current_member)):
     """The tickets as a sheet: one row per issue ticket with its full text."""
-    import csv
     import io
     from qc6 import internal_tickets as it
     s = await site_for(site_id, me)
@@ -1355,7 +1355,7 @@ def _list_out(j: Dict[str, Any]) -> Dict[str, Any]:
 async def make_list(body: ListIn, me=Depends(current_member)):
     """A URL list from a sitemap (read in the background, with live progress), one address, or a pasted list."""
     from qc6 import jobs
-    from qc6.url_lists import ListError, from_text
+    from qc6.url_lists import ListError
     can_edit(me)
     pool = await get_pool()
     try:
@@ -1495,7 +1495,6 @@ async def list_rejects(lid: int, me=Depends(current_member)):
     rows = await repo.list_list_rejects_for_list_rejects(pool, lid)
 
     def gen():
-        import csv as _csv
         import json as _json
         buf = io.StringIO()
         w = sheet_safe.writer(buf)                                # SEC-1B: uploaded values
@@ -2529,7 +2528,6 @@ async def log_urls_csv(site_id: int, aid: int, view: str = "all", bot: Optional[
     await site_for(site_id, me)
     pool = await get_pool()
     _, rows = await _log_rows(site_id, aid, view, bot or None, 1_000_000, 0, pool)
-    import csv
     import io
     buf = io.StringIO()
     w = sheet_safe.writer(buf)                                    # SEC-1B: URLs from server logs
@@ -2660,7 +2658,7 @@ async def segments_summary(site_id: int, run: Optional[int] = None, me=Depends(c
 async def site_structure(site_id: int, run: Optional[int] = None, me=Depends(current_member)):
     """The site's shape in the latest (or a given) check: a folder tree three levels deep (pages, OK / redirect / error
     pages and pages with open problems per folder), pages per click depth, and the topics found in the text."""
-    site = await site_for(site_id, me)
+    await site_for(site_id, me)                       # workspace check: 404 for a site outside it
     pool = await get_pool()
     try:
         rid = await _inventory_run(site_id, run, pool)
@@ -2994,6 +2992,21 @@ async def run_report_zip(run_id: int, me=Depends(current_member)):
     return await download_report(rid, me)
 
 
+@app.get("/api/v2/sites/{site_id}/sitemap-files")
+async def sitemap_files(site_id: int, run: Optional[int] = None, show: str = "all", q: str = Query("", max_length=300),
+                        offset: int = Query(0, ge=0), limit: int = Query(200, ge=1, le=1000), me=Depends(current_member)):
+    """The sitemap inventory of a check (default: the latest one that read the sitemaps): every sitemap file with its
+    answer, size, addresses, time, redirects, attempts, validation and findings (qc6.sitemap_inventory). Read-only."""
+    await site_for(site_id, me)
+    from qc6 import sitemap_inventory
+    if show not in sitemap_inventory.FILTERS:
+        raise problem(400, "Unknown filter", f"Use one of: {', '.join(sitemap_inventory.FILTERS)}.")
+    out = await sitemap_inventory.inventory(await get_pool(), site_id, settings.data_dir, run, show, q, offset, limit)
+    if out is None:
+        raise problem(404, "Check not found", "This site has no check with that number.")
+    return out
+
+
 @app.get("/api/v2/runs/{run_id}/queue")
 async def run_queue(run_id: int, state: str = "all", q: str = Query("", max_length=300), offset: int = Query(0, ge=0),
                     limit: int = Query(100, ge=1, le=500), me=Depends(current_member)):
@@ -3251,9 +3264,16 @@ async def opportunity_history(site_id: int, url: str, me=Depends(current_member)
 
 
 # ------------------------------------------------------------------ fix tools: check now, impact
+class RecheckBody(BaseModel):
+    whole_site: bool = False
+
+
 @app.post("/api/v2/fixes/{fix_id}/recheck", status_code=201)
-async def recheck_fix(fix_id: int, me=Depends(current_member)):
-    """Check just this fix's pages now (a spot check). It confirms the fix when every page is clean."""
+async def recheck_fix(fix_id: int, body: Optional[RecheckBody] = None, me=Depends(current_member)):
+    """Check this fix now. A problem on its own pages: a spot check of those pages, which confirms the fix when every
+    page is clean. A problem judged over the whole site (sitemap files, links between pages, duplicates): a spot check
+    can't confirm it, so this answers 409 (needs: site_check) unless whole_site is true; then it starts a whole-site
+    check, or joins the whole-site check of the site already under way."""
     from qc6 import fix_tools
     can_edit(me)
     pool = await get_pool()
@@ -3262,9 +3282,11 @@ async def recheck_fix(fix_id: int, me=Depends(current_member)):
         raise problem(404, "Fix not found")
     await _refuse_superseded(pool, f)                   # before a check is created or the site is asked anything
     try:
-        return await fix_tools.recheck(pool, dict(f), me["id"])
+        return await fix_tools.recheck(pool, dict(f), me["id"], whole_site=bool(body and body.whole_site))
     except services.Busy as e:
         raise _start_problem(e)
+    except fix_tools.NeedsSiteCheck as e:
+        raise HTTPException(409, {"title": "This fix needs a whole-site check", "detail": str(e), "needs": "site_check"})
     except services.NotAllowed as e:
         raise problem(409, "This fix can't be checked on its own", str(e))
 
@@ -3356,7 +3378,6 @@ async def search_urls(site_id: int, show: str = "all", q: str = Query("", max_le
 async def search_urls_csv(site_id: int, show: str = "all", q: str = Query("", max_length=300), sort: str = "clicks",
                           dir: str = "desc", me=Depends(current_member)):
     """The same report as a sheet: every matching URL, no paging."""
-    import csv
     _search_args(show, sort, dir)
     x = await _search_scope(site_id, me)
     pool, q = x["pool"], q.strip()
@@ -3512,7 +3533,6 @@ async def search_queries(site_id: int, show: str = "all", q: str = Query("", max
 @app.get("/api/v2/sites/{site_id}/growth/queries.csv")
 async def search_queries_csv(site_id: int, show: str = "all", q: str = Query("", max_length=300), sort: str = "clicks",
                              dir: str = "desc", me=Depends(current_member)):
-    import csv
     _query_args(show, sort, dir)
     x = await _search_scope(site_id, me)
     pool, q, brand = x["pool"], q.strip(), _brand(x["site"])

@@ -15,7 +15,7 @@ from __future__ import annotations
 import logging
 import os
 import sqlite3
-from typing import Any, Dict, Optional
+from typing import Optional
 
 from qc6.sqlite_ro import ro_uri
 from qc6.settings import settings

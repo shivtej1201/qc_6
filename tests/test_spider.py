@@ -7,7 +7,6 @@ import sqlite3
 
 os.environ["QC6_ALLOW_PRIVATE_TARGETS"] = "true"
 
-import pytest  # noqa: E402
 
 from spider_site import SpiderSite  # noqa: E402
 from qcv5.crawler.on_page_audit_engine import OnPageAuditEngine  # noqa: E402

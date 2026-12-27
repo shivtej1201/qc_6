@@ -29,6 +29,7 @@ const ReportsView = named(() => import("./views/Reports"), "ReportsView");
 const SeoReportView = named(() => import("./views/SeoReport"), "SeoReportView");
 const GrowthView = named(() => import("./views/Growth"), "GrowthView");
 const PagesView = named(() => import("./views/Pages"), "PagesView");
+const SitemapsView = named(() => import("./views/Sitemaps"), "SitemapsView");
 const LiveView = named(() => import("./views/Live"), "LiveView");
 const FixesView = named(() => import("./views/Fixes"), "FixesView");
 const TicketsView = named(() => import("./views/Tickets"), "TicketsView");
@@ -82,6 +83,7 @@ const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
     { id: "performance", view: "performance", icon: "gauge", label: "Performance", words: "performance speed vitals lcp cls inp ttfb page load time crawl minutes" },
     { id: "seo", view: "seo", icon: "page", label: "SEO report", words: "seo report elements canonical hreflang mobile pdf excel workbook history compare" },
     { id: "pages", view: "pages", icon: "page", label: "All pages", words: "all pages inventory urls compare page explorer crawl explorer" },
+    { id: "sitemaps", view: "sitemaps", icon: "layers", label: "Sitemap files", words: "sitemap files sitemaps xml index inventory download http robots lastmod" },
     { id: "links", view: "links", icon: "link", label: "Links", words: "links broken redirects anchors link intelligence" },
     { id: "images", view: "links", query: "d=images", icon: "image", label: "Images", words: "images alt text image audit" }] },
   { label: "Work", items: [
@@ -299,7 +301,7 @@ function App({ local }: { local: boolean }) {
   else {
     const p = { site, params: route.params };
     body = route.view === "design" ? <DesignSystemView /> : {
-      today: <TodayView {...p} />, insights: <InsightsView {...p} />, performance: <PerformanceView {...p} />, reports: <ReportsView {...p} />, seo: <SeoReportView {...p} />, growth: <GrowthView {...p} />, live: <LiveView {...p} />, fixes: <FixesView {...p} />, pages: <PagesView {...p} />, tickets: <TicketsView {...p} />, page: <PageView {...p} />,
+      today: <TodayView {...p} />, insights: <InsightsView {...p} />, performance: <PerformanceView {...p} />, reports: <ReportsView {...p} />, seo: <SeoReportView {...p} />, growth: <GrowthView {...p} />, live: <LiveView {...p} />, fixes: <FixesView {...p} />, pages: <PagesView {...p} />, sitemaps: <SitemapsView {...p} />, tickets: <TicketsView {...p} />, page: <PageView {...p} />,
       journeys: <JourneysView {...p} />, links: <LinksView {...p} />, data: <DataView {...p} />, email: <MailView {...p} />, connections: <ConnectionsView {...p} />, settings: <SettingsView {...p} onSaved={sites.reload} />, schedules: <SchedulesView {...p} />, custom: <CustomSearchView {...p} onSaved={sites.reload} />, queue: <QueueView {...p} />, logs: <LogsView {...p} />,
     }[route.view] || <TodayView {...p} />;
   }

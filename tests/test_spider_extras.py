@@ -241,7 +241,7 @@ def test_crawl_structure_topics_js_and_crawl_file(env, tmp_path):
 
     # save the check as a crawl file, then open it again
     f = c.get(f"/api/v2/sites/{sid}/runs/{rid}/crawl-file")
-    assert f.status_code == 200 and f".qccrawl" in f.headers["content-disposition"]
+    assert f.status_code == 200 and ".qccrawl" in f.headers["content-disposition"]
     z = zipfile.ZipFile(io.BytesIO(f.content))
     m = json.loads(z.read("manifest.json"))
     assert m["format"] == "qc6-crawl" and m["run"]["id"] == rid and m["counts"]["pages"] >= 90 and m["counts"]["findings"] > 0

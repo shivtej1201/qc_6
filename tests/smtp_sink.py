@@ -1,6 +1,5 @@
 """A tiny SMTP server for tests: EHLO, AUTH PLAIN, MAIL, RCPT, DATA, QUIT. Keeps every message it receives."""
 import base64
-import socket
 import socketserver
 import threading
 from email import message_from_bytes, policy

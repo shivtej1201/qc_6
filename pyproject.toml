@@ -21,3 +21,28 @@ include = ["qc6*"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = [".", "engine", "tests"]
+
+[tool.ruff]
+# Python linting (docs/engineering-quality/PYTHON_LINTING_GUIDE.md). Lint only: `ruff format` is not adopted, so no
+# file is reformatted. Supported Pythons start at 3.11 (requires-python).
+target-version = "py311"
+src = [".", "engine", "tests"]
+extend-exclude = ["web", "docs"]
+
+[tool.ruff.lint]
+# Correctness first: pyflakes (F), the pycodestyle error families that catch real mistakes (E4 imports, E7 statements,
+# E9 syntax), and the bugbear checks for mutable defaults, closures over loop variables, constant getattr and
+# re.sub's positional count/flags.
+select = ["E4", "E7", "E9", "F", "B006", "B009", "B023", "B034"]
+ignore = [
+    "E701",  # `if x: return` on one line: the project's compact style
+    "E702",  # `a = 1; b = 2` on one line: same
+    "E731",  # small named lambdas (`p75 = lambda key: ...`): same
+    "E741",  # `l` as a name: used deliberately in short comprehensions
+]
+
+[tool.ruff.lint.per-file-ignores]
+# Reviewed false positives (see the guide): the closures run within the same loop iteration that defines them.
+"qc6/workers/visit_stage.py" = ["B023"]
+"scripts/bench_mapping.py" = ["B023"]
+"tests/test_e2e_routes.py" = ["B023"]

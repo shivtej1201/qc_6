@@ -1,0 +1,16 @@
+stateDiagram-v2
+  [*] --> open: the check finds the problem
+  open --> in_progress: Start working
+  open --> fixed_pending_check: I've fixed it
+  in_progress --> fixed_pending_check: I've fixed it
+  open --> verified: a later whole-site check judged the file and the problem is gone
+  in_progress --> verified: same
+  fixed_pending_check --> verified: same
+  fixed_pending_check --> open: the next check still finds it
+  verified --> open: found again (regressed)
+  open --> wont_fix: Won't fix
+  note right of verified
+    Judged only when the reader saw the whole tree
+    (not cut by a limit) and the file gave a conclusive
+    answer. A 403, 429, 5xx or timeout holds the fix.
+  end note

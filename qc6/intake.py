@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import asyncio
 import csv
-import io
 import os
 import urllib.parse
 from typing import Any, Callable, Dict, Iterable, Iterator, List, Optional, Tuple

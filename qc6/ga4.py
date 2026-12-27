@@ -6,8 +6,6 @@ Search Console integration). The service account needs Viewer access to the GA4 
 """
 from __future__ import annotations
 
-import json
-import os
 import urllib.parse
 from typing import Any, Dict, Optional
 

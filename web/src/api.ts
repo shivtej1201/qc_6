@@ -3,6 +3,16 @@ export class ApiError extends Error {
   constructor(public status: number, public title: string, public detail: string, public data: Record<string, any> = {}) { super(detail || title); }
 }
 
+/** How a fix is confirmed, and where the latest confirmation asked for it stands (GET /api/v2/fixes/{id}). */
+export interface FixVerification {
+  scope: "pages" | "site" | "journey";
+  why: string | null;
+  state: "not_started" | "running" | "verified" | "still_open" | "failed";
+  reason: string | null;
+  run: { id: number; kind: string; status: string; whole_site: boolean; created_at: string; finished_at: string | null;
+         error: string | null; sitemap_complete: boolean | null } | null;
+}
+
 async function req<T>(method: string, path: string, body?: unknown): Promise<T> {
   const headers: Record<string, string> = { "X-QC-Requested-With": "qc6" };      // QC's own sign-in: proves the request is the app's
   const user = localStorageGet("qc6-user");
@@ -343,10 +353,12 @@ export const api = {
   seoCompare: (sid: number, a: number, b: number) => req<SeoCompare>("GET", `/api/v2/sites/${sid}/seo/compare?a=${a}&b=${b}`),
   pageSeo: (sid: number, url: string, run?: number | null) =>
     req<PageSeo>("GET", `/api/v2/sites/${sid}/page/seo?${new URLSearchParams({ url, ...(run ? { run: String(run) } : {}) })}`),
-  recheckFix: (id: number) => req<{ run_id: number; pages: number; kind: string }>("POST", `/api/v2/fixes/${id}/recheck`),
+  recheckFix: (id: number, wholeSite = false) => req<{ run_id: number; pages: number | null; kind: string; scope: "pages" | "site"; joined?: boolean }>(
+    "POST", `/api/v2/fixes/${id}/recheck`, wholeSite ? { whole_site: true } : undefined),
   fixImpact: (id: number) => req<FixImpact>("GET", `/api/v2/fixes/${id}/impact`),
   fix: (id: number) => req<{ fix: Fix; pages: string[]; examples: { page_url: string; screenshot: string }[]; measurements?: Measurement[];
-    events: { kind: string; detail: any; created_at: string; actor: string | null }[]; page_history?: Record<string, string> }>("GET", `/api/v2/fixes/${id}`),
+    events: { kind: string; detail: any; created_at: string; actor: string | null; run_id?: number | null }[]; page_history?: Record<string, string>;
+    verification?: FixVerification }>("GET", `/api/v2/fixes/${id}`),
   patchFix: (id: number, b: Record<string, unknown>) => req<Fix>("PATCH", `/api/v2/fixes/${id}`, b),
   runs: (sid: number) => req<{ runs: Run[] }>("GET", `/api/v2/sites/${sid}/runs`),
   aiStatus: () => req<{ ready: boolean; reachable: boolean; model: string; models: string[]; help: string | null;
@@ -488,6 +500,8 @@ export const api = {
   siteReports: (sid: number) => req<{ checks: ReportCheck[] }>("GET", `/api/v2/sites/${sid}/reports`),
   queue: (runId: number, state: string, q: string, offset: number, limit = 100) =>
     req<RunQueue>("GET", `/api/v2/runs/${runId}/queue?${new URLSearchParams({ state, q, offset: String(offset), limit: String(limit) })}`),
+  sitemapFiles: (sid: number, run: number | null, show: string, q: string, offset: number, limit = 200) =>
+    req<SitemapInventory>("GET", `/api/v2/sites/${sid}/sitemap-files?${new URLSearchParams({ ...(run ? { run: String(run) } : {}), show, q, offset: String(offset), limit: String(limit) })}`),
   retryFailed: (runId: number) => req<{ list_id: number; urls: number }>("POST", `/api/v2/runs/${runId}/queue/retry-failed`),
   factsCsvUrl: (runId: number, dataset: string, filter: string) => `/api/v2/runs/${runId}/export/${dataset}.csv?${new URLSearchParams({ filter })}`,
   presets: (sid: number) => req<{ current: string; rate_rps: number | null; pages: number | null; presets: { id: string; label: string;
@@ -563,6 +577,23 @@ export interface ReportCheck { id: number; kind: string; status: string; spot: s
   created_at: string | null; finished_at: string | null; can: { summary: boolean; page_reports: boolean; package: boolean };
   package: RunReport | null; package_pending: "queued" | "building" | null }
 
+/* A whole-site check's sitemap files (GET /api/v2/sites/{id}/sitemap-files, qc6.sitemap_inventory). Fields a check made
+   before this version didn't record are null. */
+export type SitemapValidation = "valid" | "issues" | "invalid" | "too_large" | "not_found" | "unread";
+export interface SitemapAttempt { attempt: number; http_status: number; ms: number; result: "ok" | "retried" | "final"; reason: string; wait_s: number }
+export interface SitemapFileRow { url: string; parent: string; kind: "index" | "urlset" | null; depth: number | null; outcome: string;
+  validation: SitemapValidation; http_status: number | null; classification: string; urls: number | null; size_bytes: number | null;
+  duplicates: number; response_time_ms: number | null; content_type: string | null; redirects: number | null; final_url: string | null;
+  attempts: number | null; attempt_log: SitemapAttempt[]; lastmod?: { missing: number; invalid: number; future: number } | null; format_issues: string[]; error: string;
+  findings: { rule: string; value: string; fix_id: number | null; fix_status: FixStatus | null }[] }
+export interface SitemapInventory {
+  checks: { id: number; kind: string; status: string; created_at: string; finished_at: string | null }[];
+  run: { id: number; kind: string; status: string; created_at: string; finished_at: string | null; spot: boolean } | null;
+  state: "none" | "not_read" | "reading" | "no_record" | "ok";
+  summary: { complete?: string; files?: number; indexes?: number; outcomes?: Record<string, number>; urls_listed?: number;
+    urls_extracted?: number; duplicates?: number; rejected?: number; format_issue_files?: number; cut?: boolean } | null;
+  counts: { all: number; problems: number; ok: number; unread: number } | null;
+  files: SitemapFileRow[]; total: number; offset: number; limit: number }
 export interface RunQueue { run_status: string; started_at: string | null; finished_at: string | null;
   counts: { QUEUED: number; COMPLETED: number; FAILED: number; EXCLUDED: number; TOTAL: number }; total: number; offset: number; limit: number;
   rows: { id: number; url: string; state: string; attempts: number; status: number | null; ms: number | null; done_at: string | null;

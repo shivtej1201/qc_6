@@ -1,0 +1,37 @@
+{
+ "SITEMAP_QC_COMPLETE_REPORT": {
+  "pages": 22,
+  "bytes": 201490,
+  "orientation": "landscape"
+ },
+ "SITEMAP_QC_TECHNICAL_SPECIFICATION": {
+  "pages": 14,
+  "bytes": 1143897,
+  "orientation": "portrait"
+ },
+ "SITEMAP_QC_SOP": {
+  "pages": 5,
+  "bytes": 74357,
+  "orientation": "portrait"
+ },
+ "SITEMAP_QC_USER_GUIDE": {
+  "pages": 20,
+  "bytes": 8270694,
+  "orientation": "portrait"
+ },
+ "SITEMAP_QC_QA_AND_TEST_REPORT": {
+  "pages": 10,
+  "bytes": 99032,
+  "orientation": "landscape"
+ },
+ "SITEMAP_QC_PERFORMANCE_AND_TAT": {
+  "pages": 9,
+  "bytes": 90963,
+  "orientation": "landscape"
+ },
+ "SITEMAP_QC_TROUBLESHOOTING": {
+  "pages": 7,
+  "bytes": 106311,
+  "orientation": "portrait"
+ }
+}

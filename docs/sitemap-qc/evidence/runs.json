@@ -1,0 +1,860 @@
+[
+    {
+        "id": 1,
+        "site_id": 2,
+        "site": "Faulty site",
+        "base_url": "http://faulty-site.test:8765",
+        "kind": "full",
+        "status": "completed",
+        "started_at": "2026-12-26T18:43:17.616659+00:00",
+        "finished_at": "2026-12-26T18:44:14.052675+00:00",
+        "seconds": 56.4,
+        "summary": {
+            "zip": null,
+            "facts": {
+                "links": 132,
+                "images": 0
+            },
+            "links": 132,
+            "pages": 33,
+            "score": 43.8,
+            "images": 0,
+            "timings": {
+                "fixes": 0.05,
+                "link_facts": 0.08,
+                "page_weight": 0.01,
+                "report_package": 0.03,
+                "link_intelligence": 0.11,
+                "pages_and_problems": 0.04,
+                "lifecycle_and_score": 0.06
+            },
+            "visited": 25,
+            "findings": 442,
+            "journeys": 0,
+            "fixes_new": 27,
+            "issues_v5": 231,
+            "lifecycle": {},
+            "templates": 1,
+            "challenged": 0,
+            "link_graph": {
+                "edges": 0,
+                "topics": [
+                    {
+                        "pages": 25,
+                        "topic": "shop, news, careers",
+                        "examples": [
+                            "http://faulty-site.test:8765/shop/page-01",
+                            "http://faulty-site.test:8765/shop/page-02",
+                            "http://faulty-site.test:8765/shop/page-03"
+                        ]
+                    },
+                    {
+                        "pages": 4,
+                        "topic": "docs",
+                        "examples": [
+                            "http://faulty-site.test:8765/docs/page-01",
+                            "http://faulty-site.test:8765/docs/page-02",
+                            "http://faulty-site.test:8765/docs/page-03"
+                        ]
+                    },
+                    {
+                        "pages": 4,
+                        "topic": "blog",
+                        "examples": [
+                            "http://faulty-site.test:8765/blog/page-01",
+                            "http://faulty-site.test:8765/blog/page-02",
+                            "http://faulty-site.test:8765/blog/page-03"
+                        ]
+                    }
+                ],
+                "problems": 0,
+                "relations": {
+                    "loops": 0,
+                    "review": 0,
+                    "mismatch": 0,
+                    "relations": 0,
+                    "not_tested": 0,
+                    "mobile_pairs": 0,
+                    "mobile_mismatch": 0,
+                    "hreflang_lang_ok": 0,
+                    "mobile_not_tested": 0,
+                    "hreflang_not_tested": 0,
+                    "mobile_not_reciprocal": 0,
+                    "hreflang_pages_mismatch": 0
+                },
+                "home_found": false,
+                "search_sync": "not set up",
+                "low_relevance": 0,
+                "search_problems": 0,
+                "semantic_method": "words",
+                "semantic_similar": 0,
+                "near_duplicate_groups": 0
+            },
+            "trust_gate": "PASS",
+            "page_weight": {
+                "assets": 0,
+                "seconds": 0.0,
+                "measured": 0
+            },
+            "fixes_renamed": 0,
+            "fixes_updated": 0,
+            "visits_failed": 0,
+            "scope_excluded": 0,
+            "visit_findings": 25,
+            "visits_planned": 25,
+            "journeys_passed": 0,
+            "visit_fixes_new": 1,
+            "visit_lifecycle": {},
+            "fixes_superseded": 0,
+            "journey_lifecycle": {},
+            "templates_changed": [],
+            "templates_visited": 1,
+            "unmapped_v5_codes": {},
+            "visit_fixes_updated": 0,
+            "v5_duplicates_dropped": {},
+            "images_browser_checked": 0,
+            "links_reused_from_previous": 0
+        },
+        "error": null,
+        "sitemap_audit": {
+            "files": 20,
+            "details": [
+                {
+                    "url": "http://unresolvable-host.invalid/sitemap.xml",
+                    "urls": 0,
+                    "depth": 1,
+                    "error": "not fetched: the address failed the safety check (a private or disallowed address, a scheme other than http(s), or a host name that does not resolve)",
+                    "parent": "http://faulty-site.test:8765/sitemap_index.xml",
+                    "outcome": "rejected",
+                    "size_bytes": 0,
+                    "http_status": 0,
+                    "format_issues": []
+                },
+                {
+                    "url": "http://faulty-site.test:8765/sitemaps/malformed.xml",
+                    "urls": 3,
+                    "depth": 1,
+                    "error": "",
+                    "parent": "http://faulty-site.test:8765/sitemap_index.xml",
+                    "outcome": "ok",
+                    "size_bytes": 390,
+                    "http_status": 200,
+                    "format_issues": [
+                        "the file is not well-formed XML (not well-formed (invalid token): line 2, column 158); QC read the 3 <loc> addresses it could recover"
+                    ]
+                },
+                {
+                    "url": "http://faulty-site.test:8765/sitemaps/not-a-sitemap.xml",
+                    "urls": 0,
+                    "depth": 1,
+                    "error": "Malformed XML: syntax error: line 1, column 0",
+                    "parent": "http://faulty-site.test:8765/sitemap_index.xml",
+                    "outcome": "invalid",
+                    "size_bytes": 87,
+                    "http_status": 200,
+                    "format_issues": []
+                },
+                {
+                    "url": "http://faulty-site.test:8765/sitemaps/empty.xml",
+                    "urls": 0,
+                    "depth": 1,
+                    "error": "the sitemap answered HTTP 200 with an empty body",
+                    "parent": "http://faulty-site.test:8765/sitemap_index.xml",
+                    "outcome": "invalid",
+                    "size_bytes": 0,
+                    "http_status": 200,
+                    "format_issues": []
+                },
+                {
+                    "url": "http://faulty-site.test:8765/sitemaps/wrong-namespace.xml",
+                    "urls": 2,
+                    "depth": 1,
+                    "error": "",
+                    "parent": "http://faulty-site.test:8765/sitemap_index.xml",
+                    "outcome": "ok",
+                    "size_bytes": 292,
+                    "http_status": 200,
+                    "format_issues": [
+                        "the <urlset> root uses namespace 'http://www.example.com/schemas/sitemap/0.8', not http://www.sitemaps.org/schemas/sitemap/0.9"
+                    ]
+                },
+                {
+                    "url": "http://faulty-site.test:8765/sitemaps/bad-locs.xml",
+                    "urls": 5,
+                    "depth": 1,
+                    "error": "",
+                    "parent": "http://faulty-site.test:8765/sitemap_index.xml",
+                    "outcome": "ok",
+                    "size_bytes": 389,
+                    "http_status": 200,
+                    "format_issues": [
+                        "1 entries without a <loc> address (skipped)",
+                        "1 <loc> addresses are relative, not absolute URLs (read against the sitemap address)",
+                        "1 <loc> addresses are not http(s) URLs (skipped)"
+                    ]
+                },
+                {
+                    "url": "http://faulty-site.test:8765/sitemaps/bad-lastmod.xml",
+                    "urls": 3,
+                    "depth": 1,
+                    "error": "",
+                    "parent": "http://faulty-site.test:8765/sitemap_index.xml",
+                    "outcome": "ok",
+                    "size_bytes": 375,
+                    "http_status": 200,
+                    "format_issues": [
+                        "3 <lastmod> values are not W3C dates"
+                    ]
+                },
+                {
+                    "url": "http://faulty-site.test:8765/sitemaps/unexpected.xml",
+                    "urls": 2,
+                    "depth": 1,
+                    "error": "",
+                    "parent": "http://faulty-site.test:8765/sitemap_index.xml",
+                    "outcome": "ok",
+                    "size_bytes": 252,
+                    "http_status": 200,
+                    "format_issues": [
+                        "2 elements a <urlset> may not contain (<extra>, <note>; ignored)"
+                    ]
+                },
+                {
+                    "url": "http://faulty-site.test:8765/sitemaps/too-many.xml",
+                    "urls": 50001,
+                    "depth": 1,
+                    "error": "",
+                    "parent": "http://faulty-site.test:8765/sitemap_index.xml",
+                    "outcome": "ok",
+                    "size_bytes": 3157672,
+                    "http_status": 200,
+                    "format_issues": [
+                        "50,001 entries: more than the 50,000 a sitemap file may list"
+                    ]
+                },
+                {
+                    "url": "http://faulty-site.test:8765/sitemaps/oversize.xml",
+                    "urls": 0,
+                    "depth": 1,
+                    "error": "Failed to download sitemap: Response size exceeded limit of 52428800 bytes",
+                    "parent": "http://faulty-site.test:8765/sitemap_index.xml",
+                    "outcome": "too_large",
+                    "size_bytes": 0,
+                    "http_status": 0,
+                    "format_issues": []
+                },
+                {
+                    "url": "http://faulty-site.test:8765/sitemaps/missing.xml",
+                    "urls": 0,
+                    "depth": 1,
+                    "error": "Request failed with HTTP status 404.",
+                    "parent": "http://faulty-site.test:8765/sitemap_index.xml",
+                    "outcome": "not_found",
+                    "size_bytes": 18,
+                    "http_status": 404,
+                    "format_issues": []
+                },
+                {
+                    "url": "http://faulty-site.test:8765/sitemaps/gone.xml",
+                    "urls": 0,
+                    "depth": 1,
+                    "error": "Request failed with HTTP status 410.",
+                    "parent": "http://faulty-site.test:8765/sitemap_index.xml",
+                    "outcome": "not_found",
+                    "size_bytes": 13,
+                    "http_status": 410,
+                    "format_issues": []
+                },
+                {
+                    "url": "http://faulty-site.test:8765/sitemaps/forbidden.xml",
+                    "urls": 0,
+                    "depth": 1,
+                    "error": "The target returned HTTP 403 Forbidden, but the specific origin vs CDN/WAF cause could not be conclusively determined.",
+                    "parent": "http://faulty-site.test:8765/sitemap_index.xml",
+                    "outcome": "blocked",
+                    "size_bytes": 18,
+                    "http_status": 403,
+                    "format_issues": []
+                },
+                {
+                    "url": "http://faulty-site.test:8765/sitemaps/rate-limited.xml",
+                    "urls": 0,
+                    "depth": 1,
+                    "error": "The server or edge gateway throttled requests due to request rate limits.",
+                    "parent": "http://faulty-site.test:8765/sitemap_index.xml",
+                    "outcome": "blocked",
+                    "size_bytes": 26,
+                    "http_status": 429,
+                    "format_issues": []
+                },
+                {
+                    "url": "http://faulty-site.test:8765/sitemaps/server-error.xml",
+                    "urls": 0,
+                    "depth": 1,
+                    "error": "Request failed with HTTP status 500.",
+                    "parent": "http://faulty-site.test:8765/sitemap_index.xml",
+                    "outcome": "server_error",
+                    "size_bytes": 23,
+                    "http_status": 500,
+                    "format_issues": []
+                },
+                {
+                    "url": "http://faulty-site.test:8765/sitemaps/slow.xml",
+                    "urls": 0,
+                    "depth": 1,
+                    "error": "Failed to download sitemap: timeout: no answer within 15 s (ReadTimeout)",
+                    "parent": "http://faulty-site.test:8765/sitemap_index.xml",
+                    "outcome": "unreachable",
+                    "size_bytes": 0,
+                    "http_status": 0,
+                    "format_issues": []
+                }
+            ],
+            "indexes": 1,
+            "complete": "PARTIAL",
+            "outcomes": {
+                "ok": 10,
+                "blocked": 2,
+                "invalid": 2,
+                "rejected": 1,
+                "not_found": 2,
+                "too_large": 1,
+                "unreachable": 1,
+                "server_error": 1
+            },
+            "rejected": 2,
+            "duplicates": 50004,
+            "urls_listed": 50038,
+            "urls_extracted": 33,
+            "details_omitted": 0,
+            "format_issue_files": 6
+        }
+    },
+    {
+        "id": 2,
+        "site_id": 1,
+        "site": "Good site",
+        "base_url": "http://good-site.test:8765",
+        "kind": "full",
+        "status": "completed",
+        "started_at": "2026-12-26T18:44:56.206989+00:00",
+        "finished_at": "2026-12-26T18:45:35.298912+00:00",
+        "seconds": 39.1,
+        "summary": {
+            "zip": null,
+            "facts": {
+                "links": 117,
+                "images": 0
+            },
+            "links": 117,
+            "pages": 30,
+            "score": 48.2,
+            "images": 0,
+            "timings": {
+                "fixes": 0.04,
+                "link_facts": 0.01,
+                "page_weight": 0.01,
+                "report_package": 0.03,
+                "link_intelligence": 0.1,
+                "pages_and_problems": 0.04,
+                "lifecycle_and_score": 0.04
+            },
+            "visited": 25,
+            "findings": 381,
+            "journeys": 0,
+            "fixes_new": 13,
+            "issues_v5": 201,
+            "lifecycle": {},
+            "templates": 1,
+            "challenged": 0,
+            "link_graph": {
+                "edges": 87,
+                "topics": [
+                    {
+                        "pages": 18,
+                        "topic": "archive, pages",
+                        "examples": [
+                            "http://good-site.test:8765/pages/page-01",
+                            "http://good-site.test:8765/pages/page-02",
+                            "http://good-site.test:8765/pages/page-03"
+                        ]
+                    },
+                    {
+                        "pages": 8,
+                        "topic": "posts",
+                        "examples": [
+                            "http://good-site.test:8765/posts/page-01",
+                            "http://good-site.test:8765/posts/page-02",
+                            "http://good-site.test:8765/posts/page-03"
+                        ]
+                    },
+                    {
+                        "pages": 4,
+                        "topic": "moved",
+                        "examples": [
+                            "http://good-site.test:8765/moved/page-01",
+                            "http://good-site.test:8765/moved/page-02",
+                            "http://good-site.test:8765/moved/page-03"
+                        ]
+                    }
+                ],
+                "problems": 0,
+                "relations": {
+                    "loops": 0,
+                    "review": 0,
+                    "mismatch": 0,
+                    "relations": 0,
+                    "not_tested": 0,
+                    "mobile_pairs": 0,
+                    "mobile_mismatch": 0,
+                    "hreflang_lang_ok": 0,
+                    "mobile_not_tested": 0,
+                    "hreflang_not_tested": 0,
+                    "mobile_not_reciprocal": 0,
+                    "hreflang_pages_mismatch": 0
+                },
+                "home_found": false,
+                "search_sync": "not set up",
+                "low_relevance": 0,
+                "search_problems": 0,
+                "semantic_method": "words",
+                "semantic_similar": 0,
+                "near_duplicate_groups": 0
+            },
+            "trust_gate": "PASS",
+            "page_weight": {
+                "assets": 0,
+                "seconds": 0.0,
+                "measured": 0
+            },
+            "fixes_renamed": 0,
+            "fixes_updated": 0,
+            "visits_failed": 0,
+            "scope_excluded": 0,
+            "visit_findings": 25,
+            "visits_planned": 25,
+            "journeys_passed": 0,
+            "visit_fixes_new": 1,
+            "visit_lifecycle": {},
+            "fixes_superseded": 0,
+            "journey_lifecycle": {},
+            "templates_changed": [],
+            "templates_visited": 1,
+            "unmapped_v5_codes": {},
+            "visit_fixes_updated": 0,
+            "v5_duplicates_dropped": {},
+            "images_browser_checked": 0,
+            "links_reused_from_previous": 0
+        },
+        "error": null,
+        "sitemap_audit": {
+            "files": 6,
+            "details": [],
+            "indexes": 2,
+            "complete": "COMPLETE",
+            "outcomes": {
+                "ok": 6
+            },
+            "rejected": 0,
+            "duplicates": 0,
+            "urls_listed": 30,
+            "urls_extracted": 30,
+            "details_omitted": 0,
+            "format_issue_files": 0
+        }
+    },
+    {
+        "id": 3,
+        "site_id": 3,
+        "site": "No-sitemap site",
+        "base_url": "http://nositemap-site.test:8765",
+        "kind": "full",
+        "status": "failed",
+        "started_at": "2026-12-26T18:45:35.358048+00:00",
+        "finished_at": "2026-12-26T18:45:35.792882+00:00",
+        "seconds": 0.4,
+        "summary": {
+            "error_code": "NO_SEEDS"
+        },
+        "error": "NO_SEEDS: No pages found in the sitemap. Add the sitemap address, upload a URL list, or turn on Follow internal links (Settings -> Discovery) to crawl from the home page.",
+        "sitemap_audit": {
+            "files": 1,
+            "details": [
+                {
+                    "url": "http://nositemap-site.test:8765/sitemap.xml",
+                    "urls": 0,
+                    "depth": 0,
+                    "error": "Request failed with HTTP status 404.",
+                    "parent": "",
+                    "outcome": "not_found",
+                    "size_bytes": 18,
+                    "http_status": 404,
+                    "format_issues": []
+                }
+            ],
+            "indexes": 0,
+            "complete": "FAILED",
+            "outcomes": {
+                "not_found": 1
+            },
+            "rejected": 0,
+            "duplicates": 0,
+            "urls_listed": 0,
+            "urls_extracted": 0,
+            "details_omitted": 0,
+            "format_issue_files": 0
+        }
+    },
+    {
+        "id": 4,
+        "site_id": 3,
+        "site": "No-sitemap site",
+        "base_url": "http://nositemap-site.test:8765",
+        "kind": "full",
+        "status": "completed",
+        "started_at": "2026-12-26T18:45:57.880352+00:00",
+        "finished_at": "2026-12-26T18:46:09.738688+00:00",
+        "seconds": 11.9,
+        "summary": {
+            "zip": null,
+            "facts": {
+                "links": 13,
+                "images": 0
+            },
+            "links": 13,
+            "pages": 4,
+            "score": 42.6,
+            "images": 0,
+            "spider": {
+                "enabled": true,
+                "admitted": 3,
+                "enqueued": 3,
+                "rejected": {
+                    "duplicate": 9
+                },
+                "max_depth": 10,
+                "max_pages": 300000,
+                "links_seen": 12,
+                "memory_bytes": 1599,
+                "queue_ms_p50": 0.4,
+                "queue_ms_p95": 0.4,
+                "inventory_rows": 4,
+                "robots_blocked": 0,
+                "deepest_fetched": 1,
+                "depth_corrections": 0,
+                "pages_not_followed": {},
+                "admission_conflicts": 0,
+                "memory_bytes_per_url": 399.8,
+                "admitted_by_depth_pass": 0
+            },
+            "timings": {
+                "fixes": 0.02,
+                "link_facts": 0.0,
+                "page_weight": 0.0,
+                "report_package": 0.01,
+                "link_intelligence": 0.07,
+                "pages_and_problems": 0.02,
+                "lifecycle_and_score": 0.03
+            },
+            "visited": 4,
+            "findings": 51,
+            "journeys": 0,
+            "fixes_new": 15,
+            "issues_v5": 25,
+            "lifecycle": {},
+            "templates": 1,
+            "challenged": 0,
+            "link_graph": {
+                "edges": 9,
+                "topics": [],
+                "problems": 0,
+                "relations": {
+                    "loops": 0,
+                    "review": 0,
+                    "mismatch": 0,
+                    "relations": 0,
+                    "not_tested": 0,
+                    "mobile_pairs": 0,
+                    "mobile_mismatch": 0,
+                    "hreflang_lang_ok": 0,
+                    "mobile_not_tested": 0,
+                    "hreflang_not_tested": 0,
+                    "mobile_not_reciprocal": 0,
+                    "hreflang_pages_mismatch": 0
+                },
+                "home_found": true,
+                "search_sync": "not set up",
+                "low_relevance": 0,
+                "search_problems": 0,
+                "semantic_method": "words",
+                "semantic_similar": 0,
+                "near_duplicate_groups": 0
+            },
+            "trust_gate": "PASS",
+            "page_weight": {
+                "assets": 0,
+                "seconds": 0.0,
+                "measured": 0
+            },
+            "fixes_renamed": 0,
+            "fixes_updated": 0,
+            "visits_failed": 0,
+            "scope_excluded": 0,
+            "visit_findings": 4,
+            "visits_planned": 4,
+            "journeys_passed": 0,
+            "visit_fixes_new": 1,
+            "visit_lifecycle": {},
+            "fixes_superseded": 0,
+            "journey_lifecycle": {},
+            "templates_changed": [],
+            "templates_visited": 1,
+            "unmapped_v5_codes": {},
+            "visit_fixes_updated": 0,
+            "v5_duplicates_dropped": {},
+            "images_browser_checked": 0,
+            "links_reused_from_previous": 0
+        },
+        "error": null,
+        "sitemap_audit": {
+            "files": 1,
+            "details": [
+                {
+                    "url": "http://nositemap-site.test:8765/sitemap.xml",
+                    "urls": 0,
+                    "depth": 0,
+                    "error": "Request failed with HTTP status 404.",
+                    "parent": "",
+                    "outcome": "not_found",
+                    "size_bytes": 18,
+                    "http_status": 404,
+                    "format_issues": []
+                }
+            ],
+            "indexes": 0,
+            "complete": "FAILED",
+            "outcomes": {
+                "not_found": 1
+            },
+            "rejected": 0,
+            "duplicates": 0,
+            "urls_listed": 0,
+            "urls_extracted": 0,
+            "details_omitted": 0,
+            "format_issue_files": 0
+        }
+    },
+    {
+        "id": 5,
+        "site_id": 2,
+        "site": "Faulty site",
+        "base_url": "http://faulty-site.test:8765",
+        "kind": "full",
+        "status": "completed",
+        "started_at": "2026-12-26T18:46:57.911791+00:00",
+        "finished_at": "2026-12-26T18:47:38.761935+00:00",
+        "seconds": 40.9,
+        "summary": {
+            "zip": null,
+            "facts": {
+                "links": 200,
+                "images": 0
+            },
+            "links": 200,
+            "pages": 50,
+            "score": 47.7,
+            "images": 0,
+            "timings": {
+                "fixes": 0.04,
+                "link_facts": 0.01,
+                "page_weight": 0.0,
+                "report_package": 0.04,
+                "link_intelligence": 0.1,
+                "pages_and_problems": 0.04,
+                "lifecycle_and_score": 0.06
+            },
+            "visited": 25,
+            "findings": 641,
+            "journeys": 0,
+            "fixes_new": 0,
+            "issues_v5": 341,
+            "lifecycle": {
+                "verified": 13
+            },
+            "templates": 1,
+            "challenged": 0,
+            "link_graph": {
+                "edges": 0,
+                "topics": [
+                    {
+                        "pages": 26,
+                        "topic": "news, docs, careers",
+                        "examples": [
+                            "http://faulty-site.test:8765/news/page-01",
+                            "http://faulty-site.test:8765/news/page-02",
+                            "http://faulty-site.test:8765/news/page-03"
+                        ]
+                    },
+                    {
+                        "pages": 10,
+                        "topic": "shop",
+                        "examples": [
+                            "http://faulty-site.test:8765/shop/page-01",
+                            "http://faulty-site.test:8765/shop/page-02",
+                            "http://faulty-site.test:8765/shop/page-03"
+                        ]
+                    },
+                    {
+                        "pages": 10,
+                        "topic": "catalog",
+                        "examples": [
+                            "http://faulty-site.test:8765/catalog-a/page-01",
+                            "http://faulty-site.test:8765/catalog-a/page-02",
+                            "http://faulty-site.test:8765/catalog-a/page-03"
+                        ]
+                    },
+                    {
+                        "pages": 4,
+                        "topic": "blog",
+                        "examples": [
+                            "http://faulty-site.test:8765/blog/page-01",
+                            "http://faulty-site.test:8765/blog/page-02",
+                            "http://faulty-site.test:8765/blog/page-03"
+                        ]
+                    }
+                ],
+                "problems": 0,
+                "relations": {
+                    "loops": 0,
+                    "review": 0,
+                    "mismatch": 0,
+                    "relations": 0,
+                    "not_tested": 0,
+                    "mobile_pairs": 0,
+                    "mobile_mismatch": 0,
+                    "hreflang_lang_ok": 0,
+                    "mobile_not_tested": 0,
+                    "hreflang_not_tested": 0,
+                    "mobile_not_reciprocal": 0,
+                    "hreflang_pages_mismatch": 0
+                },
+                "home_found": false,
+                "search_sync": "not set up",
+                "low_relevance": 0,
+                "search_problems": 0,
+                "semantic_method": "words",
+                "semantic_similar": 0,
+                "near_duplicate_groups": 0
+            },
+            "trust_gate": "PASS",
+            "page_weight": {
+                "assets": 0,
+                "seconds": 0.0,
+                "measured": 0
+            },
+            "fixes_renamed": 0,
+            "fixes_updated": 14,
+            "visits_failed": 0,
+            "scope_excluded": 0,
+            "visit_findings": 25,
+            "visits_planned": 25,
+            "journeys_passed": 0,
+            "visit_fixes_new": 0,
+            "visit_lifecycle": {},
+            "fixes_superseded": 0,
+            "journey_lifecycle": {},
+            "templates_changed": [],
+            "templates_visited": 1,
+            "unmapped_v5_codes": {},
+            "visit_fixes_updated": 1,
+            "v5_duplicates_dropped": {},
+            "images_browser_checked": 0,
+            "links_reused_from_previous": 3
+        },
+        "error": null,
+        "sitemap_audit": {
+            "files": 15,
+            "details": [],
+            "indexes": 1,
+            "complete": "COMPLETE",
+            "outcomes": {
+                "ok": 15
+            },
+            "rejected": 0,
+            "duplicates": 0,
+            "urls_listed": 50,
+            "urls_extracted": 50,
+            "details_omitted": 0,
+            "format_issue_files": 0
+        }
+    },
+    {
+        "id": 6,
+        "site_id": 3,
+        "site": "No-sitemap site",
+        "base_url": "http://nositemap-site.test:8765",
+        "kind": "coverage",
+        "status": "completed",
+        "started_at": "2026-12-26T19:00:30.597703+00:00",
+        "finished_at": "2026-12-26T19:00:31.204895+00:00",
+        "seconds": 0.6,
+        "summary": {
+            "zip": null,
+            "facts": {
+                "links": 0,
+                "images": 0
+            },
+            "links": 0,
+            "pages": 1,
+            "score": null,
+            "images": 0,
+            "timings": {
+                "fixes": 0.01,
+                "link_facts": 0.0,
+                "page_weight": 0.0,
+                "report_package": 0.02,
+                "link_intelligence": 0.04,
+                "pages_and_problems": 0.02,
+                "lifecycle_and_score": 0.03
+            },
+            "findings": 2,
+            "fixes_new": 1,
+            "issues_v5": 1,
+            "lifecycle": {},
+            "templates": 1,
+            "link_graph": {
+                "edges": 0,
+                "problems": 0,
+                "relations": {
+                    "loops": 0,
+                    "review": 0,
+                    "mismatch": 0,
+                    "relations": 0,
+                    "not_tested": 0,
+                    "mobile_pairs": 0,
+                    "mobile_mismatch": 0,
+                    "hreflang_lang_ok": 0,
+                    "mobile_not_tested": 0,
+                    "hreflang_not_tested": 0,
+                    "mobile_not_reciprocal": 0,
+                    "hreflang_pages_mismatch": 0
+                },
+                "home_found": false,
+                "near_duplicate_groups": 0
+            },
+            "trust_gate": "PASS",
+            "page_weight": {
+                "assets": 0,
+                "seconds": 0.0,
+                "measured": 0
+            },
+            "fixes_updated": 1,
+            "scope_excluded": 0,
+            "unmapped_v5_codes": {},
+            "v5_duplicates_dropped": {},
+            "links_reused_from_previous": 0
+        },
+        "error": null,
+        "sitemap_audit": null
+    }
+]

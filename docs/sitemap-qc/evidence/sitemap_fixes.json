@@ -1,0 +1,338 @@
+[
+    {
+        "id": 7,
+        "site_id": 2,
+        "rule": "NOT_IN_SITEMAP",
+        "severity": "low",
+        "dimension": "technical",
+        "subject": "",
+        "title": "3 linked pages are missing from the sitemap",
+        "status": "open",
+        "pages_affected": 3,
+        "first_seen_run": 1,
+        "last_seen_run": 5,
+        "regressed": false,
+        "example_url": "http://faulty-site.test:8765/pages/page-01",
+        "texts": {
+            "fix": "Add these pages to the sitemap, or noindex or redirect them if they shouldn't be in search.",
+            "why": "Pages that should be in search are found faster when the sitemap lists them.",
+            "title": "3 linked pages are missing from the sitemap",
+            "verify": "The next check finds them in the sitemap."
+        }
+    },
+    {
+        "id": 10,
+        "site_id": 2,
+        "rule": "SITEMAP_FORMAT_INVALID",
+        "severity": "medium",
+        "dimension": "technical",
+        "subject": "http://faulty-site.test:8765/sitemaps/malformed.xml",
+        "title": "A sitemap doesn't follow the sitemap format",
+        "status": "verified",
+        "pages_affected": 1,
+        "first_seen_run": 1,
+        "last_seen_run": 1,
+        "regressed": false,
+        "example_url": "http://faulty-site.test:8765/sitemaps/malformed.xml",
+        "texts": {
+            "fix": "Fix http://faulty-site.test:8765/sitemaps/malformed.xml: the sitemap namespace on the root, an absolute http(s) <loc> in every entry, W3C dates in <lastmod>, and only the elements the protocol allows.",
+            "why": "Search engines may skip entries, or the whole file, when it breaks the sitemaps.org protocol (the file is not well-formed XML (not well-formed (invalid token): line 2, column 158); QC read the 3 <loc> addresses it could recover).",
+            "title": "A sitemap doesn't follow the sitemap format",
+            "verify": "The next check reads the sitemap without format problems."
+        }
+    },
+    {
+        "id": 11,
+        "site_id": 2,
+        "rule": "SITEMAP_FORMAT_INVALID",
+        "severity": "medium",
+        "dimension": "technical",
+        "subject": "http://faulty-site.test:8765/sitemaps/not-a-sitemap.xml",
+        "title": "A sitemap doesn't follow the sitemap format",
+        "status": "verified",
+        "pages_affected": 1,
+        "first_seen_run": 1,
+        "last_seen_run": 1,
+        "regressed": false,
+        "example_url": "http://faulty-site.test:8765/sitemaps/not-a-sitemap.xml",
+        "texts": {
+            "fix": "Fix http://faulty-site.test:8765/sitemaps/not-a-sitemap.xml: the sitemap namespace on the root, an absolute http(s) <loc> in every entry, W3C dates in <lastmod>, and only the elements the protocol allows.",
+            "why": "Search engines may skip entries, or the whole file, when it breaks the sitemaps.org protocol (not a readable sitemap: Malformed XML: syntax error: line 1, column 0).",
+            "title": "A sitemap doesn't follow the sitemap format",
+            "verify": "The next check reads the sitemap without format problems."
+        }
+    },
+    {
+        "id": 12,
+        "site_id": 2,
+        "rule": "SITEMAP_FORMAT_INVALID",
+        "severity": "medium",
+        "dimension": "technical",
+        "subject": "http://faulty-site.test:8765/sitemaps/empty.xml",
+        "title": "A sitemap doesn't follow the sitemap format",
+        "status": "verified",
+        "pages_affected": 1,
+        "first_seen_run": 1,
+        "last_seen_run": 1,
+        "regressed": false,
+        "example_url": "http://faulty-site.test:8765/sitemaps/empty.xml",
+        "texts": {
+            "fix": "Fix http://faulty-site.test:8765/sitemaps/empty.xml: the sitemap namespace on the root, an absolute http(s) <loc> in every entry, W3C dates in <lastmod>, and only the elements the protocol allows.",
+            "why": "Search engines may skip entries, or the whole file, when it breaks the sitemaps.org protocol (not a readable sitemap: the sitemap answered HTTP 200 with an empty body).",
+            "title": "A sitemap doesn't follow the sitemap format",
+            "verify": "The next check reads the sitemap without format problems."
+        }
+    },
+    {
+        "id": 13,
+        "site_id": 2,
+        "rule": "SITEMAP_FORMAT_INVALID",
+        "severity": "medium",
+        "dimension": "technical",
+        "subject": "http://faulty-site.test:8765/sitemaps/wrong-namespace.xml",
+        "title": "A sitemap doesn't follow the sitemap format",
+        "status": "verified",
+        "pages_affected": 1,
+        "first_seen_run": 1,
+        "last_seen_run": 1,
+        "regressed": false,
+        "example_url": "http://faulty-site.test:8765/sitemaps/wrong-namespace.xml",
+        "texts": {
+            "fix": "Fix http://faulty-site.test:8765/sitemaps/wrong-namespace.xml: the sitemap namespace on the root, an absolute http(s) <loc> in every entry, W3C dates in <lastmod>, and only the elements the protocol allows.",
+            "why": "Search engines may skip entries, or the whole file, when it breaks the sitemaps.org protocol (the <urlset> root uses namespace 'http://www.example.com/schemas/sitemap/0.8', not http://www.sitemaps.org/schemas/sitemap/0.9).",
+            "title": "A sitemap doesn't follow the sitemap format",
+            "verify": "The next check reads the sitemap without format problems."
+        }
+    },
+    {
+        "id": 14,
+        "site_id": 2,
+        "rule": "SITEMAP_FORMAT_INVALID",
+        "severity": "medium",
+        "dimension": "technical",
+        "subject": "http://faulty-site.test:8765/sitemaps/bad-locs.xml",
+        "title": "A sitemap doesn't follow the sitemap format",
+        "status": "verified",
+        "pages_affected": 1,
+        "first_seen_run": 1,
+        "last_seen_run": 1,
+        "regressed": false,
+        "example_url": "http://faulty-site.test:8765/sitemaps/bad-locs.xml",
+        "texts": {
+            "fix": "Fix http://faulty-site.test:8765/sitemaps/bad-locs.xml: the sitemap namespace on the root, an absolute http(s) <loc> in every entry, W3C dates in <lastmod>, and only the elements the protocol allows.",
+            "why": "Search engines may skip entries, or the whole file, when it breaks the sitemaps.org protocol (1 entries without a <loc> address (skipped); 1 <loc> addresses are relative, not absolute URLs (read against the sitemap address); 1 <loc> addresses are not http(s) URLs (skipped)).",
+            "title": "A sitemap doesn't follow the sitemap format",
+            "verify": "The next check reads the sitemap without format problems."
+        }
+    },
+    {
+        "id": 15,
+        "site_id": 2,
+        "rule": "SITEMAP_DUPLICATE_URLS",
+        "severity": "low",
+        "dimension": "technical",
+        "subject": "http://faulty-site.test:8765/sitemaps/duplicates.xml",
+        "title": "A sitemap lists the same address more than once",
+        "status": "verified",
+        "pages_affected": 1,
+        "first_seen_run": 1,
+        "last_seen_run": 1,
+        "regressed": false,
+        "example_url": "http://faulty-site.test:8765/sitemaps/duplicates.xml",
+        "texts": {
+            "fix": "List each address once in http://faulty-site.test:8765/sitemaps/duplicates.xml.",
+            "why": "Repeats waste the sitemap's limit and suggest the file is built incorrectly (3 addresses listed again (here or in an earlier sitemap of this site)).",
+            "title": "A sitemap lists the same address more than once",
+            "verify": "The next check finds no repeats."
+        }
+    },
+    {
+        "id": 16,
+        "site_id": 2,
+        "rule": "SITEMAP_FORMAT_INVALID",
+        "severity": "medium",
+        "dimension": "technical",
+        "subject": "http://faulty-site.test:8765/sitemaps/bad-lastmod.xml",
+        "title": "A sitemap doesn't follow the sitemap format",
+        "status": "verified",
+        "pages_affected": 1,
+        "first_seen_run": 1,
+        "last_seen_run": 1,
+        "regressed": false,
+        "example_url": "http://faulty-site.test:8765/sitemaps/bad-lastmod.xml",
+        "texts": {
+            "fix": "Fix http://faulty-site.test:8765/sitemaps/bad-lastmod.xml: the sitemap namespace on the root, an absolute http(s) <loc> in every entry, W3C dates in <lastmod>, and only the elements the protocol allows.",
+            "why": "Search engines may skip entries, or the whole file, when it breaks the sitemaps.org protocol (3 <lastmod> values are not W3C dates).",
+            "title": "A sitemap doesn't follow the sitemap format",
+            "verify": "The next check reads the sitemap without format problems."
+        }
+    },
+    {
+        "id": 17,
+        "site_id": 2,
+        "rule": "SITEMAP_FORMAT_INVALID",
+        "severity": "medium",
+        "dimension": "technical",
+        "subject": "http://faulty-site.test:8765/sitemaps/unexpected.xml",
+        "title": "A sitemap doesn't follow the sitemap format",
+        "status": "verified",
+        "pages_affected": 1,
+        "first_seen_run": 1,
+        "last_seen_run": 1,
+        "regressed": false,
+        "example_url": "http://faulty-site.test:8765/sitemaps/unexpected.xml",
+        "texts": {
+            "fix": "Fix http://faulty-site.test:8765/sitemaps/unexpected.xml: the sitemap namespace on the root, an absolute http(s) <loc> in every entry, W3C dates in <lastmod>, and only the elements the protocol allows.",
+            "why": "Search engines may skip entries, or the whole file, when it breaks the sitemaps.org protocol (2 elements a <urlset> may not contain (<extra>, <note>; ignored)).",
+            "title": "A sitemap doesn't follow the sitemap format",
+            "verify": "The next check reads the sitemap without format problems."
+        }
+    },
+    {
+        "id": 18,
+        "site_id": 2,
+        "rule": "SITEMAP_TOO_LARGE",
+        "severity": "high",
+        "dimension": "technical",
+        "subject": "http://faulty-site.test:8765/sitemaps/too-many.xml",
+        "title": "A sitemap is over the size limit",
+        "status": "verified",
+        "pages_affected": 1,
+        "first_seen_run": 1,
+        "last_seen_run": 1,
+        "regressed": false,
+        "example_url": "http://faulty-site.test:8765/sitemaps/too-many.xml",
+        "texts": {
+            "fix": "Split http://faulty-site.test:8765/sitemaps/too-many.xml into several sitemaps listed in a sitemap index.",
+            "why": "Search engines stop at 50,000 addresses or 50 MB per file, so the rest are ignored (50,001 addresses, 3,157,672 bytes (limits: 50,000 addresses, 50 MB)).",
+            "title": "A sitemap is over the size limit",
+            "verify": "The next check finds each sitemap within the limits."
+        }
+    },
+    {
+        "id": 19,
+        "site_id": 2,
+        "rule": "SITEMAP_DUPLICATE_URLS",
+        "severity": "low",
+        "dimension": "technical",
+        "subject": "http://faulty-site.test:8765/sitemaps/too-many.xml",
+        "title": "A sitemap lists the same address more than once",
+        "status": "verified",
+        "pages_affected": 1,
+        "first_seen_run": 1,
+        "last_seen_run": 1,
+        "regressed": false,
+        "example_url": "http://faulty-site.test:8765/sitemaps/too-many.xml",
+        "texts": {
+            "fix": "List each address once in http://faulty-site.test:8765/sitemaps/too-many.xml.",
+            "why": "Repeats waste the sitemap's limit and suggest the file is built incorrectly (50,001 addresses listed again (here or in an earlier sitemap of this site)).",
+            "title": "A sitemap lists the same address more than once",
+            "verify": "The next check finds no repeats."
+        }
+    },
+    {
+        "id": 20,
+        "site_id": 2,
+        "rule": "SITEMAP_TOO_LARGE",
+        "severity": "high",
+        "dimension": "technical",
+        "subject": "http://faulty-site.test:8765/sitemaps/oversize.xml",
+        "title": "A sitemap is over the size limit",
+        "status": "verified",
+        "pages_affected": 1,
+        "first_seen_run": 1,
+        "last_seen_run": 1,
+        "regressed": false,
+        "example_url": "http://faulty-site.test:8765/sitemaps/oversize.xml",
+        "texts": {
+            "fix": "Split http://faulty-site.test:8765/sitemaps/oversize.xml into several sitemaps listed in a sitemap index.",
+            "why": "Search engines stop at 50,000 addresses or 50 MB per file, so the rest are ignored (over 52,428,800 bytes: QC stopped downloading at the limit (limits: 50,000 addresses, 50 MB)).",
+            "title": "A sitemap is over the size limit",
+            "verify": "The next check finds each sitemap within the limits."
+        }
+    },
+    {
+        "id": 21,
+        "site_id": 2,
+        "rule": "SITEMAP_UNAVAILABLE",
+        "severity": "high",
+        "dimension": "technical",
+        "subject": "http://faulty-site.test:8765/sitemaps/missing.xml",
+        "title": "A sitemap could not be fetched",
+        "status": "verified",
+        "pages_affected": 1,
+        "first_seen_run": 1,
+        "last_seen_run": 1,
+        "regressed": false,
+        "example_url": "http://faulty-site.test:8765/sitemaps/missing.xml",
+        "texts": {
+            "fix": "Make http://faulty-site.test:8765/sitemaps/missing.xml load (check its address, server errors and robots.txt).",
+            "why": "Search engines can't read it either, so the pages it lists are found more slowly (HTTP 404: the sitemap address doesn't exist).",
+            "title": "A sitemap could not be fetched",
+            "verify": "The next check fetches the sitemap."
+        }
+    },
+    {
+        "id": 22,
+        "site_id": 2,
+        "rule": "SITEMAP_UNAVAILABLE",
+        "severity": "high",
+        "dimension": "technical",
+        "subject": "http://faulty-site.test:8765/sitemaps/gone.xml",
+        "title": "A sitemap could not be fetched",
+        "status": "verified",
+        "pages_affected": 1,
+        "first_seen_run": 1,
+        "last_seen_run": 1,
+        "regressed": false,
+        "example_url": "http://faulty-site.test:8765/sitemaps/gone.xml",
+        "texts": {
+            "fix": "Make http://faulty-site.test:8765/sitemaps/gone.xml load (check its address, server errors and robots.txt).",
+            "why": "Search engines can't read it either, so the pages it lists are found more slowly (HTTP 410: the sitemap address doesn't exist).",
+            "title": "A sitemap could not be fetched",
+            "verify": "The next check fetches the sitemap."
+        }
+    },
+    {
+        "id": 51,
+        "site_id": 3,
+        "rule": "SITEMAP_UNAVAILABLE",
+        "severity": "high",
+        "dimension": "technical",
+        "subject": "http://nositemap-site.test:8765/sitemap.xml",
+        "title": "A sitemap could not be fetched",
+        "status": "open",
+        "pages_affected": 1,
+        "first_seen_run": 4,
+        "last_seen_run": 4,
+        "regressed": false,
+        "example_url": "http://nositemap-site.test:8765/sitemap.xml",
+        "texts": {
+            "fix": "Make http://nositemap-site.test:8765/sitemap.xml load (check its address, server errors and robots.txt).",
+            "why": "Search engines can't read it either, so the pages it lists are found more slowly (HTTP 404: the sitemap address doesn't exist).",
+            "title": "A sitemap could not be fetched",
+            "verify": "The next check fetches the sitemap."
+        }
+    },
+    {
+        "id": 57,
+        "site_id": 3,
+        "rule": "ROBOTS_TXT_SITEMAP",
+        "severity": "low",
+        "dimension": "technical",
+        "subject": "none",
+        "title": "robots.txt sitemap line: no Sitemap line (recommended, so every crawler finds the sitemap)",
+        "status": "open",
+        "pages_affected": 1,
+        "first_seen_run": 4,
+        "last_seen_run": 4,
+        "regressed": false,
+        "example_url": "http://nositemap-site.test:8765/robots.txt",
+        "texts": {
+            "fix": "Add 'Sitemap: https://your-site/sitemap.xml' (a full URL) to robots.txt.",
+            "why": "Crawlers find the sitemap through robots.txt; a missing or relative Sitemap line means they may not.",
+            "title": "robots.txt sitemap line: no Sitemap line (recommended, so every crawler finds the sitemap)",
+            "verify": "The next check finds a valid Sitemap line."
+        }
+    }
+]

@@ -95,7 +95,7 @@ async def _report_world(pool):
     return sid, site, r1, r2, s1, s2
 
 
-def test_snapshot_stores_the_explanation(pg_pool):
+def test_snapshot_stores_the_explanation(pg_pool):  # noqa: F811 (pytest fixture imported from another module)
     async def body(pool):
         sid, site, r1, r2, s1, s2 = await _report_world(pool)
         rows = {r["run_id"]: r for r in await pool.fetch("SELECT run_id, score, dimensions, explain FROM score_snapshots "
@@ -111,7 +111,7 @@ def test_snapshot_stores_the_explanation(pg_pool):
     assert "CANONICAL_MISSING" not in names(r1) and "CANONICAL_MISSING" in names(r2)
 
 
-def test_report_for_an_older_check_shows_that_check(pg_pool):
+def test_report_for_an_older_check_shows_that_check(pg_pool):  # noqa: F811 (pytest fixture imported from another module)
     """A report for check 1 built after check 2 exists shows check 1's score, explanation and problems; the default
     report shows check 2 with today's fixes."""
     async def body(pool):
@@ -146,7 +146,7 @@ def test_report_for_an_older_check_shows_that_check(pg_pool):
     assert "Owner" not in h_old and "Owner" in h_now
 
 
-def test_report_without_a_stored_breakdown(pg_pool):
+def test_report_without_a_stored_breakdown(pg_pool):  # noqa: F811 (pytest fixture imported from another module)
     """A snapshot from before migration 031 (explain NULL) says so instead of inventing a breakdown."""
     async def body(pool):
         sid, site, r1, r2, *_ = await _report_world(pool)
@@ -162,7 +162,7 @@ def _down_031():
     return "\n".join(line.strip().lstrip("-").strip() for line in sql.splitlines())
 
 
-def test_migration_031_upgrade_downgrade_reupgrade_with_data(migrated):
+def test_migration_031_upgrade_downgrade_reupgrade_with_data(migrated):  # noqa: F811 (pytest fixture imported from another module)
     """Fresh database: 031 applies (in order; later migrations may follow). At 030 with score snapshots: upgrade keeps them (explain NULL), the header's
     rollback SQL drops only the column, re-upgrade is clean; migrate is a no-op when up to date."""
     import asyncio

@@ -16,7 +16,7 @@ one H1, self-referencing hreflang with x-default, no noindex pages in a sitemap,
 import json
 import re
 import urllib.parse
-from typing import Any, Dict, Iterable, List, Optional, Tuple
+from typing import Any, Dict, Iterable, List, Tuple
 
 from qcv5.crawler.url_normalizer import URLNormalizer
 

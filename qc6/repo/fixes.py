@@ -96,7 +96,7 @@ async def list_visits_for_get_fix(db, template_id):
 
 async def list_fix_events_for_get_fix(db, fix_id):
     """Used by get_fix."""
-    return await db.fetch("""SELECT e.kind, e.detail, e.created_at, m.name AS actor FROM fix_events e
+    return await db.fetch("""SELECT e.kind, e.detail, e.created_at, e.run_id, m.name AS actor FROM fix_events e
         LEFT JOIN members m ON m.id = e.actor_id WHERE e.fix_id = $1 ORDER BY e.id DESC LIMIT 50""", fix_id)
 
 

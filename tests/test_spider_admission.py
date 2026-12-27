@@ -11,7 +11,6 @@ os.environ["QC6_ALLOW_PRIVATE_TARGETS"] = "true"
 import pytest  # noqa: E402
 
 from spider_site import SpiderSite, page  # noqa: E402
-from qcv5.crawler.on_page_audit_engine import OnPageAuditEngine  # noqa: E402
 from test_spider import make_engine, seed  # noqa: E402
 
 HTML = {"Content-Type": "text/html; charset=utf-8"}

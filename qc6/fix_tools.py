@@ -2,12 +2,17 @@
 
 * recheck(): "Check this fix now" — a spot check of just the pages the fix was last found on. It confirms the fix only
   when every one of those pages was re-checked and the problem is gone (the spot-check rules in workers/analysis.py).
+  A problem judged over the whole site (the sitemap files, links between pages, duplicates: analysis.judged_site_wide)
+  is never confirmed by a spot check, so for those recheck() starts a whole-site check instead, or joins the one that
+  is already running, and never starts a second.
+* verification(): the state of the latest verification asked for a fix: not started, running, verified, still open
+  or failed, from the fix's events and the check they name.
 * impact(): the Search Console figures of the fix's pages before and after it was verified, over 14, 28 and 60 days.
   Correlation, not proof: other changes, seasons and Google updates move the same numbers.
 """
 from __future__ import annotations
 
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
 from qc6 import services
@@ -26,7 +31,33 @@ async def fix_pages(pool, fix_id: int, limit: int = MAX_RECHECK_PAGES) -> List[s
         "SELECT DISTINCT page_url FROM findings WHERE fix_id = $1 AND run_id = $2 ORDER BY page_url LIMIT $3", fix_id, rid, limit)]
 
 
-async def recheck(pool, fix: Dict[str, Any], actor_id: Optional[int]) -> Dict[str, Any]:
+class NeedsSiteCheck(services.NotAllowed):
+    """recheck() of a problem only a whole-site check can confirm, asked as a spot check (an older screen or script)."""
+
+
+SITE_CHECK_WHY = ("This problem depends on the whole site (its sitemap files, the links between pages or pages that "
+                  "repeat each other), so checking its pages alone can't confirm it. Only a check of the whole site "
+                  "that reads every sitemap file and isn't cut short by its limits can.")
+ACTIVE = ("queued", "running", "pausing", "paused", "cancelling")
+
+
+def scope(fix: Dict[str, Any]) -> str:
+    """How a fix is verified: 'journey' (run the journey again), 'site' (a whole-site check) or 'pages' (its pages)."""
+    from qc6.workers.analysis import judged_site_wide
+    if fix["source"] == "journey":
+        return "journey"
+    return "site" if judged_site_wide(fix["rule"], fix.get("subject") or "") else "pages"
+
+
+def site_kind(fix: Dict[str, Any]) -> str:
+    return "full" if fix["source"] == "visit" else "coverage"            # browser-found problems need the browser
+
+
+async def recheck(pool, fix: Dict[str, Any], actor_id: Optional[int], whole_site: bool = False) -> Dict[str, Any]:
+    if scope(fix) == "site":
+        if not whole_site:
+            raise NeedsSiteCheck(SITE_CHECK_WHY + " Start a whole-site check to confirm it.")
+        return await _recheck_site(pool, fix, actor_id)
     pages = await fix_pages(pool, fix["id"])
     if not pages:
         raise services.NotAllowed("This fix has no pages to check.")
@@ -40,7 +71,117 @@ async def recheck(pool, fix: Dict[str, Any], actor_id: Optional[int]) -> Dict[st
     rid = await services.start_run(pool, fix["site_id"], kind, opts, actor_id)
     await pool.execute("INSERT INTO fix_events (fix_id, run_id, kind, actor_id, detail) VALUES ($1, $2, 'recheck', $3, $4)",
                        fix["id"], rid, actor_id, {"pages": n})
-    return {"run_id": rid, "pages": n, "kind": kind}
+    return {"run_id": rid, "pages": n, "kind": kind, "scope": "pages"}
+
+
+async def _recheck_site(pool, fix: Dict[str, Any], actor_id: Optional[int]) -> Dict[str, Any]:
+    """Start the whole-site check that can confirm this fix, or join the whole-site check of the site that is already
+    under way. Any other check in progress (a spot check, a check of another kind) refuses with services.Busy."""
+    kind = site_kind(fix)
+    joined = await _site_run_in_progress(pool, fix["site_id"], kind)
+    if joined is None:
+        try:
+            rid = await services.start_run(pool, fix["site_id"], kind, {}, actor_id)
+        except services.Busy as e:       # another request started one a moment ago: join it if it can judge this fix
+            joined = await _site_run_in_progress(pool, fix["site_id"], kind)
+            if joined != e.run_id:
+                raise
+            rid = joined
+    else:
+        rid = joined
+    await pool.execute("INSERT INTO fix_events (fix_id, run_id, kind, actor_id, detail) VALUES ($1, $2, 'recheck', $3, $4)",
+                       fix["id"], rid, actor_id, {"scope": "site", "joined": joined is not None, "kind": kind})
+    return {"run_id": rid, "kind": kind, "scope": "site", "joined": joined is not None, "pages": None}
+
+
+async def _site_run_in_progress(pool, site_id: int, kind: str) -> Optional[int]:
+    """A whole-site check of the site under way that can judge a fix needing `kind` ('full' covers coverage too)."""
+    from qc6.workers.runner import recover_stale
+    await recover_stale(pool)
+    r = await pool.fetchrow("SELECT id, kind, options FROM runs WHERE site_id = $1 AND status = ANY($2::text[]) "
+                            "ORDER BY id DESC LIMIT 1", site_id, list(ACTIVE))
+    if r is None or not whole_site(r["options"]):
+        return None
+    return r["id"] if r["kind"] == kind or r["kind"] == "full" else None
+
+
+def whole_site(options: Optional[Dict[str, Any]]) -> bool:
+    """A check of the whole site: no `spot` option, the same test as analysis.spot_pages() and the coverage lifecycle
+    (`_urls` is the address list every check stores, so it says nothing about the kind of check)."""
+    return not (options or {}).get("spot")
+
+
+async def verification(pool, fix: Dict[str, Any]) -> Dict[str, Any]:
+    """The latest verification asked for this fix ("Check this fix now") and where it stands:
+    not_started: none asked, or (whole-site fixes) only spot checks, which can't confirm it;
+    running: its check is queued, running, paused or stopping (a check whose worker stopped goes back in the queue);
+    verified: the fix is verified (by a check: a person can't mark it verified);
+    still_open: its check finished and the problem was found again, or the check couldn't judge it;
+    failed: its check failed or was cancelled, so nothing was decided.
+    For a whole-site fix, a later whole-site check of the site (started from anywhere) takes over from the one asked."""
+    sc = scope(fix)
+    out: Dict[str, Any] = {"scope": sc, "why": SITE_CHECK_WHY if sc == "site" else None, "state": "not_started",
+                           "run": None, "reason": None}
+    if fix["status"] == "verified":
+        ev = await pool.fetchrow("SELECT run_id, created_at FROM fix_events WHERE fix_id = $1 AND kind = 'verified' "
+                                 "ORDER BY id DESC LIMIT 1", fix["id"])
+        out.update(state="verified", run=await _run(pool, ev["run_id"]) if ev and ev["run_id"] else None)
+        return out
+    asks = await pool.fetch("""SELECT e.run_id, e.detail, r.options FROM fix_events e LEFT JOIN runs r ON r.id = e.run_id
+                               WHERE e.fix_id = $1 AND e.kind = 'recheck' AND e.run_id IS NOT NULL ORDER BY e.id DESC""", fix["id"])
+    if sc == "site":
+        asks = [a for a in asks if whole_site(a["options"])]
+    if not asks:
+        return out
+    rid = asks[0]["run_id"]
+    if sc == "site":                     # a later whole-site check of the site decides instead
+        later = await pool.fetch("SELECT id, options FROM runs WHERE site_id = $1 AND id > $2 ORDER BY id DESC",
+                                 fix["site_id"], rid)
+        rid = next((r["id"] for r in later if whole_site(r["options"])), rid)
+    run = await _run(pool, rid)
+    out["run"] = run
+    if run is None:
+        out.update(state="failed", reason="The check that was asked for no longer exists.")
+    elif run["status"] in ACTIVE:
+        out["state"] = "running"
+    elif run["status"] in ("failed", "cancelled"):
+        out.update(state="failed", reason=("The check was cancelled" if run["status"] == "cancelled" else "The check failed")
+                   + ", so it decided nothing. The problem stays as it was; start the check again.")
+    elif fix["last_seen_run"] == rid:
+        out.update(state="still_open", reason="The check found the problem again.")
+    else:
+        out.update(state="still_open", reason=_not_judged(fix, run))
+    return out
+
+
+def _not_judged(fix: Dict[str, Any], run: Dict[str, Any]) -> str:
+    if str(fix["rule"]).startswith("SITEMAP_") and run.get("sitemap_complete") is False:
+        return ("The check didn't find the problem, but some sitemap files gave no clear answer (refused by the site or "
+                "by the safety check, rate-limited, a server error or no answer) or the sitemap tree was cut at a limit, so QC can't tell whether it is "
+                "gone. It stays open until a check reads every sitemap file.")
+    return ("The check didn't find the problem but couldn't judge it: it was cut short by its limits or some pages gave "
+            "no clear answer. It stays open until a whole-site check can judge it.")
+
+
+async def _run(pool, run_id: Optional[int]) -> Optional[Dict[str, Any]]:
+    if run_id is None:
+        return None
+    r = await pool.fetchrow("SELECT id, kind, status, options, error, created_at, finished_at FROM runs WHERE id = $1", run_id)
+    if r is None:
+        return None
+    o = r["options"] or {}
+    audit = o.get("_sitemap_audit") or {}
+    return {"id": r["id"], "kind": r["kind"], "status": r["status"], "whole_site": whole_site(o),
+            "created_at": r["created_at"], "finished_at": r["finished_at"],
+            "error": (r["error"] or "")[:300] or None,
+            "sitemap_complete": _sitemap_judged(audit) if audit else None}
+
+
+def _sitemap_judged(audit: Dict[str, Any]) -> bool:
+    """The check's sitemap summary allows a verdict: the tree wasn't cut and every file had a conclusive outcome (the
+    same condition as sitemap_audit.judged())."""
+    from qc6.sitemap_audit import CONCLUSIVE
+    return audit.get("complete") == "COMPLETE" and all(k in CONCLUSIVE for k, n in (audit.get("outcomes") or {}).items() if n)
 
 
 async def impact(pool, fix: Dict[str, Any], today: Optional[date] = None) -> Dict[str, Any]:

@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import secrets
-import urllib.parse
 from typing import Any, Dict, List, Optional
 
 from qc6.domain import fixes as fx
@@ -112,21 +111,28 @@ async def save_journey(pool, site_id: int, source_yaml: str) -> int:
                                "RETURNING id", site_id, spec["name"], spec, source_yaml)
 
 
+RUN_START_LOCK = 0x51C6                 # first key of the per-site advisory lock taken while a check is started
+
+
 async def start_run(pool, site_id: int, kind: str, options: Optional[Dict[str, Any]] = None,
                     actor_id: Optional[int] = None) -> int:
     if kind not in ("coverage", "visit", "journey", "full"):
         raise NotAllowed("kind must be coverage, visit, journey or full")
     from qc6.workers.runner import recover_stale
     await recover_stale(pool)                 # a check whose worker went away must not block this one
-    busy = await pool.fetchrow("SELECT id, status FROM runs WHERE site_id = $1 AND status IN ('queued','running','pausing','paused','cancelling')",
-                               site_id)
-    if busy:
-        what = {"paused": "is paused", "queued": "is waiting to start", "pausing": "is pausing", "running": "is running",
-                "cancelling": "is stopping"}[busy["status"]]
-        raise Busy(f"Check {busy['id']} of this site {what}. Only one check per site runs at a time, to stay within the "
-                   "site's speed limit. Let it finish, or cancel it to start this one.", busy["id"], busy["status"])
-    rid = await pool.fetchval("INSERT INTO runs (site_id, kind, options, created_by) VALUES ($1,$2,$3,$4) RETURNING id",
-                              site_id, kind, options or {}, actor_id)
+    # the look for a check under way and the insert are one step per site (an advisory lock held to the end of the
+    # transaction): two requests at the same moment can't both start a check of the same site
+    async with pool.acquire() as conn, conn.transaction():
+        await conn.execute("SELECT pg_advisory_xact_lock($1, $2)", RUN_START_LOCK, int(site_id) & 0x7FFFFFFF)
+        busy = await conn.fetchrow("SELECT id, status FROM runs WHERE site_id = $1 AND status IN ('queued','running','pausing','paused','cancelling')",
+                                   site_id)
+        if busy:
+            what = {"paused": "is paused", "queued": "is waiting to start", "pausing": "is pausing", "running": "is running",
+                    "cancelling": "is stopping"}[busy["status"]]
+            raise Busy(f"Check {busy['id']} of this site {what}. Only one check per site runs at a time, to stay within the "
+                       "site's speed limit. Let it finish, or cancel it to start this one.", busy["id"], busy["status"])
+        rid = await conn.fetchval("INSERT INTO runs (site_id, kind, options, created_by) VALUES ($1,$2,$3,$4) RETURNING id",
+                                  site_id, kind, options or {}, actor_id)
     from qc6 import events
     await events.record(pool, rid, "created", "Scheduled" if (options or {}).get("scheduled") else "Created", kind=kind)
     ws = await pool.fetchval("SELECT workspace_id FROM sites WHERE id = $1", site_id)

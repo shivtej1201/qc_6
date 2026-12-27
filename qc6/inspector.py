@@ -22,7 +22,7 @@ import re
 import time
 import urllib.parse
 from html.parser import HTMLParser
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional
 
 from qc6 import page_checks, schema_check
 

@@ -17,7 +17,7 @@ import hashlib
 import json
 import sqlite3
 from datetime import datetime, timezone
-from typing import Any, Dict, Iterable, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 ISSUE_STATUSES = ("OPEN", "IN_PROGRESS", "VERIFIED", "RESOLVED", "DISMISSED")
 SEVERITY_WEIGHT = {"HIGH": 1.0, "MEDIUM": 0.5, "LOW": 0.2, "INFO": 0.0}
