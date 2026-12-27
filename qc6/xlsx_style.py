@@ -137,6 +137,30 @@ def link_column(header: Sequence[Any]) -> Optional[int]:
     return None
 
 
+def discard(wb: Any, path: str) -> None:
+    """Writing an XlsxWriter workbook failed: remove what it left on disk, then let the error go on. In constant-memory
+    mode each sheet keeps its rows in its own temporary file until close(), so without this both that file and the
+    half-written workbook stay in the system temp folder after every failed export (closed first: Windows cannot
+    delete an open file)."""
+    for ws in wb.worksheets():
+        fh, name = getattr(ws, "row_data_fh", None), getattr(ws, "row_data_filename", None)
+        if fh is not None:
+            try:
+                fh.close()
+            except OSError:
+                pass
+        if name:
+            _remove(name)
+    _remove(path)
+
+
+def _remove(path: str) -> None:
+    try:
+        os.unlink(path)
+    except OSError:
+        pass
+
+
 def compact(path: str, kind: str) -> Any:
     """Phase 3.4: hand a finished workbook to qc6.xlsx_compact (does nothing unless QC6_XLSX_COMPACT enables kind)."""
     from qc6 import xlsx_compact

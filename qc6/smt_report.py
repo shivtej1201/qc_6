@@ -236,22 +236,26 @@ def build(run: Dict[str, Any], site: Dict[str, Any], d: Dict[str, Any], tickets:
     wb = xlsxwriter.Workbook(path, {"strings_to_urls": False, "strings_to_numbers": False, "strings_to_formulas": False})
     props = xlsx_style.properties(f"QC report - {site['primary_host']} - check #{run['id']}", site["primary_host"], run["id"],
                                   "Management report")
-    wb.set_properties({**props, "comments": "Management report: dashboard, pivot summary, non-200 links, tickets"})
-    F = _formats(wb)
-    dash = wb.add_worksheet("Dashboard")
-    piv = wb.add_worksheet("Pivot Summary")
-    pos = _pivot(wb, piv, F, d, run, site, source)
-    _non200(wb, wb.add_worksheet("Non-200 Responses"), F, d)
-    _tickets(wb.add_worksheet("Tickets"), F, tickets)
-    _problem_links(wb.add_worksheet("Problem Links"), F, d)
-    if d["images"]:
-        _images(wb.add_worksheet("Images Not OK"), F, d["images"])
-    if d["pages_bad"]:
-        _pages(wb.add_worksheet("Pages Not OK"), F, d["pages_bad"])
-    _dashboard(wb, dash, F, d, run, site, tickets, prev, prev_run, score, pos, source)
-    dash.activate()
-    wb.close()
-    xlsx_style.compact(path, "management")               # Phase 3.4: only when the setting enables this kind
+    try:
+        wb.set_properties({**props, "comments": "Management report: dashboard, pivot summary, non-200 links, tickets"})
+        F = _formats(wb)
+        dash = wb.add_worksheet("Dashboard")
+        piv = wb.add_worksheet("Pivot Summary")
+        pos = _pivot(wb, piv, F, d, run, site, source)
+        _non200(wb, wb.add_worksheet("Non-200 Responses"), F, d)
+        _tickets(wb.add_worksheet("Tickets"), F, tickets)
+        _problem_links(wb.add_worksheet("Problem Links"), F, d)
+        if d["images"]:
+            _images(wb.add_worksheet("Images Not OK"), F, d["images"])
+        if d["pages_bad"]:
+            _pages(wb.add_worksheet("Pages Not OK"), F, d["pages_bad"])
+        _dashboard(wb, dash, F, d, run, site, tickets, prev, prev_run, score, pos, source)
+        dash.activate()
+        wb.close()
+        xlsx_style.compact(path, "management")           # Phase 3.4: only when the setting enables this kind
+    except BaseException:
+        xlsx_style.discard(wb, path)                     # a failed export leaves nothing in the temp folder
+        raise
     return path
 
 
