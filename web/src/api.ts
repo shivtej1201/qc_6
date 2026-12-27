@@ -584,7 +584,7 @@ export interface SitemapAttempt { attempt: number; http_status: number; ms: numb
 export interface SitemapFileRow { url: string; parent: string; kind: "index" | "urlset" | null; depth: number | null; outcome: string;
   validation: SitemapValidation; http_status: number | null; classification: string; urls: number | null; size_bytes: number | null;
   duplicates: number; response_time_ms: number | null; content_type: string | null; redirects: number | null; final_url: string | null;
-  attempts: number | null; attempt_log: SitemapAttempt[]; format_issues: string[]; error: string;
+  attempts: number | null; attempt_log: SitemapAttempt[]; lastmod?: { missing: number; invalid: number; future: number } | null; format_issues: string[]; error: string;
   findings: { rule: string; value: string; fix_id: number | null; fix_status: FixStatus | null }[] }
 export interface SitemapInventory {
   checks: { id: number; kind: string; status: string; created_at: string; finished_at: string | null }[];

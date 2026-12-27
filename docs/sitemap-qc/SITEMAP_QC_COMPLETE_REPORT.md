@@ -53,7 +53,7 @@ How to read this report:
 - **Gaps that remain** (see §10):
   - No screen or report sheet lists the sitemap files one by one. The per-file inventory exists only in the saved check data and in this package. *(Later: the Sitemap files screen was added; see the user guide §4.)*
   - Sitemap fetches are not retried. *(Later: bounded retries of transient failures were added; see the technical specification §4. The figures in this report were measured before.)*
-  - Future `<lastmod>` dates are not detected by V6.
+  - Future `<lastmod>` dates are not detected by V6. *(Later: they are counted per file as evidence, without a finding; `YYYY` and `YYYY-MM` are now accepted.)*
   - Results were not opened in Microsoft Excel.
 
 ## 2. Feature verification and classification

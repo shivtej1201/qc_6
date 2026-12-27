@@ -122,6 +122,14 @@ export function SitemapsView({ site, params }: { site: Site; params: URLSearchPa
   );
 }
 
+/* <lastmod> counts of a file: evidence only. Missing is allowed by the protocol and a future date is still a date,
+   so neither raises a problem; values that aren't W3C dates are a format note. */
+export function lastmodText(l: { missing: number; invalid: number; future: number }, entries: number | null): string {
+  const parts = [l.missing ? `${count(l.missing)} without one (allowed)` : "", l.invalid ? `${count(l.invalid)} not W3C dates` : "",
+    l.future ? `${count(l.future)} more than a day in the future (noted, not a problem)` : ""].filter(Boolean);
+  return parts.length ? parts.join(" · ") : entries ? "Every entry has a valid date" : "No entries";
+}
+
 export function SitemapFileDetail({ f }: { f: SitemapFileRow }) {
   const [t, l, why] = DOWNLOAD[f.outcome] || DOWNLOAD.failed;
   const [vt, vl] = VALIDATION[f.validation];
@@ -139,6 +147,7 @@ export function SitemapFileDetail({ f }: { f: SitemapFileRow }) {
         <dt>Size</dt><dd>{f.size_bytes ? bytes(f.size_bytes) : "None downloaded"}</dd>
         <dt>Response time</dt><dd>{f.response_time_ms != null ? `${count(Math.round(f.response_time_ms))} ms` : "Not recorded"}</dd>
         <dt>Redirects</dt><dd>{f.redirects ?? "Not recorded"}{f.final_url ? <> · ends at <span className="mono break-all">{f.final_url}</span></> : null}</dd>
+        {f.lastmod && f.kind === "urlset" && <><dt>&lt;lastmod&gt;</dt><dd>{lastmodText(f.lastmod, f.urls)}</dd></>}
         {f.error && <><dt>What happened</dt><dd>{f.error}</dd></>}
       </dl>
       {f.attempt_log.length > 0 && <>

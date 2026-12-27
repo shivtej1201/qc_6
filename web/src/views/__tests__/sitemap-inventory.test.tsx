@@ -36,7 +36,7 @@ vi.mock("../../api", async (orig) => {
   return { ...real, api: { ...real.api, sitemapFiles: (...a: unknown[]) => { calls.push(a); return answer(); } } };
 });
 
-const { SitemapsView, bytes } = await import("../Sitemaps");
+const { SitemapsView, bytes, lastmodText } = await import("../Sitemaps");
 const { ToastProvider } = await import("../../ui");
 const { QueryClient, QueryClientProvider } = await import("@tanstack/react-query");
 const wrap = (n: ReactNode) => render(
@@ -106,6 +106,13 @@ describe("Sitemap files", () => {
     fail = false;
     await userEvent.click(screen.getByRole("button", { name: /try again|retry/i }));
     expect(await screen.findByRole("table", { name: "Sitemap files" })).toBeTruthy();
+  });
+
+  it("describes <lastmod> counts without calling them problems", () => {
+    expect(lastmodText({ missing: 0, invalid: 0, future: 0 }, 5)).toBe("Every entry has a valid date");
+    expect(lastmodText({ missing: 2, invalid: 1, future: 3 }, 9))
+      .toBe("2 without one (allowed) · 1 not W3C dates · 3 more than a day in the future (noted, not a problem)");
+    expect(lastmodText({ missing: 0, invalid: 0, future: 0 }, 0)).toBe("No entries");
   });
 
   it("formats sizes", () => {

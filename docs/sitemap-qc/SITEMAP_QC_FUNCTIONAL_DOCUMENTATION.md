@@ -24,7 +24,7 @@ A sitemap tells search engines which pages a site wants them to find. Sitemap QC
 | Sitemap | An XML file that lists page addresses (`<urlset>`). |
 | Sitemap index | An XML file that lists other sitemaps (`<sitemapindex>`). An index can list further indexes (nested). |
 | `<loc>` | The address of one page, or of one sitemap in an index. |
-| `<lastmod>` | The date a page last changed, in W3C format (`2026-12-01` or `2026-12-01T10:00:00+00:00`). |
+| `<lastmod>` | The date a page last changed, in W3C format (`2026`, `2026-12`, `2026-12-01` or `2026-12-01T10:00:00+00:00`). Optional. |
 | Whole-site check | A check started with **Check the site now**, by a schedule, or by the API with kind `full`. Only this kind of check runs Sitemap QC findings. |
 | Finding | One problem found by one check. |
 | Fix | One thing to fix, tracked across checks. A sitemap fix is about one sitemap file and one rule. |

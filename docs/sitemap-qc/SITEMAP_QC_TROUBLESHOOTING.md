@@ -118,10 +118,10 @@ Commands use `curl`, which is available on Windows 10 and later, macOS and Linux
 - **Symptoms:** SITEMAP_FORMAT_INVALID about dates.
 - **Causes:**
   - local formats (`01/12/2026`), words (`yesterday`) or impossible dates;
-  - a time without a time zone (`2026-12-01T10:00`);
-  - year-only or year-month values: QC is stricter than W3C here (a known limitation).
-- **Diagnosis:** List the `<lastmod>` values.
-- **Resolution:** Use `YYYY-MM-DD` or `YYYY-MM-DDThh:mm:ss+00:00`.
+  - a time without a time zone (`2026-12-01T10:00`), or an impossible offset (`+24:00`).
+  - Year-only and year-month values (`2026`, `2026-12`) are valid W3C forms and are no longer reported (they were before this version).
+- **Diagnosis:** List the `<lastmod>` values. **Sitemap files** → the file → *&lt;lastmod&gt;* gives the counts.
+- **Resolution:** Use `YYYY-MM-DD` or `YYYY-MM-DDThh:mm:ss+00:00`. Missing or future dates are counted there too but are not problems.
 
 ### T-15 "elements a `<urlset>` may not contain"
 

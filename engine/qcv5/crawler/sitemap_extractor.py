@@ -16,24 +16,50 @@ from qcv5.crawler.retry_policy import RETRY_AFTER_CAP_SEC, TRANSIENT_STATUSES, r
 
 SITEMAP_NS = "http://www.sitemaps.org/schemas/sitemap/0.9"
 SITEMAP_MAX_URLS = 50_000                       # sitemaps.org per-file limits (the 50 MB one: max_response_size)
-_LASTMOD_RE = re.compile(r"^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2}))?$")   # W3C Datetime
+# W3C Datetime (https://www.w3.org/TR/NOTE-datetime), the format sitemaps.org names for <lastmod>: YYYY, YYYY-MM,
+# YYYY-MM-DD, or a full date with hh:mm[:ss[.s]] and a time zone (Z or +hh:mm / -hh:mm)
+_LASTMOD_RE = re.compile(r"^(\d{4})(?:-(\d{2})(?:-(\d{2})(?:T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?(Z|[+-](\d{2}):(\d{2})))?)?)?$")
+LASTMOD_FUTURE_GRACE_S = 86400                  # a day ahead: time zones and clocks; later than that is "in the future"
 
 
 def lastmod_ok(value: str) -> bool:
-    """A W3C Datetime that is also a real date and time: 2026-13-45 or 25:00 have the right shape but are no date."""
-    if not _LASTMOD_RE.match(value):
+    """A W3C Datetime that is also a real date and time: 2026-13, 2026-02-30, 25:00 or +24:00 have the right shape but
+    are no date. YYYY and YYYY-MM are valid (the W3C note's year and year-month forms)."""
+    m = _LASTMOD_RE.match(value or "")
+    if not m:
         return False
     import datetime
+    y, mo, d, hh, mi, ss, _tz, th, tm = m.groups()
     try:
-        datetime.date(int(value[0:4]), int(value[5:7]), int(value[8:10]))
-        if len(value) > 10:
-            hh, mm = int(value[11:13]), int(value[14:16])
-            ss = int(value[17:19]) if len(value) > 16 and value[16] == ":" else 0
-            if hh > 23 or mm > 59 or ss > 59:
-                return False
+        datetime.date(int(y), int(mo or 1), int(d or 1))
     except ValueError:
         return False
+    if hh is not None and (int(hh) > 23 or int(mi) > 59 or (ss is not None and int(ss) > 59)):
+        return False
+    if th is not None and (int(th) > 23 or int(tm) > 59):
+        return False
     return True
+
+
+def lastmod_when(value: str):
+    """The earliest moment a valid <lastmod> can mean, as an aware UTC datetime (a date without a time zone: midnight
+    UTC); None when the value isn't a valid W3C Datetime."""
+    if not lastmod_ok(value):
+        return None
+    import datetime
+    y, mo, d, hh, mi, ss, tz, th, tm = _LASTMOD_RE.match(value).groups()
+    when = datetime.datetime(int(y), int(mo or 1), int(d or 1), int(hh or 0), int(mi or 0), int(ss or 0),
+                             tzinfo=datetime.timezone.utc)
+    if th is not None:
+        off = datetime.timedelta(hours=int(th), minutes=int(tm))
+        when = when - off if tz.startswith("+") else when + off
+    return when
+
+
+def lastmod_stats(fmt: Dict[str, Any]) -> Dict[str, int]:
+    """Per-file <lastmod> evidence for the inventory: entries without one, not W3C dates, more than a day ahead."""
+    return {"missing": int(fmt.get("lastmod_missing") or 0), "invalid": int(fmt.get("lastmod_invalid") or 0),
+            "future": int(fmt.get("lastmod_future") or 0)}
 
 
 def format_issues(fmt: Dict[str, Any], kind: str, entries: int) -> List[str]:
@@ -600,7 +626,11 @@ class SitemapExtractor:
         root = None
         # format checks (reported, never acted on): namespace, entries without / with a bad <loc>, foreign elements
         fmt: Dict[str, Any] = {"namespace": None, "empty_loc": 0, "relative_loc": 0, "invalid_loc": 0, "unexpected": 0,
-                               "unexpected_tags": set(), "lastmod_invalid": 0}
+                               "unexpected_tags": set(), "lastmod_invalid": 0,
+                               # evidence only (no finding): <lastmod> is optional, and a future one is still a valid date
+                               "lastmod_missing": 0, "lastmod_future": 0}
+        import datetime as _dt
+        future_after = _dt.datetime.now(_dt.timezone.utc) + _dt.timedelta(seconds=LASTMOD_FUTURE_GRACE_S)
 
         def absolute(loc: str) -> str:
             return urllib.parse.urljoin(base, loc) if base and not loc.startswith(("http://", "https://")) else loc
@@ -643,8 +673,13 @@ class SitemapExtractor:
                         fmt["relative_loc"] += 1
                     elif scheme not in ("http", "https"):
                         fmt["invalid_loc"] += 1
-                    if fields.get("lastmod") and not lastmod_ok(fields["lastmod"]):
+                    lm = fields.get("lastmod")
+                    if not lm:
+                        fmt["lastmod_missing"] += 1
+                    elif not lastmod_ok(lm):
                         fmt["lastmod_invalid"] += 1
+                    elif lastmod_when(lm) > future_after:
+                        fmt["lastmod_future"] += 1
                 if loc:
                     if tag == "sitemap" and root_tag == "sitemapindex":
                         child_sitemaps.append({"loc": absolute(loc), "lastmod": fields.get("lastmod", "")})
@@ -832,6 +867,7 @@ class SitemapExtractor:
                     "classification": "VALID",
                     "kind": "INDEX", "duplicates": 0, "rejected": 0, "child_sitemap_count": urls_found,
                     "format_issues": format_issues(parsed.get("format") or {}, "sitemapindex", urls_found),
+                    "lastmod": lastmod_stats(parsed.get("format") or {}),
                     **fetch_meta,
                 })
                 for child in parsed["child_sitemaps"]:
@@ -864,6 +900,7 @@ class SitemapExtractor:
                     # additive per-sitemap hygiene stats (used by the on-page sitemap audit)
                     "kind": "URLSET", "duplicates": 0, "rejected": 0, "child_sitemap_count": 0,
                     "format_issues": format_issues(parsed.get("format") or {}, "urlset", urls_found),
+                    "lastmod": lastmod_stats(parsed.get("format") or {}),
                     **fetch_meta,
                 }
                 sitemap_sources.append(src_rec)
@@ -1016,6 +1053,7 @@ class SitemapExtractor:
                 "error_message": "",
                 "classification": "VALID",
                 "format_issues": format_issues(parsed.get("format") or {}, "sitemapindex", len(child_locs)),
+                "lastmod": lastmod_stats(parsed.get("format") or {}),
             })
             return res
         else:
@@ -1068,6 +1106,7 @@ class SitemapExtractor:
                     "error_message": "",
                     "classification": "VALID",
                     "format_issues": format_issues(parsed.get("format") or {}, "urlset", len(parsed["urls"])),
+                    "lastmod": lastmod_stats(parsed.get("format") or {}),
                 }],
                 "diagnostics": [],
                 "errors": [],

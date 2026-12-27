@@ -37,7 +37,7 @@ def _row(f: Dict[str, Any], found: List[Dict[str, Any]]) -> Dict[str, Any]:
             "urls": f.get("urls"), "size_bytes": f.get("size_bytes"), "duplicates": f.get("duplicates") or 0,
             "response_time_ms": f.get("response_time_ms"), "content_type": f.get("content_type") or None,
             "redirects": f.get("redirects"), "final_url": f.get("final_url") or None,
-            "attempts": f.get("attempts") or None, "attempt_log": f.get("attempt_log") or [],
+            "attempts": f.get("attempts") or None, "lastmod": f.get("lastmod"), "attempt_log": f.get("attempt_log") or [],
             "format_issues": f.get("format_issues") or [], "error": f.get("error") or "", "findings": found}
 
 
