@@ -1,0 +1,884 @@
+[
+ {
+  "method": "GET",
+  "path": "/api/v2/ai/status",
+  "called": "/api/v2/ai/status",
+  "status": 200
+ },
+ {
+  "method": "PATCH",
+  "path": "/api/v2/ai/{sid}",
+  "called": "/api/v2/ai/999999",
+  "status": 422
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/auth/account",
+  "called": "/api/v2/auth/account",
+  "status": 404
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/auth/mode",
+  "called": "/api/v2/auth/mode",
+  "status": 200
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/briefs/{brief_id}",
+  "called": "/api/v2/briefs/999999",
+  "status": 404
+ },
+ {
+  "method": "DELETE",
+  "path": "/api/v2/briefs/{brief_id}",
+  "called": "/api/v2/briefs/999999",
+  "status": 404
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/briefs/{brief_id}/brief.md",
+  "called": "/api/v2/briefs/999999/brief.md",
+  "status": 404
+ },
+ {
+  "method": "PUT",
+  "path": "/api/v2/briefs/{brief_id}/sections/{name}",
+  "called": "/api/v2/briefs/999999/sections/999999",
+  "status": 422
+ },
+ {
+  "method": "POST",
+  "path": "/api/v2/briefs/{brief_id}/sections/{name}/rewrite",
+  "called": "/api/v2/briefs/999999/sections/999999/rewrite",
+  "status": 404
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/connections",
+  "called": "/api/v2/connections",
+  "status": 200
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/feed/{token}/{name}.csv",
+  "called": "/api/v2/feed/999999/999999",
+  "status": 404
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/fixes/{fix_id}",
+  "called": "/api/v2/fixes/999999",
+  "status": 404
+ },
+ {
+  "method": "PATCH",
+  "path": "/api/v2/fixes/{fix_id}",
+  "called": "/api/v2/fixes/999999",
+  "status": 404
+ },
+ {
+  "method": "POST",
+  "path": "/api/v2/fixes/{fix_id}/ai",
+  "called": "/api/v2/fixes/999999/ai",
+  "status": 404
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/fixes/{fix_id}/ai",
+  "called": "/api/v2/fixes/999999/ai",
+  "status": 404
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/fixes/{fix_id}/impact",
+  "called": "/api/v2/fixes/999999/impact",
+  "status": 404
+ },
+ {
+  "method": "POST",
+  "path": "/api/v2/fixes/{fix_id}/recheck",
+  "called": "/api/v2/fixes/999999/recheck",
+  "status": 404
+ },
+ {
+  "method": "POST",
+  "path": "/api/v2/fixes/{fix_id}/ticket",
+  "called": "/api/v2/fixes/999999/ticket",
+  "status": 404
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/integrations",
+  "called": "/api/v2/integrations",
+  "status": 200
+ },
+ {
+  "method": "POST",
+  "path": "/api/v2/integrations/{iid}/run",
+  "called": "/api/v2/integrations/999999/run",
+  "status": 422
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/journey-runs/{jr_id}",
+  "called": "/api/v2/journey-runs/999999",
+  "status": 404
+ },
+ {
+  "method": "DELETE",
+  "path": "/api/v2/journeys/{journey_id}",
+  "called": "/api/v2/journeys/999999",
+  "status": 404
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/lists",
+  "called": "/api/v2/lists",
+  "status": 200
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/lists/{lid}",
+  "called": "/api/v2/lists/999999",
+  "status": 404
+ },
+ {
+  "method": "DELETE",
+  "path": "/api/v2/lists/{lid}",
+  "called": "/api/v2/lists/999999",
+  "status": 404
+ },
+ {
+  "method": "POST",
+  "path": "/api/v2/lists/{lid}/add",
+  "called": "/api/v2/lists/999999/add",
+  "status": 422
+ },
+ {
+  "method": "POST",
+  "path": "/api/v2/lists/{lid}/add-upload",
+  "called": "/api/v2/lists/999999/add-upload",
+  "status": 404
+ },
+ {
+  "method": "POST",
+  "path": "/api/v2/lists/{lid}/cancel",
+  "called": "/api/v2/lists/999999/cancel",
+  "status": 404
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/lists/{lid}/rejected.csv",
+  "called": "/api/v2/lists/999999/rejected.csv",
+  "status": 404
+ },
+ {
+  "method": "POST",
+  "path": "/api/v2/lists/{lid}/start",
+  "called": "/api/v2/lists/999999/start",
+  "status": 404
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/lists/{lid}/urls.{fmt}",
+  "called": "/api/v2/lists/999999/urls.{fmt}",
+  "status": 404
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/mail",
+  "called": "/api/v2/mail",
+  "status": 200
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/me",
+  "called": "/api/v2/me",
+  "status": 200
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/members",
+  "called": "/api/v2/members",
+  "status": 200
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/objects/{name}",
+  "called": "/api/v2/objects/999999",
+  "status": 404
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/reports/{report_id}/download",
+  "called": "/api/v2/reports/999999/download",
+  "status": 404
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/runs/{run_id}",
+  "called": "/api/v2/runs/999999",
+  "status": 404
+ },
+ {
+  "method": "DELETE",
+  "path": "/api/v2/runs/{run_id}",
+  "called": "/api/v2/runs/999999",
+  "status": 404
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/runs/{run_id}/anchors",
+  "called": "/api/v2/runs/999999/anchors",
+  "status": 404
+ },
+ {
+  "method": "POST",
+  "path": "/api/v2/runs/{run_id}/explore",
+  "called": "/api/v2/runs/999999/explore",
+  "status": 422
+ },
+ {
+  "method": "POST",
+  "path": "/api/v2/runs/{run_id}/explore.csv",
+  "called": "/api/v2/runs/999999/explore.csv",
+  "status": 422
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/runs/{run_id}/explore/schema",
+  "called": "/api/v2/runs/999999/explore/schema",
+  "status": 404
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/runs/{run_id}/export/{dataset}.csv",
+  "called": "/api/v2/runs/999999/export/999999",
+  "status": 404
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/runs/{run_id}/facts/{dataset}",
+  "called": "/api/v2/runs/999999/facts/999999",
+  "status": 404
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/runs/{run_id}/html",
+  "called": "/api/v2/runs/999999/html",
+  "status": 422
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/runs/{run_id}/non-domain.xlsx",
+  "called": "/api/v2/runs/999999/non-domain.xlsx",
+  "status": 404
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/runs/{run_id}/ops-ticket",
+  "called": "/api/v2/runs/999999/ops-ticket",
+  "status": 404
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/runs/{run_id}/package.zip",
+  "called": "/api/v2/runs/999999/package.zip",
+  "status": 404
+ },
+ {
+  "method": "POST",
+  "path": "/api/v2/runs/{run_id}/pause",
+  "called": "/api/v2/runs/999999/pause",
+  "status": 404
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/runs/{run_id}/queue",
+  "called": "/api/v2/runs/999999/queue",
+  "status": 404
+ },
+ {
+  "method": "POST",
+  "path": "/api/v2/runs/{run_id}/queue/retry-failed",
+  "called": "/api/v2/runs/999999/queue/retry-failed",
+  "status": 404
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/runs/{run_id}/report.zip",
+  "called": "/api/v2/runs/999999/report.zip",
+  "status": 404
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/runs/{run_id}/reports",
+  "called": "/api/v2/runs/999999/reports",
+  "status": 404
+ },
+ {
+  "method": "POST",
+  "path": "/api/v2/runs/{run_id}/reports",
+  "called": "/api/v2/runs/999999/reports",
+  "status": 404
+ },
+ {
+  "method": "POST",
+  "path": "/api/v2/runs/{run_id}/resume",
+  "called": "/api/v2/runs/999999/resume",
+  "status": 404
+ },
+ {
+  "method": "POST",
+  "path": "/api/v2/runs/{run_id}/retry",
+  "called": "/api/v2/runs/999999/retry",
+  "status": 404
+ },
+ {
+  "method": "POST",
+  "path": "/api/v2/runs/{run_id}/send-summary",
+  "called": "/api/v2/runs/999999/send-summary",
+  "status": 404
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/runs/{run_id}/seo/page-report.{fmt}",
+  "called": "/api/v2/runs/999999/seo/page-report.{fmt}",
+  "status": 422
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/runs/{run_id}/seo/report.{fmt}",
+  "called": "/api/v2/runs/999999/seo/report.{fmt}",
+  "status": 404
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/runs/{run_id}/seo/summary",
+  "called": "/api/v2/runs/999999/seo/summary",
+  "status": 404
+ },
+ {
+  "method": "POST",
+  "path": "/api/v2/runs/{run_id}/stop",
+  "called": "/api/v2/runs/999999/stop",
+  "status": 404
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/runs/{run_id}/timeline",
+  "called": "/api/v2/runs/999999/timeline",
+  "status": 404
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/schedules",
+  "called": "/api/v2/schedules",
+  "status": 200
+ },
+ {
+  "method": "PATCH",
+  "path": "/api/v2/schedules/{sid}",
+  "called": "/api/v2/schedules/999999",
+  "status": 200
+ },
+ {
+  "method": "DELETE",
+  "path": "/api/v2/schedules/{sid}",
+  "called": "/api/v2/schedules/999999",
+  "status": 404
+ },
+ {
+  "method": "POST",
+  "path": "/api/v2/schedules/{sid}/run",
+  "called": "/api/v2/schedules/999999/run",
+  "status": 404
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/server-settings",
+  "called": "/api/v2/server-settings",
+  "status": 200
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/sites",
+  "called": "/api/v2/sites",
+  "status": 200
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/sites/duplicates",
+  "called": "/api/v2/sites/duplicates",
+  "status": 200
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/sites/{site_id}",
+  "called": "/api/v2/sites/999999",
+  "status": 404
+ },
+ {
+  "method": "PATCH",
+  "path": "/api/v2/sites/{site_id}",
+  "called": "/api/v2/sites/999999",
+  "status": 404
+ },
+ {
+  "method": "DELETE",
+  "path": "/api/v2/sites/{site_id}",
+  "called": "/api/v2/sites/999999",
+  "status": 422
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/sites/{site_id}/access",
+  "called": "/api/v2/sites/999999/access",
+  "status": 404
+ },
+ {
+  "method": "POST",
+  "path": "/api/v2/sites/{site_id}/access/test",
+  "called": "/api/v2/sites/999999/access/test",
+  "status": 404
+ },
+ {
+  "method": "POST",
+  "path": "/api/v2/sites/{site_id}/alerts/test",
+  "called": "/api/v2/sites/999999/alerts/test",
+  "status": 404
+ },
+ {
+  "method": "POST",
+  "path": "/api/v2/sites/{site_id}/backlinks",
+  "called": "/api/v2/sites/999999/backlinks",
+  "status": 404
+ },
+ {
+  "method": "POST",
+  "path": "/api/v2/sites/{site_id}/briefs",
+  "called": "/api/v2/sites/999999/briefs",
+  "status": 422
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/sites/{site_id}/briefs",
+  "called": "/api/v2/sites/999999/briefs",
+  "status": 404
+ },
+ {
+  "method": "POST",
+  "path": "/api/v2/sites/{site_id}/checks/upload",
+  "called": "/api/v2/sites/999999/checks/upload",
+  "status": 400
+ },
+ {
+  "method": "POST",
+  "path": "/api/v2/sites/{site_id}/checks/urls",
+  "called": "/api/v2/sites/999999/checks/urls",
+  "status": 422
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/sites/{site_id}/compare",
+  "called": "/api/v2/sites/999999/compare",
+  "status": 422
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/sites/{site_id}/compare/pages",
+  "called": "/api/v2/sites/999999/compare/pages",
+  "status": 422
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/sites/{site_id}/compare/pages.csv",
+  "called": "/api/v2/sites/999999/compare/pages.csv",
+  "status": 422
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/sites/{site_id}/crawl-graph",
+  "called": "/api/v2/sites/999999/crawl-graph",
+  "status": 404
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/sites/{site_id}/custom-js",
+  "called": "/api/v2/sites/999999/custom-js",
+  "status": 404
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/sites/{site_id}/custom-js.csv",
+  "called": "/api/v2/sites/999999/custom-js.csv",
+  "status": 404
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/sites/{site_id}/export.{fmt}",
+  "called": "/api/v2/sites/999999/export.{fmt}",
+  "status": 404
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/sites/{site_id}/extract",
+  "called": "/api/v2/sites/999999/extract",
+  "status": 404
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/sites/{site_id}/extract.csv",
+  "called": "/api/v2/sites/999999/extract.csv",
+  "status": 404
+ },
+ {
+  "method": "POST",
+  "path": "/api/v2/sites/{site_id}/extract/test",
+  "called": "/api/v2/sites/999999/extract/test",
+  "status": 422
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/sites/{site_id}/feed",
+  "called": "/api/v2/sites/999999/feed",
+  "status": 404
+ },
+ {
+  "method": "POST",
+  "path": "/api/v2/sites/{site_id}/feed",
+  "called": "/api/v2/sites/999999/feed",
+  "status": 404
+ },
+ {
+  "method": "DELETE",
+  "path": "/api/v2/sites/{site_id}/feed",
+  "called": "/api/v2/sites/999999/feed",
+  "status": 404
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/sites/{site_id}/fixes",
+  "called": "/api/v2/sites/999999/fixes",
+  "status": 404
+ },
+ {
+  "method": "POST",
+  "path": "/api/v2/sites/{site_id}/growth/inspect",
+  "called": "/api/v2/sites/999999/growth/inspect",
+  "status": 404
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/sites/{site_id}/growth/opportunities",
+  "called": "/api/v2/sites/999999/growth/opportunities",
+  "status": 404
+ },
+ {
+  "method": "POST",
+  "path": "/api/v2/sites/{site_id}/growth/opportunities/review",
+  "called": "/api/v2/sites/999999/growth/opportunities/review",
+  "status": 422
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/sites/{site_id}/growth/opportunities/review",
+  "called": "/api/v2/sites/999999/growth/opportunities/review",
+  "status": 422
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/sites/{site_id}/growth/overview",
+  "called": "/api/v2/sites/999999/growth/overview",
+  "status": 404
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/sites/{site_id}/growth/queries",
+  "called": "/api/v2/sites/999999/growth/queries",
+  "status": 404
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/sites/{site_id}/growth/queries.csv",
+  "called": "/api/v2/sites/999999/growth/queries.csv",
+  "status": 404
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/sites/{site_id}/growth/query",
+  "called": "/api/v2/sites/999999/growth/query",
+  "status": 422
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/sites/{site_id}/growth/search",
+  "called": "/api/v2/sites/999999/growth/search",
+  "status": 404
+ },
+ {
+  "method": "POST",
+  "path": "/api/v2/sites/{site_id}/growth/sync",
+  "called": "/api/v2/sites/999999/growth/sync",
+  "status": 404
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/sites/{site_id}/growth/url",
+  "called": "/api/v2/sites/999999/growth/url",
+  "status": 422
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/sites/{site_id}/growth/urls",
+  "called": "/api/v2/sites/999999/growth/urls",
+  "status": 404
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/sites/{site_id}/growth/urls.csv",
+  "called": "/api/v2/sites/999999/growth/urls.csv",
+  "status": 404
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/sites/{site_id}/insights",
+  "called": "/api/v2/sites/999999/insights",
+  "status": 404
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/sites/{site_id}/inspect",
+  "called": "/api/v2/sites/999999/inspect",
+  "status": 422
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/sites/{site_id}/internal-tickets",
+  "called": "/api/v2/sites/999999/internal-tickets",
+  "status": 404
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/sites/{site_id}/internal-tickets.csv",
+  "called": "/api/v2/sites/999999/internal-tickets.csv",
+  "status": 404
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/sites/{site_id}/internal-tickets/{tid}/attachment.xlsx",
+  "called": "/api/v2/sites/999999/internal-tickets/999999/attachment.xlsx",
+  "status": 404
+ },
+ {
+  "method": "POST",
+  "path": "/api/v2/sites/{site_id}/internal-tickets/{tid}/raised",
+  "called": "/api/v2/sites/999999/internal-tickets/999999/raised",
+  "status": 404
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/sites/{site_id}/inventory",
+  "called": "/api/v2/sites/999999/inventory",
+  "status": 404
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/sites/{site_id}/inventory.csv",
+  "called": "/api/v2/sites/999999/inventory.csv",
+  "status": 404
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/sites/{site_id}/journeys",
+  "called": "/api/v2/sites/999999/journeys",
+  "status": 404
+ },
+ {
+  "method": "POST",
+  "path": "/api/v2/sites/{site_id}/journeys",
+  "called": "/api/v2/sites/999999/journeys",
+  "status": 422
+ },
+ {
+  "method": "POST",
+  "path": "/api/v2/sites/{site_id}/journeys/convert",
+  "called": "/api/v2/sites/999999/journeys/convert",
+  "status": 422
+ },
+ {
+  "method": "POST",
+  "path": "/api/v2/sites/{site_id}/login-test",
+  "called": "/api/v2/sites/999999/login-test",
+  "status": 404
+ },
+ {
+  "method": "POST",
+  "path": "/api/v2/sites/{site_id}/logs",
+  "called": "/api/v2/sites/999999/logs",
+  "status": 404
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/sites/{site_id}/logs",
+  "called": "/api/v2/sites/999999/logs",
+  "status": 404
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/sites/{site_id}/logs/{aid}",
+  "called": "/api/v2/sites/999999/logs/999999",
+  "status": 404
+ },
+ {
+  "method": "DELETE",
+  "path": "/api/v2/sites/{site_id}/logs/{aid}",
+  "called": "/api/v2/sites/999999/logs/999999",
+  "status": 404
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/sites/{site_id}/logs/{aid}/urls",
+  "called": "/api/v2/sites/999999/logs/999999/urls",
+  "status": 404
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/sites/{site_id}/logs/{aid}/urls.csv",
+  "called": "/api/v2/sites/999999/logs/999999/urls.csv",
+  "status": 404
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/sites/{site_id}/page",
+  "called": "/api/v2/sites/999999/page",
+  "status": 422
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/sites/{site_id}/page/seo",
+  "called": "/api/v2/sites/999999/page/seo",
+  "status": 422
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/sites/{site_id}/pages",
+  "called": "/api/v2/sites/999999/pages",
+  "status": 404
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/sites/{site_id}/presets",
+  "called": "/api/v2/sites/999999/presets",
+  "status": 404
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/sites/{site_id}/report.{fmt}",
+  "called": "/api/v2/sites/999999/report.{fmt}",
+  "status": 404
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/sites/{site_id}/reports",
+  "called": "/api/v2/sites/999999/reports",
+  "status": 404
+ },
+ {
+  "method": "POST",
+  "path": "/api/v2/sites/{site_id}/runs",
+  "called": "/api/v2/sites/999999/runs",
+  "status": 404
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/sites/{site_id}/runs",
+  "called": "/api/v2/sites/999999/runs",
+  "status": 404
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/sites/{site_id}/runs/{run_id}/crawl-file",
+  "called": "/api/v2/sites/999999/runs/999999/crawl-file",
+  "status": 404
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/sites/{site_id}/segments",
+  "called": "/api/v2/sites/999999/segments",
+  "status": 404
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/sites/{site_id}/seo/compare",
+  "called": "/api/v2/sites/999999/seo/compare",
+  "status": 422
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/sites/{site_id}/seo/history",
+  "called": "/api/v2/sites/999999/seo/history",
+  "status": 404
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/sites/{site_id}/sitemap-files",
+  "called": "/api/v2/sites/999999/sitemap-files",
+  "status": 404
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/sites/{site_id}/sitemap.xml",
+  "called": "/api/v2/sites/999999/sitemap.xml",
+  "status": 404
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/sites/{site_id}/structure",
+  "called": "/api/v2/sites/999999/structure",
+  "status": 404
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/sites/{site_id}/templates",
+  "called": "/api/v2/sites/999999/templates",
+  "status": 404
+ },
+ {
+  "method": "PUT",
+  "path": "/api/v2/sites/{site_id}/ticket-grouping",
+  "called": "/api/v2/sites/999999/ticket-grouping",
+  "status": 422
+ },
+ {
+  "method": "PUT",
+  "path": "/api/v2/sites/{site_id}/ticket-template",
+  "called": "/api/v2/sites/999999/ticket-template",
+  "status": 404
+ },
+ {
+  "method": "POST",
+  "path": "/api/v2/sites/{site_id}/tickets/sync",
+  "called": "/api/v2/sites/999999/tickets/sync",
+  "status": 404
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/sites/{site_id}/today",
+  "called": "/api/v2/sites/999999/today",
+  "status": 404
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/stream",
+  "called": "/api/v2/stream?run=999999",
+  "status": 404
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/worker",
+  "called": "/api/v2/worker",
+  "status": 200
+ }
+]

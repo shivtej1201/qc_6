@@ -1,0 +1,3843 @@
+{
+ "routes": [
+  {
+   "path": "/openapi.json",
+   "methods": [
+    "GET"
+   ],
+   "name": "openapi",
+   "endpoint": "fastapi.applications.openapi",
+   "ui_files": [],
+   "api_functions": [],
+   "ui_views": [],
+   "tests": []
+  },
+  {
+   "path": "/docs",
+   "methods": [
+    "GET"
+   ],
+   "name": "swagger_ui_html",
+   "endpoint": "fastapi.applications.swagger_ui_html",
+   "ui_files": [],
+   "api_functions": [],
+   "ui_views": [],
+   "tests": []
+  },
+  {
+   "path": "/docs/oauth2-redirect",
+   "methods": [
+    "GET"
+   ],
+   "name": "swagger_ui_redirect",
+   "endpoint": "fastapi.applications.swagger_ui_redirect",
+   "ui_files": [],
+   "api_functions": [],
+   "ui_views": [],
+   "tests": []
+  },
+  {
+   "path": "/redoc",
+   "methods": [
+    "GET"
+   ],
+   "name": "redoc_html",
+   "endpoint": "fastapi.applications.redoc_html",
+   "ui_files": [],
+   "api_functions": [],
+   "ui_views": [],
+   "tests": []
+  },
+  {
+   "path": "/api/v2/me",
+   "methods": [
+    "GET"
+   ],
+   "name": "me_",
+   "endpoint": "qc6.api.app.me_",
+   "ui_files": [
+    "web/src/api.ts"
+   ],
+   "api_functions": [
+    "me"
+   ],
+   "ui_views": [
+    "web/src/views/Site.tsx",
+    "web/src/views/Sites.tsx"
+   ],
+   "tests": [
+    "tests/test_api.py",
+    "tests/test_auth.py",
+    "tests/test_form_login.py",
+    "tests/test_host_origin_guard.py",
+    "tests/test_jobs.py",
+    "tests/test_local_auth.py"
+   ]
+  },
+  {
+   "path": "/api/v2/members",
+   "methods": [
+    "GET"
+   ],
+   "name": "members",
+   "endpoint": "qc6.api.app.members",
+   "ui_files": [
+    "web/src/api.ts"
+   ],
+   "api_functions": [
+    "members"
+   ],
+   "ui_views": [
+    "web/src/views/Fixes.tsx"
+   ],
+   "tests": []
+  },
+  {
+   "path": "/api/v2/sites",
+   "methods": [
+    "GET"
+   ],
+   "name": "sites",
+   "endpoint": "qc6.api.app.sites",
+   "ui_files": [
+    "web/src/api.ts"
+   ],
+   "api_functions": [
+    "createSite"
+   ],
+   "ui_views": [
+    "web/src/views/Sites.tsx"
+   ],
+   "tests": [
+    "tests/test_api.py",
+    "tests/test_cp3.py",
+    "tests/test_e2e_sites.py",
+    "tests/test_e2e_ui.py",
+    "tests/test_host_origin_guard.py",
+    "tests/test_indexability.py",
+    "tests/test_jobs.py",
+    "tests/test_seo_report.py",
+    "tests/test_site_checks.py",
+    "tests/test_sites_wp3.py"
+   ]
+  },
+  {
+   "path": "/api/v2/sites/duplicates",
+   "methods": [
+    "GET"
+   ],
+   "name": "site_duplicates",
+   "endpoint": "qc6.api.app.site_duplicates",
+   "ui_files": [
+    "web/src/api.ts"
+   ],
+   "api_functions": [
+    "deleteSite",
+    "patchSite",
+    "site",
+    "siteDuplicates"
+   ],
+   "ui_views": [
+    "web/src/views/CustomSearch.tsx",
+    "web/src/views/Extract.tsx",
+    "web/src/views/Growth.tsx",
+    "web/src/views/Pages.tsx",
+    "web/src/views/Settings.tsx",
+    "web/src/views/Site.tsx",
+    "web/src/views/SiteLogin.tsx",
+    "web/src/views/Sites.tsx",
+    "web/src/views/Snippets.tsx"
+   ],
+   "tests": [
+    "tests/test_api.py",
+    "tests/test_cp3.py",
+    "tests/test_delete.py",
+    "tests/test_e2e_reports.py",
+    "tests/test_extraction.py",
+    "tests/test_form_login.py",
+    "tests/test_growth.py",
+    "tests/test_host_origin_guard.py",
+    "tests/test_indexability.py",
+    "tests/test_jobs.py",
+    "tests/test_run_screen_api.py",
+    "tests/test_search_detail.py",
+    "tests/test_seo_acceptance.py",
+    "tests/test_seo_checks.py",
+    "tests/test_seo_report.py",
+    "tests/test_site_checks.py",
+    "tests/test_sites_wp3.py",
+    "tests/test_spider_extras.py",
+    "tests/test_superseded_api.py",
+    "tests/test_tech_seo.py"
+   ]
+  },
+  {
+   "path": "/api/v2/sites",
+   "methods": [
+    "POST"
+   ],
+   "name": "create_site",
+   "endpoint": "qc6.api.app.create_site",
+   "ui_files": [
+    "web/src/api.ts"
+   ],
+   "api_functions": [
+    "createSite"
+   ],
+   "ui_views": [
+    "web/src/views/Sites.tsx"
+   ],
+   "tests": [
+    "tests/test_api.py",
+    "tests/test_cp3.py",
+    "tests/test_e2e_sites.py",
+    "tests/test_e2e_ui.py",
+    "tests/test_host_origin_guard.py",
+    "tests/test_indexability.py",
+    "tests/test_jobs.py",
+    "tests/test_seo_report.py",
+    "tests/test_site_checks.py",
+    "tests/test_sites_wp3.py"
+   ]
+  },
+  {
+   "path": "/api/v2/sites/{site_id}",
+   "methods": [
+    "GET"
+   ],
+   "name": "site",
+   "endpoint": "qc6.api.app.site",
+   "ui_files": [
+    "web/src/api.ts"
+   ],
+   "api_functions": [
+    "deleteSite",
+    "patchSite",
+    "site",
+    "siteDuplicates"
+   ],
+   "ui_views": [
+    "web/src/views/CustomSearch.tsx",
+    "web/src/views/Extract.tsx",
+    "web/src/views/Growth.tsx",
+    "web/src/views/Pages.tsx",
+    "web/src/views/Settings.tsx",
+    "web/src/views/Site.tsx",
+    "web/src/views/SiteLogin.tsx",
+    "web/src/views/Sites.tsx",
+    "web/src/views/Snippets.tsx"
+   ],
+   "tests": [
+    "tests/test_api.py",
+    "tests/test_cp3.py",
+    "tests/test_delete.py",
+    "tests/test_e2e_reports.py",
+    "tests/test_extraction.py",
+    "tests/test_form_login.py",
+    "tests/test_growth.py",
+    "tests/test_host_origin_guard.py",
+    "tests/test_indexability.py",
+    "tests/test_jobs.py",
+    "tests/test_run_screen_api.py",
+    "tests/test_search_detail.py",
+    "tests/test_seo_acceptance.py",
+    "tests/test_seo_checks.py",
+    "tests/test_seo_report.py",
+    "tests/test_site_checks.py",
+    "tests/test_sites_wp3.py",
+    "tests/test_spider_extras.py",
+    "tests/test_superseded_api.py",
+    "tests/test_tech_seo.py"
+   ]
+  },
+  {
+   "path": "/api/v2/sites/{site_id}",
+   "methods": [
+    "PATCH"
+   ],
+   "name": "patch_site",
+   "endpoint": "qc6.api.app.patch_site",
+   "ui_files": [
+    "web/src/api.ts"
+   ],
+   "api_functions": [
+    "deleteSite",
+    "patchSite",
+    "site",
+    "siteDuplicates"
+   ],
+   "ui_views": [
+    "web/src/views/CustomSearch.tsx",
+    "web/src/views/Extract.tsx",
+    "web/src/views/Growth.tsx",
+    "web/src/views/Pages.tsx",
+    "web/src/views/Settings.tsx",
+    "web/src/views/Site.tsx",
+    "web/src/views/SiteLogin.tsx",
+    "web/src/views/Sites.tsx",
+    "web/src/views/Snippets.tsx"
+   ],
+   "tests": [
+    "tests/test_api.py",
+    "tests/test_cp3.py",
+    "tests/test_delete.py",
+    "tests/test_e2e_reports.py",
+    "tests/test_extraction.py",
+    "tests/test_form_login.py",
+    "tests/test_growth.py",
+    "tests/test_host_origin_guard.py",
+    "tests/test_indexability.py",
+    "tests/test_jobs.py",
+    "tests/test_run_screen_api.py",
+    "tests/test_search_detail.py",
+    "tests/test_seo_acceptance.py",
+    "tests/test_seo_checks.py",
+    "tests/test_seo_report.py",
+    "tests/test_site_checks.py",
+    "tests/test_sites_wp3.py",
+    "tests/test_spider_extras.py",
+    "tests/test_superseded_api.py",
+    "tests/test_tech_seo.py"
+   ]
+  },
+  {
+   "path": "/api/v2/sites/{site_id}/login-test",
+   "methods": [
+    "POST"
+   ],
+   "name": "test_login",
+   "endpoint": "qc6.api.app.test_login",
+   "ui_files": [
+    "web/src/api.ts",
+    "web/src/ui.tsx",
+    "web/src/views/Reports.tsx"
+   ],
+   "api_functions": [
+    "loginTest"
+   ],
+   "ui_views": [
+    "web/src/ui.tsx",
+    "web/src/views/Reports.tsx",
+    "web/src/views/SiteLogin.tsx"
+   ],
+   "tests": [
+    "tests/test_fix_counts.py",
+    "tests/test_form_login.py"
+   ]
+  },
+  {
+   "path": "/api/v2/sites/{site_id}/alerts/test",
+   "methods": [
+    "POST"
+   ],
+   "name": "test_alert",
+   "endpoint": "qc6.api.app.test_alert",
+   "ui_files": [
+    "web/src/api.ts"
+   ],
+   "api_functions": [
+    "testAlert"
+   ],
+   "ui_views": [],
+   "tests": []
+  },
+  {
+   "path": "/api/v2/sites/{site_id}/journeys/convert",
+   "methods": [
+    "POST"
+   ],
+   "name": "convert_recording",
+   "endpoint": "qc6.api.app.convert_recording",
+   "ui_files": [
+    "web/src/api.ts"
+   ],
+   "api_functions": [
+    "convertRecording"
+   ],
+   "ui_views": [
+    "web/src/views/Journeys.tsx"
+   ],
+   "tests": []
+  },
+  {
+   "path": "/api/v2/sites/{site_id}/today",
+   "methods": [
+    "GET"
+   ],
+   "name": "today",
+   "endpoint": "qc6.api.app.today",
+   "ui_files": [
+    "web/src/api.ts",
+    "web/src/ui.tsx",
+    "web/src/views/Reports.tsx"
+   ],
+   "api_functions": [
+    "today"
+   ],
+   "ui_views": [
+    "web/src/ui.tsx",
+    "web/src/views/Reports.tsx",
+    "web/src/views/Today.tsx"
+   ],
+   "tests": [
+    "tests/test_api.py",
+    "tests/test_fix_counts.py"
+   ]
+  },
+  {
+   "path": "/api/v2/sites/{site_id}/insights",
+   "methods": [
+    "GET"
+   ],
+   "name": "insights",
+   "endpoint": "qc6.api.app.insights",
+   "ui_files": [
+    "web/src/api.ts",
+    "web/src/ui.tsx",
+    "web/src/views/Reports.tsx"
+   ],
+   "api_functions": [
+    "insights"
+   ],
+   "ui_views": [
+    "web/src/ui.tsx",
+    "web/src/views/Insights.tsx",
+    "web/src/views/Performance.tsx",
+    "web/src/views/Reports.tsx",
+    "web/src/views/Today.tsx"
+   ],
+   "tests": [
+    "tests/test_fix_counts.py"
+   ]
+  },
+  {
+   "path": "/api/v2/sites/{site_id}/presets",
+   "methods": [
+    "GET"
+   ],
+   "name": "presets",
+   "endpoint": "qc6.api.app.presets",
+   "ui_files": [
+    "web/src/api.ts",
+    "web/src/ui.tsx",
+    "web/src/views/Reports.tsx"
+   ],
+   "api_functions": [
+    "presets"
+   ],
+   "ui_views": [
+    "web/src/ui.tsx",
+    "web/src/views/Reports.tsx"
+   ],
+   "tests": [
+    "tests/test_fix_counts.py"
+   ]
+  },
+  {
+   "path": "/api/v2/sites/{site_id}/fixes",
+   "methods": [
+    "GET"
+   ],
+   "name": "list_fixes",
+   "endpoint": "qc6.api.app.list_fixes",
+   "ui_files": [
+    "web/src/ui.tsx",
+    "web/src/views/Reports.tsx"
+   ],
+   "api_functions": [],
+   "ui_views": [
+    "web/src/ui.tsx",
+    "web/src/views/Reports.tsx"
+   ],
+   "tests": [
+    "tests/test_fix_counts.py",
+    "tests/test_seo_status.py"
+   ]
+  },
+  {
+   "path": "/api/v2/fixes/{fix_id}",
+   "methods": [
+    "GET"
+   ],
+   "name": "get_fix",
+   "endpoint": "qc6.api.app.get_fix",
+   "ui_files": [
+    "web/src/api.ts"
+   ],
+   "api_functions": [
+    "fix",
+    "patchFix"
+   ],
+   "ui_views": [
+    "web/src/views/Fixes.tsx"
+   ],
+   "tests": [
+    "tests/test_ai.py",
+    "tests/test_api.py",
+    "tests/test_cp3.py",
+    "tests/test_delete.py",
+    "tests/test_evidence.py",
+    "tests/test_export.py",
+    "tests/test_fix_counts.py",
+    "tests/test_jobs.py",
+    "tests/test_sitemap_fix_verification.py",
+    "tests/test_superseded_api.py"
+   ]
+  },
+  {
+   "path": "/api/v2/fixes/{fix_id}",
+   "methods": [
+    "PATCH"
+   ],
+   "name": "patch_fix",
+   "endpoint": "qc6.api.app.patch_fix",
+   "ui_files": [
+    "web/src/api.ts"
+   ],
+   "api_functions": [
+    "fix",
+    "patchFix"
+   ],
+   "ui_views": [
+    "web/src/views/Fixes.tsx"
+   ],
+   "tests": [
+    "tests/test_ai.py",
+    "tests/test_api.py",
+    "tests/test_cp3.py",
+    "tests/test_delete.py",
+    "tests/test_evidence.py",
+    "tests/test_export.py",
+    "tests/test_fix_counts.py",
+    "tests/test_jobs.py",
+    "tests/test_sitemap_fix_verification.py",
+    "tests/test_superseded_api.py"
+   ]
+  },
+  {
+   "path": "/api/v2/fixes/{fix_id}/ticket",
+   "methods": [
+    "POST"
+   ],
+   "name": "create_ticket",
+   "endpoint": "qc6.api.app.create_ticket",
+   "ui_files": [
+    "web/src/api.ts"
+   ],
+   "api_functions": [
+    "createTicket"
+   ],
+   "ui_views": [
+    "web/src/views/Fixes.tsx"
+   ],
+   "tests": [
+    "tests/test_superseded_api.py"
+   ]
+  },
+  {
+   "path": "/api/v2/sites/{site_id}/internal-tickets",
+   "methods": [
+    "GET"
+   ],
+   "name": "internal_tickets",
+   "endpoint": "qc6.api.app.internal_tickets",
+   "ui_files": [
+    "web/src/api.ts",
+    "web/src/ui.tsx",
+    "web/src/views/Reports.tsx"
+   ],
+   "api_functions": [
+    "internalTickets"
+   ],
+   "ui_views": [
+    "web/src/ui.tsx",
+    "web/src/views/Reports.tsx",
+    "web/src/views/Tickets.tsx"
+   ],
+   "tests": [
+    "tests/test_fix_counts.py",
+    "tests/test_fu03_internal_tickets.py",
+    "tests/test_jobs.py"
+   ]
+  },
+  {
+   "path": "/api/v2/sites/{site_id}/internal-tickets/{tid}/attachment.xlsx",
+   "methods": [
+    "GET"
+   ],
+   "name": "internal_ticket_attachment",
+   "endpoint": "qc6.api.app.internal_ticket_attachment",
+   "ui_files": [
+    "web/src/views/Tickets.tsx"
+   ],
+   "api_functions": [],
+   "ui_views": [
+    "web/src/views/Tickets.tsx"
+   ],
+   "tests": [
+    "tests/test_jobs.py"
+   ]
+  },
+  {
+   "path": "/api/v2/sites/{site_id}/internal-tickets.csv",
+   "methods": [
+    "GET"
+   ],
+   "name": "internal_tickets_csv",
+   "endpoint": "qc6.api.app.internal_tickets_csv",
+   "ui_files": [
+    "web/src/ui.tsx",
+    "web/src/views/Reports.tsx",
+    "web/src/views/Tickets.tsx"
+   ],
+   "api_functions": [],
+   "ui_views": [
+    "web/src/ui.tsx",
+    "web/src/views/Reports.tsx",
+    "web/src/views/Tickets.tsx"
+   ],
+   "tests": [
+    "tests/test_fix_counts.py",
+    "tests/test_jobs.py"
+   ]
+  },
+  {
+   "path": "/api/v2/sites/{site_id}/ticket-template",
+   "methods": [
+    "PUT"
+   ],
+   "name": "put_ticket_template",
+   "endpoint": "qc6.api.app.put_ticket_template",
+   "ui_files": [
+    "web/src/api.ts",
+    "web/src/ui.tsx",
+    "web/src/views/Reports.tsx"
+   ],
+   "api_functions": [
+    "saveTicketTemplate"
+   ],
+   "ui_views": [
+    "web/src/ui.tsx",
+    "web/src/views/Reports.tsx",
+    "web/src/views/Tickets.tsx"
+   ],
+   "tests": [
+    "tests/test_fix_counts.py",
+    "tests/test_jobs.py"
+   ]
+  },
+  {
+   "path": "/api/v2/sites/{site_id}/ticket-grouping",
+   "methods": [
+    "PUT"
+   ],
+   "name": "put_ticket_grouping",
+   "endpoint": "qc6.api.app.put_ticket_grouping",
+   "ui_files": [
+    "web/src/api.ts",
+    "web/src/ui.tsx",
+    "web/src/views/Reports.tsx"
+   ],
+   "api_functions": [
+    "setTicketGrouping"
+   ],
+   "ui_views": [
+    "web/src/ui.tsx",
+    "web/src/views/Reports.tsx",
+    "web/src/views/Tickets.tsx"
+   ],
+   "tests": [
+    "tests/test_fix_counts.py",
+    "tests/test_jobs.py"
+   ]
+  },
+  {
+   "path": "/api/v2/sites/{site_id}/internal-tickets/{tid}/raised",
+   "methods": [
+    "POST"
+   ],
+   "name": "mark_raised",
+   "endpoint": "qc6.api.app.mark_raised",
+   "ui_files": [
+    "web/src/api.ts"
+   ],
+   "api_functions": [
+    "markRaised"
+   ],
+   "ui_views": [
+    "web/src/views/Tickets.tsx"
+   ],
+   "tests": []
+  },
+  {
+   "path": "/api/v2/sites/{site_id}/tickets/sync",
+   "methods": [
+    "POST"
+   ],
+   "name": "sync_tickets",
+   "endpoint": "qc6.api.app.sync_tickets",
+   "ui_files": [
+    "web/src/api.ts"
+   ],
+   "api_functions": [
+    "syncTickets"
+   ],
+   "ui_views": [],
+   "tests": []
+  },
+  {
+   "path": "/api/v2/mail",
+   "methods": [
+    "GET"
+   ],
+   "name": "mail_settings",
+   "endpoint": "qc6.api.app.mail_settings",
+   "ui_files": [
+    "web/src/api.ts"
+   ],
+   "api_functions": [
+    "mail",
+    "saveMail"
+   ],
+   "ui_views": [
+    "web/src/views/Mail.tsx"
+   ],
+   "tests": [
+    "tests/test_jobs.py",
+    "tests/test_schedules.py"
+   ]
+  },
+  {
+   "path": "/api/v2/mail",
+   "methods": [
+    "PUT"
+   ],
+   "name": "put_mail_settings",
+   "endpoint": "qc6.api.app.put_mail_settings",
+   "ui_files": [
+    "web/src/api.ts"
+   ],
+   "api_functions": [
+    "mail",
+    "saveMail"
+   ],
+   "ui_views": [
+    "web/src/views/Mail.tsx"
+   ],
+   "tests": [
+    "tests/test_jobs.py",
+    "tests/test_schedules.py"
+   ]
+  },
+  {
+   "path": "/api/v2/mail/test",
+   "methods": [
+    "POST"
+   ],
+   "name": "test_mail",
+   "endpoint": "qc6.api.app.test_mail",
+   "ui_files": [
+    "web/src/api.ts"
+   ],
+   "api_functions": [
+    "testMail"
+   ],
+   "ui_views": [
+    "web/src/views/Mail.tsx"
+   ],
+   "tests": [
+    "tests/test_jobs.py"
+   ]
+  },
+  {
+   "path": "/api/v2/runs/{run_id}/send-summary",
+   "methods": [
+    "POST"
+   ],
+   "name": "send_run_summary",
+   "endpoint": "qc6.api.app.send_run_summary",
+   "ui_files": [
+    "web/src/api.ts"
+   ],
+   "api_functions": [
+    "sendSummary"
+   ],
+   "ui_views": [
+    "web/src/views/Mail.tsx"
+   ],
+   "tests": [
+    "tests/test_jobs.py"
+   ]
+  },
+  {
+   "path": "/api/v2/schedules",
+   "methods": [
+    "GET"
+   ],
+   "name": "list_schedules",
+   "endpoint": "qc6.api.app.list_schedules",
+   "ui_files": [
+    "web/src/api.ts"
+   ],
+   "api_functions": [
+    "createSchedule",
+    "schedules"
+   ],
+   "ui_views": [
+    "web/src/views/Schedules.tsx"
+   ],
+   "tests": [
+    "tests/test_schedules.py"
+   ]
+  },
+  {
+   "path": "/api/v2/schedules",
+   "methods": [
+    "POST"
+   ],
+   "name": "create_schedule",
+   "endpoint": "qc6.api.app.create_schedule",
+   "ui_files": [
+    "web/src/api.ts"
+   ],
+   "api_functions": [
+    "createSchedule",
+    "schedules"
+   ],
+   "ui_views": [
+    "web/src/views/Schedules.tsx"
+   ],
+   "tests": [
+    "tests/test_schedules.py"
+   ]
+  },
+  {
+   "path": "/api/v2/schedules/{sid}",
+   "methods": [
+    "PATCH"
+   ],
+   "name": "update_schedule",
+   "endpoint": "qc6.api.app.update_schedule",
+   "ui_files": [
+    "web/src/api.ts"
+   ],
+   "api_functions": [
+    "deleteSchedule",
+    "updateSchedule"
+   ],
+   "ui_views": [
+    "web/src/views/Schedules.tsx"
+   ],
+   "tests": [
+    "tests/test_schedules.py"
+   ]
+  },
+  {
+   "path": "/api/v2/schedules/{sid}",
+   "methods": [
+    "DELETE"
+   ],
+   "name": "delete_schedule",
+   "endpoint": "qc6.api.app.delete_schedule",
+   "ui_files": [
+    "web/src/api.ts"
+   ],
+   "api_functions": [
+    "deleteSchedule",
+    "updateSchedule"
+   ],
+   "ui_views": [
+    "web/src/views/Schedules.tsx"
+   ],
+   "tests": [
+    "tests/test_schedules.py"
+   ]
+  },
+  {
+   "path": "/api/v2/schedules/{sid}/run",
+   "methods": [
+    "POST"
+   ],
+   "name": "run_schedule_now",
+   "endpoint": "qc6.api.app.run_schedule_now",
+   "ui_files": [
+    "web/src/api.ts"
+   ],
+   "api_functions": [
+    "runSchedule"
+   ],
+   "ui_views": [
+    "web/src/views/Schedules.tsx"
+   ],
+   "tests": [
+    "tests/test_schedules.py"
+   ]
+  },
+  {
+   "path": "/api/v2/sites/{site_id}/runs",
+   "methods": [
+    "POST"
+   ],
+   "name": "start_run",
+   "endpoint": "qc6.api.app.start_run",
+   "ui_files": [
+    "web/src/api.ts",
+    "web/src/ui.tsx",
+    "web/src/views/Reports.tsx"
+   ],
+   "api_functions": [
+    "runs",
+    "startRun"
+   ],
+   "ui_views": [
+    "web/src/ui.tsx",
+    "web/src/views/Data.tsx",
+    "web/src/views/Links.tsx",
+    "web/src/views/Live.tsx",
+    "web/src/views/Mail.tsx",
+    "web/src/views/Queue.tsx",
+    "web/src/views/Reports.tsx",
+    "web/src/views/Site.tsx",
+    "web/src/views/Today.tsx"
+   ],
+   "tests": [
+    "tests/test_fix_counts.py",
+    "tests/test_indexability.py",
+    "tests/test_spider_extras.py",
+    "tests/test_spot.py"
+   ]
+  },
+  {
+   "path": "/api/v2/sites/{site_id}/checks/urls",
+   "methods": [
+    "POST"
+   ],
+   "name": "check_urls",
+   "endpoint": "qc6.api.app.check_urls",
+   "ui_files": [
+    "web/src/api.ts"
+   ],
+   "api_functions": [
+    "checkUrls"
+   ],
+   "ui_views": [
+    "web/src/views/SpotCheck.tsx"
+   ],
+   "tests": [
+    "tests/test_spot.py"
+   ]
+  },
+  {
+   "path": "/api/v2/sites/{site_id}/checks/upload",
+   "methods": [
+    "POST"
+   ],
+   "name": "check_upload",
+   "endpoint": "qc6.api.app.check_upload",
+   "ui_files": [
+    "web/src/api.ts"
+   ],
+   "api_functions": [
+    "checkUpload"
+   ],
+   "ui_views": [
+    "web/src/views/SpotCheck.tsx"
+   ],
+   "tests": [
+    "tests/test_spot.py"
+   ]
+  },
+  {
+   "path": "/api/v2/sites/{site_id}/runs",
+   "methods": [
+    "GET"
+   ],
+   "name": "runs",
+   "endpoint": "qc6.api.app.runs",
+   "ui_files": [
+    "web/src/api.ts",
+    "web/src/ui.tsx",
+    "web/src/views/Reports.tsx"
+   ],
+   "api_functions": [
+    "runs",
+    "startRun"
+   ],
+   "ui_views": [
+    "web/src/ui.tsx",
+    "web/src/views/Data.tsx",
+    "web/src/views/Links.tsx",
+    "web/src/views/Live.tsx",
+    "web/src/views/Mail.tsx",
+    "web/src/views/Queue.tsx",
+    "web/src/views/Reports.tsx",
+    "web/src/views/Site.tsx",
+    "web/src/views/Today.tsx"
+   ],
+   "tests": [
+    "tests/test_fix_counts.py",
+    "tests/test_indexability.py",
+    "tests/test_spider_extras.py",
+    "tests/test_spot.py"
+   ]
+  },
+  {
+   "path": "/api/v2/runs/{run_id}",
+   "methods": [
+    "GET"
+   ],
+   "name": "run",
+   "endpoint": "qc6.api.app.run",
+   "ui_files": [
+    "web/src/api.ts"
+   ],
+   "api_functions": [
+    "deleteRun",
+    "run"
+   ],
+   "ui_views": [
+    "web/src/views/Live.tsx"
+   ],
+   "tests": [
+    "tests/test_api.py",
+    "tests/test_cp3.py",
+    "tests/test_delete.py",
+    "tests/test_indexability.py",
+    "tests/test_report_centre.py",
+    "tests/test_reports_screen.py",
+    "tests/test_run_screen_api.py",
+    "tests/test_seo_report.py",
+    "tests/test_spot.py"
+   ]
+  },
+  {
+   "path": "/api/v2/runs/{run_id}/pause",
+   "methods": [
+    "POST"
+   ],
+   "name": "pause_run",
+   "endpoint": "qc6.api.app.pause_run",
+   "ui_files": [
+    "web/src/api.ts"
+   ],
+   "api_functions": [
+    "pauseRun"
+   ],
+   "ui_views": [
+    "web/src/views/Live.tsx",
+    "web/src/views/Start.tsx"
+   ],
+   "tests": [
+    "tests/test_jobs.py"
+   ]
+  },
+  {
+   "path": "/api/v2/runs/{run_id}/resume",
+   "methods": [
+    "POST"
+   ],
+   "name": "resume_run",
+   "endpoint": "qc6.api.app.resume_run",
+   "ui_files": [
+    "web/src/api.ts"
+   ],
+   "api_functions": [
+    "resumeRun"
+   ],
+   "ui_views": [
+    "web/src/views/Live.tsx",
+    "web/src/views/Start.tsx"
+   ],
+   "tests": [
+    "tests/test_jobs.py"
+   ]
+  },
+  {
+   "path": "/api/v2/runs/{run_id}/stop",
+   "methods": [
+    "POST"
+   ],
+   "name": "stop_run",
+   "endpoint": "qc6.api.app.stop_run",
+   "ui_files": [
+    "web/src/api.ts"
+   ],
+   "api_functions": [
+    "cancelRun"
+   ],
+   "ui_views": [
+    "web/src/views/Live.tsx",
+    "web/src/views/Start.tsx"
+   ],
+   "tests": [
+    "tests/test_jobs.py"
+   ]
+  },
+  {
+   "path": "/api/v2/runs/{run_id}/retry",
+   "methods": [
+    "POST"
+   ],
+   "name": "retry_run",
+   "endpoint": "qc6.api.app.retry_run",
+   "ui_files": [
+    "web/src/api.ts"
+   ],
+   "api_functions": [
+    "retryRun"
+   ],
+   "ui_views": [
+    "web/src/views/Live.tsx",
+    "web/src/views/Start.tsx"
+   ],
+   "tests": [
+    "tests/test_jobs.py"
+   ]
+  },
+  {
+   "path": "/api/v2/runs/{run_id}/timeline",
+   "methods": [
+    "GET"
+   ],
+   "name": "run_timeline",
+   "endpoint": "qc6.api.app.run_timeline",
+   "ui_files": [
+    "web/src/api.ts"
+   ],
+   "api_functions": [
+    "timeline"
+   ],
+   "ui_views": [
+    "web/src/views/Live.tsx"
+   ],
+   "tests": [
+    "tests/test_jobs.py"
+   ]
+  },
+  {
+   "path": "/api/v2/lists",
+   "methods": [
+    "POST"
+   ],
+   "name": "make_list",
+   "endpoint": "qc6.api.app.make_list",
+   "ui_files": [
+    "web/src/api.ts"
+   ],
+   "api_functions": [
+    "jobs",
+    "newList"
+   ],
+   "ui_views": [
+    "web/src/views/Start.tsx"
+   ],
+   "tests": [
+    "tests/test_batch5.py",
+    "tests/test_cp3.py",
+    "tests/test_extraction.py",
+    "tests/test_jobs.py",
+    "tests/test_report_centre.py",
+    "tests/test_reports_screen.py",
+    "tests/test_schedules.py",
+    "tests/test_seo_checks.py",
+    "tests/test_site_checks.py",
+    "tests/test_spider_extras.py"
+   ]
+  },
+  {
+   "path": "/api/v2/lists/upload",
+   "methods": [
+    "POST"
+   ],
+   "name": "upload_list",
+   "endpoint": "qc6.api.app.upload_list",
+   "ui_files": [
+    "web/src/api.ts"
+   ],
+   "api_functions": [
+    "deleteList",
+    "job",
+    "uploadList"
+   ],
+   "ui_views": [
+    "web/src/views/Start.tsx"
+   ],
+   "tests": [
+    "tests/test_batch5.py",
+    "tests/test_cp3.py",
+    "tests/test_extraction.py",
+    "tests/test_jobs.py",
+    "tests/test_report_centre.py",
+    "tests/test_reports_screen.py",
+    "tests/test_seo_checks.py",
+    "tests/test_site_checks.py",
+    "tests/test_spider_extras.py"
+   ]
+  },
+  {
+   "path": "/api/v2/lists/{lid}/add",
+   "methods": [
+    "POST"
+   ],
+   "name": "add_to_list",
+   "endpoint": "qc6.api.app.add_to_list",
+   "ui_files": [
+    "web/src/api.ts"
+   ],
+   "api_functions": [
+    "addToList"
+   ],
+   "ui_views": [
+    "web/src/views/Start.tsx"
+   ],
+   "tests": []
+  },
+  {
+   "path": "/api/v2/lists/{lid}/add-upload",
+   "methods": [
+    "POST"
+   ],
+   "name": "add_upload_to_list",
+   "endpoint": "qc6.api.app.add_upload_to_list",
+   "ui_files": [
+    "web/src/api.ts"
+   ],
+   "api_functions": [
+    "addFilesToList"
+   ],
+   "ui_views": [
+    "web/src/views/Start.tsx"
+   ],
+   "tests": []
+  },
+  {
+   "path": "/api/v2/lists/{lid}/rejected.csv",
+   "methods": [
+    "GET"
+   ],
+   "name": "list_rejects",
+   "endpoint": "qc6.api.app.list_rejects",
+   "ui_files": [
+    "web/src/views/Start.tsx"
+   ],
+   "api_functions": [],
+   "ui_views": [
+    "web/src/views/Start.tsx"
+   ],
+   "tests": []
+  },
+  {
+   "path": "/api/v2/lists",
+   "methods": [
+    "GET"
+   ],
+   "name": "list_jobs",
+   "endpoint": "qc6.api.app.list_jobs",
+   "ui_files": [
+    "web/src/api.ts"
+   ],
+   "api_functions": [
+    "jobs",
+    "newList"
+   ],
+   "ui_views": [
+    "web/src/views/Start.tsx"
+   ],
+   "tests": [
+    "tests/test_batch5.py",
+    "tests/test_cp3.py",
+    "tests/test_extraction.py",
+    "tests/test_jobs.py",
+    "tests/test_report_centre.py",
+    "tests/test_reports_screen.py",
+    "tests/test_schedules.py",
+    "tests/test_seo_checks.py",
+    "tests/test_site_checks.py",
+    "tests/test_spider_extras.py"
+   ]
+  },
+  {
+   "path": "/api/v2/lists/{lid}",
+   "methods": [
+    "GET"
+   ],
+   "name": "get_list",
+   "endpoint": "qc6.api.app.get_list",
+   "ui_files": [
+    "web/src/api.ts"
+   ],
+   "api_functions": [
+    "deleteList",
+    "job",
+    "uploadList"
+   ],
+   "ui_views": [
+    "web/src/views/Start.tsx"
+   ],
+   "tests": [
+    "tests/test_batch5.py",
+    "tests/test_cp3.py",
+    "tests/test_extraction.py",
+    "tests/test_jobs.py",
+    "tests/test_report_centre.py",
+    "tests/test_reports_screen.py",
+    "tests/test_seo_checks.py",
+    "tests/test_site_checks.py",
+    "tests/test_spider_extras.py"
+   ]
+  },
+  {
+   "path": "/api/v2/lists/{lid}/cancel",
+   "methods": [
+    "POST"
+   ],
+   "name": "cancel_list",
+   "endpoint": "qc6.api.app.cancel_list",
+   "ui_files": [
+    "web/src/api.ts"
+   ],
+   "api_functions": [
+    "cancelList"
+   ],
+   "ui_views": [
+    "web/src/views/Start.tsx"
+   ],
+   "tests": []
+  },
+  {
+   "path": "/api/v2/lists/{lid}",
+   "methods": [
+    "DELETE"
+   ],
+   "name": "delete_list",
+   "endpoint": "qc6.api.app.delete_list",
+   "ui_files": [
+    "web/src/api.ts"
+   ],
+   "api_functions": [
+    "deleteList",
+    "job",
+    "uploadList"
+   ],
+   "ui_views": [
+    "web/src/views/Start.tsx"
+   ],
+   "tests": [
+    "tests/test_batch5.py",
+    "tests/test_cp3.py",
+    "tests/test_extraction.py",
+    "tests/test_jobs.py",
+    "tests/test_report_centre.py",
+    "tests/test_reports_screen.py",
+    "tests/test_seo_checks.py",
+    "tests/test_site_checks.py",
+    "tests/test_spider_extras.py"
+   ]
+  },
+  {
+   "path": "/api/v2/lists/{lid}/start",
+   "methods": [
+    "POST"
+   ],
+   "name": "start_list",
+   "endpoint": "qc6.api.app.start_list",
+   "ui_files": [
+    "web/src/api.ts"
+   ],
+   "api_functions": [
+    "startList"
+   ],
+   "ui_views": [
+    "web/src/views/Start.tsx"
+   ],
+   "tests": [
+    "tests/test_cp3.py",
+    "tests/test_jobs.py"
+   ]
+  },
+  {
+   "path": "/api/v2/lists/{lid}/urls.{fmt}",
+   "methods": [
+    "GET"
+   ],
+   "name": "list_sheet",
+   "endpoint": "qc6.api.app.list_sheet",
+   "ui_files": [
+    "web/src/api.ts",
+    "web/src/views/Start.tsx"
+   ],
+   "api_functions": [
+    "addFilesToList",
+    "addToList",
+    "cancelList",
+    "startList"
+   ],
+   "ui_views": [
+    "web/src/views/Start.tsx"
+   ],
+   "tests": [
+    "tests/test_cp3.py",
+    "tests/test_jobs.py"
+   ]
+  },
+  {
+   "path": "/api/v2/worker",
+   "methods": [
+    "GET"
+   ],
+   "name": "worker_status",
+   "endpoint": "qc6.api.app.worker_status",
+   "ui_files": [
+    "web/src/api.ts"
+   ],
+   "api_functions": [
+    "worker"
+   ],
+   "ui_views": [
+    "web/src/views/Start.tsx"
+   ],
+   "tests": [
+    "tests/test_jobs.py"
+   ]
+  },
+  {
+   "path": "/api/v2/auth/mode",
+   "methods": [
+    "GET"
+   ],
+   "name": "auth_mode",
+   "endpoint": "qc6.api.app.auth_mode",
+   "ui_files": [
+    "web/src/api.ts"
+   ],
+   "api_functions": [
+    "authMode"
+   ],
+   "ui_views": [
+    "web/src/main.tsx"
+   ],
+   "tests": [
+    "tests/test_local_auth.py"
+   ]
+  },
+  {
+   "path": "/api/v2/auth/login",
+   "methods": [
+    "POST"
+   ],
+   "name": "auth_login",
+   "endpoint": "qc6.api.app.auth_login",
+   "ui_files": [
+    "web/src/api.ts"
+   ],
+   "api_functions": [
+    "login"
+   ],
+   "ui_views": [
+    "web/src/views/Account.tsx"
+   ],
+   "tests": [
+    "tests/test_host_origin_guard.py",
+    "tests/test_local_auth.py"
+   ]
+  },
+  {
+   "path": "/api/v2/auth/2fa",
+   "methods": [
+    "POST"
+   ],
+   "name": "auth_second_factor",
+   "endpoint": "qc6.api.app.auth_second_factor",
+   "ui_files": [
+    "web/src/api.ts"
+   ],
+   "api_functions": [
+    "secondFactor"
+   ],
+   "ui_views": [
+    "web/src/views/Account.tsx"
+   ],
+   "tests": [
+    "tests/test_local_auth.py"
+   ]
+  },
+  {
+   "path": "/api/v2/auth/logout",
+   "methods": [
+    "POST"
+   ],
+   "name": "auth_logout",
+   "endpoint": "qc6.api.app.auth_logout",
+   "ui_files": [
+    "web/src/api.ts"
+   ],
+   "api_functions": [
+    "logout"
+   ],
+   "ui_views": [
+    "web/src/main.tsx",
+    "web/src/views/Account.tsx"
+   ],
+   "tests": [
+    "tests/test_local_auth.py"
+   ]
+  },
+  {
+   "path": "/api/v2/auth/account",
+   "methods": [
+    "GET"
+   ],
+   "name": "auth_account",
+   "endpoint": "qc6.api.app.auth_account",
+   "ui_files": [
+    "web/src/api.ts"
+   ],
+   "api_functions": [
+    "account"
+   ],
+   "ui_views": [
+    "web/src/views/Account.tsx"
+   ],
+   "tests": [
+    "tests/test_local_auth.py"
+   ]
+  },
+  {
+   "path": "/api/v2/auth/password",
+   "methods": [
+    "POST"
+   ],
+   "name": "auth_password",
+   "endpoint": "qc6.api.app.auth_password",
+   "ui_files": [
+    "web/src/api.ts"
+   ],
+   "api_functions": [
+    "changePassword"
+   ],
+   "ui_views": [
+    "web/src/views/Account.tsx"
+   ],
+   "tests": [
+    "tests/test_local_auth.py"
+   ]
+  },
+  {
+   "path": "/api/v2/auth/forgot",
+   "methods": [
+    "POST"
+   ],
+   "name": "auth_forgot",
+   "endpoint": "qc6.api.app.auth_forgot",
+   "ui_files": [
+    "web/src/api.ts"
+   ],
+   "api_functions": [
+    "forgot"
+   ],
+   "ui_views": [
+    "web/src/views/Account.tsx"
+   ],
+   "tests": [
+    "tests/test_local_auth.py"
+   ]
+  },
+  {
+   "path": "/api/v2/auth/signup",
+   "methods": [
+    "POST"
+   ],
+   "name": "auth_signup",
+   "endpoint": "qc6.api.app.auth_signup",
+   "ui_files": [
+    "web/src/api.ts"
+   ],
+   "api_functions": [
+    "signup"
+   ],
+   "ui_views": [
+    "web/src/views/Account.tsx"
+   ],
+   "tests": [
+    "tests/test_local_auth.py"
+   ]
+  },
+  {
+   "path": "/api/v2/auth/verify",
+   "methods": [
+    "POST"
+   ],
+   "name": "auth_verify",
+   "endpoint": "qc6.api.app.auth_verify",
+   "ui_files": [
+    "web/src/api.ts"
+   ],
+   "api_functions": [
+    "verifySignup"
+   ],
+   "ui_views": [
+    "web/src/views/Account.tsx"
+   ],
+   "tests": [
+    "tests/test_local_auth.py"
+   ]
+  },
+  {
+   "path": "/api/v2/auth/reset",
+   "methods": [
+    "POST"
+   ],
+   "name": "auth_reset",
+   "endpoint": "qc6.api.app.auth_reset",
+   "ui_files": [
+    "web/src/api.ts"
+   ],
+   "api_functions": [
+    "resetPassword"
+   ],
+   "ui_views": [
+    "web/src/views/Account.tsx"
+   ],
+   "tests": [
+    "tests/test_local_auth.py"
+   ]
+  },
+  {
+   "path": "/api/v2/auth/2fa/setup",
+   "methods": [
+    "POST"
+   ],
+   "name": "auth_2fa_setup",
+   "endpoint": "qc6.api.app.auth_2fa_setup",
+   "ui_files": [
+    "web/src/api.ts"
+   ],
+   "api_functions": [
+    "twoFactorSetup"
+   ],
+   "ui_views": [
+    "web/src/views/Account.tsx"
+   ],
+   "tests": [
+    "tests/test_local_auth.py"
+   ]
+  },
+  {
+   "path": "/api/v2/auth/2fa/enable",
+   "methods": [
+    "POST"
+   ],
+   "name": "auth_2fa_enable",
+   "endpoint": "qc6.api.app.auth_2fa_enable",
+   "ui_files": [
+    "web/src/api.ts"
+   ],
+   "api_functions": [
+    "twoFactorEnable"
+   ],
+   "ui_views": [
+    "web/src/views/Account.tsx"
+   ],
+   "tests": [
+    "tests/test_local_auth.py"
+   ]
+  },
+  {
+   "path": "/api/v2/auth/2fa/disable",
+   "methods": [
+    "POST"
+   ],
+   "name": "auth_2fa_disable",
+   "endpoint": "qc6.api.app.auth_2fa_disable",
+   "ui_files": [
+    "web/src/api.ts"
+   ],
+   "api_functions": [
+    "twoFactorDisable"
+   ],
+   "ui_views": [
+    "web/src/views/Account.tsx"
+   ],
+   "tests": [
+    "tests/test_local_auth.py"
+   ]
+  },
+  {
+   "path": "/api/v2/ai/status",
+   "methods": [
+    "GET"
+   ],
+   "name": "ai_status",
+   "endpoint": "qc6.api.app.ai_status",
+   "ui_files": [
+    "web/src/api.ts"
+   ],
+   "api_functions": [
+    "aiDecide",
+    "aiStatus"
+   ],
+   "ui_views": [
+    "web/src/views/Connections.tsx",
+    "web/src/views/Fixes.tsx"
+   ],
+   "tests": [
+    "tests/test_ai.py",
+    "tests/test_superseded_api.py"
+   ]
+  },
+  {
+   "path": "/api/v2/fixes/{fix_id}/ai",
+   "methods": [
+    "POST"
+   ],
+   "name": "ai_draft",
+   "endpoint": "qc6.api.app.ai_draft",
+   "ui_files": [
+    "web/src/api.ts"
+   ],
+   "api_functions": [
+    "aiDraft",
+    "aiDrafts"
+   ],
+   "ui_views": [
+    "web/src/views/Fixes.tsx"
+   ],
+   "tests": [
+    "tests/test_superseded_api.py"
+   ]
+  },
+  {
+   "path": "/api/v2/sites/{site_id}/briefs",
+   "methods": [
+    "POST"
+   ],
+   "name": "make_brief",
+   "endpoint": "qc6.api.app.make_brief",
+   "ui_files": [
+    "web/src/api.ts",
+    "web/src/ui.tsx",
+    "web/src/views/Reports.tsx"
+   ],
+   "api_functions": [
+    "makeBrief"
+   ],
+   "ui_views": [
+    "web/src/ui.tsx",
+    "web/src/views/PageTools.tsx",
+    "web/src/views/Reports.tsx"
+   ],
+   "tests": [
+    "tests/test_cp3.py",
+    "tests/test_fix_counts.py"
+   ]
+  },
+  {
+   "path": "/api/v2/sites/{site_id}/briefs",
+   "methods": [
+    "GET"
+   ],
+   "name": "list_briefs",
+   "endpoint": "qc6.api.app.list_briefs",
+   "ui_files": [
+    "web/src/api.ts",
+    "web/src/ui.tsx",
+    "web/src/views/Reports.tsx"
+   ],
+   "api_functions": [
+    "makeBrief"
+   ],
+   "ui_views": [
+    "web/src/ui.tsx",
+    "web/src/views/PageTools.tsx",
+    "web/src/views/Reports.tsx"
+   ],
+   "tests": [
+    "tests/test_cp3.py",
+    "tests/test_fix_counts.py"
+   ]
+  },
+  {
+   "path": "/api/v2/briefs/{brief_id}",
+   "methods": [
+    "GET"
+   ],
+   "name": "get_brief",
+   "endpoint": "qc6.api.app.get_brief",
+   "ui_files": [
+    "web/src/api.ts"
+   ],
+   "api_functions": [
+    "deleteBrief"
+   ],
+   "ui_views": [],
+   "tests": [
+    "tests/test_cp3.py"
+   ]
+  },
+  {
+   "path": "/api/v2/briefs/{brief_id}/brief.md",
+   "methods": [
+    "GET"
+   ],
+   "name": "brief_markdown",
+   "endpoint": "qc6.api.app.brief_markdown",
+   "ui_files": [
+    "web/src/views/PageTools.tsx"
+   ],
+   "api_functions": [],
+   "ui_views": [
+    "web/src/views/PageTools.tsx"
+   ],
+   "tests": []
+  },
+  {
+   "path": "/api/v2/briefs/{brief_id}/sections/{name}",
+   "methods": [
+    "PUT"
+   ],
+   "name": "edit_brief_section",
+   "endpoint": "qc6.api.app.edit_brief_section",
+   "ui_files": [
+    "web/src/api.ts"
+   ],
+   "api_functions": [
+    "editBrief"
+   ],
+   "ui_views": [
+    "web/src/views/PageTools.tsx"
+   ],
+   "tests": []
+  },
+  {
+   "path": "/api/v2/briefs/{brief_id}/sections/{name}/rewrite",
+   "methods": [
+    "POST"
+   ],
+   "name": "rewrite_brief_section",
+   "endpoint": "qc6.api.app.rewrite_brief_section",
+   "ui_files": [
+    "web/src/api.ts"
+   ],
+   "api_functions": [
+    "rewriteBrief"
+   ],
+   "ui_views": [
+    "web/src/views/PageTools.tsx"
+   ],
+   "tests": []
+  },
+  {
+   "path": "/api/v2/briefs/{brief_id}",
+   "methods": [
+    "DELETE"
+   ],
+   "name": "delete_brief",
+   "endpoint": "qc6.api.app.delete_brief",
+   "ui_files": [
+    "web/src/api.ts"
+   ],
+   "api_functions": [
+    "deleteBrief"
+   ],
+   "ui_views": [],
+   "tests": [
+    "tests/test_cp3.py"
+   ]
+  },
+  {
+   "path": "/api/v2/fixes/{fix_id}/ai",
+   "methods": [
+    "GET"
+   ],
+   "name": "ai_list",
+   "endpoint": "qc6.api.app.ai_list",
+   "ui_files": [
+    "web/src/api.ts"
+   ],
+   "api_functions": [
+    "aiDraft",
+    "aiDrafts"
+   ],
+   "ui_views": [
+    "web/src/views/Fixes.tsx"
+   ],
+   "tests": [
+    "tests/test_superseded_api.py"
+   ]
+  },
+  {
+   "path": "/api/v2/ai/{sid}",
+   "methods": [
+    "PATCH"
+   ],
+   "name": "ai_decide",
+   "endpoint": "qc6.api.app.ai_decide",
+   "ui_files": [
+    "web/src/api.ts"
+   ],
+   "api_functions": [
+    "aiDecide",
+    "aiStatus"
+   ],
+   "ui_views": [
+    "web/src/views/Connections.tsx",
+    "web/src/views/Fixes.tsx"
+   ],
+   "tests": [
+    "tests/test_ai.py",
+    "tests/test_superseded_api.py"
+   ]
+  },
+  {
+   "path": "/api/v2/runs/{run_id}",
+   "methods": [
+    "DELETE"
+   ],
+   "name": "delete_run",
+   "endpoint": "qc6.api.app.delete_run",
+   "ui_files": [
+    "web/src/api.ts"
+   ],
+   "api_functions": [
+    "deleteRun",
+    "run"
+   ],
+   "ui_views": [
+    "web/src/views/Live.tsx"
+   ],
+   "tests": [
+    "tests/test_api.py",
+    "tests/test_cp3.py",
+    "tests/test_delete.py",
+    "tests/test_indexability.py",
+    "tests/test_report_centre.py",
+    "tests/test_reports_screen.py",
+    "tests/test_run_screen_api.py",
+    "tests/test_seo_report.py",
+    "tests/test_spot.py"
+   ]
+  },
+  {
+   "path": "/api/v2/journeys/{journey_id}",
+   "methods": [
+    "DELETE"
+   ],
+   "name": "delete_journey",
+   "endpoint": "qc6.api.app.delete_journey",
+   "ui_files": [
+    "web/src/api.ts"
+   ],
+   "api_functions": [
+    "deleteJourney"
+   ],
+   "ui_views": [
+    "web/src/views/Journeys.tsx"
+   ],
+   "tests": [
+    "tests/test_delete.py"
+   ]
+  },
+  {
+   "path": "/api/v2/sites/{site_id}",
+   "methods": [
+    "DELETE"
+   ],
+   "name": "delete_site",
+   "endpoint": "qc6.api.app.delete_site",
+   "ui_files": [
+    "web/src/api.ts"
+   ],
+   "api_functions": [
+    "deleteSite",
+    "patchSite",
+    "site",
+    "siteDuplicates"
+   ],
+   "ui_views": [
+    "web/src/views/CustomSearch.tsx",
+    "web/src/views/Extract.tsx",
+    "web/src/views/Growth.tsx",
+    "web/src/views/Pages.tsx",
+    "web/src/views/Settings.tsx",
+    "web/src/views/Site.tsx",
+    "web/src/views/SiteLogin.tsx",
+    "web/src/views/Sites.tsx",
+    "web/src/views/Snippets.tsx"
+   ],
+   "tests": [
+    "tests/test_api.py",
+    "tests/test_cp3.py",
+    "tests/test_delete.py",
+    "tests/test_e2e_reports.py",
+    "tests/test_extraction.py",
+    "tests/test_form_login.py",
+    "tests/test_growth.py",
+    "tests/test_host_origin_guard.py",
+    "tests/test_indexability.py",
+    "tests/test_jobs.py",
+    "tests/test_run_screen_api.py",
+    "tests/test_search_detail.py",
+    "tests/test_seo_acceptance.py",
+    "tests/test_seo_checks.py",
+    "tests/test_seo_report.py",
+    "tests/test_site_checks.py",
+    "tests/test_sites_wp3.py",
+    "tests/test_spider_extras.py",
+    "tests/test_superseded_api.py",
+    "tests/test_tech_seo.py"
+   ]
+  },
+  {
+   "path": "/api/v2/workspace/clear-data",
+   "methods": [
+    "POST"
+   ],
+   "name": "clear_data",
+   "endpoint": "qc6.api.app.clear_data",
+   "ui_files": [
+    "web/src/api.ts"
+   ],
+   "api_functions": [
+    "clearAllData"
+   ],
+   "ui_views": [
+    "web/src/views/ClearAllData.tsx"
+   ],
+   "tests": [
+    "tests/test_jobs.py"
+   ]
+  },
+  {
+   "path": "/api/v2/stream",
+   "methods": [
+    "GET"
+   ],
+   "name": "stream",
+   "endpoint": "qc6.api.app.stream",
+   "ui_files": [
+    "web/src/views/Live.tsx"
+   ],
+   "api_functions": [],
+   "ui_views": [
+    "web/src/views/Live.tsx"
+   ],
+   "tests": []
+  },
+  {
+   "path": "/api/v2/sites/{site_id}/templates",
+   "methods": [
+    "GET"
+   ],
+   "name": "templates_",
+   "endpoint": "qc6.api.app.templates_",
+   "ui_files": [
+    "web/src/api.ts",
+    "web/src/ui.tsx",
+    "web/src/views/Reports.tsx"
+   ],
+   "api_functions": [
+    "templates"
+   ],
+   "ui_views": [
+    "web/src/ui.tsx",
+    "web/src/views/Pages.tsx",
+    "web/src/views/Reports.tsx"
+   ],
+   "tests": [
+    "tests/test_api.py",
+    "tests/test_fix_counts.py"
+   ]
+  },
+  {
+   "path": "/api/v2/sites/{site_id}/page",
+   "methods": [
+    "GET"
+   ],
+   "name": "page",
+   "endpoint": "qc6.api.app.page",
+   "ui_files": [
+    "web/src/ui.tsx",
+    "web/src/views/Reports.tsx"
+   ],
+   "api_functions": [],
+   "ui_views": [
+    "web/src/ui.tsx",
+    "web/src/views/Reports.tsx"
+   ],
+   "tests": [
+    "tests/test_export.py",
+    "tests/test_fix_counts.py"
+   ]
+  },
+  {
+   "path": "/api/v2/sites/{site_id}/page/seo",
+   "methods": [
+    "GET"
+   ],
+   "name": "page_seo",
+   "endpoint": "qc6.api.app.page_seo",
+   "ui_files": [],
+   "api_functions": [],
+   "ui_views": [],
+   "tests": [
+    "tests/test_seo_status.py"
+   ]
+  },
+  {
+   "path": "/api/v2/sites/{site_id}/pages",
+   "methods": [
+    "GET"
+   ],
+   "name": "pages",
+   "endpoint": "qc6.api.app.pages",
+   "ui_files": [
+    "web/src/ui.tsx",
+    "web/src/views/Reports.tsx"
+   ],
+   "api_functions": [],
+   "ui_views": [
+    "web/src/ui.tsx",
+    "web/src/views/Reports.tsx"
+   ],
+   "tests": [
+    "tests/test_fix_counts.py"
+   ]
+  },
+  {
+   "path": "/api/v2/sites/{site_id}/inventory",
+   "methods": [
+    "GET"
+   ],
+   "name": "inventory",
+   "endpoint": "qc6.api.app.inventory",
+   "ui_files": [
+    "web/src/ui.tsx",
+    "web/src/views/Reports.tsx"
+   ],
+   "api_functions": [],
+   "ui_views": [
+    "web/src/ui.tsx",
+    "web/src/views/Reports.tsx"
+   ],
+   "tests": [
+    "tests/test_api.py",
+    "tests/test_batch5.py",
+    "tests/test_fix_counts.py",
+    "tests/test_site_checks.py",
+    "tests/test_spider_extras.py"
+   ]
+  },
+  {
+   "path": "/api/v2/sites/{site_id}/inventory.csv",
+   "methods": [
+    "GET"
+   ],
+   "name": "inventory_csv",
+   "endpoint": "qc6.api.app.inventory_csv",
+   "ui_files": [
+    "web/src/ui.tsx",
+    "web/src/views/Reports.tsx"
+   ],
+   "api_functions": [],
+   "ui_views": [
+    "web/src/ui.tsx",
+    "web/src/views/Reports.tsx"
+   ],
+   "tests": [
+    "tests/test_api.py",
+    "tests/test_fix_counts.py",
+    "tests/test_site_checks.py"
+   ]
+  },
+  {
+   "path": "/api/v2/runs/{run_id}/ops-ticket",
+   "methods": [
+    "GET"
+   ],
+   "name": "run_ops_ticket",
+   "endpoint": "qc6.api.app.run_ops_ticket",
+   "ui_files": [
+    "web/src/api.ts"
+   ],
+   "api_functions": [
+    "opsTicket"
+   ],
+   "ui_views": [
+    "web/src/views/Start.tsx"
+   ],
+   "tests": [
+    "tests/test_jobs.py"
+   ]
+  },
+  {
+   "path": "/api/v2/runs/{run_id}/anchors",
+   "methods": [
+    "GET"
+   ],
+   "name": "run_anchors",
+   "endpoint": "qc6.api.app.run_anchors",
+   "ui_files": [
+    "web/src/api.ts"
+   ],
+   "api_functions": [
+    "anchors"
+   ],
+   "ui_views": [
+    "web/src/views/Links.tsx"
+   ],
+   "tests": [
+    "tests/test_cp3.py"
+   ]
+  },
+  {
+   "path": "/api/v2/sites/{site_id}/extract/test",
+   "methods": [
+    "POST"
+   ],
+   "name": "extract_test",
+   "endpoint": "qc6.api.app.extract_test",
+   "ui_files": [
+    "web/src/api.ts"
+   ],
+   "api_functions": [
+    "extractTest"
+   ],
+   "ui_views": [
+    "web/src/views/Extract.tsx"
+   ],
+   "tests": [
+    "tests/test_extraction.py"
+   ]
+  },
+  {
+   "path": "/api/v2/sites/{site_id}/extract",
+   "methods": [
+    "GET"
+   ],
+   "name": "extract_results",
+   "endpoint": "qc6.api.app.extract_results",
+   "ui_files": [
+    "web/src/ui.tsx",
+    "web/src/views/Reports.tsx"
+   ],
+   "api_functions": [],
+   "ui_views": [
+    "web/src/ui.tsx",
+    "web/src/views/Reports.tsx"
+   ],
+   "tests": [
+    "tests/test_extraction.py",
+    "tests/test_fix_counts.py"
+   ]
+  },
+  {
+   "path": "/api/v2/sites/{site_id}/extract.csv",
+   "methods": [
+    "GET"
+   ],
+   "name": "extract_csv",
+   "endpoint": "qc6.api.app.extract_csv",
+   "ui_files": [
+    "web/src/api.ts",
+    "web/src/ui.tsx",
+    "web/src/views/Reports.tsx"
+   ],
+   "api_functions": [
+    "extractCsvUrl"
+   ],
+   "ui_views": [
+    "web/src/ui.tsx",
+    "web/src/views/Extract.tsx",
+    "web/src/views/Reports.tsx"
+   ],
+   "tests": [
+    "tests/test_extraction.py",
+    "tests/test_fix_counts.py"
+   ]
+  },
+  {
+   "path": "/api/v2/sites/{site_id}/custom-js",
+   "methods": [
+    "GET"
+   ],
+   "name": "custom_js_results",
+   "endpoint": "qc6.api.app.custom_js_results",
+   "ui_files": [
+    "web/src/api.ts",
+    "web/src/ui.tsx",
+    "web/src/views/Reports.tsx"
+   ],
+   "api_functions": [
+    "customJs"
+   ],
+   "ui_views": [
+    "web/src/ui.tsx",
+    "web/src/views/Reports.tsx",
+    "web/src/views/Snippets.tsx"
+   ],
+   "tests": [
+    "tests/test_fix_counts.py",
+    "tests/test_spider_extras.py"
+   ]
+  },
+  {
+   "path": "/api/v2/sites/{site_id}/custom-js.csv",
+   "methods": [
+    "GET"
+   ],
+   "name": "custom_js_csv",
+   "endpoint": "qc6.api.app.custom_js_csv",
+   "ui_files": [
+    "web/src/api.ts",
+    "web/src/ui.tsx",
+    "web/src/views/Reports.tsx"
+   ],
+   "api_functions": [
+    "customJsCsv"
+   ],
+   "ui_views": [
+    "web/src/ui.tsx",
+    "web/src/views/Reports.tsx",
+    "web/src/views/Snippets.tsx"
+   ],
+   "tests": [
+    "tests/test_fix_counts.py",
+    "tests/test_spider_extras.py"
+   ]
+  },
+  {
+   "path": "/api/v2/sites/{site_id}/runs/{run_id}/crawl-file",
+   "methods": [
+    "GET"
+   ],
+   "name": "save_crawl_file",
+   "endpoint": "qc6.api.app.save_crawl_file",
+   "ui_files": [
+    "web/src/ui.tsx",
+    "web/src/views/Reports.tsx"
+   ],
+   "api_functions": [],
+   "ui_views": [
+    "web/src/ui.tsx",
+    "web/src/views/Reports.tsx"
+   ],
+   "tests": [
+    "tests/test_spider_extras.py"
+   ]
+  },
+  {
+   "path": "/api/v2/crawl-files",
+   "methods": [
+    "POST"
+   ],
+   "name": "open_crawl_file",
+   "endpoint": "qc6.api.app.open_crawl_file",
+   "ui_files": [
+    "web/src/api.ts"
+   ],
+   "api_functions": [
+    "openCrawlFile"
+   ],
+   "ui_views": [
+    "web/src/views/Pages.tsx"
+   ],
+   "tests": [
+    "tests/test_spider_extras.py"
+   ]
+  },
+  {
+   "path": "/api/v2/sites/{site_id}/logs",
+   "methods": [
+    "POST"
+   ],
+   "name": "upload_logs",
+   "endpoint": "qc6.api.app.upload_logs",
+   "ui_files": [
+    "web/src/api.ts",
+    "web/src/ui.tsx",
+    "web/src/views/Reports.tsx"
+   ],
+   "api_functions": [
+    "logs",
+    "uploadLogs"
+   ],
+   "ui_views": [
+    "web/src/ui.tsx",
+    "web/src/views/Logs.tsx",
+    "web/src/views/Reports.tsx"
+   ],
+   "tests": [
+    "tests/test_batch5.py",
+    "tests/test_fix_counts.py"
+   ]
+  },
+  {
+   "path": "/api/v2/sites/{site_id}/logs",
+   "methods": [
+    "GET"
+   ],
+   "name": "list_logs",
+   "endpoint": "qc6.api.app.list_logs",
+   "ui_files": [
+    "web/src/api.ts",
+    "web/src/ui.tsx",
+    "web/src/views/Reports.tsx"
+   ],
+   "api_functions": [
+    "logs",
+    "uploadLogs"
+   ],
+   "ui_views": [
+    "web/src/ui.tsx",
+    "web/src/views/Logs.tsx",
+    "web/src/views/Reports.tsx"
+   ],
+   "tests": [
+    "tests/test_batch5.py",
+    "tests/test_fix_counts.py"
+   ]
+  },
+  {
+   "path": "/api/v2/sites/{site_id}/logs/{aid}",
+   "methods": [
+    "GET"
+   ],
+   "name": "log_summary",
+   "endpoint": "qc6.api.app.log_summary",
+   "ui_files": [
+    "web/src/api.ts"
+   ],
+   "api_functions": [
+    "deleteLog",
+    "log"
+   ],
+   "ui_views": [
+    "web/src/views/Logs.tsx"
+   ],
+   "tests": [
+    "tests/test_batch5.py"
+   ]
+  },
+  {
+   "path": "/api/v2/sites/{site_id}/logs/{aid}/urls",
+   "methods": [
+    "GET"
+   ],
+   "name": "log_urls",
+   "endpoint": "qc6.api.app.log_urls",
+   "ui_files": [],
+   "api_functions": [],
+   "ui_views": [],
+   "tests": []
+  },
+  {
+   "path": "/api/v2/sites/{site_id}/logs/{aid}/urls.csv",
+   "methods": [
+    "GET"
+   ],
+   "name": "log_urls_csv",
+   "endpoint": "qc6.api.app.log_urls_csv",
+   "ui_files": [],
+   "api_functions": [],
+   "ui_views": [],
+   "tests": []
+  },
+  {
+   "path": "/api/v2/sites/{site_id}/logs/{aid}",
+   "methods": [
+    "DELETE"
+   ],
+   "name": "delete_log",
+   "endpoint": "qc6.api.app.delete_log",
+   "ui_files": [
+    "web/src/api.ts"
+   ],
+   "api_functions": [
+    "deleteLog",
+    "log"
+   ],
+   "ui_views": [
+    "web/src/views/Logs.tsx"
+   ],
+   "tests": [
+    "tests/test_batch5.py"
+   ]
+  },
+  {
+   "path": "/api/v2/connections",
+   "methods": [
+    "GET"
+   ],
+   "name": "connections",
+   "endpoint": "qc6.api.app.connections",
+   "ui_files": [
+    "web/src/api.ts"
+   ],
+   "api_functions": [
+    "connections"
+   ],
+   "ui_views": [
+    "web/src/views/Connections.tsx"
+   ],
+   "tests": [
+    "tests/test_batch5.py"
+   ]
+  },
+  {
+   "path": "/api/v2/sites/{site_id}/backlinks",
+   "methods": [
+    "POST"
+   ],
+   "name": "get_backlinks",
+   "endpoint": "qc6.api.app.get_backlinks",
+   "ui_files": [
+    "web/src/api.ts",
+    "web/src/ui.tsx",
+    "web/src/views/Reports.tsx"
+   ],
+   "api_functions": [
+    "fetchBacklinks"
+   ],
+   "ui_views": [
+    "web/src/ui.tsx",
+    "web/src/views/Connections.tsx",
+    "web/src/views/Reports.tsx"
+   ],
+   "tests": [
+    "tests/test_batch5.py",
+    "tests/test_fix_counts.py"
+   ]
+  },
+  {
+   "path": "/api/v2/sites/{site_id}/feed",
+   "methods": [
+    "GET"
+   ],
+   "name": "feed_info",
+   "endpoint": "qc6.api.app.feed_info",
+   "ui_files": [
+    "web/src/api.ts",
+    "web/src/ui.tsx",
+    "web/src/views/Reports.tsx"
+   ],
+   "api_functions": [
+    "feed",
+    "makeFeed",
+    "stopFeed"
+   ],
+   "ui_views": [
+    "web/src/ui.tsx",
+    "web/src/views/Connections.tsx",
+    "web/src/views/Reports.tsx"
+   ],
+   "tests": [
+    "tests/test_fix_counts.py",
+    "tests/test_host_origin_guard.py",
+    "tests/test_site_checks.py"
+   ]
+  },
+  {
+   "path": "/api/v2/sites/{site_id}/feed",
+   "methods": [
+    "POST"
+   ],
+   "name": "feed_create",
+   "endpoint": "qc6.api.app.feed_create",
+   "ui_files": [
+    "web/src/api.ts",
+    "web/src/ui.tsx",
+    "web/src/views/Reports.tsx"
+   ],
+   "api_functions": [
+    "feed",
+    "makeFeed",
+    "stopFeed"
+   ],
+   "ui_views": [
+    "web/src/ui.tsx",
+    "web/src/views/Connections.tsx",
+    "web/src/views/Reports.tsx"
+   ],
+   "tests": [
+    "tests/test_fix_counts.py",
+    "tests/test_host_origin_guard.py",
+    "tests/test_site_checks.py"
+   ]
+  },
+  {
+   "path": "/api/v2/sites/{site_id}/feed",
+   "methods": [
+    "DELETE"
+   ],
+   "name": "feed_delete",
+   "endpoint": "qc6.api.app.feed_delete",
+   "ui_files": [
+    "web/src/api.ts",
+    "web/src/ui.tsx",
+    "web/src/views/Reports.tsx"
+   ],
+   "api_functions": [
+    "feed",
+    "makeFeed",
+    "stopFeed"
+   ],
+   "ui_views": [
+    "web/src/ui.tsx",
+    "web/src/views/Connections.tsx",
+    "web/src/views/Reports.tsx"
+   ],
+   "tests": [
+    "tests/test_fix_counts.py",
+    "tests/test_host_origin_guard.py",
+    "tests/test_site_checks.py"
+   ]
+  },
+  {
+   "path": "/api/v2/feed/{token}/{name}.csv",
+   "methods": [
+    "GET"
+   ],
+   "name": "feed_csv",
+   "endpoint": "qc6.api.app.feed_csv",
+   "ui_files": [],
+   "api_functions": [],
+   "ui_views": [],
+   "tests": [
+    "tests/test_site_checks.py"
+   ]
+  },
+  {
+   "path": "/api/v2/sites/{site_id}/segments",
+   "methods": [
+    "GET"
+   ],
+   "name": "segments_summary",
+   "endpoint": "qc6.api.app.segments_summary",
+   "ui_files": [
+    "web/src/api.ts",
+    "web/src/ui.tsx",
+    "web/src/views/Reports.tsx"
+   ],
+   "api_functions": [
+    "segments"
+   ],
+   "ui_views": [
+    "web/src/ui.tsx",
+    "web/src/views/Pages.tsx",
+    "web/src/views/Reports.tsx"
+   ],
+   "tests": [
+    "tests/test_fix_counts.py",
+    "tests/test_site_checks.py"
+   ]
+  },
+  {
+   "path": "/api/v2/sites/{site_id}/structure",
+   "methods": [
+    "GET"
+   ],
+   "name": "site_structure",
+   "endpoint": "qc6.api.app.site_structure",
+   "ui_files": [
+    "web/src/api.ts",
+    "web/src/ui.tsx",
+    "web/src/views/Reports.tsx"
+   ],
+   "api_functions": [
+    "structure"
+   ],
+   "ui_views": [
+    "web/src/ui.tsx",
+    "web/src/views/Pages.tsx",
+    "web/src/views/Reports.tsx"
+   ],
+   "tests": [
+    "tests/test_fix_counts.py",
+    "tests/test_spider_extras.py"
+   ]
+  },
+  {
+   "path": "/api/v2/sites/{site_id}/crawl-graph",
+   "methods": [
+    "GET"
+   ],
+   "name": "crawl_graph",
+   "endpoint": "qc6.api.app.crawl_graph",
+   "ui_files": [
+    "web/src/api.ts",
+    "web/src/ui.tsx",
+    "web/src/views/Reports.tsx"
+   ],
+   "api_functions": [
+    "crawlGraph"
+   ],
+   "ui_views": [
+    "web/src/ui.tsx",
+    "web/src/views/CrawlDiagram.tsx",
+    "web/src/views/Reports.tsx"
+   ],
+   "tests": [
+    "tests/test_fix_counts.py",
+    "tests/test_spider_extras.py"
+   ]
+  },
+  {
+   "path": "/api/v2/sites/{site_id}/sitemap.xml",
+   "methods": [
+    "GET"
+   ],
+   "name": "generate_sitemap",
+   "endpoint": "qc6.api.app.generate_sitemap",
+   "ui_files": [
+    "web/src/ui.tsx",
+    "web/src/views/Reports.tsx"
+   ],
+   "api_functions": [],
+   "ui_views": [
+    "web/src/ui.tsx",
+    "web/src/views/Reports.tsx"
+   ],
+   "tests": [
+    "tests/test_fix_counts.py",
+    "tests/test_site_checks.py"
+   ]
+  },
+  {
+   "path": "/api/v2/sites/{site_id}/inspect",
+   "methods": [
+    "GET"
+   ],
+   "name": "inspect_page",
+   "endpoint": "qc6.api.app.inspect_page",
+   "ui_files": [
+    "web/src/ui.tsx",
+    "web/src/views/Reports.tsx"
+   ],
+   "api_functions": [],
+   "ui_views": [
+    "web/src/ui.tsx",
+    "web/src/views/Reports.tsx"
+   ],
+   "tests": [
+    "tests/test_cp3.py",
+    "tests/test_fix_counts.py"
+   ]
+  },
+  {
+   "path": "/api/v2/runs/{run_id}/html",
+   "methods": [
+    "GET"
+   ],
+   "name": "run_html",
+   "endpoint": "qc6.api.app.run_html",
+   "ui_files": [],
+   "api_functions": [],
+   "ui_views": [],
+   "tests": [
+    "tests/test_cp3.py"
+   ]
+  },
+  {
+   "path": "/api/v2/runs/{run_id}/reports",
+   "methods": [
+    "GET"
+   ],
+   "name": "run_reports",
+   "endpoint": "qc6.api.app.run_reports",
+   "ui_files": [
+    "web/src/api.ts"
+   ],
+   "api_functions": [
+    "buildReport",
+    "runReports"
+   ],
+   "ui_views": [
+    "web/src/views/Reports.tsx",
+    "web/src/views/Start.tsx"
+   ],
+   "tests": [
+    "tests/test_jobs.py",
+    "tests/test_report_centre.py",
+    "tests/test_reports_screen.py"
+   ]
+  },
+  {
+   "path": "/api/v2/runs/{run_id}/reports",
+   "methods": [
+    "POST"
+   ],
+   "name": "build_run_report",
+   "endpoint": "qc6.api.app.build_run_report",
+   "ui_files": [
+    "web/src/api.ts"
+   ],
+   "api_functions": [
+    "buildReport",
+    "runReports"
+   ],
+   "ui_views": [
+    "web/src/views/Reports.tsx",
+    "web/src/views/Start.tsx"
+   ],
+   "tests": [
+    "tests/test_jobs.py",
+    "tests/test_report_centre.py",
+    "tests/test_reports_screen.py"
+   ]
+  },
+  {
+   "path": "/api/v2/sites/{site_id}/reports",
+   "methods": [
+    "GET"
+   ],
+   "name": "site_reports",
+   "endpoint": "qc6.api.app.site_reports",
+   "ui_files": [
+    "web/src/api.ts",
+    "web/src/ui.tsx",
+    "web/src/views/Reports.tsx"
+   ],
+   "api_functions": [
+    "siteReports"
+   ],
+   "ui_views": [
+    "web/src/ui.tsx",
+    "web/src/views/Reports.tsx"
+   ],
+   "tests": [
+    "tests/test_fix_counts.py",
+    "tests/test_report_centre.py",
+    "tests/test_reports_screen.py"
+   ]
+  },
+  {
+   "path": "/api/v2/reports/{report_id}/download",
+   "methods": [
+    "GET"
+   ],
+   "name": "download_report",
+   "endpoint": "qc6.api.app.download_report",
+   "ui_files": [],
+   "api_functions": [],
+   "ui_views": [],
+   "tests": []
+  },
+  {
+   "path": "/api/v2/runs/{run_id}/report.zip",
+   "methods": [
+    "GET"
+   ],
+   "name": "run_report_zip",
+   "endpoint": "qc6.api.app.run_report_zip",
+   "ui_files": [
+    "web/src/ui.tsx"
+   ],
+   "api_functions": [],
+   "ui_views": [
+    "web/src/ui.tsx"
+   ],
+   "tests": [
+    "tests/test_jobs.py",
+    "tests/test_report_centre.py"
+   ]
+  },
+  {
+   "path": "/api/v2/sites/{site_id}/sitemap-files",
+   "methods": [
+    "GET"
+   ],
+   "name": "sitemap_files",
+   "endpoint": "qc6.api.app.sitemap_files",
+   "ui_files": [
+    "web/src/ui.tsx",
+    "web/src/views/Reports.tsx"
+   ],
+   "api_functions": [],
+   "ui_views": [
+    "web/src/ui.tsx",
+    "web/src/views/Reports.tsx"
+   ],
+   "tests": [
+    "tests/test_fix_counts.py",
+    "tests/test_sitemap_inventory.py"
+   ]
+  },
+  {
+   "path": "/api/v2/runs/{run_id}/queue",
+   "methods": [
+    "GET"
+   ],
+   "name": "run_queue",
+   "endpoint": "qc6.api.app.run_queue",
+   "ui_files": [],
+   "api_functions": [],
+   "ui_views": [],
+   "tests": []
+  },
+  {
+   "path": "/api/v2/runs/{run_id}/queue/retry-failed",
+   "methods": [
+    "POST"
+   ],
+   "name": "retry_failed",
+   "endpoint": "qc6.api.app.retry_failed",
+   "ui_files": [
+    "web/src/api.ts"
+   ],
+   "api_functions": [
+    "retryFailed"
+   ],
+   "ui_views": [
+    "web/src/views/Queue.tsx"
+   ],
+   "tests": []
+  },
+  {
+   "path": "/api/v2/runs/{run_id}/non-domain.xlsx",
+   "methods": [
+    "GET"
+   ],
+   "name": "non_domain_report",
+   "endpoint": "qc6.api.app.non_domain_report",
+   "ui_files": [
+    "web/src/ui.tsx",
+    "web/src/views/Reports.tsx"
+   ],
+   "api_functions": [],
+   "ui_views": [
+    "web/src/ui.tsx",
+    "web/src/views/Reports.tsx"
+   ],
+   "tests": [
+    "tests/test_jobs.py",
+    "tests/test_report_centre.py"
+   ]
+  },
+  {
+   "path": "/api/v2/runs/{run_id}/package.zip",
+   "methods": [
+    "GET"
+   ],
+   "name": "run_package",
+   "endpoint": "qc6.api.app.run_package",
+   "ui_files": [],
+   "api_functions": [],
+   "ui_views": [],
+   "tests": [
+    "tests/test_jobs.py"
+   ]
+  },
+  {
+   "path": "/api/v2/sites/{site_id}/export.{fmt}",
+   "methods": [
+    "GET"
+   ],
+   "name": "export_report",
+   "endpoint": "qc6.api.app.export_report",
+   "ui_files": [
+    "web/src/api.ts",
+    "web/src/ui.tsx",
+    "web/src/views/Reports.tsx",
+    "web/src/views/Tickets.tsx"
+   ],
+   "api_functions": [
+    "access",
+    "compare",
+    "crawlGraph",
+    "customJs",
+    "customJsCsv",
+    "extractCsvUrl",
+    "feed",
+    "fetchBacklinks",
+    "insights",
+    "internalTickets",
+    "journeys",
+    "loginTest",
+    "logs",
+    "makeBrief",
+    "makeFeed",
+    "presets",
+    "runs",
+    "saveJourney",
+    "saveTicketTemplate",
+    "segments",
+    "setTicketGrouping",
+    "siteReports",
+    "startRun",
+    "stopFeed",
+    "structure",
+    "templates",
+    "today",
+    "uploadLogs"
+   ],
+   "ui_views": [
+    "web/src/ui.tsx",
+    "web/src/views/Connections.tsx",
+    "web/src/views/CrawlDiagram.tsx",
+    "web/src/views/Data.tsx",
+    "web/src/views/Extract.tsx",
+    "web/src/views/Insights.tsx",
+    "web/src/views/Journeys.tsx",
+    "web/src/views/Links.tsx",
+    "web/src/views/Live.tsx",
+    "web/src/views/Logs.tsx",
+    "web/src/views/Mail.tsx",
+    "web/src/views/PageTools.tsx",
+    "web/src/views/Pages.tsx",
+    "web/src/views/Performance.tsx",
+    "web/src/views/Queue.tsx",
+    "web/src/views/Reports.tsx",
+    "web/src/views/Site.tsx",
+    "web/src/views/SiteLogin.tsx",
+    "web/src/views/Snippets.tsx",
+    "web/src/views/Start.tsx",
+    "web/src/views/Tickets.tsx",
+    "web/src/views/Today.tsx"
+   ],
+   "tests": [
+    "tests/test_api.py",
+    "tests/test_batch5.py",
+    "tests/test_cp3.py",
+    "tests/test_export.py",
+    "tests/test_extraction.py",
+    "tests/test_fix_counts.py",
+    "tests/test_form_login.py",
+    "tests/test_fu03_internal_tickets.py",
+    "tests/test_host_origin_guard.py",
+    "tests/test_indexability.py",
+    "tests/test_jobs.py",
+    "tests/test_pdf_reports.py",
+    "tests/test_report_centre.py",
+    "tests/test_reports_screen.py",
+    "tests/test_seo_status.py",
+    "tests/test_site_checks.py",
+    "tests/test_sitemap_inventory.py",
+    "tests/test_spider_extras.py",
+    "tests/test_spot.py"
+   ]
+  },
+  {
+   "path": "/api/v2/sites/{site_id}/compare",
+   "methods": [
+    "GET"
+   ],
+   "name": "compare_checks",
+   "endpoint": "qc6.api.app.compare_checks",
+   "ui_files": [
+    "web/src/api.ts",
+    "web/src/ui.tsx",
+    "web/src/views/Reports.tsx"
+   ],
+   "api_functions": [
+    "compare"
+   ],
+   "ui_views": [
+    "web/src/ui.tsx",
+    "web/src/views/Pages.tsx",
+    "web/src/views/Reports.tsx"
+   ],
+   "tests": [
+    "tests/test_api.py",
+    "tests/test_fix_counts.py"
+   ]
+  },
+  {
+   "path": "/api/v2/sites/{site_id}/compare/pages",
+   "methods": [
+    "GET"
+   ],
+   "name": "compare_pages",
+   "endpoint": "qc6.api.app.compare_pages",
+   "ui_files": [],
+   "api_functions": [],
+   "ui_views": [],
+   "tests": [
+    "tests/test_api.py"
+   ]
+  },
+  {
+   "path": "/api/v2/sites/{site_id}/compare/pages.csv",
+   "methods": [
+    "GET"
+   ],
+   "name": "compare_pages_csv",
+   "endpoint": "qc6.api.app.compare_pages_csv",
+   "ui_files": [],
+   "api_functions": [],
+   "ui_views": [],
+   "tests": [
+    "tests/test_api.py"
+   ]
+  },
+  {
+   "path": "/api/v2/sites/{site_id}/growth/opportunities",
+   "methods": [
+    "GET"
+   ],
+   "name": "opportunities",
+   "endpoint": "qc6.api.app.opportunities",
+   "ui_files": [],
+   "api_functions": [],
+   "ui_views": [],
+   "tests": [
+    "tests/test_cp3.py"
+   ]
+  },
+  {
+   "path": "/api/v2/sites/{site_id}/growth/opportunities/review",
+   "methods": [
+    "POST"
+   ],
+   "name": "review_opportunity",
+   "endpoint": "qc6.api.app.review_opportunity",
+   "ui_files": [
+    "web/src/api.ts"
+   ],
+   "api_functions": [
+    "reviewOpportunity"
+   ],
+   "ui_views": [
+    "web/src/views/Growth.tsx"
+   ],
+   "tests": [
+    "tests/test_cp3.py"
+   ]
+  },
+  {
+   "path": "/api/v2/sites/{site_id}/growth/opportunities/review",
+   "methods": [
+    "GET"
+   ],
+   "name": "opportunity_history",
+   "endpoint": "qc6.api.app.opportunity_history",
+   "ui_files": [
+    "web/src/api.ts"
+   ],
+   "api_functions": [
+    "reviewOpportunity"
+   ],
+   "ui_views": [
+    "web/src/views/Growth.tsx"
+   ],
+   "tests": [
+    "tests/test_cp3.py"
+   ]
+  },
+  {
+   "path": "/api/v2/fixes/{fix_id}/recheck",
+   "methods": [
+    "POST"
+   ],
+   "name": "recheck_fix",
+   "endpoint": "qc6.api.app.recheck_fix",
+   "ui_files": [
+    "web/src/api.ts"
+   ],
+   "api_functions": [
+    "recheckFix"
+   ],
+   "ui_views": [
+    "web/src/views/Fixes.tsx"
+   ],
+   "tests": [
+    "tests/test_superseded_api.py"
+   ]
+  },
+  {
+   "path": "/api/v2/fixes/{fix_id}/impact",
+   "methods": [
+    "GET"
+   ],
+   "name": "fix_impact",
+   "endpoint": "qc6.api.app.fix_impact",
+   "ui_files": [
+    "web/src/api.ts"
+   ],
+   "api_functions": [
+    "fixImpact"
+   ],
+   "ui_views": [
+    "web/src/views/Fixes.tsx"
+   ],
+   "tests": []
+  },
+  {
+   "path": "/api/v2/sites/{site_id}/growth/search",
+   "methods": [
+    "GET"
+   ],
+   "name": "search_insights",
+   "endpoint": "qc6.api.app.search_insights",
+   "ui_files": [
+    "web/src/api.ts"
+   ],
+   "api_functions": [
+    "searchData"
+   ],
+   "ui_views": [
+    "web/src/views/Growth.tsx"
+   ],
+   "tests": []
+  },
+  {
+   "path": "/api/v2/sites/{site_id}/growth/sync",
+   "methods": [
+    "POST"
+   ],
+   "name": "search_sync",
+   "endpoint": "qc6.api.app.search_sync",
+   "ui_files": [
+    "web/src/api.ts"
+   ],
+   "api_functions": [
+    "searchSync"
+   ],
+   "ui_views": [
+    "web/src/views/Growth.tsx",
+    "web/src/views/GscOverview.tsx"
+   ],
+   "tests": []
+  },
+  {
+   "path": "/api/v2/sites/{site_id}/growth/urls",
+   "methods": [
+    "GET"
+   ],
+   "name": "search_urls",
+   "endpoint": "qc6.api.app.search_urls",
+   "ui_files": [],
+   "api_functions": [],
+   "ui_views": [],
+   "tests": [
+    "tests/test_tech_seo.py"
+   ]
+  },
+  {
+   "path": "/api/v2/sites/{site_id}/growth/urls.csv",
+   "methods": [
+    "GET"
+   ],
+   "name": "search_urls_csv",
+   "endpoint": "qc6.api.app.search_urls_csv",
+   "ui_files": [],
+   "api_functions": [],
+   "ui_views": [],
+   "tests": []
+  },
+  {
+   "path": "/api/v2/sites/{site_id}/growth/url",
+   "methods": [
+    "GET"
+   ],
+   "name": "search_url_queries",
+   "endpoint": "qc6.api.app.search_url_queries",
+   "ui_files": [],
+   "api_functions": [],
+   "ui_views": [],
+   "tests": [
+    "tests/test_tech_seo.py"
+   ]
+  },
+  {
+   "path": "/api/v2/sites/{site_id}/growth/inspect",
+   "methods": [
+    "POST"
+   ],
+   "name": "search_inspect",
+   "endpoint": "qc6.api.app.search_inspect",
+   "ui_files": [
+    "web/src/api.ts"
+   ],
+   "api_functions": [
+    "searchInspect"
+   ],
+   "ui_views": [
+    "web/src/views/GscUrls.tsx"
+   ],
+   "tests": [
+    "tests/test_tech_seo.py"
+   ]
+  },
+  {
+   "path": "/api/v2/sites/{site_id}/growth/overview",
+   "methods": [
+    "GET"
+   ],
+   "name": "search_overview",
+   "endpoint": "qc6.api.app.search_overview",
+   "ui_files": [
+    "web/src/api.ts"
+   ],
+   "api_functions": [
+    "searchOverview"
+   ],
+   "ui_views": [
+    "web/src/views/GscOverview.tsx"
+   ],
+   "tests": []
+  },
+  {
+   "path": "/api/v2/sites/{site_id}/growth/queries",
+   "methods": [
+    "GET"
+   ],
+   "name": "search_queries",
+   "endpoint": "qc6.api.app.search_queries",
+   "ui_files": [],
+   "api_functions": [],
+   "ui_views": [],
+   "tests": []
+  },
+  {
+   "path": "/api/v2/sites/{site_id}/growth/queries.csv",
+   "methods": [
+    "GET"
+   ],
+   "name": "search_queries_csv",
+   "endpoint": "qc6.api.app.search_queries_csv",
+   "ui_files": [],
+   "api_functions": [],
+   "ui_views": [],
+   "tests": []
+  },
+  {
+   "path": "/api/v2/sites/{site_id}/growth/query",
+   "methods": [
+    "GET"
+   ],
+   "name": "search_query_pages",
+   "endpoint": "qc6.api.app.search_query_pages",
+   "ui_files": [],
+   "api_functions": [],
+   "ui_views": [],
+   "tests": []
+  },
+  {
+   "path": "/api/v2/server-settings",
+   "methods": [
+    "GET"
+   ],
+   "name": "server_settings",
+   "endpoint": "qc6.api.app.server_settings",
+   "ui_files": [
+    "web/src/api.ts"
+   ],
+   "api_functions": [
+    "saveServerSettings",
+    "serverSettings"
+   ],
+   "ui_views": [
+    "web/src/views/Settings.tsx"
+   ],
+   "tests": [
+    "tests/test_search_detail.py"
+   ]
+  },
+  {
+   "path": "/api/v2/server-settings",
+   "methods": [
+    "PUT"
+   ],
+   "name": "save_server_settings",
+   "endpoint": "qc6.api.app.save_server_settings",
+   "ui_files": [
+    "web/src/api.ts"
+   ],
+   "api_functions": [
+    "saveServerSettings",
+    "serverSettings"
+   ],
+   "ui_views": [
+    "web/src/views/Settings.tsx"
+   ],
+   "tests": [
+    "tests/test_search_detail.py"
+   ]
+  },
+  {
+   "path": "/api/v2/sites/{site_id}/report.{fmt}",
+   "methods": [
+    "GET"
+   ],
+   "name": "report",
+   "endpoint": "qc6.api.app.report",
+   "ui_files": [
+    "web/src/api.ts",
+    "web/src/ui.tsx",
+    "web/src/views/Reports.tsx",
+    "web/src/views/Tickets.tsx"
+   ],
+   "api_functions": [
+    "access",
+    "compare",
+    "crawlGraph",
+    "customJs",
+    "customJsCsv",
+    "extractCsvUrl",
+    "feed",
+    "fetchBacklinks",
+    "insights",
+    "internalTickets",
+    "journeys",
+    "loginTest",
+    "logs",
+    "makeBrief",
+    "makeFeed",
+    "presets",
+    "runs",
+    "saveJourney",
+    "saveTicketTemplate",
+    "segments",
+    "setTicketGrouping",
+    "siteReports",
+    "startRun",
+    "stopFeed",
+    "structure",
+    "templates",
+    "today",
+    "uploadLogs"
+   ],
+   "ui_views": [
+    "web/src/ui.tsx",
+    "web/src/views/Connections.tsx",
+    "web/src/views/CrawlDiagram.tsx",
+    "web/src/views/Data.tsx",
+    "web/src/views/Extract.tsx",
+    "web/src/views/Insights.tsx",
+    "web/src/views/Journeys.tsx",
+    "web/src/views/Links.tsx",
+    "web/src/views/Live.tsx",
+    "web/src/views/Logs.tsx",
+    "web/src/views/Mail.tsx",
+    "web/src/views/PageTools.tsx",
+    "web/src/views/Pages.tsx",
+    "web/src/views/Performance.tsx",
+    "web/src/views/Queue.tsx",
+    "web/src/views/Reports.tsx",
+    "web/src/views/Site.tsx",
+    "web/src/views/SiteLogin.tsx",
+    "web/src/views/Snippets.tsx",
+    "web/src/views/Start.tsx",
+    "web/src/views/Tickets.tsx",
+    "web/src/views/Today.tsx"
+   ],
+   "tests": [
+    "tests/test_api.py",
+    "tests/test_batch5.py",
+    "tests/test_cp3.py",
+    "tests/test_export.py",
+    "tests/test_extraction.py",
+    "tests/test_fix_counts.py",
+    "tests/test_form_login.py",
+    "tests/test_fu03_internal_tickets.py",
+    "tests/test_host_origin_guard.py",
+    "tests/test_indexability.py",
+    "tests/test_jobs.py",
+    "tests/test_pdf_reports.py",
+    "tests/test_report_centre.py",
+    "tests/test_reports_screen.py",
+    "tests/test_seo_status.py",
+    "tests/test_site_checks.py",
+    "tests/test_sitemap_inventory.py",
+    "tests/test_spider_extras.py",
+    "tests/test_spot.py"
+   ]
+  },
+  {
+   "path": "/api/v2/runs/{run_id}/seo/summary",
+   "methods": [
+    "GET"
+   ],
+   "name": "seo_summary",
+   "endpoint": "qc6.api.app.seo_summary",
+   "ui_files": [
+    "web/src/api.ts"
+   ],
+   "api_functions": [
+    "seoSummary"
+   ],
+   "ui_views": [
+    "web/src/views/SeoReport.tsx"
+   ],
+   "tests": [
+    "tests/test_seo_acceptance.py",
+    "tests/test_seo_report.py"
+   ]
+  },
+  {
+   "path": "/api/v2/runs/{run_id}/seo/report.{fmt}",
+   "methods": [
+    "GET"
+   ],
+   "name": "seo_report_file",
+   "endpoint": "qc6.api.app.seo_report_file",
+   "ui_files": [
+    "web/src/api.ts",
+    "web/src/ui.tsx",
+    "web/src/views/SeoReport.tsx"
+   ],
+   "api_functions": [
+    "seoSummary"
+   ],
+   "ui_views": [
+    "web/src/ui.tsx",
+    "web/src/views/SeoReport.tsx"
+   ],
+   "tests": [
+    "tests/test_e2e_seo_report.py",
+    "tests/test_pdf_reports.py",
+    "tests/test_report_centre.py",
+    "tests/test_seo_acceptance.py",
+    "tests/test_seo_report.py"
+   ]
+  },
+  {
+   "path": "/api/v2/runs/{run_id}/seo/page-report.{fmt}",
+   "methods": [
+    "GET"
+   ],
+   "name": "seo_page_report",
+   "endpoint": "qc6.api.app.seo_page_report",
+   "ui_files": [
+    "web/src/api.ts",
+    "web/src/ui.tsx",
+    "web/src/views/SeoReport.tsx"
+   ],
+   "api_functions": [
+    "seoSummary"
+   ],
+   "ui_views": [
+    "web/src/ui.tsx",
+    "web/src/views/SeoReport.tsx"
+   ],
+   "tests": [
+    "tests/test_e2e_seo_report.py",
+    "tests/test_pdf_reports.py",
+    "tests/test_report_centre.py",
+    "tests/test_seo_acceptance.py",
+    "tests/test_seo_report.py"
+   ]
+  },
+  {
+   "path": "/api/v2/sites/{site_id}/seo/history",
+   "methods": [
+    "GET"
+   ],
+   "name": "seo_history",
+   "endpoint": "qc6.api.app.seo_history",
+   "ui_files": [
+    "web/src/api.ts"
+   ],
+   "api_functions": [
+    "seoHistory"
+   ],
+   "ui_views": [
+    "web/src/views/SeoReport.tsx"
+   ],
+   "tests": []
+  },
+  {
+   "path": "/api/v2/sites/{site_id}/seo/compare",
+   "methods": [
+    "GET"
+   ],
+   "name": "seo_compare",
+   "endpoint": "qc6.api.app.seo_compare",
+   "ui_files": [
+    "web/src/api.ts"
+   ],
+   "api_functions": [
+    "seoCompare"
+   ],
+   "ui_views": [
+    "web/src/views/SeoReport.tsx"
+   ],
+   "tests": []
+  },
+  {
+   "path": "/api/v2/runs/{run_id}/facts/{dataset}",
+   "methods": [
+    "GET"
+   ],
+   "name": "facts_query",
+   "endpoint": "qc6.api.app.facts_query",
+   "ui_files": [],
+   "api_functions": [],
+   "ui_views": [],
+   "tests": []
+  },
+  {
+   "path": "/api/v2/runs/{run_id}/export/{dataset}.csv",
+   "methods": [
+    "GET"
+   ],
+   "name": "facts_csv",
+   "endpoint": "qc6.api.app.facts_csv",
+   "ui_files": [],
+   "api_functions": [],
+   "ui_views": [],
+   "tests": []
+  },
+  {
+   "path": "/api/v2/runs/{run_id}/explore/schema",
+   "methods": [
+    "GET"
+   ],
+   "name": "explore_schema",
+   "endpoint": "qc6.api.app.explore_schema",
+   "ui_files": [
+    "web/src/api.ts"
+   ],
+   "api_functions": [
+    "exploreSchema"
+   ],
+   "ui_views": [
+    "web/src/views/Data.tsx"
+   ],
+   "tests": [
+    "tests/test_jobs.py"
+   ]
+  },
+  {
+   "path": "/api/v2/runs/{run_id}/explore",
+   "methods": [
+    "POST"
+   ],
+   "name": "explore",
+   "endpoint": "qc6.api.app.explore",
+   "ui_files": [
+    "web/src/api.ts"
+   ],
+   "api_functions": [
+    "explore"
+   ],
+   "ui_views": [
+    "web/src/views/Data.tsx"
+   ],
+   "tests": [
+    "tests/test_jobs.py"
+   ]
+  },
+  {
+   "path": "/api/v2/runs/{run_id}/explore.csv",
+   "methods": [
+    "POST"
+   ],
+   "name": "explore_csv",
+   "endpoint": "qc6.api.app.explore_csv",
+   "ui_files": [
+    "web/src/views/Data.tsx"
+   ],
+   "api_functions": [],
+   "ui_views": [
+    "web/src/views/Data.tsx"
+   ],
+   "tests": [
+    "tests/test_jobs.py"
+   ]
+  },
+  {
+   "path": "/api/v2/sites/{site_id}/journeys",
+   "methods": [
+    "GET"
+   ],
+   "name": "journeys",
+   "endpoint": "qc6.api.app.journeys",
+   "ui_files": [
+    "web/src/api.ts",
+    "web/src/ui.tsx",
+    "web/src/views/Reports.tsx"
+   ],
+   "api_functions": [
+    "journeys",
+    "saveJourney"
+   ],
+   "ui_views": [
+    "web/src/ui.tsx",
+    "web/src/views/Journeys.tsx",
+    "web/src/views/Reports.tsx"
+   ],
+   "tests": [
+    "tests/test_api.py",
+    "tests/test_fix_counts.py"
+   ]
+  },
+  {
+   "path": "/api/v2/sites/{site_id}/journeys",
+   "methods": [
+    "POST"
+   ],
+   "name": "save_journey",
+   "endpoint": "qc6.api.app.save_journey",
+   "ui_files": [
+    "web/src/api.ts",
+    "web/src/ui.tsx",
+    "web/src/views/Reports.tsx"
+   ],
+   "api_functions": [
+    "journeys",
+    "saveJourney"
+   ],
+   "ui_views": [
+    "web/src/ui.tsx",
+    "web/src/views/Journeys.tsx",
+    "web/src/views/Reports.tsx"
+   ],
+   "tests": [
+    "tests/test_api.py",
+    "tests/test_fix_counts.py"
+   ]
+  },
+  {
+   "path": "/api/v2/journey-runs/{jr_id}",
+   "methods": [
+    "GET"
+   ],
+   "name": "journey_run",
+   "endpoint": "qc6.api.app.journey_run",
+   "ui_files": [
+    "web/src/api.ts"
+   ],
+   "api_functions": [
+    "journeyRun"
+   ],
+   "ui_views": [
+    "web/src/views/Journeys.tsx"
+   ],
+   "tests": [
+    "tests/test_api.py"
+   ]
+  },
+  {
+   "path": "/api/v2/sites/{site_id}/access",
+   "methods": [
+    "GET"
+   ],
+   "name": "access",
+   "endpoint": "qc6.api.app.access",
+   "ui_files": [
+    "web/src/api.ts",
+    "web/src/ui.tsx",
+    "web/src/views/Reports.tsx"
+   ],
+   "api_functions": [
+    "access"
+   ],
+   "ui_views": [
+    "web/src/ui.tsx",
+    "web/src/views/Reports.tsx",
+    "web/src/views/Start.tsx",
+    "web/src/views/Today.tsx"
+   ],
+   "tests": [
+    "tests/test_fix_counts.py"
+   ]
+  },
+  {
+   "path": "/api/v2/sites/{site_id}/access/test",
+   "methods": [
+    "POST"
+   ],
+   "name": "access_test",
+   "endpoint": "qc6.api.app.access_test",
+   "ui_files": [
+    "web/src/api.ts"
+   ],
+   "api_functions": [
+    "accessTest"
+   ],
+   "ui_views": [],
+   "tests": []
+  },
+  {
+   "path": "/api/v2/objects/{name}",
+   "methods": [
+    "GET"
+   ],
+   "name": "objects",
+   "endpoint": "qc6.api.app.objects",
+   "ui_files": [
+    "web/src/api.ts"
+   ],
+   "api_functions": [
+    "objectUrl"
+   ],
+   "ui_views": [
+    "web/src/views/Fixes.tsx",
+    "web/src/views/Journeys.tsx",
+    "web/src/views/Page.tsx"
+   ],
+   "tests": [
+    "tests/test_api.py"
+   ]
+  },
+  {
+   "path": "/api/v2/integrations",
+   "methods": [
+    "GET"
+   ],
+   "name": "integrations",
+   "endpoint": "qc6.api.app.integrations",
+   "ui_files": [
+    "web/src/api.ts"
+   ],
+   "api_functions": [
+    "integrations"
+   ],
+   "ui_views": [],
+   "tests": []
+  },
+  {
+   "path": "/api/v2/integrations/{iid}/run",
+   "methods": [
+    "POST"
+   ],
+   "name": "integration_run",
+   "endpoint": "qc6.api.app.integration_run",
+   "ui_files": [
+    "web/src/api.ts"
+   ],
+   "api_functions": [
+    "runIntegration"
+   ],
+   "ui_views": [],
+   "tests": []
+  },
+  {
+   "path": "/metrics",
+   "methods": [
+    "GET"
+   ],
+   "name": "metrics_",
+   "endpoint": "qc6.api.app.metrics_",
+   "ui_files": [],
+   "api_functions": [],
+   "ui_views": [],
+   "tests": []
+  },
+  {
+   "path": "/assets",
+   "methods": [
+    "(mount)"
+   ],
+   "name": "assets",
+   "endpoint": ".",
+   "ui_files": [],
+   "api_functions": [],
+   "ui_views": [],
+   "tests": []
+  },
+  {
+   "path": "/{path:path}",
+   "methods": [
+    "GET"
+   ],
+   "name": "spa",
+   "endpoint": "qc6.api.app.spa",
+   "ui_files": [],
+   "api_functions": [],
+   "ui_views": [],
+   "tests": []
+  }
+ ]
+}

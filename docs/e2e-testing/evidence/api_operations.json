@@ -1,0 +1,5672 @@
+[
+ {
+  "method": "GET",
+  "path": "/openapi.json",
+  "ui_views": [],
+  "tests": 0,
+  "passes": {
+   "2": {
+    "requests": 2,
+    "statuses": {
+     "200": 2
+    },
+    "class": "exercised (success seen)"
+   },
+   "3": {
+    "requests": 2,
+    "statuses": {
+     "200": 2
+    },
+    "class": "exercised (success seen)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "200": 2
+    },
+    "class": "exercised (success seen)"
+   }
+  },
+  "overall": "exercised (success seen)"
+ },
+ {
+  "method": "GET",
+  "path": "/docs",
+  "ui_views": [],
+  "tests": 0,
+  "passes": {
+   "2": {
+    "requests": 0,
+    "statuses": {},
+    "class": "not exercised"
+   },
+   "3": {
+    "requests": 0,
+    "statuses": {},
+    "class": "not exercised"
+   },
+   "4": {
+    "requests": 0,
+    "statuses": {},
+    "class": "not exercised"
+   }
+  },
+  "overall": "not exercised"
+ },
+ {
+  "method": "GET",
+  "path": "/docs/oauth2-redirect",
+  "ui_views": [],
+  "tests": 0,
+  "passes": {
+   "2": {
+    "requests": 0,
+    "statuses": {},
+    "class": "not exercised"
+   },
+   "3": {
+    "requests": 0,
+    "statuses": {},
+    "class": "not exercised"
+   },
+   "4": {
+    "requests": 0,
+    "statuses": {},
+    "class": "not exercised"
+   }
+  },
+  "overall": "not exercised"
+ },
+ {
+  "method": "GET",
+  "path": "/redoc",
+  "ui_views": [],
+  "tests": 0,
+  "passes": {
+   "2": {
+    "requests": 0,
+    "statuses": {},
+    "class": "not exercised"
+   },
+   "3": {
+    "requests": 0,
+    "statuses": {},
+    "class": "not exercised"
+   },
+   "4": {
+    "requests": 0,
+    "statuses": {},
+    "class": "not exercised"
+   }
+  },
+  "overall": "not exercised"
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/me",
+  "ui_views": [
+   "web/src/views/Site.tsx",
+   "web/src/views/Sites.tsx"
+  ],
+  "tests": 6,
+  "passes": {
+   "2": {
+    "requests": 48,
+    "statuses": {
+     "200": 48
+    },
+    "class": "exercised (success seen)"
+   },
+   "3": {
+    "requests": 32,
+    "statuses": {
+     "200": 32
+    },
+    "class": "exercised (success seen)"
+   },
+   "4": {
+    "requests": 6,
+    "statuses": {
+     "200": 6
+    },
+    "class": "exercised (success seen)"
+   }
+  },
+  "overall": "exercised (success seen)"
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/members",
+  "ui_views": [
+   "web/src/views/Fixes.tsx"
+  ],
+  "tests": 0,
+  "passes": {
+   "2": {
+    "requests": 45,
+    "statuses": {
+     "200": 45
+    },
+    "class": "exercised (success seen)"
+   },
+   "3": {
+    "requests": 24,
+    "statuses": {
+     "200": 24
+    },
+    "class": "exercised (success seen)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "200": 2
+    },
+    "class": "exercised (success seen)"
+   }
+  },
+  "overall": "exercised (success seen)"
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/sites",
+  "ui_views": [
+   "web/src/views/Sites.tsx"
+  ],
+  "tests": 10,
+  "passes": {
+   "2": {
+    "requests": 461,
+    "statuses": {
+     "200": 460,
+     "400": 1
+    },
+    "class": "exercised (success seen)"
+   },
+   "3": {
+    "requests": 271,
+    "statuses": {
+     "200": 269,
+     "400": 2
+    },
+    "class": "exercised (success seen)"
+   },
+   "4": {
+    "requests": 5,
+    "statuses": {
+     "200": 3,
+     "400": 2
+    },
+    "class": "exercised (success seen)"
+   }
+  },
+  "overall": "exercised (success seen)"
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/sites/duplicates",
+  "ui_views": [
+   "web/src/views/CustomSearch.tsx",
+   "web/src/views/Extract.tsx",
+   "web/src/views/Growth.tsx",
+   "web/src/views/Pages.tsx",
+   "web/src/views/Settings.tsx",
+   "web/src/views/Site.tsx",
+   "web/src/views/SiteLogin.tsx",
+   "web/src/views/Sites.tsx",
+   "web/src/views/Snippets.tsx"
+  ],
+  "tests": 20,
+  "passes": {
+   "2": {
+    "requests": 32,
+    "statuses": {
+     "200": 32
+    },
+    "class": "exercised (success seen)"
+   },
+   "3": {
+    "requests": 22,
+    "statuses": {
+     "200": 22
+    },
+    "class": "exercised (success seen)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "200": 2
+    },
+    "class": "exercised (success seen)"
+   }
+  },
+  "overall": "exercised (success seen)"
+ },
+ {
+  "method": "POST",
+  "path": "/api/v2/sites",
+  "ui_views": [
+   "web/src/views/Sites.tsx"
+  ],
+  "tests": 10,
+  "passes": {
+   "2": {
+    "requests": 28,
+    "statuses": {
+     "201": 22,
+     "400": 3,
+     "403": 1,
+     "409": 2
+    },
+    "class": "exercised (success seen)"
+   },
+   "3": {
+    "requests": 18,
+    "statuses": {
+     "201": 11,
+     "400": 4,
+     "403": 2,
+     "409": 1
+    },
+    "class": "exercised (success seen)"
+   },
+   "4": {
+    "requests": 3,
+    "statuses": {
+     "201": 1,
+     "403": 2
+    },
+    "class": "exercised (success seen)"
+   }
+  },
+  "overall": "exercised (success seen)"
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/sites/{site_id}",
+  "ui_views": [
+   "web/src/views/CustomSearch.tsx",
+   "web/src/views/Extract.tsx",
+   "web/src/views/Growth.tsx",
+   "web/src/views/Pages.tsx",
+   "web/src/views/Settings.tsx",
+   "web/src/views/Site.tsx",
+   "web/src/views/SiteLogin.tsx",
+   "web/src/views/Sites.tsx",
+   "web/src/views/Snippets.tsx"
+  ],
+  "tests": 20,
+  "passes": {
+   "2": {
+    "requests": 71,
+    "statuses": {
+     "200": 61,
+     "404": 10
+    },
+    "class": "exercised (success seen)"
+   },
+   "3": {
+    "requests": 39,
+    "statuses": {
+     "200": 31,
+     "404": 8
+    },
+    "class": "exercised (success seen)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (success seen)"
+ },
+ {
+  "method": "PATCH",
+  "path": "/api/v2/sites/{site_id}",
+  "ui_views": [
+   "web/src/views/CustomSearch.tsx",
+   "web/src/views/Extract.tsx",
+   "web/src/views/Growth.tsx",
+   "web/src/views/Pages.tsx",
+   "web/src/views/Settings.tsx",
+   "web/src/views/Site.tsx",
+   "web/src/views/SiteLogin.tsx",
+   "web/src/views/Sites.tsx",
+   "web/src/views/Snippets.tsx"
+  ],
+  "tests": 20,
+  "passes": {
+   "2": {
+    "requests": 5,
+    "statuses": {
+     "200": 3,
+     "404": 2
+    },
+    "class": "exercised (success seen)"
+   },
+   "3": {
+    "requests": 5,
+    "statuses": {
+     "200": 3,
+     "404": 2
+    },
+    "class": "exercised (success seen)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (success seen)"
+ },
+ {
+  "method": "POST",
+  "path": "/api/v2/sites/{site_id}/login-test",
+  "ui_views": [
+   "web/src/ui.tsx",
+   "web/src/views/Reports.tsx",
+   "web/src/views/SiteLogin.tsx"
+  ],
+  "tests": 2,
+  "passes": {
+   "2": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "3": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (refusals only)"
+ },
+ {
+  "method": "POST",
+  "path": "/api/v2/sites/{site_id}/alerts/test",
+  "ui_views": [],
+  "tests": 0,
+  "passes": {
+   "2": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "3": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (refusals only)"
+ },
+ {
+  "method": "POST",
+  "path": "/api/v2/sites/{site_id}/journeys/convert",
+  "ui_views": [
+   "web/src/views/Journeys.tsx"
+  ],
+  "tests": 0,
+  "passes": {
+   "2": {
+    "requests": 2,
+    "statuses": {
+     "422": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "3": {
+    "requests": 2,
+    "statuses": {
+     "422": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "422": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (refusals only)"
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/sites/{site_id}/today",
+  "ui_views": [
+   "web/src/ui.tsx",
+   "web/src/views/Reports.tsx",
+   "web/src/views/Today.tsx"
+  ],
+  "tests": 2,
+  "passes": {
+   "2": {
+    "requests": 22,
+    "statuses": {
+     "200": 20,
+     "404": 2
+    },
+    "class": "exercised (success seen)"
+   },
+   "3": {
+    "requests": 11,
+    "statuses": {
+     "200": 9,
+     "404": 2
+    },
+    "class": "exercised (success seen)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (success seen)"
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/sites/{site_id}/insights",
+  "ui_views": [
+   "web/src/ui.tsx",
+   "web/src/views/Insights.tsx",
+   "web/src/views/Performance.tsx",
+   "web/src/views/Reports.tsx",
+   "web/src/views/Today.tsx"
+  ],
+  "tests": 1,
+  "passes": {
+   "2": {
+    "requests": 48,
+    "statuses": {
+     "200": 46,
+     "404": 2
+    },
+    "class": "exercised (success seen)"
+   },
+   "3": {
+    "requests": 25,
+    "statuses": {
+     "200": 23,
+     "404": 2
+    },
+    "class": "exercised (success seen)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (success seen)"
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/sites/{site_id}/presets",
+  "ui_views": [
+   "web/src/ui.tsx",
+   "web/src/views/Reports.tsx"
+  ],
+  "tests": 1,
+  "passes": {
+   "2": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "3": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (refusals only)"
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/sites/{site_id}/fixes",
+  "ui_views": [
+   "web/src/ui.tsx",
+   "web/src/views/Reports.tsx"
+  ],
+  "tests": 2,
+  "passes": {
+   "2": {
+    "requests": 57,
+    "statuses": {
+     "200": 55,
+     "404": 2
+    },
+    "class": "exercised (success seen)"
+   },
+   "3": {
+    "requests": 30,
+    "statuses": {
+     "200": 28,
+     "404": 2
+    },
+    "class": "exercised (success seen)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (success seen)"
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/fixes/{fix_id}",
+  "ui_views": [
+   "web/src/views/Fixes.tsx"
+  ],
+  "tests": 10,
+  "passes": {
+   "2": {
+    "requests": 20,
+    "statuses": {
+     "200": 14,
+     "404": 6
+    },
+    "class": "exercised (success seen)"
+   },
+   "3": {
+    "requests": 12,
+    "statuses": {
+     "200": 8,
+     "404": 4
+    },
+    "class": "exercised (success seen)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (success seen)"
+ },
+ {
+  "method": "PATCH",
+  "path": "/api/v2/fixes/{fix_id}",
+  "ui_views": [
+   "web/src/views/Fixes.tsx"
+  ],
+  "tests": 10,
+  "passes": {
+   "2": {
+    "requests": 10,
+    "statuses": {
+     "200": 8,
+     "404": 2
+    },
+    "class": "exercised (success seen)"
+   },
+   "3": {
+    "requests": 6,
+    "statuses": {
+     "200": 4,
+     "404": 2
+    },
+    "class": "exercised (success seen)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (success seen)"
+ },
+ {
+  "method": "POST",
+  "path": "/api/v2/fixes/{fix_id}/ticket",
+  "ui_views": [
+   "web/src/views/Fixes.tsx"
+  ],
+  "tests": 1,
+  "passes": {
+   "2": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "3": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (refusals only)"
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/sites/{site_id}/internal-tickets",
+  "ui_views": [
+   "web/src/ui.tsx",
+   "web/src/views/Reports.tsx",
+   "web/src/views/Tickets.tsx"
+  ],
+  "tests": 3,
+  "passes": {
+   "2": {
+    "requests": 28,
+    "statuses": {
+     "200": 26,
+     "404": 2
+    },
+    "class": "exercised (success seen)"
+   },
+   "3": {
+    "requests": 15,
+    "statuses": {
+     "200": 13,
+     "404": 2
+    },
+    "class": "exercised (success seen)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (success seen)"
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/sites/{site_id}/internal-tickets/{tid}/attachment.xlsx",
+  "ui_views": [
+   "web/src/views/Tickets.tsx"
+  ],
+  "tests": 1,
+  "passes": {
+   "2": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "3": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (refusals only)"
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/sites/{site_id}/internal-tickets.csv",
+  "ui_views": [
+   "web/src/ui.tsx",
+   "web/src/views/Reports.tsx",
+   "web/src/views/Tickets.tsx"
+  ],
+  "tests": 2,
+  "passes": {
+   "2": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "3": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (refusals only)"
+ },
+ {
+  "method": "PUT",
+  "path": "/api/v2/sites/{site_id}/ticket-template",
+  "ui_views": [
+   "web/src/ui.tsx",
+   "web/src/views/Reports.tsx",
+   "web/src/views/Tickets.tsx"
+  ],
+  "tests": 2,
+  "passes": {
+   "2": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "3": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (refusals only)"
+ },
+ {
+  "method": "PUT",
+  "path": "/api/v2/sites/{site_id}/ticket-grouping",
+  "ui_views": [
+   "web/src/ui.tsx",
+   "web/src/views/Reports.tsx",
+   "web/src/views/Tickets.tsx"
+  ],
+  "tests": 2,
+  "passes": {
+   "2": {
+    "requests": 2,
+    "statuses": {
+     "422": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "3": {
+    "requests": 2,
+    "statuses": {
+     "422": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "422": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (refusals only)"
+ },
+ {
+  "method": "POST",
+  "path": "/api/v2/sites/{site_id}/internal-tickets/{tid}/raised",
+  "ui_views": [
+   "web/src/views/Tickets.tsx"
+  ],
+  "tests": 0,
+  "passes": {
+   "2": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "3": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (refusals only)"
+ },
+ {
+  "method": "POST",
+  "path": "/api/v2/sites/{site_id}/tickets/sync",
+  "ui_views": [],
+  "tests": 0,
+  "passes": {
+   "2": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "3": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (refusals only)"
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/mail",
+  "ui_views": [
+   "web/src/views/Mail.tsx"
+  ],
+  "tests": 2,
+  "passes": {
+   "2": {
+    "requests": 18,
+    "statuses": {
+     "200": 18
+    },
+    "class": "exercised (success seen)"
+   },
+   "3": {
+    "requests": 10,
+    "statuses": {
+     "200": 10
+    },
+    "class": "exercised (success seen)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "200": 2
+    },
+    "class": "exercised (success seen)"
+   }
+  },
+  "overall": "exercised (success seen)"
+ },
+ {
+  "method": "PUT",
+  "path": "/api/v2/mail",
+  "ui_views": [
+   "web/src/views/Mail.tsx"
+  ],
+  "tests": 2,
+  "passes": {
+   "2": {
+    "requests": 8,
+    "statuses": {
+     "200": 4,
+     "400": 4
+    },
+    "class": "exercised (success seen)"
+   },
+   "3": {
+    "requests": 4,
+    "statuses": {
+     "200": 2,
+     "400": 2
+    },
+    "class": "exercised (success seen)"
+   },
+   "4": {
+    "requests": 0,
+    "statuses": {},
+    "class": "not exercised"
+   }
+  },
+  "overall": "exercised (success seen)"
+ },
+ {
+  "method": "POST",
+  "path": "/api/v2/mail/test",
+  "ui_views": [
+   "web/src/views/Mail.tsx"
+  ],
+  "tests": 1,
+  "passes": {
+   "2": {
+    "requests": 4,
+    "statuses": {
+     "200": 1,
+     "502": 3
+    },
+    "class": "exercised (success seen)"
+   },
+   "3": {
+    "requests": 2,
+    "statuses": {
+     "200": 1,
+     "502": 1
+    },
+    "class": "exercised (success seen)"
+   },
+   "4": {
+    "requests": 0,
+    "statuses": {},
+    "class": "not exercised"
+   }
+  },
+  "overall": "exercised (success seen)"
+ },
+ {
+  "method": "POST",
+  "path": "/api/v2/runs/{run_id}/send-summary",
+  "ui_views": [
+   "web/src/views/Mail.tsx"
+  ],
+  "tests": 1,
+  "passes": {
+   "2": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "3": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (refusals only)"
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/schedules",
+  "ui_views": [
+   "web/src/views/Schedules.tsx"
+  ],
+  "tests": 1,
+  "passes": {
+   "2": {
+    "requests": 16,
+    "statuses": {
+     "200": 16
+    },
+    "class": "exercised (success seen)"
+   },
+   "3": {
+    "requests": 9,
+    "statuses": {
+     "200": 9
+    },
+    "class": "exercised (success seen)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "200": 2
+    },
+    "class": "exercised (success seen)"
+   }
+  },
+  "overall": "exercised (success seen)"
+ },
+ {
+  "method": "POST",
+  "path": "/api/v2/schedules",
+  "ui_views": [
+   "web/src/views/Schedules.tsx"
+  ],
+  "tests": 1,
+  "passes": {
+   "2": {
+    "requests": 0,
+    "statuses": {},
+    "class": "not exercised"
+   },
+   "3": {
+    "requests": 0,
+    "statuses": {},
+    "class": "not exercised"
+   },
+   "4": {
+    "requests": 0,
+    "statuses": {},
+    "class": "not exercised"
+   }
+  },
+  "overall": "not exercised"
+ },
+ {
+  "method": "PATCH",
+  "path": "/api/v2/schedules/{sid}",
+  "ui_views": [
+   "web/src/views/Schedules.tsx"
+  ],
+  "tests": 1,
+  "passes": {
+   "2": {
+    "requests": 2,
+    "statuses": {
+     "200": 2
+    },
+    "class": "exercised (success seen)"
+   },
+   "3": {
+    "requests": 2,
+    "statuses": {
+     "200": 2
+    },
+    "class": "exercised (success seen)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "200": 2
+    },
+    "class": "exercised (success seen)"
+   }
+  },
+  "overall": "exercised (success seen)"
+ },
+ {
+  "method": "DELETE",
+  "path": "/api/v2/schedules/{sid}",
+  "ui_views": [
+   "web/src/views/Schedules.tsx"
+  ],
+  "tests": 1,
+  "passes": {
+   "2": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "3": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (refusals only)"
+ },
+ {
+  "method": "POST",
+  "path": "/api/v2/schedules/{sid}/run",
+  "ui_views": [
+   "web/src/views/Schedules.tsx"
+  ],
+  "tests": 1,
+  "passes": {
+   "2": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "3": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (refusals only)"
+ },
+ {
+  "method": "POST",
+  "path": "/api/v2/sites/{site_id}/runs",
+  "ui_views": [
+   "web/src/ui.tsx",
+   "web/src/views/Data.tsx",
+   "web/src/views/Links.tsx",
+   "web/src/views/Live.tsx",
+   "web/src/views/Mail.tsx",
+   "web/src/views/Queue.tsx",
+   "web/src/views/Reports.tsx",
+   "web/src/views/Site.tsx",
+   "web/src/views/Today.tsx"
+  ],
+  "tests": 4,
+  "passes": {
+   "2": {
+    "requests": 5,
+    "statuses": {
+     "201": 3,
+     "404": 2
+    },
+    "class": "exercised (success seen)"
+   },
+   "3": {
+    "requests": 4,
+    "statuses": {
+     "201": 2,
+     "404": 2
+    },
+    "class": "exercised (success seen)"
+   },
+   "4": {
+    "requests": 3,
+    "statuses": {
+     "201": 1,
+     "404": 2
+    },
+    "class": "exercised (success seen)"
+   }
+  },
+  "overall": "exercised (success seen)"
+ },
+ {
+  "method": "POST",
+  "path": "/api/v2/sites/{site_id}/checks/urls",
+  "ui_views": [
+   "web/src/views/SpotCheck.tsx"
+  ],
+  "tests": 1,
+  "passes": {
+   "2": {
+    "requests": 14,
+    "statuses": {
+     "201": 12,
+     "422": 2
+    },
+    "class": "exercised (success seen)"
+   },
+   "3": {
+    "requests": 13,
+    "statuses": {
+     "201": 11,
+     "422": 2
+    },
+    "class": "exercised (success seen)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "422": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (success seen)"
+ },
+ {
+  "method": "POST",
+  "path": "/api/v2/sites/{site_id}/checks/upload",
+  "ui_views": [
+   "web/src/views/SpotCheck.tsx"
+  ],
+  "tests": 1,
+  "passes": {
+   "2": {
+    "requests": 2,
+    "statuses": {
+     "400": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "3": {
+    "requests": 2,
+    "statuses": {
+     "400": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "400": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (refusals only)"
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/sites/{site_id}/runs",
+  "ui_views": [
+   "web/src/ui.tsx",
+   "web/src/views/Data.tsx",
+   "web/src/views/Links.tsx",
+   "web/src/views/Live.tsx",
+   "web/src/views/Mail.tsx",
+   "web/src/views/Queue.tsx",
+   "web/src/views/Reports.tsx",
+   "web/src/views/Site.tsx",
+   "web/src/views/Today.tsx"
+  ],
+  "tests": 4,
+  "passes": {
+   "2": {
+    "requests": 172,
+    "statuses": {
+     "200": 170,
+     "404": 2
+    },
+    "class": "exercised (success seen)"
+   },
+   "3": {
+    "requests": 86,
+    "statuses": {
+     "200": 84,
+     "404": 2
+    },
+    "class": "exercised (success seen)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (success seen)"
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/runs/{run_id}",
+  "ui_views": [
+   "web/src/views/Live.tsx"
+  ],
+  "tests": 9,
+  "passes": {
+   "2": {
+    "requests": 386,
+    "statuses": {
+     "200": 380,
+     "404": 6
+    },
+    "class": "exercised (success seen)"
+   },
+   "3": {
+    "requests": 292,
+    "statuses": {
+     "200": 288,
+     "404": 4
+    },
+    "class": "exercised (success seen)"
+   },
+   "4": {
+    "requests": 5,
+    "statuses": {
+     "200": 3,
+     "404": 2
+    },
+    "class": "exercised (success seen)"
+   }
+  },
+  "overall": "exercised (success seen)"
+ },
+ {
+  "method": "POST",
+  "path": "/api/v2/runs/{run_id}/pause",
+  "ui_views": [
+   "web/src/views/Live.tsx",
+   "web/src/views/Start.tsx"
+  ],
+  "tests": 1,
+  "passes": {
+   "2": {
+    "requests": 3,
+    "statuses": {
+     "200": 1,
+     "404": 2
+    },
+    "class": "exercised (success seen)"
+   },
+   "3": {
+    "requests": 3,
+    "statuses": {
+     "200": 1,
+     "404": 2
+    },
+    "class": "exercised (success seen)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (success seen)"
+ },
+ {
+  "method": "POST",
+  "path": "/api/v2/runs/{run_id}/resume",
+  "ui_views": [
+   "web/src/views/Live.tsx",
+   "web/src/views/Start.tsx"
+  ],
+  "tests": 1,
+  "passes": {
+   "2": {
+    "requests": 3,
+    "statuses": {
+     "200": 1,
+     "404": 2
+    },
+    "class": "exercised (success seen)"
+   },
+   "3": {
+    "requests": 3,
+    "statuses": {
+     "200": 1,
+     "404": 2
+    },
+    "class": "exercised (success seen)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (success seen)"
+ },
+ {
+  "method": "POST",
+  "path": "/api/v2/runs/{run_id}/stop",
+  "ui_views": [
+   "web/src/views/Live.tsx",
+   "web/src/views/Start.tsx"
+  ],
+  "tests": 1,
+  "passes": {
+   "2": {
+    "requests": 3,
+    "statuses": {
+     "200": 1,
+     "404": 2
+    },
+    "class": "exercised (success seen)"
+   },
+   "3": {
+    "requests": 3,
+    "statuses": {
+     "200": 1,
+     "404": 2
+    },
+    "class": "exercised (success seen)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (success seen)"
+ },
+ {
+  "method": "POST",
+  "path": "/api/v2/runs/{run_id}/retry",
+  "ui_views": [
+   "web/src/views/Live.tsx",
+   "web/src/views/Start.tsx"
+  ],
+  "tests": 1,
+  "passes": {
+   "2": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "3": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (refusals only)"
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/runs/{run_id}/timeline",
+  "ui_views": [
+   "web/src/views/Live.tsx"
+  ],
+  "tests": 1,
+  "passes": {
+   "2": {
+    "requests": 60,
+    "statuses": {
+     "200": 58,
+     "404": 2
+    },
+    "class": "exercised (success seen)"
+   },
+   "3": {
+    "requests": 43,
+    "statuses": {
+     "200": 41,
+     "404": 2
+    },
+    "class": "exercised (success seen)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (success seen)"
+ },
+ {
+  "method": "POST",
+  "path": "/api/v2/lists",
+  "ui_views": [
+   "web/src/views/Start.tsx"
+  ],
+  "tests": 10,
+  "passes": {
+   "2": {
+    "requests": 1,
+    "statuses": {
+     "201": 1
+    },
+    "class": "exercised (success seen)"
+   },
+   "3": {
+    "requests": 1,
+    "statuses": {
+     "201": 1
+    },
+    "class": "exercised (success seen)"
+   },
+   "4": {
+    "requests": 0,
+    "statuses": {},
+    "class": "not exercised"
+   }
+  },
+  "overall": "exercised (success seen)"
+ },
+ {
+  "method": "POST",
+  "path": "/api/v2/lists/upload",
+  "ui_views": [
+   "web/src/views/Start.tsx"
+  ],
+  "tests": 9,
+  "passes": {
+   "2": {
+    "requests": 0,
+    "statuses": {},
+    "class": "not exercised"
+   },
+   "3": {
+    "requests": 0,
+    "statuses": {},
+    "class": "not exercised"
+   },
+   "4": {
+    "requests": 0,
+    "statuses": {},
+    "class": "not exercised"
+   }
+  },
+  "overall": "not exercised"
+ },
+ {
+  "method": "POST",
+  "path": "/api/v2/lists/{lid}/add",
+  "ui_views": [
+   "web/src/views/Start.tsx"
+  ],
+  "tests": 0,
+  "passes": {
+   "2": {
+    "requests": 2,
+    "statuses": {
+     "422": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "3": {
+    "requests": 2,
+    "statuses": {
+     "422": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "422": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (refusals only)"
+ },
+ {
+  "method": "POST",
+  "path": "/api/v2/lists/{lid}/add-upload",
+  "ui_views": [
+   "web/src/views/Start.tsx"
+  ],
+  "tests": 0,
+  "passes": {
+   "2": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "3": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (refusals only)"
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/lists/{lid}/rejected.csv",
+  "ui_views": [
+   "web/src/views/Start.tsx"
+  ],
+  "tests": 0,
+  "passes": {
+   "2": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "3": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (refusals only)"
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/lists",
+  "ui_views": [
+   "web/src/views/Start.tsx"
+  ],
+  "tests": 10,
+  "passes": {
+   "2": {
+    "requests": 268,
+    "statuses": {
+     "200": 268
+    },
+    "class": "exercised (success seen)"
+   },
+   "3": {
+    "requests": 246,
+    "statuses": {
+     "200": 246
+    },
+    "class": "exercised (success seen)"
+   },
+   "4": {
+    "requests": 4,
+    "statuses": {
+     "200": 4
+    },
+    "class": "exercised (success seen)"
+   }
+  },
+  "overall": "exercised (success seen)"
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/lists/{lid}",
+  "ui_views": [
+   "web/src/views/Start.tsx"
+  ],
+  "tests": 9,
+  "passes": {
+   "2": {
+    "requests": 25,
+    "statuses": {
+     "200": 17,
+     "404": 8
+    },
+    "class": "exercised (success seen)"
+   },
+   "3": {
+    "requests": 23,
+    "statuses": {
+     "200": 17,
+     "404": 6
+    },
+    "class": "exercised (success seen)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (success seen)"
+ },
+ {
+  "method": "POST",
+  "path": "/api/v2/lists/{lid}/cancel",
+  "ui_views": [
+   "web/src/views/Start.tsx"
+  ],
+  "tests": 0,
+  "passes": {
+   "2": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "3": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (refusals only)"
+ },
+ {
+  "method": "DELETE",
+  "path": "/api/v2/lists/{lid}",
+  "ui_views": [
+   "web/src/views/Start.tsx"
+  ],
+  "tests": 9,
+  "passes": {
+   "2": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "3": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (refusals only)"
+ },
+ {
+  "method": "POST",
+  "path": "/api/v2/lists/{lid}/start",
+  "ui_views": [
+   "web/src/views/Start.tsx"
+  ],
+  "tests": 2,
+  "passes": {
+   "2": {
+    "requests": 3,
+    "statuses": {
+     "201": 1,
+     "404": 2
+    },
+    "class": "exercised (success seen)"
+   },
+   "3": {
+    "requests": 3,
+    "statuses": {
+     "201": 1,
+     "404": 2
+    },
+    "class": "exercised (success seen)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (success seen)"
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/lists/{lid}/urls.{fmt}",
+  "ui_views": [
+   "web/src/views/Start.tsx"
+  ],
+  "tests": 2,
+  "passes": {
+   "2": {
+    "requests": 3,
+    "statuses": {
+     "200": 1,
+     "404": 2
+    },
+    "class": "exercised (success seen)"
+   },
+   "3": {
+    "requests": 3,
+    "statuses": {
+     "200": 1,
+     "404": 2
+    },
+    "class": "exercised (success seen)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (success seen)"
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/worker",
+  "ui_views": [
+   "web/src/views/Start.tsx"
+  ],
+  "tests": 1,
+  "passes": {
+   "2": {
+    "requests": 254,
+    "statuses": {
+     "200": 254
+    },
+    "class": "exercised (success seen)"
+   },
+   "3": {
+    "requests": 232,
+    "statuses": {
+     "200": 232
+    },
+    "class": "exercised (success seen)"
+   },
+   "4": {
+    "requests": 4,
+    "statuses": {
+     "200": 4
+    },
+    "class": "exercised (success seen)"
+   }
+  },
+  "overall": "exercised (success seen)"
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/auth/mode",
+  "ui_views": [
+   "web/src/main.tsx"
+  ],
+  "tests": 1,
+  "passes": {
+   "2": {
+    "requests": 387,
+    "statuses": {
+     "200": 387
+    },
+    "class": "exercised (success seen)"
+   },
+   "3": {
+    "requests": 227,
+    "statuses": {
+     "200": 227
+    },
+    "class": "exercised (success seen)"
+   },
+   "4": {
+    "requests": 5,
+    "statuses": {
+     "200": 5
+    },
+    "class": "exercised (success seen)"
+   }
+  },
+  "overall": "exercised (success seen)"
+ },
+ {
+  "method": "POST",
+  "path": "/api/v2/auth/login",
+  "ui_views": [
+   "web/src/views/Account.tsx"
+  ],
+  "tests": 2,
+  "passes": {
+   "2": {
+    "requests": 0,
+    "statuses": {},
+    "class": "not exercised"
+   },
+   "3": {
+    "requests": 0,
+    "statuses": {},
+    "class": "not exercised"
+   },
+   "4": {
+    "requests": 1,
+    "statuses": {
+     "200": 1
+    },
+    "class": "exercised (success seen)"
+   }
+  },
+  "overall": "exercised (success seen)"
+ },
+ {
+  "method": "POST",
+  "path": "/api/v2/auth/2fa",
+  "ui_views": [
+   "web/src/views/Account.tsx"
+  ],
+  "tests": 1,
+  "passes": {
+   "2": {
+    "requests": 0,
+    "statuses": {},
+    "class": "not exercised"
+   },
+   "3": {
+    "requests": 0,
+    "statuses": {},
+    "class": "not exercised"
+   },
+   "4": {
+    "requests": 0,
+    "statuses": {},
+    "class": "not exercised"
+   }
+  },
+  "overall": "not exercised"
+ },
+ {
+  "method": "POST",
+  "path": "/api/v2/auth/logout",
+  "ui_views": [
+   "web/src/main.tsx",
+   "web/src/views/Account.tsx"
+  ],
+  "tests": 1,
+  "passes": {
+   "2": {
+    "requests": 0,
+    "statuses": {},
+    "class": "not exercised"
+   },
+   "3": {
+    "requests": 0,
+    "statuses": {},
+    "class": "not exercised"
+   },
+   "4": {
+    "requests": 0,
+    "statuses": {},
+    "class": "not exercised"
+   }
+  },
+  "overall": "not exercised"
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/auth/account",
+  "ui_views": [
+   "web/src/views/Account.tsx"
+  ],
+  "tests": 1,
+  "passes": {
+   "2": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "3": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (refusals only)"
+ },
+ {
+  "method": "POST",
+  "path": "/api/v2/auth/password",
+  "ui_views": [
+   "web/src/views/Account.tsx"
+  ],
+  "tests": 1,
+  "passes": {
+   "2": {
+    "requests": 0,
+    "statuses": {},
+    "class": "not exercised"
+   },
+   "3": {
+    "requests": 0,
+    "statuses": {},
+    "class": "not exercised"
+   },
+   "4": {
+    "requests": 0,
+    "statuses": {},
+    "class": "not exercised"
+   }
+  },
+  "overall": "not exercised"
+ },
+ {
+  "method": "POST",
+  "path": "/api/v2/auth/forgot",
+  "ui_views": [
+   "web/src/views/Account.tsx"
+  ],
+  "tests": 1,
+  "passes": {
+   "2": {
+    "requests": 0,
+    "statuses": {},
+    "class": "not exercised"
+   },
+   "3": {
+    "requests": 0,
+    "statuses": {},
+    "class": "not exercised"
+   },
+   "4": {
+    "requests": 0,
+    "statuses": {},
+    "class": "not exercised"
+   }
+  },
+  "overall": "not exercised"
+ },
+ {
+  "method": "POST",
+  "path": "/api/v2/auth/signup",
+  "ui_views": [
+   "web/src/views/Account.tsx"
+  ],
+  "tests": 1,
+  "passes": {
+   "2": {
+    "requests": 0,
+    "statuses": {},
+    "class": "not exercised"
+   },
+   "3": {
+    "requests": 0,
+    "statuses": {},
+    "class": "not exercised"
+   },
+   "4": {
+    "requests": 0,
+    "statuses": {},
+    "class": "not exercised"
+   }
+  },
+  "overall": "not exercised"
+ },
+ {
+  "method": "POST",
+  "path": "/api/v2/auth/verify",
+  "ui_views": [
+   "web/src/views/Account.tsx"
+  ],
+  "tests": 1,
+  "passes": {
+   "2": {
+    "requests": 0,
+    "statuses": {},
+    "class": "not exercised"
+   },
+   "3": {
+    "requests": 0,
+    "statuses": {},
+    "class": "not exercised"
+   },
+   "4": {
+    "requests": 0,
+    "statuses": {},
+    "class": "not exercised"
+   }
+  },
+  "overall": "not exercised"
+ },
+ {
+  "method": "POST",
+  "path": "/api/v2/auth/reset",
+  "ui_views": [
+   "web/src/views/Account.tsx"
+  ],
+  "tests": 1,
+  "passes": {
+   "2": {
+    "requests": 0,
+    "statuses": {},
+    "class": "not exercised"
+   },
+   "3": {
+    "requests": 0,
+    "statuses": {},
+    "class": "not exercised"
+   },
+   "4": {
+    "requests": 0,
+    "statuses": {},
+    "class": "not exercised"
+   }
+  },
+  "overall": "not exercised"
+ },
+ {
+  "method": "POST",
+  "path": "/api/v2/auth/2fa/setup",
+  "ui_views": [
+   "web/src/views/Account.tsx"
+  ],
+  "tests": 1,
+  "passes": {
+   "2": {
+    "requests": 0,
+    "statuses": {},
+    "class": "not exercised"
+   },
+   "3": {
+    "requests": 0,
+    "statuses": {},
+    "class": "not exercised"
+   },
+   "4": {
+    "requests": 0,
+    "statuses": {},
+    "class": "not exercised"
+   }
+  },
+  "overall": "not exercised"
+ },
+ {
+  "method": "POST",
+  "path": "/api/v2/auth/2fa/enable",
+  "ui_views": [
+   "web/src/views/Account.tsx"
+  ],
+  "tests": 1,
+  "passes": {
+   "2": {
+    "requests": 0,
+    "statuses": {},
+    "class": "not exercised"
+   },
+   "3": {
+    "requests": 0,
+    "statuses": {},
+    "class": "not exercised"
+   },
+   "4": {
+    "requests": 0,
+    "statuses": {},
+    "class": "not exercised"
+   }
+  },
+  "overall": "not exercised"
+ },
+ {
+  "method": "POST",
+  "path": "/api/v2/auth/2fa/disable",
+  "ui_views": [
+   "web/src/views/Account.tsx"
+  ],
+  "tests": 1,
+  "passes": {
+   "2": {
+    "requests": 0,
+    "statuses": {},
+    "class": "not exercised"
+   },
+   "3": {
+    "requests": 0,
+    "statuses": {},
+    "class": "not exercised"
+   },
+   "4": {
+    "requests": 0,
+    "statuses": {},
+    "class": "not exercised"
+   }
+  },
+  "overall": "not exercised"
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/ai/status",
+  "ui_views": [
+   "web/src/views/Connections.tsx",
+   "web/src/views/Fixes.tsx"
+  ],
+  "tests": 2,
+  "passes": {
+   "2": {
+    "requests": 26,
+    "statuses": {
+     "200": 26
+    },
+    "class": "exercised (success seen)"
+   },
+   "3": {
+    "requests": 14,
+    "statuses": {
+     "200": 14
+    },
+    "class": "exercised (success seen)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "200": 2
+    },
+    "class": "exercised (success seen)"
+   }
+  },
+  "overall": "exercised (success seen)"
+ },
+ {
+  "method": "POST",
+  "path": "/api/v2/fixes/{fix_id}/ai",
+  "ui_views": [
+   "web/src/views/Fixes.tsx"
+  ],
+  "tests": 1,
+  "passes": {
+   "2": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "3": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (refusals only)"
+ },
+ {
+  "method": "POST",
+  "path": "/api/v2/sites/{site_id}/briefs",
+  "ui_views": [
+   "web/src/ui.tsx",
+   "web/src/views/PageTools.tsx",
+   "web/src/views/Reports.tsx"
+  ],
+  "tests": 2,
+  "passes": {
+   "2": {
+    "requests": 2,
+    "statuses": {
+     "422": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "3": {
+    "requests": 2,
+    "statuses": {
+     "422": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "422": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (refusals only)"
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/sites/{site_id}/briefs",
+  "ui_views": [
+   "web/src/ui.tsx",
+   "web/src/views/PageTools.tsx",
+   "web/src/views/Reports.tsx"
+  ],
+  "tests": 2,
+  "passes": {
+   "2": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "3": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (refusals only)"
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/briefs/{brief_id}",
+  "ui_views": [],
+  "tests": 1,
+  "passes": {
+   "2": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "3": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (refusals only)"
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/briefs/{brief_id}/brief.md",
+  "ui_views": [
+   "web/src/views/PageTools.tsx"
+  ],
+  "tests": 0,
+  "passes": {
+   "2": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "3": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (refusals only)"
+ },
+ {
+  "method": "PUT",
+  "path": "/api/v2/briefs/{brief_id}/sections/{name}",
+  "ui_views": [
+   "web/src/views/PageTools.tsx"
+  ],
+  "tests": 0,
+  "passes": {
+   "2": {
+    "requests": 2,
+    "statuses": {
+     "422": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "3": {
+    "requests": 2,
+    "statuses": {
+     "422": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "422": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (refusals only)"
+ },
+ {
+  "method": "POST",
+  "path": "/api/v2/briefs/{brief_id}/sections/{name}/rewrite",
+  "ui_views": [
+   "web/src/views/PageTools.tsx"
+  ],
+  "tests": 0,
+  "passes": {
+   "2": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "3": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (refusals only)"
+ },
+ {
+  "method": "DELETE",
+  "path": "/api/v2/briefs/{brief_id}",
+  "ui_views": [],
+  "tests": 1,
+  "passes": {
+   "2": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "3": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (refusals only)"
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/fixes/{fix_id}/ai",
+  "ui_views": [
+   "web/src/views/Fixes.tsx"
+  ],
+  "tests": 1,
+  "passes": {
+   "2": {
+    "requests": 8,
+    "statuses": {
+     "200": 6,
+     "404": 2
+    },
+    "class": "exercised (success seen)"
+   },
+   "3": {
+    "requests": 6,
+    "statuses": {
+     "200": 4,
+     "404": 2
+    },
+    "class": "exercised (success seen)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (success seen)"
+ },
+ {
+  "method": "PATCH",
+  "path": "/api/v2/ai/{sid}",
+  "ui_views": [
+   "web/src/views/Connections.tsx",
+   "web/src/views/Fixes.tsx"
+  ],
+  "tests": 2,
+  "passes": {
+   "2": {
+    "requests": 2,
+    "statuses": {
+     "422": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "3": {
+    "requests": 2,
+    "statuses": {
+     "422": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "422": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (refusals only)"
+ },
+ {
+  "method": "DELETE",
+  "path": "/api/v2/runs/{run_id}",
+  "ui_views": [
+   "web/src/views/Live.tsx"
+  ],
+  "tests": 9,
+  "passes": {
+   "2": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "3": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (refusals only)"
+ },
+ {
+  "method": "DELETE",
+  "path": "/api/v2/journeys/{journey_id}",
+  "ui_views": [
+   "web/src/views/Journeys.tsx"
+  ],
+  "tests": 1,
+  "passes": {
+   "2": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "3": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (refusals only)"
+ },
+ {
+  "method": "DELETE",
+  "path": "/api/v2/sites/{site_id}",
+  "ui_views": [
+   "web/src/views/CustomSearch.tsx",
+   "web/src/views/Extract.tsx",
+   "web/src/views/Growth.tsx",
+   "web/src/views/Pages.tsx",
+   "web/src/views/Settings.tsx",
+   "web/src/views/Site.tsx",
+   "web/src/views/SiteLogin.tsx",
+   "web/src/views/Sites.tsx",
+   "web/src/views/Snippets.tsx"
+  ],
+  "tests": 20,
+  "passes": {
+   "2": {
+    "requests": 5,
+    "statuses": {
+     "200": 1,
+     "403": 1,
+     "422": 3
+    },
+    "class": "exercised (success seen)"
+   },
+   "3": {
+    "requests": 5,
+    "statuses": {
+     "200": 1,
+     "403": 2,
+     "422": 2
+    },
+    "class": "exercised (success seen)"
+   },
+   "4": {
+    "requests": 4,
+    "statuses": {
+     "403": 2,
+     "422": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (success seen)"
+ },
+ {
+  "method": "POST",
+  "path": "/api/v2/workspace/clear-data",
+  "ui_views": [
+   "web/src/views/ClearAllData.tsx"
+  ],
+  "tests": 1,
+  "passes": {
+   "2": {
+    "requests": 0,
+    "statuses": {},
+    "class": "not exercised"
+   },
+   "3": {
+    "requests": 0,
+    "statuses": {},
+    "class": "not exercised"
+   },
+   "4": {
+    "requests": 0,
+    "statuses": {},
+    "class": "not exercised"
+   }
+  },
+  "overall": "not exercised"
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/stream",
+  "ui_views": [
+   "web/src/views/Live.tsx"
+  ],
+  "tests": 0,
+  "passes": {
+   "2": {
+    "requests": 10,
+    "statuses": {
+     "200": 8,
+     "404": 2
+    },
+    "class": "exercised (success seen)"
+   },
+   "3": {
+    "requests": 9,
+    "statuses": {
+     "200": 7,
+     "404": 2
+    },
+    "class": "exercised (success seen)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (success seen)"
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/sites/{site_id}/templates",
+  "ui_views": [
+   "web/src/ui.tsx",
+   "web/src/views/Pages.tsx",
+   "web/src/views/Reports.tsx"
+  ],
+  "tests": 2,
+  "passes": {
+   "2": {
+    "requests": 17,
+    "statuses": {
+     "200": 15,
+     "404": 2
+    },
+    "class": "exercised (success seen)"
+   },
+   "3": {
+    "requests": 10,
+    "statuses": {
+     "200": 8,
+     "404": 2
+    },
+    "class": "exercised (success seen)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (success seen)"
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/sites/{site_id}/page",
+  "ui_views": [
+   "web/src/ui.tsx",
+   "web/src/views/Reports.tsx"
+  ],
+  "tests": 2,
+  "passes": {
+   "2": {
+    "requests": 18,
+    "statuses": {
+     "200": 12,
+     "404": 4,
+     "422": 2
+    },
+    "class": "exercised (success seen)"
+   },
+   "3": {
+    "requests": 10,
+    "statuses": {
+     "200": 6,
+     "404": 2,
+     "422": 2
+    },
+    "class": "exercised (success seen)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "422": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (success seen)"
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/sites/{site_id}/page/seo",
+  "ui_views": [],
+  "tests": 1,
+  "passes": {
+   "2": {
+    "requests": 18,
+    "statuses": {
+     "200": 12,
+     "404": 4,
+     "422": 2
+    },
+    "class": "exercised (success seen)"
+   },
+   "3": {
+    "requests": 10,
+    "statuses": {
+     "200": 6,
+     "404": 2,
+     "422": 2
+    },
+    "class": "exercised (success seen)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "422": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (success seen)"
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/sites/{site_id}/pages",
+  "ui_views": [
+   "web/src/ui.tsx",
+   "web/src/views/Reports.tsx"
+  ],
+  "tests": 1,
+  "passes": {
+   "2": {
+    "requests": 3,
+    "statuses": {
+     "200": 1,
+     "404": 2
+    },
+    "class": "exercised (success seen)"
+   },
+   "3": {
+    "requests": 3,
+    "statuses": {
+     "200": 1,
+     "404": 2
+    },
+    "class": "exercised (success seen)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (success seen)"
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/sites/{site_id}/inventory",
+  "ui_views": [
+   "web/src/ui.tsx",
+   "web/src/views/Reports.tsx"
+  ],
+  "tests": 5,
+  "passes": {
+   "2": {
+    "requests": 29,
+    "statuses": {
+     "200": 27,
+     "404": 2
+    },
+    "class": "exercised (success seen)"
+   },
+   "3": {
+    "requests": 16,
+    "statuses": {
+     "200": 14,
+     "404": 2
+    },
+    "class": "exercised (success seen)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (success seen)"
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/sites/{site_id}/inventory.csv",
+  "ui_views": [
+   "web/src/ui.tsx",
+   "web/src/views/Reports.tsx"
+  ],
+  "tests": 3,
+  "passes": {
+   "2": {
+    "requests": 3,
+    "statuses": {
+     "200": 1,
+     "404": 2
+    },
+    "class": "exercised (success seen)"
+   },
+   "3": {
+    "requests": 3,
+    "statuses": {
+     "200": 1,
+     "404": 2
+    },
+    "class": "exercised (success seen)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (success seen)"
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/runs/{run_id}/ops-ticket",
+  "ui_views": [
+   "web/src/views/Start.tsx"
+  ],
+  "tests": 1,
+  "passes": {
+   "2": {
+    "requests": 3,
+    "statuses": {
+     "200": 1,
+     "404": 2
+    },
+    "class": "exercised (success seen)"
+   },
+   "3": {
+    "requests": 3,
+    "statuses": {
+     "200": 1,
+     "404": 2
+    },
+    "class": "exercised (success seen)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (success seen)"
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/runs/{run_id}/anchors",
+  "ui_views": [
+   "web/src/views/Links.tsx"
+  ],
+  "tests": 1,
+  "passes": {
+   "2": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "3": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (refusals only)"
+ },
+ {
+  "method": "POST",
+  "path": "/api/v2/sites/{site_id}/extract/test",
+  "ui_views": [
+   "web/src/views/Extract.tsx"
+  ],
+  "tests": 1,
+  "passes": {
+   "2": {
+    "requests": 2,
+    "statuses": {
+     "422": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "3": {
+    "requests": 2,
+    "statuses": {
+     "422": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "422": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (refusals only)"
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/sites/{site_id}/extract",
+  "ui_views": [
+   "web/src/ui.tsx",
+   "web/src/views/Reports.tsx"
+  ],
+  "tests": 2,
+  "passes": {
+   "2": {
+    "requests": 14,
+    "statuses": {
+     "200": 12,
+     "404": 2
+    },
+    "class": "exercised (success seen)"
+   },
+   "3": {
+    "requests": 8,
+    "statuses": {
+     "200": 6,
+     "404": 2
+    },
+    "class": "exercised (success seen)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (success seen)"
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/sites/{site_id}/extract.csv",
+  "ui_views": [
+   "web/src/ui.tsx",
+   "web/src/views/Extract.tsx",
+   "web/src/views/Reports.tsx"
+  ],
+  "tests": 2,
+  "passes": {
+   "2": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "3": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (refusals only)"
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/sites/{site_id}/custom-js",
+  "ui_views": [
+   "web/src/ui.tsx",
+   "web/src/views/Reports.tsx",
+   "web/src/views/Snippets.tsx"
+  ],
+  "tests": 2,
+  "passes": {
+   "2": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "3": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (refusals only)"
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/sites/{site_id}/custom-js.csv",
+  "ui_views": [
+   "web/src/ui.tsx",
+   "web/src/views/Reports.tsx",
+   "web/src/views/Snippets.tsx"
+  ],
+  "tests": 2,
+  "passes": {
+   "2": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "3": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (refusals only)"
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/sites/{site_id}/runs/{run_id}/crawl-file",
+  "ui_views": [
+   "web/src/ui.tsx",
+   "web/src/views/Reports.tsx"
+  ],
+  "tests": 1,
+  "passes": {
+   "2": {
+    "requests": 3,
+    "statuses": {
+     "200": 1,
+     "404": 2
+    },
+    "class": "exercised (success seen)"
+   },
+   "3": {
+    "requests": 3,
+    "statuses": {
+     "200": 1,
+     "404": 2
+    },
+    "class": "exercised (success seen)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (success seen)"
+ },
+ {
+  "method": "POST",
+  "path": "/api/v2/crawl-files",
+  "ui_views": [
+   "web/src/views/Pages.tsx"
+  ],
+  "tests": 1,
+  "passes": {
+   "2": {
+    "requests": 0,
+    "statuses": {},
+    "class": "not exercised"
+   },
+   "3": {
+    "requests": 0,
+    "statuses": {},
+    "class": "not exercised"
+   },
+   "4": {
+    "requests": 0,
+    "statuses": {},
+    "class": "not exercised"
+   }
+  },
+  "overall": "not exercised"
+ },
+ {
+  "method": "POST",
+  "path": "/api/v2/sites/{site_id}/logs",
+  "ui_views": [
+   "web/src/ui.tsx",
+   "web/src/views/Logs.tsx",
+   "web/src/views/Reports.tsx"
+  ],
+  "tests": 2,
+  "passes": {
+   "2": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "3": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (refusals only)"
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/sites/{site_id}/logs",
+  "ui_views": [
+   "web/src/ui.tsx",
+   "web/src/views/Logs.tsx",
+   "web/src/views/Reports.tsx"
+  ],
+  "tests": 2,
+  "passes": {
+   "2": {
+    "requests": 16,
+    "statuses": {
+     "200": 14,
+     "404": 2
+    },
+    "class": "exercised (success seen)"
+   },
+   "3": {
+    "requests": 9,
+    "statuses": {
+     "200": 7,
+     "404": 2
+    },
+    "class": "exercised (success seen)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (success seen)"
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/sites/{site_id}/logs/{aid}",
+  "ui_views": [
+   "web/src/views/Logs.tsx"
+  ],
+  "tests": 1,
+  "passes": {
+   "2": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "3": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (refusals only)"
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/sites/{site_id}/logs/{aid}/urls",
+  "ui_views": [],
+  "tests": 0,
+  "passes": {
+   "2": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "3": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (refusals only)"
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/sites/{site_id}/logs/{aid}/urls.csv",
+  "ui_views": [],
+  "tests": 0,
+  "passes": {
+   "2": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "3": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (refusals only)"
+ },
+ {
+  "method": "DELETE",
+  "path": "/api/v2/sites/{site_id}/logs/{aid}",
+  "ui_views": [
+   "web/src/views/Logs.tsx"
+  ],
+  "tests": 1,
+  "passes": {
+   "2": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "3": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (refusals only)"
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/connections",
+  "ui_views": [
+   "web/src/views/Connections.tsx"
+  ],
+  "tests": 1,
+  "passes": {
+   "2": {
+    "requests": 21,
+    "statuses": {
+     "200": 21
+    },
+    "class": "exercised (success seen)"
+   },
+   "3": {
+    "requests": 11,
+    "statuses": {
+     "200": 11
+    },
+    "class": "exercised (success seen)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "200": 2
+    },
+    "class": "exercised (success seen)"
+   }
+  },
+  "overall": "exercised (success seen)"
+ },
+ {
+  "method": "POST",
+  "path": "/api/v2/sites/{site_id}/backlinks",
+  "ui_views": [
+   "web/src/ui.tsx",
+   "web/src/views/Connections.tsx",
+   "web/src/views/Reports.tsx"
+  ],
+  "tests": 2,
+  "passes": {
+   "2": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "3": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (refusals only)"
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/sites/{site_id}/feed",
+  "ui_views": [
+   "web/src/ui.tsx",
+   "web/src/views/Connections.tsx",
+   "web/src/views/Reports.tsx"
+  ],
+  "tests": 3,
+  "passes": {
+   "2": {
+    "requests": 21,
+    "statuses": {
+     "200": 19,
+     "404": 2
+    },
+    "class": "exercised (success seen)"
+   },
+   "3": {
+    "requests": 11,
+    "statuses": {
+     "200": 9,
+     "404": 2
+    },
+    "class": "exercised (success seen)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (success seen)"
+ },
+ {
+  "method": "POST",
+  "path": "/api/v2/sites/{site_id}/feed",
+  "ui_views": [
+   "web/src/ui.tsx",
+   "web/src/views/Connections.tsx",
+   "web/src/views/Reports.tsx"
+  ],
+  "tests": 3,
+  "passes": {
+   "2": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "3": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (refusals only)"
+ },
+ {
+  "method": "DELETE",
+  "path": "/api/v2/sites/{site_id}/feed",
+  "ui_views": [
+   "web/src/ui.tsx",
+   "web/src/views/Connections.tsx",
+   "web/src/views/Reports.tsx"
+  ],
+  "tests": 3,
+  "passes": {
+   "2": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "3": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (refusals only)"
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/feed/{token}/{name}.csv",
+  "ui_views": [],
+  "tests": 1,
+  "passes": {
+   "2": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "3": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (refusals only)"
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/sites/{site_id}/segments",
+  "ui_views": [
+   "web/src/ui.tsx",
+   "web/src/views/Pages.tsx",
+   "web/src/views/Reports.tsx"
+  ],
+  "tests": 2,
+  "passes": {
+   "2": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "3": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (refusals only)"
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/sites/{site_id}/structure",
+  "ui_views": [
+   "web/src/ui.tsx",
+   "web/src/views/Pages.tsx",
+   "web/src/views/Reports.tsx"
+  ],
+  "tests": 2,
+  "passes": {
+   "2": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "3": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (refusals only)"
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/sites/{site_id}/crawl-graph",
+  "ui_views": [
+   "web/src/ui.tsx",
+   "web/src/views/CrawlDiagram.tsx",
+   "web/src/views/Reports.tsx"
+  ],
+  "tests": 2,
+  "passes": {
+   "2": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "3": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (refusals only)"
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/sites/{site_id}/sitemap.xml",
+  "ui_views": [
+   "web/src/ui.tsx",
+   "web/src/views/Reports.tsx"
+  ],
+  "tests": 2,
+  "passes": {
+   "2": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "3": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (refusals only)"
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/sites/{site_id}/inspect",
+  "ui_views": [
+   "web/src/ui.tsx",
+   "web/src/views/Reports.tsx"
+  ],
+  "tests": 2,
+  "passes": {
+   "2": {
+    "requests": 2,
+    "statuses": {
+     "422": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "3": {
+    "requests": 2,
+    "statuses": {
+     "422": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "422": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (refusals only)"
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/runs/{run_id}/html",
+  "ui_views": [],
+  "tests": 1,
+  "passes": {
+   "2": {
+    "requests": 2,
+    "statuses": {
+     "422": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "3": {
+    "requests": 2,
+    "statuses": {
+     "422": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "422": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (refusals only)"
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/runs/{run_id}/reports",
+  "ui_views": [
+   "web/src/views/Reports.tsx",
+   "web/src/views/Start.tsx"
+  ],
+  "tests": 3,
+  "passes": {
+   "2": {
+    "requests": 112,
+    "statuses": {
+     "200": 110,
+     "404": 2
+    },
+    "class": "exercised (success seen)"
+   },
+   "3": {
+    "requests": 75,
+    "statuses": {
+     "200": 73,
+     "404": 2
+    },
+    "class": "exercised (success seen)"
+   },
+   "4": {
+    "requests": 6,
+    "statuses": {
+     "200": 4,
+     "404": 2
+    },
+    "class": "exercised (success seen)"
+   }
+  },
+  "overall": "exercised (success seen)"
+ },
+ {
+  "method": "POST",
+  "path": "/api/v2/runs/{run_id}/reports",
+  "ui_views": [
+   "web/src/views/Reports.tsx",
+   "web/src/views/Start.tsx"
+  ],
+  "tests": 3,
+  "passes": {
+   "2": {
+    "requests": 10,
+    "statuses": {
+     "202": 7,
+     "400": 1,
+     "404": 2
+    },
+    "class": "exercised (success seen)"
+   },
+   "3": {
+    "requests": 10,
+    "statuses": {
+     "202": 7,
+     "400": 1,
+     "404": 2
+    },
+    "class": "exercised (success seen)"
+   },
+   "4": {
+    "requests": 3,
+    "statuses": {
+     "202": 1,
+     "404": 2
+    },
+    "class": "exercised (success seen)"
+   }
+  },
+  "overall": "exercised (success seen)"
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/sites/{site_id}/reports",
+  "ui_views": [
+   "web/src/ui.tsx",
+   "web/src/views/Reports.tsx"
+  ],
+  "tests": 3,
+  "passes": {
+   "2": {
+    "requests": 39,
+    "statuses": {
+     "200": 37,
+     "404": 2
+    },
+    "class": "exercised (success seen)"
+   },
+   "3": {
+    "requests": 24,
+    "statuses": {
+     "200": 22,
+     "404": 2
+    },
+    "class": "exercised (success seen)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (success seen)"
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/reports/{report_id}/download",
+  "ui_views": [],
+  "tests": 0,
+  "passes": {
+   "2": {
+    "requests": 11,
+    "statuses": {
+     "200": 8,
+     "404": 3
+    },
+    "class": "exercised (success seen)"
+   },
+   "3": {
+    "requests": 10,
+    "statuses": {
+     "200": 7,
+     "404": 3
+    },
+    "class": "exercised (success seen)"
+   },
+   "4": {
+    "requests": 5,
+    "statuses": {
+     "200": 3,
+     "404": 2
+    },
+    "class": "exercised (success seen)"
+   }
+  },
+  "overall": "exercised (success seen)"
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/runs/{run_id}/report.zip",
+  "ui_views": [
+   "web/src/ui.tsx"
+  ],
+  "tests": 2,
+  "passes": {
+   "2": {
+    "requests": 3,
+    "statuses": {
+     "404": 3
+    },
+    "class": "exercised (refusals only)"
+   },
+   "3": {
+    "requests": 3,
+    "statuses": {
+     "404": 3
+    },
+    "class": "exercised (refusals only)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (refusals only)"
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/sites/{site_id}/sitemap-files",
+  "ui_views": [
+   "web/src/ui.tsx",
+   "web/src/views/Reports.tsx"
+  ],
+  "tests": 2,
+  "passes": {
+   "2": {
+    "requests": 52,
+    "statuses": {
+     "200": 46,
+     "404": 6
+    },
+    "class": "exercised (success seen)"
+   },
+   "3": {
+    "requests": 31,
+    "statuses": {
+     "200": 27,
+     "404": 4
+    },
+    "class": "exercised (success seen)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (success seen)"
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/runs/{run_id}/queue",
+  "ui_views": [],
+  "tests": 0,
+  "passes": {
+   "2": {
+    "requests": 32,
+    "statuses": {
+     "200": 30,
+     "404": 2
+    },
+    "class": "exercised (success seen)"
+   },
+   "3": {
+    "requests": 17,
+    "statuses": {
+     "200": 15,
+     "404": 2
+    },
+    "class": "exercised (success seen)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (success seen)"
+ },
+ {
+  "method": "POST",
+  "path": "/api/v2/runs/{run_id}/queue/retry-failed",
+  "ui_views": [
+   "web/src/views/Queue.tsx"
+  ],
+  "tests": 0,
+  "passes": {
+   "2": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "3": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (refusals only)"
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/runs/{run_id}/non-domain.xlsx",
+  "ui_views": [
+   "web/src/ui.tsx",
+   "web/src/views/Reports.tsx"
+  ],
+  "tests": 2,
+  "passes": {
+   "2": {
+    "requests": 3,
+    "statuses": {
+     "200": 1,
+     "404": 2
+    },
+    "class": "exercised (success seen)"
+   },
+   "3": {
+    "requests": 3,
+    "statuses": {
+     "200": 1,
+     "404": 2
+    },
+    "class": "exercised (success seen)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (success seen)"
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/runs/{run_id}/package.zip",
+  "ui_views": [],
+  "tests": 1,
+  "passes": {
+   "2": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "3": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (refusals only)"
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/sites/{site_id}/export.{fmt}",
+  "ui_views": [
+   "web/src/ui.tsx",
+   "web/src/views/Connections.tsx",
+   "web/src/views/CrawlDiagram.tsx",
+   "web/src/views/Data.tsx",
+   "web/src/views/Extract.tsx",
+   "web/src/views/Insights.tsx",
+   "web/src/views/Journeys.tsx",
+   "web/src/views/Links.tsx",
+   "web/src/views/Live.tsx",
+   "web/src/views/Logs.tsx",
+   "web/src/views/Mail.tsx",
+   "web/src/views/PageTools.tsx",
+   "web/src/views/Pages.tsx",
+   "web/src/views/Performance.tsx",
+   "web/src/views/Queue.tsx",
+   "web/src/views/Reports.tsx",
+   "web/src/views/Site.tsx",
+   "web/src/views/SiteLogin.tsx",
+   "web/src/views/Snippets.tsx",
+   "web/src/views/Start.tsx",
+   "web/src/views/Tickets.tsx",
+   "web/src/views/Today.tsx"
+  ],
+  "tests": 19,
+  "passes": {
+   "2": {
+    "requests": 14,
+    "statuses": {
+     "200": 8,
+     "404": 6
+    },
+    "class": "exercised (success seen)"
+   },
+   "3": {
+    "requests": 14,
+    "statuses": {
+     "200": 8,
+     "404": 6
+    },
+    "class": "exercised (success seen)"
+   },
+   "4": {
+    "requests": 4,
+    "statuses": {
+     "404": 4
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (success seen)"
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/sites/{site_id}/compare",
+  "ui_views": [
+   "web/src/ui.tsx",
+   "web/src/views/Pages.tsx",
+   "web/src/views/Reports.tsx"
+  ],
+  "tests": 2,
+  "passes": {
+   "2": {
+    "requests": 14,
+    "statuses": {
+     "200": 12,
+     "422": 2
+    },
+    "class": "exercised (success seen)"
+   },
+   "3": {
+    "requests": 8,
+    "statuses": {
+     "200": 6,
+     "422": 2
+    },
+    "class": "exercised (success seen)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "422": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (success seen)"
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/sites/{site_id}/compare/pages",
+  "ui_views": [],
+  "tests": 1,
+  "passes": {
+   "2": {
+    "requests": 14,
+    "statuses": {
+     "200": 12,
+     "422": 2
+    },
+    "class": "exercised (success seen)"
+   },
+   "3": {
+    "requests": 8,
+    "statuses": {
+     "200": 6,
+     "422": 2
+    },
+    "class": "exercised (success seen)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "422": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (success seen)"
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/sites/{site_id}/compare/pages.csv",
+  "ui_views": [],
+  "tests": 1,
+  "passes": {
+   "2": {
+    "requests": 2,
+    "statuses": {
+     "422": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "3": {
+    "requests": 2,
+    "statuses": {
+     "422": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "422": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (refusals only)"
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/sites/{site_id}/growth/opportunities",
+  "ui_views": [],
+  "tests": 1,
+  "passes": {
+   "2": {
+    "requests": 34,
+    "statuses": {
+     "200": 31,
+     "404": 3
+    },
+    "class": "exercised (success seen)"
+   },
+   "3": {
+    "requests": 18,
+    "statuses": {
+     "200": 15,
+     "404": 3
+    },
+    "class": "exercised (success seen)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (success seen)"
+ },
+ {
+  "method": "POST",
+  "path": "/api/v2/sites/{site_id}/growth/opportunities/review",
+  "ui_views": [
+   "web/src/views/Growth.tsx"
+  ],
+  "tests": 1,
+  "passes": {
+   "2": {
+    "requests": 2,
+    "statuses": {
+     "422": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "3": {
+    "requests": 2,
+    "statuses": {
+     "422": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "422": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (refusals only)"
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/sites/{site_id}/growth/opportunities/review",
+  "ui_views": [
+   "web/src/views/Growth.tsx"
+  ],
+  "tests": 1,
+  "passes": {
+   "2": {
+    "requests": 2,
+    "statuses": {
+     "422": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "3": {
+    "requests": 2,
+    "statuses": {
+     "422": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "422": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (refusals only)"
+ },
+ {
+  "method": "POST",
+  "path": "/api/v2/fixes/{fix_id}/recheck",
+  "ui_views": [
+   "web/src/views/Fixes.tsx"
+  ],
+  "tests": 1,
+  "passes": {
+   "2": {
+    "requests": 7,
+    "statuses": {
+     "201": 5,
+     "404": 2
+    },
+    "class": "exercised (success seen)"
+   },
+   "3": {
+    "requests": 6,
+    "statuses": {
+     "201": 4,
+     "404": 2
+    },
+    "class": "exercised (success seen)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (success seen)"
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/fixes/{fix_id}/impact",
+  "ui_views": [
+   "web/src/views/Fixes.tsx"
+  ],
+  "tests": 0,
+  "passes": {
+   "2": {
+    "requests": 4,
+    "statuses": {
+     "200": 2,
+     "404": 2
+    },
+    "class": "exercised (success seen)"
+   },
+   "3": {
+    "requests": 4,
+    "statuses": {
+     "200": 2,
+     "404": 2
+    },
+    "class": "exercised (success seen)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (success seen)"
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/sites/{site_id}/growth/search",
+  "ui_views": [
+   "web/src/views/Growth.tsx"
+  ],
+  "tests": 0,
+  "passes": {
+   "2": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "3": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (refusals only)"
+ },
+ {
+  "method": "POST",
+  "path": "/api/v2/sites/{site_id}/growth/sync",
+  "ui_views": [
+   "web/src/views/Growth.tsx",
+   "web/src/views/GscOverview.tsx"
+  ],
+  "tests": 0,
+  "passes": {
+   "2": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "3": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (refusals only)"
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/sites/{site_id}/growth/urls",
+  "ui_views": [],
+  "tests": 1,
+  "passes": {
+   "2": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "3": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (refusals only)"
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/sites/{site_id}/growth/urls.csv",
+  "ui_views": [],
+  "tests": 0,
+  "passes": {
+   "2": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "3": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (refusals only)"
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/sites/{site_id}/growth/url",
+  "ui_views": [],
+  "tests": 1,
+  "passes": {
+   "2": {
+    "requests": 2,
+    "statuses": {
+     "422": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "3": {
+    "requests": 2,
+    "statuses": {
+     "422": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "422": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (refusals only)"
+ },
+ {
+  "method": "POST",
+  "path": "/api/v2/sites/{site_id}/growth/inspect",
+  "ui_views": [
+   "web/src/views/GscUrls.tsx"
+  ],
+  "tests": 1,
+  "passes": {
+   "2": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "3": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (refusals only)"
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/sites/{site_id}/growth/overview",
+  "ui_views": [
+   "web/src/views/GscOverview.tsx"
+  ],
+  "tests": 0,
+  "passes": {
+   "2": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "3": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (refusals only)"
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/sites/{site_id}/growth/queries",
+  "ui_views": [],
+  "tests": 0,
+  "passes": {
+   "2": {
+    "requests": 14,
+    "statuses": {
+     "200": 12,
+     "404": 2
+    },
+    "class": "exercised (success seen)"
+   },
+   "3": {
+    "requests": 8,
+    "statuses": {
+     "200": 6,
+     "404": 2
+    },
+    "class": "exercised (success seen)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (success seen)"
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/sites/{site_id}/growth/queries.csv",
+  "ui_views": [],
+  "tests": 0,
+  "passes": {
+   "2": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "3": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (refusals only)"
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/sites/{site_id}/growth/query",
+  "ui_views": [],
+  "tests": 0,
+  "passes": {
+   "2": {
+    "requests": 2,
+    "statuses": {
+     "422": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "3": {
+    "requests": 2,
+    "statuses": {
+     "422": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "422": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (refusals only)"
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/server-settings",
+  "ui_views": [
+   "web/src/views/Settings.tsx"
+  ],
+  "tests": 1,
+  "passes": {
+   "2": {
+    "requests": 28,
+    "statuses": {
+     "200": 28
+    },
+    "class": "exercised (success seen)"
+   },
+   "3": {
+    "requests": 14,
+    "statuses": {
+     "200": 14
+    },
+    "class": "exercised (success seen)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "200": 2
+    },
+    "class": "exercised (success seen)"
+   }
+  },
+  "overall": "exercised (success seen)"
+ },
+ {
+  "method": "PUT",
+  "path": "/api/v2/server-settings",
+  "ui_views": [
+   "web/src/views/Settings.tsx"
+  ],
+  "tests": 1,
+  "passes": {
+   "2": {
+    "requests": 8,
+    "statuses": {
+     "200": 4,
+     "400": 4
+    },
+    "class": "exercised (success seen)"
+   },
+   "3": {
+    "requests": 4,
+    "statuses": {
+     "200": 2,
+     "400": 2
+    },
+    "class": "exercised (success seen)"
+   },
+   "4": {
+    "requests": 0,
+    "statuses": {},
+    "class": "not exercised"
+   }
+  },
+  "overall": "exercised (success seen)"
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/sites/{site_id}/report.{fmt}",
+  "ui_views": [
+   "web/src/ui.tsx",
+   "web/src/views/Connections.tsx",
+   "web/src/views/CrawlDiagram.tsx",
+   "web/src/views/Data.tsx",
+   "web/src/views/Extract.tsx",
+   "web/src/views/Insights.tsx",
+   "web/src/views/Journeys.tsx",
+   "web/src/views/Links.tsx",
+   "web/src/views/Live.tsx",
+   "web/src/views/Logs.tsx",
+   "web/src/views/Mail.tsx",
+   "web/src/views/PageTools.tsx",
+   "web/src/views/Pages.tsx",
+   "web/src/views/Performance.tsx",
+   "web/src/views/Queue.tsx",
+   "web/src/views/Reports.tsx",
+   "web/src/views/Site.tsx",
+   "web/src/views/SiteLogin.tsx",
+   "web/src/views/Snippets.tsx",
+   "web/src/views/Start.tsx",
+   "web/src/views/Tickets.tsx",
+   "web/src/views/Today.tsx"
+  ],
+  "tests": 19,
+  "passes": {
+   "2": {
+    "requests": 0,
+    "statuses": {},
+    "class": "not exercised"
+   },
+   "3": {
+    "requests": 0,
+    "statuses": {},
+    "class": "not exercised"
+   },
+   "4": {
+    "requests": 0,
+    "statuses": {},
+    "class": "not exercised"
+   }
+  },
+  "overall": "not exercised"
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/runs/{run_id}/seo/summary",
+  "ui_views": [
+   "web/src/views/SeoReport.tsx"
+  ],
+  "tests": 2,
+  "passes": {
+   "2": {
+    "requests": 32,
+    "statuses": {
+     "200": 26,
+     "404": 6
+    },
+    "class": "exercised (success seen)"
+   },
+   "3": {
+    "requests": 17,
+    "statuses": {
+     "200": 13,
+     "404": 4
+    },
+    "class": "exercised (success seen)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (success seen)"
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/runs/{run_id}/seo/report.{fmt}",
+  "ui_views": [
+   "web/src/ui.tsx",
+   "web/src/views/SeoReport.tsx"
+  ],
+  "tests": 5,
+  "passes": {
+   "2": {
+    "requests": 5,
+    "statuses": {
+     "404": 3,
+     "422": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "3": {
+    "requests": 5,
+    "statuses": {
+     "404": 3,
+     "422": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "4": {
+    "requests": 4,
+    "statuses": {
+     "404": 2,
+     "422": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (refusals only)"
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/runs/{run_id}/seo/page-report.{fmt}",
+  "ui_views": [
+   "web/src/ui.tsx",
+   "web/src/views/SeoReport.tsx"
+  ],
+  "tests": 5,
+  "passes": {
+   "2": {
+    "requests": 0,
+    "statuses": {},
+    "class": "not exercised"
+   },
+   "3": {
+    "requests": 0,
+    "statuses": {},
+    "class": "not exercised"
+   },
+   "4": {
+    "requests": 0,
+    "statuses": {},
+    "class": "not exercised"
+   }
+  },
+  "overall": "not exercised"
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/sites/{site_id}/seo/history",
+  "ui_views": [
+   "web/src/views/SeoReport.tsx"
+  ],
+  "tests": 0,
+  "passes": {
+   "2": {
+    "requests": 32,
+    "statuses": {
+     "200": 30,
+     "404": 2
+    },
+    "class": "exercised (success seen)"
+   },
+   "3": {
+    "requests": 17,
+    "statuses": {
+     "200": 15,
+     "404": 2
+    },
+    "class": "exercised (success seen)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (success seen)"
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/sites/{site_id}/seo/compare",
+  "ui_views": [
+   "web/src/views/SeoReport.tsx"
+  ],
+  "tests": 0,
+  "passes": {
+   "2": {
+    "requests": 28,
+    "statuses": {
+     "200": 26,
+     "422": 2
+    },
+    "class": "exercised (success seen)"
+   },
+   "3": {
+    "requests": 15,
+    "statuses": {
+     "200": 13,
+     "422": 2
+    },
+    "class": "exercised (success seen)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "422": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (success seen)"
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/runs/{run_id}/facts/{dataset}",
+  "ui_views": [],
+  "tests": 0,
+  "passes": {
+   "2": {
+    "requests": 42,
+    "statuses": {
+     "200": 40,
+     "404": 2
+    },
+    "class": "exercised (success seen)"
+   },
+   "3": {
+    "requests": 22,
+    "statuses": {
+     "200": 20,
+     "404": 2
+    },
+    "class": "exercised (success seen)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (success seen)"
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/runs/{run_id}/export/{dataset}.csv",
+  "ui_views": [],
+  "tests": 0,
+  "passes": {
+   "2": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "3": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (refusals only)"
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/runs/{run_id}/explore/schema",
+  "ui_views": [
+   "web/src/views/Data.tsx"
+  ],
+  "tests": 1,
+  "passes": {
+   "2": {
+    "requests": 22,
+    "statuses": {
+     "200": 20,
+     "404": 2
+    },
+    "class": "exercised (success seen)"
+   },
+   "3": {
+    "requests": 11,
+    "statuses": {
+     "200": 9,
+     "404": 2
+    },
+    "class": "exercised (success seen)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (success seen)"
+ },
+ {
+  "method": "POST",
+  "path": "/api/v2/runs/{run_id}/explore",
+  "ui_views": [
+   "web/src/views/Data.tsx"
+  ],
+  "tests": 1,
+  "passes": {
+   "2": {
+    "requests": 2,
+    "statuses": {
+     "422": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "3": {
+    "requests": 2,
+    "statuses": {
+     "422": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "422": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (refusals only)"
+ },
+ {
+  "method": "POST",
+  "path": "/api/v2/runs/{run_id}/explore.csv",
+  "ui_views": [
+   "web/src/views/Data.tsx"
+  ],
+  "tests": 1,
+  "passes": {
+   "2": {
+    "requests": 2,
+    "statuses": {
+     "422": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "3": {
+    "requests": 2,
+    "statuses": {
+     "422": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "422": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (refusals only)"
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/sites/{site_id}/journeys",
+  "ui_views": [
+   "web/src/ui.tsx",
+   "web/src/views/Journeys.tsx",
+   "web/src/views/Reports.tsx"
+  ],
+  "tests": 2,
+  "passes": {
+   "2": {
+    "requests": 30,
+    "statuses": {
+     "200": 28,
+     "404": 2
+    },
+    "class": "exercised (success seen)"
+   },
+   "3": {
+    "requests": 12,
+    "statuses": {
+     "200": 10,
+     "404": 2
+    },
+    "class": "exercised (success seen)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (success seen)"
+ },
+ {
+  "method": "POST",
+  "path": "/api/v2/sites/{site_id}/journeys",
+  "ui_views": [
+   "web/src/ui.tsx",
+   "web/src/views/Journeys.tsx",
+   "web/src/views/Reports.tsx"
+  ],
+  "tests": 2,
+  "passes": {
+   "2": {
+    "requests": 2,
+    "statuses": {
+     "422": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "3": {
+    "requests": 2,
+    "statuses": {
+     "422": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "422": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (refusals only)"
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/journey-runs/{jr_id}",
+  "ui_views": [
+   "web/src/views/Journeys.tsx"
+  ],
+  "tests": 1,
+  "passes": {
+   "2": {
+    "requests": 12,
+    "statuses": {
+     "404": 12
+    },
+    "class": "exercised (refusals only)"
+   },
+   "3": {
+    "requests": 4,
+    "statuses": {
+     "404": 4
+    },
+    "class": "exercised (refusals only)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (refusals only)"
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/sites/{site_id}/access",
+  "ui_views": [
+   "web/src/ui.tsx",
+   "web/src/views/Reports.tsx",
+   "web/src/views/Start.tsx",
+   "web/src/views/Today.tsx"
+  ],
+  "tests": 1,
+  "passes": {
+   "2": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "3": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (refusals only)"
+ },
+ {
+  "method": "POST",
+  "path": "/api/v2/sites/{site_id}/access/test",
+  "ui_views": [],
+  "tests": 0,
+  "passes": {
+   "2": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "3": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (refusals only)"
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/objects/{name}",
+  "ui_views": [
+   "web/src/views/Fixes.tsx",
+   "web/src/views/Journeys.tsx",
+   "web/src/views/Page.tsx"
+  ],
+  "tests": 1,
+  "passes": {
+   "2": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "3": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "404": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (refusals only)"
+ },
+ {
+  "method": "GET",
+  "path": "/api/v2/integrations",
+  "ui_views": [],
+  "tests": 0,
+  "passes": {
+   "2": {
+    "requests": 2,
+    "statuses": {
+     "200": 2
+    },
+    "class": "exercised (success seen)"
+   },
+   "3": {
+    "requests": 2,
+    "statuses": {
+     "200": 2
+    },
+    "class": "exercised (success seen)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "200": 2
+    },
+    "class": "exercised (success seen)"
+   }
+  },
+  "overall": "exercised (success seen)"
+ },
+ {
+  "method": "POST",
+  "path": "/api/v2/integrations/{iid}/run",
+  "ui_views": [],
+  "tests": 0,
+  "passes": {
+   "2": {
+    "requests": 2,
+    "statuses": {
+     "422": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "3": {
+    "requests": 2,
+    "statuses": {
+     "422": 2
+    },
+    "class": "exercised (refusals only)"
+   },
+   "4": {
+    "requests": 2,
+    "statuses": {
+     "422": 2
+    },
+    "class": "exercised (refusals only)"
+   }
+  },
+  "overall": "exercised (refusals only)"
+ },
+ {
+  "method": "GET",
+  "path": "/metrics",
+  "ui_views": [],
+  "tests": 0,
+  "passes": {
+   "2": {
+    "requests": 0,
+    "statuses": {},
+    "class": "not exercised"
+   },
+   "3": {
+    "requests": 0,
+    "statuses": {},
+    "class": "not exercised"
+   },
+   "4": {
+    "requests": 0,
+    "statuses": {},
+    "class": "not exercised"
+   }
+  },
+  "overall": "not exercised"
+ },
+ {
+  "method": "(mount)",
+  "path": "/assets",
+  "ui_views": [],
+  "tests": 0,
+  "passes": {
+   "2": {
+    "requests": 0,
+    "statuses": {},
+    "class": "not exercised"
+   },
+   "3": {
+    "requests": 0,
+    "statuses": {},
+    "class": "not exercised"
+   },
+   "4": {
+    "requests": 0,
+    "statuses": {},
+    "class": "not exercised"
+   }
+  },
+  "overall": "not exercised"
+ },
+ {
+  "method": "GET",
+  "path": "/{path:path}",
+  "ui_views": [],
+  "tests": 0,
+  "passes": {
+   "2": {
+    "requests": 0,
+    "statuses": {},
+    "class": "not exercised"
+   },
+   "3": {
+    "requests": 0,
+    "statuses": {},
+    "class": "not exercised"
+   },
+   "4": {
+    "requests": 0,
+    "statuses": {},
+    "class": "not exercised"
+   }
+  },
+  "overall": "not exercised"
+ }
+]
