@@ -24,10 +24,11 @@ export function SiteView({ params, onChanged }: { params: URLSearchParams; onCha
 
   if (!id || (site.error && /not found|no site/i.test(site.error)))
     return (
-      <div className="view"><EmptyState title="This site isn't here any more" action={<a className="btn primary" href="#/sites">All sites</a>}>
-        It may have been deleted, or the link is from another workspace.</EmptyState></div>
+      <div className="view"><PageHeader title="Site" />
+        <EmptyState title="This site isn't here any more" action={<a className="btn primary" href="#/sites">All sites</a>}>
+          It may have been deleted, or the link is from another workspace.</EmptyState></div>
     );
-  if (site.error) return <div className="view"><ErrorBox text={site.error} onRetry={site.reload} /></div>;
+  if (site.error) return <div className="view"><PageHeader title="Site" /><ErrorBox text={site.error} onRetry={site.reload} /></div>;
   if (!site.data) return <div className="view"><Skeleton lines={4} label="Loading the site…" /></div>;
   const s = site.data;
   const sitemap = String(s.settings?.sitemap || `${s.base_url}/sitemap.xml`);
