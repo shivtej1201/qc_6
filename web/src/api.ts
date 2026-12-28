@@ -1,4 +1,15 @@
 // Typed client for /api/v2. Errors carry the server's plain-language title/detail.
+import { noteRequestFailure } from "./connection";
+
+/** fetch, telling the connection banner when the server can't be reached at all (then rethrown as before). */
+async function reach(path: string, init: RequestInit): Promise<Response> {
+  try {
+    return await fetch(path, init);
+  } catch (e) {
+    noteRequestFailure(null);
+    throw e;
+  }
+}
 export class ApiError extends Error {
   constructor(public status: number, public title: string, public detail: string, public data: Record<string, any> = {}) { super(detail || title); }
 }
@@ -19,11 +30,12 @@ async function req<T>(method: string, path: string, body?: unknown): Promise<T> 
   if (user) headers["X-QC-User"] = user;
   const form = typeof FormData !== "undefined" && body instanceof FormData;
   if (body !== undefined && !form) headers["Content-Type"] = "application/json";
-  const r = await fetch(path, { method, headers, body: body === undefined ? undefined : form ? (body as FormData) : JSON.stringify(body) });
+  const r = await reach(path, { method, headers, body: body === undefined ? undefined : form ? (body as FormData) : JSON.stringify(body) });
   const ct = r.headers.get("content-type") || "";
   const data = ct.includes("json") ? await r.json() : await r.text();
   if (!r.ok) {
     const d = (typeof data === "object" && data) || {};
+    noteRequestFailure(r.status, (d as { code?: string }).code);
     if (r.status === 401 && (d as any).detail === "auth=local" && !path.startsWith("/api/v2/auth/")) window.location.reload();  // session ended: back to sign-in
     throw new ApiError(r.status, (d as any).title || `Request failed (${r.status})`, (d as any).detail || "", d as Record<string, any>);
   }
@@ -35,9 +47,10 @@ export async function postForFile(path: string, body: unknown): Promise<{ blob: 
   const headers: Record<string, string> = { "X-QC-Requested-With": "qc6", "Content-Type": "application/json" };
   const user = localStorageGet("qc6-user");
   if (user) headers["X-QC-User"] = user;
-  const r = await fetch(path, { method: "POST", headers, body: JSON.stringify(body) });
+  const r = await reach(path, { method: "POST", headers, body: JSON.stringify(body) });
   if (!r.ok) {
     const d = (r.headers.get("content-type") || "").includes("json") ? await r.json() : {};
+    noteRequestFailure(r.status, d.code);
     throw new ApiError(r.status, d.title || `Request failed (${r.status})`, d.detail || "", d);
   }
   return { blob: await r.blob(), rows: Number(r.headers.get("X-Row-Count") || 0) };
@@ -48,9 +61,10 @@ export async function getFile(path: string): Promise<{ blob: Blob; name: string 
   const headers: Record<string, string> = { "X-QC-Requested-With": "qc6" };
   const user = localStorageGet("qc6-user");
   if (user) headers["X-QC-User"] = user;
-  const r = await fetch(path, { headers });
+  const r = await reach(path, { headers });
   if (!r.ok) {
     const d = (r.headers.get("content-type") || "").includes("json") ? await r.json() : {};
+    noteRequestFailure(r.status, d.code);
     throw new ApiError(r.status, d.title || `Request failed (${r.status})`, d.detail || "", d);
   }
   const m = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(r.headers.get("content-disposition") || "");

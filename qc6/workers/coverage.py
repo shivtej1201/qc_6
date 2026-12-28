@@ -596,9 +596,12 @@ async def run_coverage(pool, run_id: int, site: Dict[str, Any], urls: List[str],
                 log.warning("per-minute figures for run %s not saved", run_id)
             prog.update(stage="coverage", spider=bool(eng.spider), current_depth=eng._spider_depth_now if eng.spider else None,
                         pipeline=pipeline_figures(eng))
-            async with pool.acquire() as conn:
-                await conn.execute("UPDATE runs SET progress = progress || $2::jsonb WHERE id = $1", run_id, prog)
-                await notify(conn, run_id, "progress", **prog)
+            try:
+                async with pool.acquire() as conn:
+                    await conn.execute("UPDATE runs SET progress = progress || $2::jsonb WHERE id = $1", run_id, prog)
+                    await notify(conn, run_id, "progress", **prog)
+            except Exception:                         # the database is away: the crawl itself writes only to its working
+                log.warning("progress of run %s not saved (database not answering); the crawl goes on", run_id)
 
     ticker = asyncio.create_task(progress_loop())
     try:

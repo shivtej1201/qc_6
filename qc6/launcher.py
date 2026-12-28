@@ -45,6 +45,45 @@ def _win() -> bool:
     return os.name == "nt"
 
 
+def _data_folder() -> str:
+    return os.path.abspath(os.environ.get("QC6_DATA_DIR") or os.path.join(HERE, "var"))
+
+
+def used_before(data_dir: str = None) -> bool:
+    """Has QC run with this data folder before? Then a database that doesn't answer at start is an outage to wait out
+    (QC was restarted while the database was away), not a first-time setup problem to explain and stop on."""
+    d = data_dir or _data_folder()
+    return any(os.path.exists(os.path.join(d, x)) for x in ("runs", "status", "secret.key"))
+
+
+def wait_for_database(attempt, describe: str, sleep=time.sleep, out=say, backoff=None) -> int:
+    """Call attempt() until it returns True, with bounded exponential backoff and jitter (qc6.connectivity). Says what
+    it waits for once, then about once a minute. Ctrl+C stops QC as usual. Returns the number of attempts."""
+    from qc6 import connectivity
+    b = backoff or connectivity.Backoff()
+    n, last_said = 0, 0.0
+    while True:
+        n += 1
+        if attempt():
+            if n > 1:
+                out(f"The database answers again after {n} attempts. Starting QC.")
+            return n
+        now = time.monotonic()
+        if n == 1 or now - last_said >= 60:
+            out(f"The database isn't answering ({describe}). QC was used with this data folder before, so it waits for "
+                "the database and starts by itself when it is back; checks that were paused carry on. Ctrl+C to stop.")
+            last_said = now
+        sleep(b.delay(n))
+
+
+def _is_outage(e: BaseException) -> bool:
+    import socket as _s
+    from qc6 import connectivity
+    if isinstance(e, _s.gaierror):
+        return False                                         # a wrong host name is a setting to fix, not an outage
+    return connectivity.is_db_connection_error(e) or connectivity.maybe_db_connection_error(e)
+
+
 def find_database() -> None:
     if os.environ.get("QC6_DATABASE_URL"):
         return
@@ -64,6 +103,14 @@ def find_database() -> None:
         say("(the one you chose when you installed PostgreSQL). It is used for this run only, not saved.")
         os.environ["QC6_DB_PASSWORD"] = getpass.getpass("PostgreSQL password: ")
         rc, url = attempt()
+    if rc == 2 and used_before():                            # the local PostgreSQL is away: wait for it
+        box = {}
+
+        def again() -> bool:
+            box["rc"], box["url"] = attempt()
+            return box["rc"] != 2
+        wait_for_database(again, "the local PostgreSQL")
+        rc, url = box["rc"], box["url"]
     if rc == 0:
         os.environ["QC6_DATABASE_URL"] = url
         return
@@ -82,7 +129,7 @@ def find_database() -> None:
 
 
 def data_dir_and_key() -> None:
-    d = os.path.abspath(os.environ.get("QC6_DATA_DIR") or os.path.join(HERE, "var"))
+    d = _data_folder()
     os.makedirs(d, exist_ok=True)
     os.environ["QC6_DATA_DIR"] = d
     if os.environ.get("QC6_SECRET_KEY"):
@@ -99,12 +146,11 @@ def data_dir_and_key() -> None:
 
 
 def port_free(port: int) -> bool:
+    """Is nothing listening on the port? Closed connections still waiting out TIME_WAIT (QC was stopped a moment ago)
+    don't count: the web server binds with SO_REUSEADDR, so this check does too (not on Windows, where that option
+    would let two servers share a port; there TIME_WAIT doesn't block binding)."""
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
         if not _win():
-            # As uvicorn binds its own socket: the connections a just-stopped QC closed wait in TIME_WAIT on this port
-            # for about a minute, and only SO_REUSEADDR lets a bind through them. A program listening on the port is
-            # still refused. (On Windows SO_REUSEADDR would let two programs share the port, and TIME_WAIT doesn't
-            # block a plain bind there.)
             s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         try:
             s.bind(("127.0.0.1", port))
@@ -115,12 +161,28 @@ def port_free(port: int) -> bool:
 
 def migrate() -> None:
     from qc6.db.migrate import _explain, migrate as run
+    dsn = os.environ.get("QC6_DATABASE_URL", "")
     try:
         applied = asyncio.run(run())
-        if applied:
-            say("Database updated: " + ", ".join(applied))
     except Exception as e:                                   # noqa: BLE001 - one plain sentence on first start
-        fail(_explain(e, os.environ.get("QC6_DATABASE_URL", "")))
+        if not (_is_outage(e) and used_before()):
+            fail(_explain(e, dsn))
+        from urllib.parse import urlsplit
+        u = urlsplit(dsn)
+        box = {}
+
+        def again() -> bool:
+            try:
+                box["applied"] = asyncio.run(run())
+                return True
+            except Exception as e2:                          # noqa: BLE001
+                if not _is_outage(e2):
+                    fail(_explain(e2, dsn))
+                return False
+        wait_for_database(again, f"{u.hostname}:{u.port or 5432}")   # host and port only, never the password
+        applied = box["applied"]
+    if applied:
+        say("Database updated: " + ", ".join(applied))
 
 
 class WorkerSupervisor:

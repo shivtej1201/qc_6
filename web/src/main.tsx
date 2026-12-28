@@ -13,6 +13,7 @@ import { Palette, type Screen } from "./palette";
 import { StartView } from "./views/Start";
 import { TodayView } from "./views/Today";
 import { Breadcrumbs, MenuButton, SiteSwitcher, Skeleton, type Crumb } from "./components/ui";
+import { ConnectionBanner } from "./components/ConnectionBanner";
 
 /* Screens load when first opened (UI-1): the start-up bundle carries the shell, New check (the default screen) and the
    Command Center; everything else is its own chunk. */
@@ -357,6 +358,7 @@ function App({ local }: { local: boolean }) {
             {local && <AccountMenu />}
           </div>
         </header>
+        <ConnectionBanner onRestored={() => void queryClient.invalidateQueries()} />
         <main id="main" key={screenKey} tabIndex={-1}><Suspense fallback={<Skeleton />}>{body}</Suspense></main>
       </div>
       <nav className="tabbar" aria-label="Main sections">

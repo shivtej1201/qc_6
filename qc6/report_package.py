@@ -606,21 +606,52 @@ async def process_one(pool, worker_id: str) -> Optional[int]:
                                  RETURNING id, run_id, site_id, send_mail, kind""", worker_id)
     if row is None:
         return None
+    try:
+        return await _process_claimed(pool, row)
+    except Exception as e:
+        from qc6 import connectivity
+        if not (isinstance(e, connectivity.ConnectionLost) or await connectivity.classify(pool, e)):
+            raise
+        # The database went away while the report was being built: the half-written file is already gone (written
+        # under a temporary name); wait for the database, then put the same job back in the queue to be built again.
+        from qc6.settings import settings
+        o = await connectivity.wait_for_db(pool, data_dir=settings.data_dir, worker_id=f"{worker_id}-reports",
+                                           operation={"kind": "report", "id": row["id"], "name": f"Report {row['id']} ({row['kind']})",
+                                                      "run_id": row["run_id"]},
+                                           reason=f"{type(getattr(e, 'cause', e)).__name__} while building the report")
+        await pool.execute("UPDATE reports SET status = 'queued', claimed_by = NULL, error = NULL WHERE id = $1 "
+                           "AND status IN ('building', 'failed')", row["id"])
+        from qc6 import events
+        await events.record(pool, row["run_id"], "connection_lost",
+                            f"Report {row['id']} paused: the database connection was lost; it is built again from the start "
+                            f"(reconnected after {o.attempts} attempt{'s' if o.attempts != 1 else ''})",
+                            report_id=row["id"], **{k: v for k, v in o.summary().items() if k in ("lost_at", "restored_at", "attempts")})
+        connectivity.clear_status(settings.data_dir, f"{worker_id}-reports")
+        return row["id"]
+
+
+async def _process_claimed(pool, row) -> Optional[int]:
     from qc6 import events
     if row["kind"] != "package":                 # Phase 3.5: an Excel or PDF report asked for in the Report Centre
         from qc6 import report_centre
+        from qc6 import connectivity
         try:
             r = await report_centre.build(pool, row["id"])
             await events.record(pool, row["run_id"], "report", f"{report_centre.KINDS[r['kind']]['label']} ready: "
                                 f"{r['size'] / 1048576:.1f} MB", report_id=row["id"])
+        except connectivity.ConnectionLost:
+            raise
         except Exception:
             log.warning("report %s (%s) of run %s failed", row["id"], row["kind"], row["run_id"], exc_info=True)
         return row["id"]
     site = dict(await pool.fetchrow("SELECT * FROM sites WHERE id = $1", row["site_id"]))
+    from qc6 import connectivity
     try:
         pkg = await build_for_run(pool, row["run_id"], site, report_id=row["id"])
         await events.record(pool, row["run_id"], "report", f"Report package ready: {pkg['files']} files, "
                             f"{pkg['size'] / 1048576:.1f} MB (ZIP)", report_id=pkg["id"])
+    except connectivity.ConnectionLost:
+        raise
     except Exception:
         log.warning("report package for run %s failed", row["run_id"], exc_info=True)
     if row["send_mail"]:
@@ -661,7 +692,10 @@ async def build_for_run(pool, run_id: int, site: Dict[str, Any], report_id: Opti
         try:
             from qc6 import smt_report
             summary = await smt_report.report_file(pool, site, run_id)
-        except Exception:                                   # noqa: BLE001 - the rest of the package still helps
+        except Exception as e:                              # noqa: BLE001 - the rest of the package still helps
+            from qc6 import connectivity
+            if connectivity.is_db_connection_error(e):      # ... but never a package quietly missing it: build it again
+                raise
             log.warning("management report for run %s failed", run_id, exc_info=True)
         seed = await seed_for_run(pool, run_id)
         if os.path.isdir(out_dir):
@@ -680,6 +714,9 @@ async def build_for_run(pool, run_id: int, site: Dict[str, Any], report_id: Opti
                            run_id, rid)
         return {"id": rid, "path": zip_path, "size": size, "files": n, "rows": files}
     except Exception as e:
+        from qc6 import connectivity
+        if await connectivity.classify(pool, e):            # not a fault of the package: built again when the database is back
+            raise connectivity.ConnectionLost(e) from e
         log.exception("report package for run %s failed", run_id)
         await pool.execute("UPDATE reports SET status = 'failed', error = $2, finished_at = now() WHERE id = $1",
                            rid, f"{type(e).__name__}: {e}"[:500])

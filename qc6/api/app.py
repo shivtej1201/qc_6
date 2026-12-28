@@ -42,17 +42,29 @@ WEB_DIST = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    pool = await get_pool()
+    # The web app starts even while the database is away (a restart during an outage): requests then answer 503
+    # "the database isn't answering", /api/v2/system/connection says so, and the pool is made on the first request
+    # after the database is back.
     try:
-        from qc6 import jobs
-        await jobs.recover(pool)
-    except Exception:                         # before migration 010 has run, say
-        pass
+        pool = await asyncio.wait_for(get_pool(), 15)
+    except Exception as e:                    # noqa: BLE001
+        pool = None
+        logging.getLogger("qc6.api").warning("starting without the database (%s); it is connected when it answers",
+                                             type(e).__name__)
+    if pool is not None:
+        try:
+            from qc6 import jobs
+            await jobs.recover(pool)
+        except Exception:                     # before migration 010 has run, say
+            pass
     from qc6 import runtime_config
 
     async def refresh() -> None:              # server settings saved by another API process
         while True:
-            await runtime_config.apply(pool)
+            try:
+                await runtime_config.apply(await asyncio.wait_for(get_pool(), 15))
+            except Exception:                 # noqa: BLE001 - the database is away: try again next round
+                pass
             await asyncio.sleep(60)
     task = asyncio.create_task(refresh())
     yield
@@ -186,9 +198,62 @@ async def _fix_counts_missing(request: Request, exc: Exception):
                         status_code=500, media_type="application/problem+json")
 
 
+# ------------------------------------------------------------------ database outages (qc6.connectivity)
+# When the database stops answering, a request gets a 503 that says so (never a bare 500), the screens show a
+# "connection lost" banner fed by /api/v2/system/connection, and checks in progress pause and resume by themselves.
+_DB_SEEN: Dict[str, float] = {"trouble_at": 0.0, "probe_at": 0.0, "probe_ok": 1.0}
+
+
+async def _db_outage(exc: Exception) -> bool:
+    from qc6 import connectivity
+    if connectivity.is_db_connection_error(exc):
+        return True
+    if not connectivity.maybe_db_connection_error(exc):
+        return False
+    try:
+        return not await connectivity.db_usable(await asyncio.wait_for(get_pool(), 2), timeout=2, expire=False)
+    except Exception:
+        return True
+
+
+def _database_unavailable(rid: Optional[str]) -> JSONResponse:
+    import time as _t
+    _DB_SEEN["trouble_at"] = _t.time()
+    return JSONResponse({"title": "The database isn't answering", "status": 503, "code": "DATABASE_UNAVAILABLE",
+                         "detail": "QC lost its connection to the database. Checks in progress are paused and carry on by "
+                                   "themselves when it is back; nothing already saved is lost.",
+                         "retry_after": 5, "request_id": rid},
+                        status_code=503, headers={"Retry-After": "5"}, media_type="application/problem+json")
+
+
+async def _db_error(request: Request, exc: Exception):
+    """Database errors are answered here, by handlers keyed on their classes, not only by the catch-all below:
+    Starlette re-raises whatever reaches the catch-all after sending its response, and the server then closes the
+    connection, so a page (or script) reusing it got 'connection reset' on its next request during an outage (found
+    in the real-app scenario E). Anything that isn't a lost database goes on to the catch-all, as before."""
+    if await _db_outage(exc):
+        rid = getattr(request.state, "request_id", None)
+        logging.getLogger("qc6.api").warning("request %s: the database isn't answering (%s)", rid, type(exc).__name__)
+        return _database_unavailable(rid)
+    raise exc
+
+
+def _register_db_error_handlers() -> None:
+    import asyncpg
+    from qc6 import connectivity
+    for cls in (OSError, asyncio.TimeoutError, asyncpg.InterfaceError, asyncpg.PostgresError, connectivity.ConnectionLost):
+        app.add_exception_handler(cls, _db_error)
+
+
+_register_db_error_handlers()
+
+
 @app.exception_handler(Exception)
 async def _unexpected(request: Request, exc: Exception):
     rid = getattr(request.state, "request_id", None)
+    if await _db_outage(exc):
+        logging.getLogger("qc6.api").warning("request %s: the database isn't answering (%s)", rid, type(exc).__name__)
+        return _database_unavailable(rid)
     logging.getLogger("qc6.api").error("request %s failed: %s", rid, traceback.format_exc())
     return JSONResponse({"title": "Something went wrong on the server", "status": 500, "code": "INTERNAL_ERROR",
                          "detail": f"Quote this reference if you report it: {rid}", "request_id": rid},
@@ -1258,8 +1323,7 @@ async def run(run_id: int, me=Depends(current_member)):
 async def _run_transition(run_id: int, me, src: tuple, dst: str, title: str, detail: str):
     can_edit(me)
     pool = await get_pool()
-    from qc6.workers.runner import recover_stale
-    await recover_stale(pool)                 # a check left 'pausing' by a closed worker becomes 'paused' first
+    await _recover_stale_when_settled(pool)   # a check left 'pausing' by a closed worker becomes 'paused' first
     row = await repo.update_runs_for_run_transition(pool, run_id, me["workspace_id"], dst, list(src))
     if row is None:
         cur = await repo.value_runs_for_run_transition(pool, run_id, me["workspace_id"])
@@ -1512,9 +1576,8 @@ async def list_rejects(lid: int, me=Depends(current_member)):
 @app.get("/api/v2/lists")
 async def list_jobs(me=Depends(current_member)):
     from qc6 import jobs
-    from qc6.workers.runner import recover_stale
     pool = await get_pool()
-    await recover_stale(pool)
+    await _recover_stale_when_settled(pool)
     return {"jobs": [_list_out(j) for j in await jobs.jobs(pool, me["workspace_id"])]}
 
 
@@ -1593,12 +1656,60 @@ async def list_sheet(lid: int, fmt: str, me=Depends(current_member)):
                         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 
 
+@app.get("/api/v2/system/connection")
+async def system_connection(request: Request):
+    """Is the database answering, and which operations are paused because it wasn't? Works while the database is
+    down (no sign-in lookup, no database read): the state of paused operations comes from the workers' local status
+    files. Operation details are shown to the callers QC already trusts without sign-in (this machine, or the dev-mode
+    clients); everyone else gets only whether the database answers. Never a connection string or credential."""
+    import time as _t
+    from qc6 import auth, connectivity
+    from qc6.host_guard import dev_client_allowed
+    now = _t.time()
+    if now - _DB_SEEN["probe_at"] > 2:                 # at most one probe every 2 s, however many screens poll
+        try:
+            ok = await connectivity.db_usable(await asyncio.wait_for(get_pool(), 3), timeout=2, expire=False)
+        except Exception:
+            ok = False
+        _DB_SEEN.update(probe_at=now, probe_ok=1.0 if ok else 0.0)
+        if not ok:
+            _DB_SEEN["trouble_at"] = now
+    ok = bool(_DB_SEEN["probe_ok"])
+    client = request.client.host if request.client else ""
+    try:
+        trusted = client in ("127.0.0.1", "::1") or (auth.mode() == "dev" and dev_client_allowed(client))
+    except Exception:
+        trusted = False
+    ops = []
+    if trusted:
+        for st in connectivity.read_statuses(settings.data_dir):
+            if st.get("state") in ("RUNNING", "COMPLETED"):
+                continue
+            ops.append({k: st.get(k) for k in ("state", "connection", "operation", "reason", "paused_at", "checkpoint",
+                                               "attempts", "next_attempt_at", "window_exceeded", "updated_at")})
+    return {"database": "ok" if ok else "unavailable", "checked_at": connectivity._now_iso(now), "operations": ops,
+            "details_shown": trusted}
+
+
+async def _recover_stale_when_settled(pool) -> None:
+    """Take checks back from workers that stopped answering, but not just after a database outage: then every
+    heartbeat is old, also those of workers reconnecting right now. No worker is judged gone until they have had one
+    stale window to beat again (this web app saw the outage that long ago, or the server itself has been up that long).
+    Checks whose local worker reports it is waiting for the database are never taken (runner.waiting_checks)."""
+    import time as _t
+    from qc6.workers.runner import STALE_S, recover_stale
+    recent_outage = _t.time() - _DB_SEEN["trouble_at"] < STALE_S
+    young_server = await pool.fetchval("SELECT now() - pg_postmaster_start_time() < make_interval(secs => $1)", float(STALE_S))
+    if not (recent_outage or young_server):
+        await recover_stale(pool)
+
+
 @app.get("/api/v2/worker")
 async def worker_status(me=Depends(current_member)):
     """Is a QC worker running? Checks wait in the queue until one is."""
-    from qc6.workers.runner import recover_stale, worker_alive, worker_counts
+    from qc6.workers.runner import worker_alive, worker_counts
     pool = await get_pool()
-    await recover_stale(pool)
+    await _recover_stale_when_settled(pool)
     return {"alive": await worker_alive(pool),
             "waiting": await repo.count_runs_for_worker_status(pool, me["workspace_id"]),
             "workers": await worker_counts(pool)}
@@ -2102,6 +2213,16 @@ async def clear_data(body: ClearIn, me=Depends(current_member)):
     return out
 
 
+def _listener_gone(conn) -> bool:
+    """The pooled connection a stream LISTENs on has died. asyncpg then detaches it from us: every call on it raises
+    InterfaceError ("released back to the pool"), which counts as gone too."""
+    import asyncpg
+    try:
+        return conn.is_closed()
+    except asyncpg.InterfaceError:
+        return True
+
+
 @app.get("/api/v2/stream")
 async def stream(run: int, request: Request, me=Depends(current_member)):
     """Server-Sent Events for one run: progress, visitor steps, journeys, completion."""
@@ -2135,6 +2256,10 @@ async def stream(run: int, request: Request, me=Depends(current_member)):
                     if ev.get("event") in ("completed", "failed"):
                         break
                 except asyncio.TimeoutError:
+                    if _listener_gone(conn):
+                        # the database connection behind LISTEN is gone (outage, server restart): end the stream
+                        # rather than keep it open in silence; the page opens a new one when the database is back
+                        break
                     if time.monotonic() - last_beat > 15:
                         yield ": keep-alive\n\n"
                         last_beat = time.monotonic()
@@ -2142,10 +2267,12 @@ async def stream(run: int, request: Request, me=Depends(current_member)):
             # When the browser goes away Starlette cancels this stream, and inside that cancellation every await is
             # cancelled again before it finishes: the connection was never given back, and after ten closed Live
             # pages (the pool's size) no request could get one. Shielded, and bounded by the release timeout (after
-            # which asyncpg closes the connection). Releasing also ends the LISTEN: the pool resets the connection,
-            # which removes its listeners.
+            # which asyncpg closes the connection).
             with anyio.CancelScope(shield=True):
-                await pool.release(conn, timeout=10)
+                if not _listener_gone(conn):
+                    await conn.remove_listener("qc6", on_msg)
+                    await pool.release(conn, timeout=10)
+                # else: asyncpg has already taken the dead connection back from us (and will replace it)
     return StreamingResponse(gen(), media_type="text/event-stream", headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
 
 
