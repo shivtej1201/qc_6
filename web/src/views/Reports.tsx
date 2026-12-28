@@ -160,10 +160,13 @@ export function ReportCentre({ c, toast }: { c: ReportCheck; toast: (m: string) 
   );
 }
 
-function Detail({ site, c, toast }: { site: Site; c: ReportCheck; toast: (m: string) => void }) {
+function Detail({ site, c, toast, asked }: { site: Site; c: ReportCheck; toast: (m: string) => void; asked: number | null }) {
   const live = LIVE.includes(c.status);
   return (
     <div className="rep-detail" aria-live="polite">
+      {asked !== null && asked !== c.id && (      // the address named a check that isn't in this site's list: say so
+        <p className="panel" role="status">Check {asked} isn't one of this site's checks: it may be another site's, or older
+          than the checks listed here. Showing check {c.id} instead.</p>)}
       <div className="panel rep-head">
         <h2>Check {c.id} <span className="faint">· {what(c)}</span></h2>
         <p className="rep-meta"><RunStatusBadge status={c.status} />
@@ -238,7 +241,7 @@ export function ReportsView({ site, params }: { site: Site; params: URLSearchPar
             </ul>
             {checks.length > PAGE && <Pager offset={start} limit={PAGE} count={shown.length} total={checks.length} onPage={setOffset} />}
           </Panel>
-          {c && <Detail site={site} c={c} toast={toast} />}
+          {c && <Detail site={site} c={c} toast={toast} asked={sel} />}
         </div>
       )}
     </div>

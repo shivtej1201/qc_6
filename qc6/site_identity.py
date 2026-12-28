@@ -44,6 +44,9 @@ def normalise_address(address: str, *, allow_dotless: bool = True) -> Tuple[str,
         raise AddressError("That address has a port QC can't read. Use a number, for example https://example.com:8443")
     if u.scheme not in ("http", "https") or not host:
         raise AddressError("Enter the site's address, for example https://www.example.com")
+    if any(c.isspace() or not c.isprintable() for c in u.netloc):
+        raise AddressError("That address has a space or another character a site's address can't have. "
+                           "Check it, for example https://www.example.com")
     if not allow_dotless and "." not in host and host != "localhost":
         raise AddressError("Enter a full address starting with https://, for example https://www.example.com/sitemap.xml")
     return f"{u.scheme}://{u.netloc}", host          # base_url exactly as both create paths built it before WP-3

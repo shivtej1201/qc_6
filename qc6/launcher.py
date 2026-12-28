@@ -354,6 +354,11 @@ def main() -> None:
     say("")
     say(f"QC V6 is running: {url}   (Ctrl+C or close this window to stop)")
     threading.Timer(2.0, lambda: webbrowser.open(url)).start() if os.environ.get("QC6_NO_BROWSER") != "1" else None
+    if not _win():
+        # SIGTERM (kill, a service manager, docker stop): uvicorn shuts down, then raises the signal again, and the
+        # default action would end this process before the finally below stops the workers, leaving them running
+        # without the app. As a Python handler it raises here instead, as Ctrl+C does with KeyboardInterrupt.
+        signal.signal(signal.SIGTERM, lambda signum, frame: sys.exit(128 + signum))
     try:
         import uvicorn
         uvicorn.run("qc6.api.app:app", host="127.0.0.1", port=port, log_level="info")

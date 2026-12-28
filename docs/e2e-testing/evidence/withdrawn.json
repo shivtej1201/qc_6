@@ -1,0 +1,6 @@
+[
+ {"pass": 2, "id": "R-data-desktop-journeys?run=1", "reason": "Test error: the route list sent a check id to journeys?run=, which takes a journey-run id. 'Journey run not found' is the right answer. The route list no longer does this."},
+ {"pass": 2, "id": "R-data-tablet-journeys?run=1", "reason": "Test error: as R-data-desktop-journeys?run=1."},
+ {"pass": 2, "id": "R-data-phone-journeys?run=1", "reason": "Test error: as R-data-desktop-journeys?run=1."},
+ {"pass": 2, "id": "PHASE-restart", "reason": "Test error: the harness read a killed worker's zombie entry and crashed before stopping anything. Fixed in the harness; the rerun's P-I2 and P-I3 records are the results."}
+]

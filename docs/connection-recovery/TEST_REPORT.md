@@ -177,14 +177,15 @@ python scripts/connection_recovery_e2e.py --out out --data data --dsn postgresql
 
 ## 9. Merging together with the E2E fixes (#156)
 
-The E2E defect fixes (#156) touch the same code in three places, plus `web/dist`. A trial merge of both onto main (in a
-scratch tree, not pushed) gave these conflicts and passed both PRs' tests with the resolution below (49 backend tests
-across the stream, launcher, connection-recovery, recovery, worker and other touched modules; Vitest 117 of 117):
+The E2E defect fixes (#156) touch the same code in three places, plus `web/dist`. #156 is now on main, and main has been
+merged into this branch with the resolution below. It is the same one a trial merge had already passed. On the merged
+tree: Ruff clean; 49 backend tests across the stream, launcher, connection-recovery, recovery, worker and other touched
+modules passed; Vitest 117 of 117 passed. The full suites run in CI.
 
 - `qc6/api/app.py`, the `finally` of `/api/v2/stream`. This PR checks `_listener_gone` but awaits `remove_listener`
   and `release` unshielded. When a browser closes a Live page, Starlette cancels the stream and those awaits are
   cancelled before they finish, so the connection is never given back (#156's D-05: ten closed Live pages exhaust the
-  pool). **This PR alone still has that leak.** Keep both changes:
+  pool). Before this merge, this branch still had that leak. The merge keeps both changes:
 
   ```python
   with anyio.CancelScope(shield=True):
@@ -193,6 +194,6 @@ across the stream, launcher, connection-recovery, recovery, worker and other tou
           await pool.release(conn, timeout=10)
   ```
 
-- `qc6/launcher.py`, `port_free`: both PRs make the same TIME_WAIT change (`SO_REUSEADDR` on POSIX). Keep either comment.
-- `web/src/views/Live.tsx`: keep this PR's outage condition and #156's `PageHeader` around the `ErrorBox`.
-- `web/dist`: rebuild after merging.
+- `qc6/launcher.py`, `port_free`: both PRs make the same TIME_WAIT change (`SO_REUSEADDR` on POSIX). The merge keeps this PR's docstring.
+- `web/src/views/Live.tsx`: this PR's outage condition, inside #156's `PageHeader` view, around the `ErrorBox`.
+- `web/dist`: rebuilt from the merged source.

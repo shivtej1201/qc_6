@@ -98,7 +98,8 @@ export function LiveView({ site, params }: { site: Site; params: URLSearchParams
   useEffect(() => { if (!ticking) return; const t = window.setInterval(() => setNow(Date.now()), 1000); return () => window.clearInterval(t); }, [ticking]);
   // During a connection outage keep showing what was loaded (with the paused state below) rather than the error.
   const outage = connPhase === "lost" || connPhase === "server";
-  if ((runs.error || detail.error) && !(outage && runs.data && run)) return <ErrorBox text={(runs.error || detail.error)!} onRetry={detail.reload} />;
+  if ((runs.error || detail.error) && !(outage && runs.data && run)) return <div className="view"><PageHeader title="Live crawl" />
+    <ErrorBox text={(runs.error || detail.error)!} onRetry={detail.reload} /></div>;
   if (!runs.data || (runId && !run)) return <div className="view"><PageHeader title="Live crawl" /><Skeleton lines={5} label="Loading the check…" /></div>;
   if (!runId || !run) return (
     <div className="view"><PageHeader title="Live crawl" />
@@ -191,9 +192,9 @@ export function LiveView({ site, params }: { site: Site; params: URLSearchParams
         onConfirm={async () => { setCancelling(false); await control("cancel"); }}>
         <p className="m-0">Pages already checked are kept with their problems. The rest isn't checked, and a cancelled check can't be resumed.</p>
       </Confirm>}
-      {spot && <p className="pill new mb-3.5">Spot check: {spot.label}{spot.file ? ` (from ${spot.file})` : ""}.
+      {spot && <p className="pill new mb-3.5 whitespace-normal">Spot check: {spot.label}{spot.file ? ` (from ${spot.file})` : ""}.
         Its results are its own; the site's health score and fixes list aren't changed by it.</p>}
-      {imported && <p className="pill new mb-3.5">Imported from QC V5 ({run.options?.v5_name || run.options?.v5_job}).
+      {imported && <p className="pill new mb-3.5 whitespace-normal">Imported from QC V5 ({run.options?.v5_name || run.options?.v5_job}).
         V5 kept no page HTML, so page types come from URL patterns; there were no real-browser visits.</p>}
       {live && <div className="progress-line" aria-hidden="true"><i style={{ width: `${(frac * 100).toFixed(1)}%` }} /></div>}
       <p className="faint text-[13px] mt-0 mx-0 mb-5">

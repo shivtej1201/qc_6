@@ -30,14 +30,20 @@ class BlockedAddress(SSRFRedirectBlocked):
     """The host resolves to an address QC never connects to (private, loopback, link-local, metadata, CGNAT...)."""
 
 
-def _proxy_hosts() -> typing.Set[str]:
+def _proxy_hosts() -> typing.Set[typing.Tuple[str, int]]:
+    """(host, port) of each configured proxy. The port matters: a proxy on this machine (127.0.0.1:3128) must not
+    let connections to other services on 127.0.0.1 skip the address check."""
     out = set()
     for k in ("HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY", "https_proxy", "http_proxy", "all_proxy"):
         v = os.environ.get(k)
         if v:
-            h = urllib.parse.urlsplit(v if "://" in v else "http://" + v).hostname
-            if h:
-                out.add(h.lower())
+            u = urllib.parse.urlsplit(v if "://" in v else "http://" + v)
+            try:
+                port = u.port or (443 if u.scheme == "https" else 1080 if u.scheme.startswith("socks") else 80)
+            except ValueError:
+                continue
+            if u.hostname:
+                out.add((u.hostname.lower(), port))
     return out
 
 
@@ -78,7 +84,7 @@ class PinnedBackend(httpcore.AsyncNetworkBackend):
     async def connect_tcp(self, host: str, port: int, timeout: typing.Optional[float] = None,
                           local_address: typing.Optional[str] = None,
                           socket_options: typing.Optional[typing.Iterable[typing.Any]] = None) -> httpcore.AsyncNetworkStream:
-        if host.lower() in self.proxies:
+        if (host.lower(), port) in self.proxies:
             return await self.inner.connect_tcp(host, port, timeout, local_address, socket_options)
         last: typing.Optional[BaseException] = None
         for ip in await checked_addresses(host, port, self.allow_local):

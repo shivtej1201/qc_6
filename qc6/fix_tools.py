@@ -23,8 +23,12 @@ GSC_LAG_DAYS = 3                       # Search Console figures settle about 2-3
 
 
 async def fix_pages(pool, fix_id: int, limit: int = MAX_RECHECK_PAGES) -> List[str]:
-    """Pages the fix was found on in the latest check that saw it."""
-    rid = await pool.fetchval("SELECT max(run_id) FROM findings WHERE fix_id = $1", fix_id)
+    """Pages the fix was found on in its last_seen_run: the check whose pages the lifecycle judges it on (a spot check
+    doesn't move last_seen_run, so the newest check with a finding may have looked at only some of them, and checking
+    those alone could never verify the fix). The newest check with a finding when last_seen_run has none."""
+    rid = await pool.fetchval("SELECT f.last_seen_run FROM fixes f WHERE f.id = $1 AND EXISTS "
+                              "(SELECT 1 FROM findings fd WHERE fd.fix_id = f.id AND fd.run_id = f.last_seen_run)", fix_id) \
+        or await pool.fetchval("SELECT max(run_id) FROM findings WHERE fix_id = $1", fix_id)
     if rid is None:
         return []
     return [r["page_url"] for r in await pool.fetch(
