@@ -31,7 +31,7 @@ SELECT r.source_page_url, r.found_url, r.normalized_found_url AS url, r.found_ur
        COALESCE(r.anchor_texts, '[]') AS anchor_texts
   FROM on_page_link_relationships r
   LEFT JOIN on_page_validation_cache c ON c.job_id = r.job_id AND c.normalized_url = r.normalized_found_url
- WHERE r.job_id = ? AND r.id > ? ORDER BY r.id LIMIT ?"""
+ WHERE +r.job_id = ? AND r.id > ? ORDER BY r.id LIMIT ?"""   # "+r.job_id": walk the rowid in order (no job-index scan + sort)
 IMAGES_SQL = """
 SELECT r.source_page_url, r.image_url, r.normalized_image_url AS url, r.image_type AS kind, r.internal_external AS scope,
        r.alt_present, COALESCE(r.alt_text, '') AS alt_text, r.width, r.height, COALESCE(r.loading, '') AS loading,
@@ -39,7 +39,7 @@ SELECT r.source_page_url, r.image_url, r.normalized_image_url AS url, r.image_ty
        COALESCE(c.content_type, '') AS content_type, c.content_length, COALESCE(c.image_issue, '') AS image_issue
   FROM on_page_image_relationships r
   LEFT JOIN on_page_image_validation_cache c ON c.job_id = r.job_id AND c.normalized_url = r.normalized_image_url
- WHERE r.job_id = ? AND r.id > ? ORDER BY r.id LIMIT ?"""
+ WHERE +r.job_id = ? AND r.id > ? ORDER BY r.id LIMIT ?"""   # "+r.job_id": walk the rowid in order (no job-index scan + sort)
 
 LINK_SCHEMA = pa.schema([("source_page_url", pa.string()), ("found_url", pa.string()), ("url", pa.string()), ("kind", pa.string()),
                          ("scope", pa.string()), ("anchor_text", pa.string()), ("occurrences", pa.int32()), ("location", pa.string()),

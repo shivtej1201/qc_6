@@ -261,11 +261,10 @@ def pages_linking_unfetched(links_parquet: str, fetched: set) -> Optional[set]:
     if not links_parquet or not os.path.exists(links_parquet):
         return None
     import duckdb
+    import pyarrow as pa
     con = duckdb.connect()
-    try:
-        con.execute("CREATE TEMP TABLE f (u TEXT)")
-        if fetched:
-            con.executemany("INSERT INTO f VALUES (?)", [(u,) for u in fetched])
+    try:                                           # one Arrow table, not one INSERT per address
+        con.register("f", pa.table({"u": pa.array(list(fetched or ()), pa.string())}))
         rows = con.execute(f"""SELECT DISTINCT l.source_page_url FROM read_parquet('{links_parquet.replace("'", "''")}') l
                                WHERE upper(l.kind) = 'ANCHOR' AND upper(l.scope) = 'INTERNAL'
                                  AND l.url NOT IN (SELECT u FROM f)
