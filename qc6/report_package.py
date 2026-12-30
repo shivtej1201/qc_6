@@ -691,7 +691,9 @@ async def build_for_run(pool, run_id: int, site: Dict[str, Any], report_id: Opti
             "SELECT p.url, t.name FROM pages p JOIN templates t ON t.id = p.template_id WHERE p.run_id = $1", run_id)}
         try:
             from qc6 import smt_report
-            summary = await smt_report.report_file(pool, site, run_id)
+            # cache: the crawl-file figures are kept (exact-input key, qc6.report_cache), so the management report
+            # asked for next in the Report Centre doesn't read the 2M-link check again
+            summary = await smt_report.report_file(pool, site, run_id, cache=True)
         except Exception as e:                              # noqa: BLE001 - the rest of the package still helps
             from qc6 import connectivity
             if connectivity.is_db_connection_error(e):      # ... but never a package quietly missing it: build it again

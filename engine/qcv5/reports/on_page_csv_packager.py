@@ -468,6 +468,7 @@ def build_on_page_csv_package(
                 "ON c.job_id = r.job_id AND c.normalized_url = r.normalized_found_url WHERE r.job_id = ?")
 
     # ---------------------------------------------------------------- 03 URL relationships
+    # "+r.job_id": every relationship of the job, so walk the table in id order (no 2M-row temporary sort)
     files["03_url_audit.csv"] = _stream(conn, out("03_url_audit.csv"), [
         "source_page_url", "found_url", "normalized_url", "url_type", "internal_external", "element_type",
         "anchor_text", "occurrence_count", "http_status", "initial_status", "final_url", "redirect_chain",
@@ -485,7 +486,7 @@ def build_on_page_csv_package(
                    WHEN r.found_url_type = 'FORM' THEN 'FORM' ELSE 'RESOURCE' END,
               r.rel, CASE WHEN (' ' || LOWER(COALESCE(r.rel, '')) || ' ') LIKE '% nofollow %' THEN 'true' ELSE 'false' END,
               r.hreflang, r.language, r.business, r.page_type
-         {url_join} ORDER BY r.id""", J, on_row=on_url)
+         {url_join.replace("WHERE r.job_id = ?", "WHERE +r.job_id = ?")} ORDER BY r.id""", J, on_row=on_url)
 
     # ---------------------------------------------------------------- 04 unique URL validations
     files["04_unique_url_validation.csv"] = _stream(conn, out("04_unique_url_validation.csv"), [

@@ -88,14 +88,19 @@ def link_target_problems(pages: List[Dict[str, Any]], src: Iterable[int], dst: I
     QC6_LINK_TARGET_SAMPLE = 200), and `pages_total` carries the true count for the fix."""
     sample = sample or link_sample()
     by_target: Dict[Tuple[int, str], List[int]] = {}
+    ok = [_ok(p) for p in pages]                       # per page once, not per link (a 50K-page site has ~2M links)
+    rule_of: Dict[int, Optional[str]] = {}
     for i, j in zip(src, dst):
-        s, t = pages[int(i)], pages[int(j)]
-        if not _ok(s) or not _ok(t):
+        i, j = int(i), int(j)
+        if not ok[i] or not ok[j]:
             continue                                   # broken and redirected targets have their own rules
-        if _canonical_elsewhere(t):
-            by_target.setdefault((int(j), "LINK_TO_NON_CANONICAL"), []).append(int(i))
-        elif t.get("noindex"):
-            by_target.setdefault((int(j), "LINK_TO_NOINDEX"), []).append(int(i))
+        rule = rule_of.get(j, "")
+        if rule == "":
+            t = pages[j]
+            rule = rule_of[j] = ("LINK_TO_NON_CANONICAL" if _canonical_elsewhere(t)
+                                 else "LINK_TO_NOINDEX" if t.get("noindex") else None)
+        if rule is not None:
+            by_target.setdefault((j, rule), []).append(i)
     out: List[Problem] = []
     for (j, rule), srcs in by_target.items():
         t = pages[j]
