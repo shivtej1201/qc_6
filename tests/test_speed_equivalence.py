@@ -20,7 +20,7 @@ from qc6.settings import settings
 # ------------------------------------------------------------------ the request path: no failed import per call
 def test_sniffio_is_installed():
     # httpcore asks sniffio which event loop runs, several times per request. Without it Python searches sys.path for
-    # the missing module on every call (~25 us each, about 30% of the crawl's event loop at 50,000 pages).
+    # the missing module on every call (~25 us each; without a rate limit a 50,000-page crawl went from 72 to 82 pages/s).
     assert importlib.util.find_spec("sniffio") is not None
     import asyncio
     from httpcore._synchronization import current_async_library
