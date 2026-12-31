@@ -231,7 +231,7 @@ def clean_browser(raw: Any, comps: List[Dict[str, Any]]) -> Dict[str, Dict[str, 
 
 def page_status(defn: Dict[str, Any], url: str, page_type: Optional[str], ssr: Optional[Dict[str, Any]],
                 dom: Optional[Dict[str, Any]] = None, hydrated: Optional[Dict[str, Any]] = None,
-                mismatch: bool = False) -> Dict[str, Any]:
+                mismatch: bool = False, failed: bool = False) -> Dict[str, Any]:
     """One component on one page: views (found True / False, None when not observed) and its status."""
     views: Dict[str, Optional[bool]] = {
         "ssr": None if ssr is None else bool(ssr.get("found")),
@@ -240,7 +240,7 @@ def page_status(defn: Dict[str, Any], url: str, page_type: Optional[str], ssr: O
         "visible": None if hydrated is None else bool(hydrated.get("visible")),
     }
     applies = WC.applies(defn, url, page_type)
-    status = ST.derive(defn["expectation"], applies, views, mismatch=mismatch)
+    status = ST.derive(defn["expectation"], applies, views, failed=failed, mismatch=mismatch)
     # found by the browser but not in the server HTML: crawlers that read the HTML don't see it
     client_only = views["ssr"] is False and bool(views["dom"] or views["hydrated"])
     # in the DOM after scripts, but not shown
