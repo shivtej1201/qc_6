@@ -493,6 +493,25 @@ _r("CUSTOM_JS_FLAG", "subject", "medium", "content",
    "Fix what the snippet looks for, or change it on the Custom search screen (JavaScript tab).",
    "The next full check flags no pages for this snippet.")
 
+# ---- Website Intelligence: the site's own component definitions (qc6.wi; not scored, owner decision D4) ---------
+_r("WI_COMPONENT_MISSING", "subject", "medium", "experience",
+   "Component '{subject}' is missing (pages: {n_pages})",
+   "A page part your team expects on these pages was not found in the server HTML or, where checked, in the "
+   "browser: {value}.",
+   "Restore the component on these pages, or narrow where the definition expects it.",
+   "The next check finds the component on every page where it is expected (pages it could not verify stay open).")
+_r("WI_COMPONENT_BROKEN", "subject", "high", "experience",
+   "Component '{subject}' is broken (pages: {n_pages})",
+   "The component is on these pages but does not work as defined: {value}.",
+   "Fix the component's behaviour (or remove the component that should not be there).",
+   "The next check runs the same interaction on these pages and it works.")
+_r("WI_DATA_MISMATCH", "subject", "high", "content",
+   "Component '{subject}' shows different values (pages: {n_pages})",
+   "The amount differs between the places that show it (server HTML, page after scripts, structured data, the "
+   "page's API): {value}.",
+   "Make every source give the same value, usually by fixing the one that is out of date.",
+   "The next check compares at least two sources on these pages and they agree.")
+
 # ---- hreflang targets, mobile viewport (qc6.site_checks) -------------------------------------------------------
 _r("HREFLANG_TO_BROKEN", "template", "high", "technical",
    "{n_pages} {template} name a broken page as a language version",

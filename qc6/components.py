@@ -46,6 +46,7 @@ RULE_PREFIX = [
     ("PAGINATION_", "Pagination"), ("PAGE_WEIGHT", "Page weight"), ("PAGE_JS_HEAVY", "Page weight"),
     ("HEAVY_ASSET", "Page weight"), ("ASSET_NOT_COMPRESSED", "Page weight"), ("ROBOTS_TXT_", "robots.txt"), ("IMAGE_DIMENSIONS", "Images"), ("IMAGE_NOT_RESPONSIVE", "Images"),
     ("HEAD_VALUE_UNFILLED", "Title and meta tags"), ("OG_IMAGE", "Open Graph / social meta"),   # Website Intelligence
+    ("WI_", "Website components"),                                                    # Website Intelligence
 ]
 
 

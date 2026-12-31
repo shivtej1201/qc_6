@@ -33,13 +33,14 @@ A fix that a check did not see is verified only when the checker that produces i
 | `visits` | page + device | real-browser visit of the page on the device (template threshold for still_seen) | a random sample of up to 25 pages per template, random device | every page (and device) the fix was last found on had an ok 2xx visit and the problem is gone from it | page not sampled -> unchanged; visit failed / challenged / skipped -> held; still showing below the template threshold -> held (still_seen); LCP element unknown -> held (lcp_evidence_missing) | `A11Y_SERIOUS`, `CONSENT_SHIFTS_PAGE`, `CONSOLE_ERRORS`, `CONTENT_ONLY_AFTER_JS`, `LAYOUT_SHIFT`, `LCP_IMAGE_LAZY`, `LINKS_ONLY_AFTER_JS`, `SLOW_MAIN_CONTENT`, `SLOW_RESPONSE_TO_TAP` |
 | `visit_challenge` | host | coverage fetch outcomes (V5 SOURCE_WAF_BLOCKED) and every real-browser visit | every request of a check: coverage pages (V5 SOURCE_WAF_BLOCKED) and real-browser visits | coverage: a whole-site, uncut check in which every page answered and the challenged page loaded; visits: no visit challenged, every visit loaded (ok, 2xx / 404 / 410) and the challenged page had an ok visit | coverage: spot / cut check -> unchanged, a page failed -> held (site_incomplete); visits: the challenged page not visited -> unchanged, any visit failed / skipped / blocked status -> held (visits_incomplete) | `ACCESS_CHALLENGED` |
 | `custom_js` | page + device | the site's custom JavaScript result for the page (and device) | the pages the custom JavaScript ran on (JavaScript stage or visits) | the script ran on every page (and device) the fix was last found on | script didn't run on the page -> unchanged; page failed -> held | `CUSTOM_JS_FLAG` |
+| `wi_components` | page | wi_observations of the check: each component's status, views and evidence per page | the site's component definitions on every page of the check (server HTML) and on the browser sample (views, interactions, the page's own API) | the component was decided on every page the fix was last found on: MISSING - found or not expected; BROKEN - the interaction ran (or a forbidden component is gone); MISMATCH - two or more sources compared and agree | component not verified on a page (no browser view, interaction not run, fewer than two sources) -> held (component_not_verified); component no longer defined -> unchanged | `WI_COMPONENT_MISSING`, `WI_COMPONENT_BROKEN`, `WI_DATA_MISMATCH` |
 | `nu` | template | Nu HTML Checker messages for the template's sampled page | one page per template, top 10 templates by size | Nu is configured and returned a complete message list for the page the fix was found on | not configured or another page -> unchanged; error / non-document-error / no list -> held | `HTML_INVALID` |
 | `languagetool` | template | LanguageTool matches for the template's sampled page | one page per template, top 10 templates by size | LanguageTool is configured and returned a match list for the page the fix was found on | not configured or another page -> unchanged; error / no match list -> held | `SPELLING` |
 | `lighthouse` | template | Lighthouse category scores for the template's sampled page | one page per template, top 10 templates by size | the category is present with a numeric score for the page the fix was found on | not configured or another page -> unchanged; run failed, category missing or score null -> held (tool_incomplete, no finding) | `LAB_PERFORMANCE`, `LAB_ACCESSIBILITY` |
 | `pagespeed` | template | PageSpeed Insights page-level field data (CrUX) for the template's sampled page | one page per template, top 10 templates by size | page-level (not origin) real-user data with LCP, INP and CLS each having p75 and a rating | local Lighthouse (no field data) or another page -> unchanged; origin-only / missing metric -> held (tool_incomplete) | `FIELD_EXPERIENCE_POOR` |
 | `journeys` | whole site | the configured journey's scripted run | the journeys run in this check | the journey ran and passed | journey not run or errored -> unchanged | `JOURNEY_FAILED` |
 
-## Rules (203)
+## Rules (206)
 
 | Rule | Checker | Inspection scope | Fix scope | Dimension |
 |---|---|---|---|---|
@@ -246,6 +247,9 @@ A fix that a check did not see is verified only when the checker that produces i
 | `VIEWPORT_BLOCKS_ZOOM` | `page_signals` | page | template | experience |
 | `VIEWPORT_MISSING` | `v5_page` | page | template | experience |
 | `VIEWPORT_NOT_RESPONSIVE` | `page_signals` | page | template | experience |
+| `WI_COMPONENT_BROKEN` | `wi_components` | page | subject | experience |
+| `WI_COMPONENT_MISSING` | `wi_components` | page | subject | experience |
+| `WI_DATA_MISMATCH` | `wi_components` | page | subject | content |
 
 Unmapped rules: none.
 Rules with no live V6 producer: `SITEMAP_LASTMOD_INVALID`, `SITEMAP_LASTMOD_FUTURE`, `SITEMAP_LASTMOD_MISSING` (fixes can exist only from imported V5 history; always unchanged). Their generic form from V5 imports made before Phase 2, `PAGE_CHECK` with subject `SITEMAP_DUPLICATE_URLS`, `SITEMAP_FETCH_FAILED`, `SITEMAP_LASTMOD_FUTURE`, `SITEMAP_LASTMOD_INVALID`, `SITEMAP_LASTMOD_MISSING`, `SITEMAP_TOO_LARGE`, is always unchanged too.
