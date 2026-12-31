@@ -1,0 +1,218 @@
+"""Website Intelligence components stage (WI-2): after the crawl of a coverage or full check, for a site with component
+definitions (qc6.wi.components):
+
+1. a sample of pages is opened in a headless browser (owner decision D2): the first `wi_per_template` pages of each
+   page type (default 3, by address, so the same pages each time) plus the site's own list `wi_urls` (pages of this
+   check only). Each sampled page is read twice, read-only: right after the document is parsed (dom) and after load
+   plus a bounded wait for the network to go quiet (hydrated, with visibility);
+2. every page's status per component is derived (qc6.wi.status) from its server HTML (read during the crawl, every
+   page) and, on sampled pages, the browser views;
+3. the observations are stored in wi_observations for this check.
+
+Missing evidence is never a pass: a page that was not sampled, or whose browser view failed, keeps NOT_VERIFIED for a
+component its server HTML doesn't show; when no browser can be started, every such page says so.
+
+Polite like the rest of QC: requests take tokens from the same per-host budget, images / media / fonts aren't
+downloaded, the same SSRF route guard as the visits applies, a page gets 20 s. A paused check resumes: sampled pages
+that already have their browser views are not opened again. No findings or score changes in this step.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import os
+from collections import defaultdict
+from typing import Any, Dict, List, Optional
+
+from qc6.crawl.budget import HostBudget
+from qc6.settings import settings
+from qc6.wi import observe
+
+log = logging.getLogger("qc6.wi")
+TABS = int(os.environ.get("QC6_WI_TABS", "3"))
+PER_TEMPLATE = 3
+MAX_PER_TEMPLATE = 50
+MAX_URLS = 200
+MAX_SAMPLE = 2_000
+SKIP = {"image", "media", "font"}
+LOAD_MS = 20_000
+CHUNK = 5_000
+SETTLE_MS = 3_000
+
+
+def wanted(site: Dict[str, Any]) -> bool:
+    return bool(observe.enabled(site.get("settings")))
+
+
+def sample(rows: List[Dict[str, Any]], per_template: int, urls: List[str]) -> List[str]:
+    """Reproducible: the first per_template addresses of each template (sorted), then the site's own list."""
+    by_tpl: Dict[Any, List[str]] = defaultdict(list)
+    for r in rows:
+        by_tpl[r["template_id"]].append(r["url"])
+    chosen: List[str] = []
+    seen = set()
+    for tpl in sorted(by_tpl, key=lambda t: (t is None, t if t is not None else 0)):
+        for u in sorted(by_tpl[tpl])[:per_template]:
+            if u not in seen:
+                seen.add(u)
+                chosen.append(u)
+    have = {r["url"] for r in rows}
+    for u in urls:
+        if u in have and u not in seen:
+            seen.add(u)
+            chosen.append(u)
+    return chosen[:MAX_SAMPLE]
+
+
+async def _browse(pool, browser, run_id: int, site: Dict[str, Any], opts: Dict[str, Any], comps, todo: List[str],
+                  stop: asyncio.Event) -> Dict[str, int]:
+    from qc6.presets import engine_options
+    from qc6.robots_delay import paced_rate
+    from qc6.workers.visit import default_user_agent, make_route_guard
+    st = site.get("settings") or {}
+    rate = paced_rate(engine_options(st, opts)["target_rps"], opts.get("_crawl_delay"))
+    await HostBudget.ensure(pool, site["primary_host"], rate_rps=rate, burst=max(1.0, min(2.0, rate)))
+    budget = HostBudget(pool, site["primary_host"], share=max(settings.visit_share, 0.5))
+    guard = make_route_guard(site, budget)
+    ua = await default_user_agent(browser)
+    ctx = await browser.new_context(user_agent=ua, locale=st.get("locale", "en-IN"), java_script_enabled=True,
+                                    accept_downloads=False, service_workers="block")
+
+    async def route(r):
+        if r.request.resource_type in SKIP:
+            return await r.abort()
+        await guard(r)
+    await ctx.route("**/*", route)
+    args = observe.browser_args(comps)
+    q: asyncio.Queue = asyncio.Queue()
+    for u in todo:
+        q.put_nowait(u)
+    done = {"n": 0, "failed": 0}
+
+    async def tab():
+        page = await ctx.new_page()
+        try:
+            while not q.empty() and not stop.is_set():
+                url = q.get_nowait()
+                out: Dict[str, Any]
+                try:
+                    await page.goto(url, wait_until="domcontentloaded", timeout=LOAD_MS)
+                    dom = observe.clean_browser(await page.evaluate(observe.BROWSER_JS, args), comps)
+                    try:
+                        await page.wait_for_load_state("load", timeout=LOAD_MS)
+                        await page.wait_for_load_state("networkidle", timeout=SETTLE_MS)
+                    except Exception:                    # noqa: BLE001  a page that never goes quiet: read it as it is
+                        pass
+                    hyd = observe.clean_browser(await page.evaluate(observe.BROWSER_JS, args), comps)
+                    out = {"dom": dom, "hydrated": hyd}
+                except Exception as e:                   # noqa: BLE001  a page that won't load keeps its reason
+                    done["failed"] += 1
+                    out = {"error": f"Page did not load in the browser: {str(e).splitlines()[0][:150]}"}
+                await pool.execute("UPDATE pages SET facts = facts || jsonb_build_object('wi_browser', $3::jsonb) "
+                                   "WHERE run_id = $1 AND url = $2", run_id, url, out)
+                done["n"] += 1
+        finally:
+            await page.close()
+    try:
+        await asyncio.gather(*(tab() for _ in range(max(1, min(TABS, 8)))))
+    finally:
+        await ctx.close()
+    return done
+
+
+async def run_wi_stage(pool, browser, run_id: int, site: Dict[str, Any], opts: Dict[str, Any],
+                       control: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    st = site.get("settings") or {}
+    comps = observe.enabled(st)
+    if not comps:
+        return {"wi_components": 0}
+    per_tpl = max(0, min(MAX_PER_TEMPLATE, int(st.get("wi_per_template", PER_TEMPLATE))))
+    urls = [str(u) for u in (st.get("wi_urls") or [])][:MAX_URLS]
+    rows = [dict(r) for r in await pool.fetch(
+        """SELECT url, template_id, facts->'wi_ssr' AS ssr, facts->'wi_browser' AS br, facts->>'site_page_type' AS ptype
+           FROM pages WHERE run_id = $1 AND http_status BETWEEN 200 AND 299
+             AND coalesce(facts->>'content_type', 'text/html') ILIKE '%html%' ORDER BY id""", run_id)]
+    chosen = sample(rows, per_tpl, urls) if (per_tpl or urls) else []
+    have_browser = {r["url"] for r in rows if r["br"] is not None}
+    todo = [u for u in chosen if u not in have_browser]
+    stop = (control or {}).get("stop") or asyncio.Event()
+    browser_note = None
+    own_pw = None
+    browsed = {"n": 0, "failed": 0}
+    if todo:
+        try:
+            if browser is None:
+                from playwright.async_api import async_playwright
+                own_pw = await async_playwright().start()
+                browser = await own_pw.chromium.launch()
+            browsed = await _browse(pool, browser, run_id, site, opts, comps, todo, stop)
+        except Exception as e:                           # noqa: BLE001  no browser: NOT_VERIFIED, never a pass
+            browser_note = f"The browser could not be started: {str(e).splitlines()[0][:150]}"
+            log.warning("WI browser views skipped for run %s: %s", run_id, browser_note)
+        finally:
+            if own_pw is not None:
+                try:
+                    await own_pw.stop()
+                except Exception:                        # noqa: BLE001
+                    pass
+    if control is not None and control.get("pause"):
+        return {"paused": True}
+    if todo and browser_note is None:                    # read the browser views back (this run's, resumed ones too)
+        got = {r["url"]: r["br"] for r in await pool.fetch(
+            "SELECT url, facts->'wi_browser' AS br FROM pages WHERE run_id = $1 AND url = ANY($2::text[])", run_id, chosen)}
+        for r in rows:
+            if r["url"] in got:
+                r["br"] = got[r["url"]]
+    sampled = set(chosen)
+    records = []
+    counts: Dict[str, Dict[str, int]] = {c["key"]: defaultdict(int) for c in comps}
+    for r in rows:
+        ssr_all = r["ssr"] if isinstance(r["ssr"], dict) else None
+        ssr_err = bool(ssr_all and ssr_all.get("_error"))
+        br = r["br"] if isinstance(r["br"], dict) else None
+        for c in comps:
+            ssr = None if (ssr_all is None or ssr_err) else ssr_all.get(c["key"])
+            dom = br.get("dom", {}).get(c["key"]) if br and "dom" in br else None
+            hyd = br.get("hydrated", {}).get(c["key"]) if br and "hydrated" in br else None
+            res = observe.page_status(c, r["url"], r["ptype"], ssr, dom, hyd)
+            if not res["applies"] and not any(res["views"].values()):
+                continue                                 # not expected here and not found: nothing to keep
+            reason = None
+            if ssr is None:
+                reason = "The server HTML of this page was not read for components" if not ssr_err else \
+                    "Reading the server HTML for components failed on this page"
+            elif r["url"] not in sampled:
+                reason = "Not in the browser sample" if per_tpl or urls else "Browser views are off for this site"
+            elif browser_note:
+                reason = browser_note
+            elif br and br.get("error"):
+                reason = br["error"]
+            ev = {"sampled": r["url"] in sampled, "client_only": res["client_only"], "hidden": res["hidden"],
+                  **({"reason": reason} if reason and res["status"] == "NOT_VERIFIED" else {})}
+            for view, found, src in (("ssr", res["views"]["ssr"], ssr), ("dom", res["views"]["dom"], dom),
+                                     ("hydrated", res["views"]["hydrated"], hyd), ("visible", res["views"]["visible"], hyd)):
+                if view != "ssr" and found is None:
+                    continue
+                value = {"text": src["text"]} if src and src.get("found") and src.get("text") else {}
+                evid = {**ev, **({"selector": src["selector"], "count": src.get("count")} if src and src.get("selector") else {})}
+                records.append((run_id, site["id"], c["key"], r["url"], "desktop", view, found, res["status"], value, evid))
+            counts[c["key"]][res["status"]] += 1
+    async with pool.acquire() as conn:
+        async with conn.transaction():
+            await conn.execute("DELETE FROM wi_observations WHERE run_id = $1", run_id)
+            for i in range(0, len(records), CHUNK):
+                part = records[i:i + CHUNK]
+                cols = list(zip(*part))
+                await conn.execute(
+                    """INSERT INTO wi_observations (run_id, site_id, component_key, page_url, device, view, found, status,
+                                                    value, evidence)
+                       SELECT * FROM unnest($1::bigint[], $2::bigint[], $3::text[], $4::text[], $5::text[], $6::text[],
+                                            $7::boolean[], $8::text[], $9::text[]::jsonb[], $10::text[]::jsonb[])""",
+                    list(cols[0]), list(cols[1]), list(cols[2]), list(cols[3]), list(cols[4]), list(cols[5]),
+                    list(cols[6]), list(cols[7]), [json.dumps(v) for v in cols[8]], [json.dumps(v) for v in cols[9]])
+    return {"wi_components": len(comps), "wi_pages": len(rows), "wi_sampled": len(chosen),
+            "wi_browsed": browsed["n"], "wi_browser_failed": browsed["failed"],
+            "wi_urls_not_in_check": len([u for u in urls if u not in {r['url'] for r in rows}]),
+            "wi_browser_unavailable": browser_note is not None, "wi_observations": len(records),
+            "wi_status": {k: dict(v) for k, v in counts.items()}}

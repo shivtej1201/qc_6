@@ -479,6 +479,8 @@ class SitePatch(BaseModel):
     custom_js: Optional[List[Dict[str, Any]]] = Field(default=None, max_length=50)
     custom_js_scope: Optional[str] = None
     js_max_pages: Optional[int] = Field(default=None, ge=1, le=1_000_000)
+    wi_per_template: Optional[int] = Field(default=None, ge=0, le=50)   # WI-2: browser sample per page type (0: off)
+    wi_urls: Optional[List[str]] = Field(default=None, max_length=200)  # WI-2: addresses always in the browser sample
 
 
 @app.patch("/api/v2/sites/{site_id}")
@@ -542,6 +544,19 @@ async def patch_site(site_id: int, body: SitePatch, me=Depends(current_member)):
         st["custom_js_scope"] = body.custom_js_scope
     if body.js_max_pages is not None:
         st["js_max_pages"] = body.js_max_pages
+    if body.wi_per_template is not None:
+        st["wi_per_template"] = body.wi_per_template
+    if body.wi_urls is not None:
+        clean_urls = []
+        for u in body.wi_urls:
+            u = (u or "").strip()
+            if not u:
+                continue
+            if not re.match(r"^https?://[^\s/]+", u) or len(u) > 2000:
+                raise problem(400, "Check the component sample addresses", f"'{u[:80]}' isn't a full http(s) address.")
+            if u not in clean_urls:
+                clean_urls.append(u)
+        st["wi_urls"] = clean_urls
     if body.tickets is not None:
         from qc6.tickets import clean_config
         try:
@@ -665,6 +680,85 @@ async def wi_put_components(site_id: int, body: WIComponents, me=Depends(current
     await services.log(pool, me["workspace_id"], me["id"], "site.wi_components", f"site:{site_id}",
                        {"components": len(comps), "keys": [c["key"] for c in comps][:100]})
     return {"components": comps}
+
+
+async def _wi_run(pool, site_id: int, run: Optional[int]) -> Optional[int]:
+    if run is not None:
+        ok = await pool.fetchval("SELECT 1 FROM wi_observations WHERE run_id = $1 AND site_id = $2 LIMIT 1", run, site_id)
+        if not ok:
+            raise problem(404, "That check has no component results")
+        return run
+    return await pool.fetchval("SELECT max(run_id) FROM wi_observations WHERE site_id = $1", site_id)
+
+
+@app.get("/api/v2/sites/{site_id}/wi/status")
+async def wi_status(site_id: int, run: Optional[int] = None, me=Depends(current_member)):
+    """Per component: how many pages are in each status (one status per page), how many were opened in the
+    browser, found only after scripts ran, or found but not shown; and the WI components score (qc6.wi.weights)."""
+    s = await site_for(site_id, me)
+    pool = await get_pool()
+    rid = await _wi_run(pool, site_id, run)
+    from qc6.wi import status as WS, weights as WW
+    from qc6.wi.observe import enabled
+    defs = {c["key"]: c for c in enabled(s["settings"])}
+    if rid is None:
+        return {"run_id": None, "components": [], "score": WW.score({})}
+    rows = await pool.fetch(
+        """SELECT component_key, status, count(*) AS pages,
+                  count(*) FILTER (WHERE (evidence->>'sampled')::boolean) AS sampled,
+                  count(*) FILTER (WHERE (evidence->>'client_only')::boolean) AS client_only,
+                  count(*) FILTER (WHERE (evidence->>'hidden')::boolean) AS hidden
+           FROM wi_observations WHERE run_id = $1 AND site_id = $2 AND view = 'ssr'
+           GROUP BY component_key, status""", rid, site_id)
+    by: Dict[str, Dict[str, Any]] = {}
+    for r in rows:
+        d = by.setdefault(r["component_key"], {"key": r["component_key"], "counts": {k: 0 for k in WS.STATUSES},
+                                               "pages": 0, "sampled": 0, "client_only": 0, "hidden": 0})
+        d["counts"][r["status"]] += r["pages"]
+        for k in ("pages", "sampled", "client_only", "hidden"):
+            d[k] += r[k]
+    out = []
+    for key, d in by.items():
+        c = defs.get(key) or {}
+        out.append({**d, "label": c.get("label", key), "type": c.get("type"), "expectation": c.get("expectation"),
+                    "priority": c.get("priority"), "owner_team": c.get("owner_team"), "defined": key in defs})
+    statuses = (st for d in by.values() for st, n in d["counts"].items() for _ in range(n))
+    return {"run_id": rid, "components": sorted(out, key=lambda x: x["key"]),
+            "score": WW.score({"components": statuses})}
+
+
+@app.get("/api/v2/sites/{site_id}/wi/observations")
+async def wi_observations(site_id: int, component: str, run: Optional[int] = None, status: Optional[str] = None,
+                          offset: int = Query(0, ge=0), limit: int = Query(100, ge=1, le=500), me=Depends(current_member)):
+    """One component's pages: status, each view (found or not, None when not observed), short value and evidence."""
+    await site_for(site_id, me)
+    pool = await get_pool()
+    rid = await _wi_run(pool, site_id, run)
+    from qc6.wi import status as WS
+    if status is not None and status not in WS.STATUSES:
+        raise problem(400, "Unknown status", ", ".join(WS.STATUSES))
+    if rid is None:
+        return {"run_id": None, "total": 0, "pages": []}
+    total = await pool.fetchval("SELECT count(*) FROM wi_observations WHERE run_id = $1 AND site_id = $2 AND "
+                                "component_key = $3 AND view = 'ssr' AND ($4::text IS NULL OR status = $4)",
+                                rid, site_id, component, status)
+    urls = [r["page_url"] for r in await pool.fetch(
+        "SELECT page_url FROM wi_observations WHERE run_id = $1 AND site_id = $2 AND component_key = $3 AND view = 'ssr' "
+        "AND ($4::text IS NULL OR status = $4) ORDER BY page_url OFFSET $5 LIMIT $6",
+        rid, site_id, component, status, offset, limit)]
+    rows = await pool.fetch("SELECT page_url, view, found, status, value, evidence FROM wi_observations WHERE run_id = $1 "
+                            "AND site_id = $2 AND component_key = $3 AND page_url = ANY($4::text[])", rid, site_id, component, urls)
+    pages: Dict[str, Dict[str, Any]] = {u: {"url": u, "views": {v: None for v in WS.VIEWS}} for u in urls}
+    for r in rows:
+        p = pages[r["page_url"]]
+        p["views"][r["view"]] = r["found"]
+        if r["view"] == "ssr":
+            p["status"], p["label"] = r["status"], WS.LABEL[r["status"]]
+            p["evidence"] = r["evidence"]
+            p["ssr_text"] = (r["value"] or {}).get("text")
+        elif r["view"] == "hydrated":
+            p["browser_text"] = (r["value"] or {}).get("text")
+    return {"run_id": rid, "total": total, "pages": [pages[u] for u in urls]}
 
 
 class WIPlan(BaseModel):

@@ -411,7 +411,8 @@ async def _execute_once(pool, run_id: int, browser=None, fast_journeys: bool = F
     from qc6 import events
     STAGE_TEXT = {"coverage": "Every page read and checked", "visits": "Sample pages opened in a real browser",
                   "extras": "Extra checks done", "journeys": "Journeys run", "render": "JavaScript pages rendered and compared",
-                  "javascript": "Your JavaScript run on every page"}
+                  "javascript": "Your JavaScript run on every page",
+                  "components": "Your components checked (server HTML, and a browser sample)"}
 
     async def stage_done(name: str, part: Dict[str, Any]):
         await events.record(pool, run_id, "stage", STAGE_TEXT.get(name, f"{name} finished"), stage=name)
@@ -499,6 +500,23 @@ async def _execute_once(pool, run_id: int, browser=None, fast_journeys: bool = F
             if part.get("paused") or control["pause"]:
                 return await paused()
             await stage_done("javascript", part)
+        from qc6.workers import wi_stage
+        if kind in ("coverage", "full") and "components" not in done_stages and wi_stage.wanted(site):
+            if control["pause"]:                         # WI-2: the site's components (server HTML + a browser sample)
+                return await paused()
+            try:
+                part = await wi_stage.run_wi_stage(pool, browser, run_id, site, opts, control)
+            except Exception as e:                       # noqa: BLE001  observation only: never fails the check
+                from qc6.connectivity import is_db_connection_error
+                if is_db_connection_error(e):
+                    raise                                # a database outage pauses the check as everywhere else
+                log.warning("components stage failed for run %s", run_id, exc_info=True)
+                await events.record(pool, run_id, "components_failed",
+                                    f"Your components could not be checked: {str(e).splitlines()[0][:150] if str(e) else type(e).__name__}")
+                part = {"wi_error": True}
+            if part.get("paused") or control["pause"]:
+                return await paused()
+            await stage_done("components", part)
         if kind in ("visit", "full") and "visits" not in done_stages:
             from qc6.workers.visit_stage import run_visit_stage
             if kind == "visit":       # visit the pages of the site's latest coverage run

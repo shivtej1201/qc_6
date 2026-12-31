@@ -121,6 +121,7 @@ class FingerprintEngine(OnPageAuditEngine):
         self.emi_cfg: Dict[str, Any] = {}
         self.custom_search: List[Dict[str, Any]] = []  # per-site custom search rules (qc6.seo_checks)
         self.extractor = None                          # per-site custom extraction (qc6.extraction.Extractor)
+        self.wi_ssr = None                             # WI-2: the site's components in the server HTML (qc6.wi.observe)
         self.page_checks: Dict[str, Any] = {}         # images + pagination per page (qc6.page_checks)
         self.embed_left = semantic.embed_max()         # pages whose text is kept for AI embeddings
         self.sec_headers: Dict[str, Dict[str, str]] = {}  # security response headers per page (qc6.security_checks)
@@ -190,6 +191,11 @@ class FingerprintEngine(OnPageAuditEngine):
                         pchk["extract"] = ext
                 except Exception:                      # noqa: BLE001
                     pass
+            if self.wi_ssr:
+                try:
+                    pchk["wi"] = self.wi_ssr.run(html)
+                except Exception:                      # noqa: BLE001  observation only: never stops the crawl
+                    pchk["wi_error"] = True
             with self._fp_lock:
                 self.schema[src_url] = slim
                 self.page_checks[src_url] = pchk
@@ -515,6 +521,13 @@ async def run_coverage(pool, run_id: int, site: Dict[str, Any], urls: List[str],
             eng.extractor = Extractor(site["settings"]["custom_extract"])
         except Exception:                              # noqa: BLE001  a stored rule that no longer compiles
             log.warning("custom extraction off for site %s: %s", site.get("id"), traceback.format_exc(limit=1))
+    from qc6.wi import observe as wi_observe
+    wi_comps = wi_observe.enabled(site.get("settings"))
+    if wi_comps:
+        try:
+            eng.wi_ssr = wi_observe.SsrObserver(wi_comps)
+        except Exception:                              # noqa: BLE001  a stored selector that no longer compiles
+            log.warning("components off for site %s: %s", site.get("id"), traceback.format_exc(limit=1))
     from qcv5.crawler.url_rules import UrlRules
     eng.url_rules = UrlRules.load((site.get("settings") or {}).get("url_rules"))   # what isn't reported, and why
     from qc6.site_access import httpx_hook
@@ -1225,6 +1238,13 @@ async def import_coverage(pool, run_id: int, site: Dict[str, Any], db_path: str,
             await pool.execute("""UPDATE pages p SET facts = p.facts || jsonb_build_object('extract', x.v::jsonb)
                                   FROM unnest($2::text[], $3::text[]) AS x(url, v) WHERE p.run_id = $1 AND p.url = x.url""",
                                run_id, list(ext), [json.dumps(v) for v in ext.values()])
+    if page_scans:                                     # WI-2: components in the server HTML (qc6.wi.observe)
+        wi = {u: (r.get("wi") if not r.get("wi_error") else {"_error": True}) for u, r in page_scans.items()
+              if isinstance(r, dict) and ("wi" in r or r.get("wi_error"))}
+        if wi:
+            await pool.execute("""UPDATE pages p SET facts = p.facts || jsonb_build_object('wi_ssr', x.v::jsonb)
+                                  FROM unnest($2::text[], $3::text[]) AS x(url, v) WHERE p.run_id = $1 AND p.url = x.url""",
+                               run_id, list(wi), [json.dumps(v) for v in wi.values()])
     if schema:                                         # every schema type + EMI (qc6.schema_check)
         ok_pages = {r["url"] for r in pages if r["http_status"] and 200 <= r["http_status"] < 300}
         for url, res in schema.items():
