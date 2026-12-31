@@ -32,6 +32,12 @@ PRESETS: Dict[str, Dict[str, Any]] = {
                        "in 3 hours. Measured on a simulated edge only; agree the rate with your CDN team first.",
         "target_rps": 16.0, "max_rps": 18.0, "source_concurrency": 35, "dest_concurrency": 35, "image_concurrency": 50,
     },
+    "pages_1000": {
+        "label": "1,000 pages a minute", "description": "18 requests a second from the start: about 1,000 pages a minute "
+                       "(200,000 pages in about 3 h 25 min). Agree the rate with your CDN team first; QC still slows "
+                       "down whenever the site pushes back.",
+        "target_rps": 18.0, "max_rps": 18.0, "source_concurrency": 35, "dest_concurrency": 35, "image_concurrency": 50,
+    },
 }
 DEFAULT_PRESET = "target"
 BIG_LIST = 50_000            # from this many pages the crawl starts at the Large-site speed unless another is picked

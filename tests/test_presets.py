@@ -1,5 +1,5 @@
 """V5 speed presets and settings, carried into V6."""
-from qc6.presets import PRESETS, engine_options, estimate, max_pages, page_type_label, parse_v5_env
+from qc6.presets import PRESETS, PRIMARY_REQ_PER_PAGE, engine_options, estimate, max_pages, page_type_label, parse_v5_env, speeds
 
 
 def test_preset_sets_rate_and_concurrency():
@@ -73,3 +73,14 @@ def test_a_sites_own_limit_is_offered_first_and_kept():
     assert speeds(300_000, {})["speed_default"] == "enterprise_150k"
     s = speeds(300_000, {"preset": "target", "rate_rps": 5})
     assert s["speed_default"] == "site" and s["speeds"][0]["rps"] == 5
+
+
+def test_one_thousand_pages_a_minute():
+    """The fixed 18 a second speed: about 1,000 pages a minute from the first minute, never rising above 18."""
+    p = PRESETS["pages_1000"]
+    assert (p["target_rps"], p["max_rps"]) == (18.0, 18.0)
+    assert round(p["target_rps"] * 60 / PRIMARY_REQ_PER_PAGE) >= 1000
+    e = engine_options({"preset": "pages_1000", "rate_rps": 18}, {})
+    assert (e["target_rps"], e["max_rps"]) == (18.0, 18.0)
+    assert "pages_1000" in {s["id"] for s in speeds(200_000, {})["speeds"]}
+    assert speeds(200_000, {})["speed_default"] == "enterprise_150k"        # still offered, never picked by itself
