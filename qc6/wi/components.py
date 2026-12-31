@@ -120,6 +120,32 @@ def _signal(v: Any, key: str) -> Optional[Dict[str, Any]]:
     return {"kind": kind, "name": name, "yes_values": yes, "no_values": no}
 
 
+INTERACTION_STATES = ("visible", "hidden", "text_changed", "expanded")
+
+
+def _interaction(v: Any, key: str) -> Dict[str, Any]:
+    """What to click (the component itself, or a selector inside the page) and what should happen. Only a click;
+    QC never types, submits a form or follows a link to another page (checked in the page before clicking)."""
+    if not isinstance(v, dict):
+        raise ComponentError(f"{key}: an interaction says what to click and what should happen.")
+    click = str(v.get("click") or "").strip()[:300] or None
+    if click:
+        err = _css_ok(click)
+        if err:
+            raise ComponentError(f"{key}: the click selector '{click[:80]}' doesn't work ({err}).")
+    exp = v.get("expect") or {}
+    if not isinstance(exp, dict) or str(exp.get("state") or "") not in INTERACTION_STATES:
+        raise ComponentError(f"{key}: the expected result's state is one of {', '.join(INTERACTION_STATES)}.")
+    target = str(exp.get("selector") or "").strip()[:300] or None
+    if exp["state"] in ("visible", "hidden", "expanded") and not target:
+        raise ComponentError(f"{key}: say which element should be {exp['state']} after the click.")
+    if target:
+        err = _css_ok(target)
+        if err:
+            raise ComponentError(f"{key}: the expected element selector '{target[:80]}' doesn't work ({err}).")
+    return {"click": click, "expect": {"state": exp["state"], "selector": target}}
+
+
 def validate_one(raw: Any) -> Dict[str, Any]:
     if not isinstance(raw, dict):
         raise ComponentError("Each component needs a key, a type and at least one selector.")
@@ -184,6 +210,16 @@ def validate_one(raw: Any) -> Dict[str, Any]:
         if vf and vf not in fields:
             raise ComponentError(f"{key}: the value field '{vf[:80]}' must be one of the API fields kept.")
         out["api"] = {"url_pattern": pat, "fields": fields, **({"value_field": vf} if vf else {})}
+    inter = raw.get("interaction")
+    if inter is not None:
+        out["interaction"] = _interaction(inter, key)
+    res = raw.get("results_field")
+    if res is not None:
+        if ctype != "store_locator":
+            raise ComponentError(f"{key}: a results field belongs to a component of type store_locator.")
+        if str(res) not in ((out.get("api") or {}).get("fields") or []):
+            raise ComponentError(f"{key}: the results field must be one of the API fields kept.")
+        out["results_field"] = str(res)
     fin_out = out.get("finance")
     if fin_out:
         kept = (out.get("api") or {}).get("fields") or []

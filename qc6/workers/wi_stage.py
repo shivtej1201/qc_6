@@ -27,7 +27,7 @@ from typing import Any, Dict, List, Optional
 
 from qc6.crawl.budget import HostBudget
 from qc6.settings import settings
-from qc6.wi import capture, observe, redact
+from qc6.wi import capture, interact, observe, redact
 
 log = logging.getLogger("qc6.wi")
 TABS = int(os.environ.get("QC6_WI_TABS", "3"))
@@ -79,14 +79,23 @@ async def _browse(pool, browser, run_id: int, site: Dict[str, Any], opts: Dict[s
     ctx = await browser.new_context(user_agent=ua, locale=st.get("locale", "en-IN"), java_script_enabled=True,
                                     accept_downloads=False, service_workers="block")
 
+    interacting: set = set()                            # pages whose clicks run now: no navigation away allowed
+
     async def route(r):
         if r.request.resource_type in SKIP:
             return await r.abort()
+        if interacting and r.request.is_navigation_request():
+            try:
+                if r.request.frame.page in interacting:
+                    return await r.abort()
+            except Exception:                            # noqa: BLE001  a detached frame: let the guard decide
+                pass
         await guard(r)
     await ctx.route("**/*", route)
     args = observe.browser_args(comps)
     watch = capture.watched(comps)
     dl_signals = capture.datalayer_signals(comps)
+    clicks = [c for c in comps if c.get("interaction")]
     q: asyncio.Queue = asyncio.Queue()
     for u in todo:
         q.put_nowait(u)
@@ -159,6 +168,16 @@ async def _browse(pool, browser, run_id: int, site: Dict[str, Any], opts: Dict[s
                     hyd = observe.clean_browser(await page.evaluate(observe.BROWSER_JS, args), comps)
                     dl = capture.clean_datalayer(await page.evaluate(capture.DATALAYER_JS, dl_signals))
                     out = {"dom": dom, "hydrated": hyd, "datalayer": dl}
+                    if clicks:                           # after every view was read: clicks can't change them
+                        interacting.add(page)
+                        try:
+                            res = {}
+                            for c in clicks:
+                                if (hyd.get(c["key"]) or {}).get("found"):
+                                    res[c["key"]] = await interact.run(page, c)
+                            out["interactions"] = res
+                        finally:
+                            interacting.discard(page)
                 except Exception as e:                   # noqa: BLE001  a page that won't load keeps its reason
                     done["failed"] += 1
                     out = {"error": f"Page did not load in the browser: {str(e).splitlines()[0][:150]}"}
@@ -238,6 +257,10 @@ def business_values(c: Dict[str, Any], ssr: Optional[Dict[str, Any]], hyd: Optio
         p = pricing.plans(api or {}, fin.get("plans_field")) if fin.get("plans_field") else None
         if p is not None:
             out["plans"] = {"count": len(p), "values": p[:20]}
+    rf = c.get("results_field")
+    if c["type"] == "store_locator" and rf and api is not None and rf in api:
+        v = api[rf]
+        out["results"] = len(v) if isinstance(v, list) else (0 if v in (None, "") else 1)
     return out
 
 
@@ -302,7 +325,11 @@ async def run_wi_stage(pool, browser, run_id: int, site: Dict[str, Any], opts: D
             extra = business_values(c, ssr, hyd, (ssr_all or {}).get("_jsonld"), api_fields.get((r["url"], c["key"])),
                                     (br or {}).get("datalayer"))
             mismatch = bool(extra.get("prices") and extra["prices"]["consistent"] is False)
-            res = observe.page_status(c, r["url"], r["ptype"], ssr, dom, hyd, mismatch=mismatch)
+            act = ((br or {}).get("interactions") or {}).get(c["key"])
+            if act:
+                extra["interaction"] = act
+            res = observe.page_status(c, r["url"], r["ptype"], ssr, dom, hyd, mismatch=mismatch,
+                                      failed=interact.failed(act))
             if not res["applies"] and not any(res["views"].values()):
                 continue                                 # not expected here and not found: nothing to keep
             reason = None
