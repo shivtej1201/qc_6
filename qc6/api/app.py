@@ -903,6 +903,58 @@ async def wi_finance(site_id: int, run: Optional[int] = None, me=Depends(current
     return {"run_id": rid, "components": list(by.values())}
 
 
+@app.get("/api/v2/sites/{site_id}/wi/data")
+async def wi_data(site_id: int, run: Optional[int] = None, problems_only: bool = True, component: Optional[str] = None,
+                  offset: int = Query(0, ge=0), limit: int = Query(100, ge=1, le=500), me=Depends(current_member)):
+    """WI-9: the values read inside components (price, EMI amount, tenure, rate...) and the checks on them. Per
+    component: pages read, pages each value was read on, check results (ok / mismatch / not checked, per plan) and
+    pages with a problem; then the pages (by default only those with a problem), with every value and where it was
+    read. An expected EMI is calculated for the check from values the page showed, and labelled so."""
+    from qc6.wi import fields as WFD
+    await site_for(site_id, me)
+    pool = await get_pool()
+    rid = await _wi_run(pool, site_id, run)
+    empty = {"run_id": rid, "components": [], "pages": [], "total_pages": 0,
+             "labels": {n: WFD.label(n) for n in WFD.KNOWN}, "sources": WFD.VIEW_LABEL}
+    if rid is None:
+        return empty
+    base = "FROM wi_observations WHERE run_id = $1 AND site_id = $2 AND view = 'ssr' AND evidence ? 'data'"
+    head = await pool.fetch(f"""SELECT component_key, count(*) AS pages,
+                                       count(*) FILTER (WHERE jsonb_array_length(evidence->'data'->'problems') > 0) AS mismatch,
+                                       count(*) FILTER (WHERE jsonb_array_length(evidence->'data'->'missing') > 0) AS missing,
+                                       bool_or((evidence->'data'->>'auto')::boolean) AS auto
+                                {base} GROUP BY 1 ORDER BY 1""", rid, site_id)
+    if not head:
+        return empty
+    got = await pool.fetch(f"""SELECT component_key, k AS field, count(DISTINCT page_url) AS n
+                               {base.replace('FROM wi_observations', 'FROM wi_observations, jsonb_array_elements(evidence->'
+                                                                    "'data'->'plans') p, jsonb_object_keys(p->'fields') k")}
+                               GROUP BY 1, 2""", rid, site_id)
+    chk = await pool.fetch(f"""SELECT component_key, c->>'check' AS chk, c->>'result' AS res, count(*) AS n
+                               {base.replace('FROM wi_observations', 'FROM wi_observations, jsonb_array_elements(evidence->'
+                                                                    "'data'->'plans') p, jsonb_array_elements(p->'checks') c")}
+                               GROUP BY 1, 2, 3""", rid, site_id)
+    comps = {r["component_key"]: {"component": r["component_key"], "pages": r["pages"], "auto": bool(r["auto"]),
+                                  "pages_with_mismatch": r["mismatch"], "pages_missing_values": r["missing"],
+                                  "values_read": {}, "checks": {}} for r in head}
+    for r in got:
+        comps[r["component_key"]]["values_read"][r["field"]] = r["n"]
+    for r in chk:
+        d = comps[r["component_key"]]["checks"].setdefault(r["chk"], {"ok": 0, "mismatch": 0, "not_checked": 0})
+        d[r["res"]] = d.get(r["res"], 0) + r["n"]
+    where = base + (" AND (jsonb_array_length(evidence->'data'->'problems') > 0 OR "
+                    "jsonb_array_length(evidence->'data'->'missing') > 0)" if problems_only else "") + \
+        (" AND component_key = $3" if component else "")
+    args = [rid, site_id] + ([component] if component else [])
+    total = await pool.fetchval(f"SELECT count(*) {where}", *args)
+    rows = await pool.fetch(f"""SELECT component_key, page_url, status, evidence->'data' AS data {where}
+                                ORDER BY component_key, page_url OFFSET ${len(args) + 1} LIMIT ${len(args) + 2}""",
+                            *args, offset, limit)
+    return {**empty, "components": list(comps.values()), "total_pages": total,
+            "pages": [{"component": r["component_key"], "url": r["page_url"], "status": r["status"],
+                       "summary": WFD.summary_line(r["data"] or {}), **(r["data"] or {})} for r in rows]}
+
+
 class WIPlan(BaseModel):
     priority: Optional[str] = Field(default=None, max_length=20)
     owner_team: Optional[str] = Field(default=None, max_length=60)

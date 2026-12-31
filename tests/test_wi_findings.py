@@ -28,6 +28,9 @@ COMPONENTS = [
     {"key": "faq", "type": "accordion", "selectors": [".faq"],
      "interaction": {"click": ".faq-q", "expect": {"state": "visible", "selector": ".faq-a"}}},
     {"key": "price_block", "type": "price", "selectors": [".price-box"]},
+    # WI-9: the EMI block must show its amount and tenure (read from its text)
+    {"key": "emi_offer", "type": "emi", "selectors": [".emi"],
+     "data": {"fields": [{"name": "emi_amount", "required": True}, {"name": "tenure_months", "required": True}]}},
 ]
 STATE = {"fixed": False}
 
@@ -42,7 +45,8 @@ def pages():
     faq_js = ("<script>document.querySelector('.faq-q').addEventListener('click', () => "
               "{document.querySelector('.faq-a').style.display = 'block';});</script>") if ok else ""
     p1 = ("<div class='trust'>Secure</div><div class='faq'><button class='faq-q'>Q</button>"
-          "<div class='faq-a' style='display:none'>A</div></div><div class='price-box'>Rs 2,000</div>" + faq_js)
+          "<div class='faq-a' style='display:none'>A</div></div><div class='price-box'>Rs 2,000</div>" + faq_js +
+          ("<div class='emi'>EMI ₹167/month for 12 months</div>" if ok else "<div class='emi'>Pay monthly</div>"))
     p2 = ("<div class='trust'>Secure</div>" if ok else "") + "<div class='price-box'>Rs 2,100</div>"
     body = lambda n, b, head="": f"<!doctype html><html><head><title>Fixture {n}</title>{head}</head><body><main>{b}</main></body></html>"  # noqa: E731
     return {"/p/1": body(1, p1, ld(2000)), "/p/2": body(2, p2, ld(2100 if ok else 2500))}
@@ -142,9 +146,10 @@ def test_first_check_opens_one_fix_per_component_problem(world):
     first = world["fixes"][0]
     assert first["status"] == "completed"
     f = first["fixes"]
-    assert set(f) == {"WI_COMPONENT_MISSING", "WI_COMPONENT_BROKEN", "WI_DATA_MISMATCH"}
+    assert set(f) == {"WI_COMPONENT_MISSING", "WI_COMPONENT_BROKEN", "WI_DATA_MISMATCH", "WI_DATA_MISSING"}
     assert f["WI_COMPONENT_MISSING"]["subject"] == "trust_badge" and f["WI_COMPONENT_MISSING"]["pages_affected"] == 1
     assert f["WI_COMPONENT_BROKEN"]["subject"] == "faq" and f["WI_DATA_MISMATCH"]["subject"] == "price_block"
+    assert f["WI_DATA_MISSING"]["subject"] == "emi_offer" and f["WI_DATA_MISSING"]["pages_affected"] == 1   # WI-9
     assert all(x["status"] == "open" for x in f.values())
 
 

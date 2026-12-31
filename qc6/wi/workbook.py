@@ -6,6 +6,8 @@ Sheets:
     Pages        one row per page and component (the combined status, each view, the reason, the evidence)
     Prices       price / EMI amounts per source, consistent or not (WI-4)
     Finance      auto-lead flag and plans per page (WI-4)
+    Component values  the values read inside each component (WI-9): price, EMI, tenure, rate... per page and plan,
+                 where each was read, and the checks on them (sources agree, EMI fits, price matches, tenure offered)
     Interactions the click results (WI-5)
     API calls    the page's own calls per component (WI-3): outcome, status, time, fields missing
     Analytics    dataLayer coverage and event / key names (WI-3)
@@ -34,6 +36,12 @@ PRICES_HEAD = ["URL", "Component", "Consistent", "Sources compared", "Server HTM
                "Structured data (Offer)", "Page API"]
 FINANCE_HEAD = ["URL", "Component", "Auto-lead", "Why unknown", "Plans returned", "Plan values"]
 INTER_HEAD = ["URL", "Component", "Clicked", "Result", "What happened"]
+VALUE_FIELDS = ("price", "emi_amount", "tenure_months", "interest_rate", "down_payment", "loan_amount", "processing_fee")
+VALUES_HEAD = ["URL", "Component", "Plan", "Price", "EMI amount", "Tenure (months)", "Interest rate (% a year)",
+               "Down payment", "Loan amount", "Processing fee", "Other values", "Read from", "Sources agree",
+               "EMI check", "Expected EMI (calculated for the check)", "Price vs the page", "Tenure offered by the API",
+               "Required but not shown", "Problems", "Read from the text by itself"]
+CHECK_WORD = {"ok": "Passed", "mismatch": "Mismatch", "not_checked": "Not checked"}
 API_HEAD = ["URL", "Component", "Method", "Endpoint", "Outcome", "HTTP status", "Time (ms)", "Fields missing"]
 
 
@@ -135,6 +143,8 @@ async def write(pool, site: Dict[str, Any], run_id: int, path: str) -> Dict[str,
         pages = _Lists(wb, st, "Pages", PAGES_HEAD, [60, 24, 16, 12, 12, 12, 10, 10, 12, 10, 40, 50, 16, 12, 26, 26], status_col=2)
         prices = _Lists(wb, st, "Prices", PRICES_HEAD, [60, 24, 12, 10, 16, 16, 16, 16])
         finance = _Lists(wb, st, "Finance", FINANCE_HEAD, [60, 24, 12, 44, 10, 40])
+        values = _Lists(wb, st, "Component values", VALUES_HEAD,
+                        [60, 24, 6, 12, 12, 10, 12, 12, 12, 12, 30, 30, 12, 50, 20, 40, 40, 24, 60, 10])
         inter = _Lists(wb, st, "Interactions", INTER_HEAD, [60, 24, 10, 10, 50])
         last = ""
         while True:                                      # a page's rows together: by address, CHUNK addresses at a time
@@ -147,12 +157,15 @@ async def write(pool, site: Dict[str, Any], run_id: int, path: str) -> Dict[str,
             rows = await pool.fetch("""SELECT page_url, component_key, device, view, found, status, value, evidence
                                        FROM wi_observations WHERE run_id = $1 AND page_url = ANY($2::text[])
                                        ORDER BY page_url, component_key, id""", run_id, urls)
-            await asyncio.to_thread(_write_chunk, _views([dict(r) for r in rows]), pages, prices, finance, inter)
+            await asyncio.to_thread(_write_chunk, _views([dict(r) for r in rows]), pages, prices, finance, inter, values)
         pages.finish("No pages were checked for components.")
         prices.finish("No price or EMI component was compared on any page.")
         finance.finish("No finance component was found on any page.")
+        values.finish("No values were read inside a component (finance and EMI components are read by themselves; "
+                      "other types need a data setting).")
         inter.finish("No interaction is defined, or none ran.")
-        counts.update(pages=pages.total, prices=prices.total, finance=finance.total, interactions=inter.total)
+        counts.update(pages=pages.total, prices=prices.total, finance=finance.total, interactions=inter.total,
+                      values=values.total)
         # -------- API calls (WI-3)
         api = _Lists(wb, st, "API calls", API_HEAD, [60, 24, 8, 60, 12, 10, 10, 40])
         last = 0
@@ -200,7 +213,43 @@ def _phone_cells(ph: Optional[Dict[str, Any]], ev: Dict[str, Any]) -> List[str]:
     return [ST.LABEL.get(st, st) if st else "", _yn((ph or {}).get("views", {}).get("visible")), _shot(ev), _shot(pe)]
 
 
-def _write_chunk(grouped, pages: _Lists, prices: _Lists, finance: _Lists, inter: _Lists) -> None:
+def _num(kind: str, v: Optional[str]) -> Any:
+    if v is None:
+        return ""
+    try:
+        return int(v) if kind == "months" else float(v)
+    except ValueError:
+        return v
+
+
+def _value_rows(url: str, key: str, data: Dict[str, Any]) -> List[List[Any]]:
+    from qc6.wi import fields as WFD
+    out = []
+    plans = data.get("plans") or [{"fields": {}, "checks": []}]
+    probs = data.get("problems") or []
+    tag = [f" (plan {i + 1})" for i in range(len(plans))] if len(plans) > 1 else [""]
+
+    def mine(i):     # a plan's own problems on its row; problems of the whole component on the first row
+        return [x for x in probs if (tag[i] and x.endswith(tag[i])) or (i == 0 and not any(x.endswith(t) for t in tag if t))]
+    for i, p in enumerate(plans):
+        f, checks = p.get("fields") or {}, {c["check"]: c for c in p.get("checks") or []}
+        srcs = sorted({s for x in f.values() for s in (x.get("sources") or {})}, key=WFD.VIEWS.index)
+        agree = [x.get("consistent") for x in f.values() if x.get("consistent") is not None]
+        emi = checks.get("emi_arithmetic") or {}
+        other = "; ".join(f"{k} {x['value']}" for k, x in f.items() if k not in VALUE_FIELDS)
+        out.append([url, key, i + 1,
+                    *[_num(WFD.KNOWN[n][0], (f.get(n) or {}).get("value")) for n in VALUE_FIELDS], other,
+                    ", ".join(WFD.VIEW_LABEL[s] for s in srcs), "Not compared" if not agree else _yn(all(agree)),
+                    (CHECK_WORD[emi["result"]] + ": " + emi["detail"]) if emi else "", emi.get("expected", ""),
+                    *[(CHECK_WORD[c["result"]] + ": " + c["detail"]) if c else "" for c in
+                      (checks.get("price_matches"), checks.get("tenure_offered"))],
+                    ", ".join(WFD.label(n) for n in data.get("missing") or []) if i == 0 else "",
+                    "; ".join(mine(i)), _yn(data.get("auto"))])
+    return out
+
+
+def _write_chunk(grouped, pages: _Lists, prices: _Lists, finance: _Lists, inter: _Lists,
+                 values: Optional[_Lists] = None) -> None:
     for (url, key), d in grouped.items():
         if "status" not in d:
             continue
@@ -218,6 +267,9 @@ def _write_chunk(grouped, pages: _Lists, prices: _Lists, finance: _Lists, inter:
             pl = ev.get("plans") or {}
             finance.add([url, key, ev["auto_lead"], ev.get("auto_lead_why") or "", pl.get("count", "") if pl else "",
                          json.dumps(pl.get("values"), ensure_ascii=False)[:500] if pl else ""])
+        if values is not None and ev.get("data"):
+            for row in _value_rows(url, key, ev["data"]):
+                values.add(row)
         it = ev.get("interaction")
         if it:
             inter.add([url, key, _yn(it.get("ran")), "" if it.get("ok") is None else ("Passed" if it["ok"] else "Failed"),

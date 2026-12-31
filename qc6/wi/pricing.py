@@ -4,7 +4,9 @@ places the same price lives (server HTML, the page after scripts, JSON-LD Offer,
 Nothing is invented or calculated: an amount is only ever read from what the page, its structured data or its API
 says. When a source has no readable amount it is left out of the comparison; with fewer than two sources the price
 is not compared at all (no evidence is not "consistent"). EMI / instalment values are compared the same way, from
-the same kinds of sources, never computed from a price, a rate or a tenure.
+the same kinds of sources. No value shown or stored as the page's is computed. WI-9 (qc6.wi.fields) calculates an
+expected EMI from the price, tenure and rate the page showed, only to check the EMI the page shows, and labels it as
+calculated.
 """
 from __future__ import annotations
 

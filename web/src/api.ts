@@ -362,6 +362,15 @@ export interface WiStatus { run_id: number | null; components: WiComponentStatus
 export interface WiPricing { run_id: number | null; total_mismatches: number;
   components: Record<string, { consistent: number; mismatch: number; not_compared: number }>;
   mismatches: { component: string; url: string; amounts: Record<string, string>; compared: number }[]; sources?: Record<string, string> }
+/** WI-9: one value read inside a component, per source, and whether the sources agree. */
+export interface WiField { sources: Record<string, string>; raw: Record<string, string>; value: string; consistent: boolean | null }
+export interface WiCheck { check: string; result: "ok" | "mismatch" | "not_checked"; detail: string; expected?: string; method?: string }
+export interface WiDataPage { component: string; url: string; status: WiStatusCode; summary: string; auto: boolean;
+  plans: { fields: Record<string, WiField>; checks: WiCheck[] }[]; problems: string[]; missing: string[] }
+export interface WiData { run_id: number | null; total_pages: number; labels: Record<string, string>; sources: Record<string, string>;
+  components: { component: string; pages: number; auto: boolean; pages_with_mismatch: number; pages_missing_values: number;
+    values_read: Record<string, number>; checks: Record<string, { ok: number; mismatch: number; not_checked: number }> }[];
+  pages: WiDataPage[] }
 export interface WiFinance { run_id: number | null; components: { component: string; auto_lead: { YES: number; NO: number; UNKNOWN: number };
   unknown_why: Record<string, number>; pages_with_plans: number }[] }
 
@@ -536,6 +545,7 @@ export const api = {
   saveWiComponents: (sid: number, text: string) => req<{ components: unknown[] }>("PUT", `/api/v2/sites/${sid}/wi/components`, { text }),
   wiPricing: (sid: number) => req<WiPricing>("GET", `/api/v2/sites/${sid}/wi/pricing?limit=50`),
   wiFinance: (sid: number) => req<WiFinance>("GET", `/api/v2/sites/${sid}/wi/finance`),
+  wiData: (sid: number) => req<WiData>("GET", `/api/v2/sites/${sid}/wi/data?limit=100`),
   sitemapFiles: (sid: number, run: number | null, show: string, q: string, offset: number, limit = 200) =>
     req<SitemapInventory>("GET", `/api/v2/sites/${sid}/sitemap-files?${new URLSearchParams({ ...(run ? { run: String(run) } : {}), show, q, offset: String(offset), limit: String(limit) })}`),
   retryFailed: (runId: number) => req<{ list_id: number; urls: number }>("POST", `/api/v2/runs/${runId}/queue/retry-failed`),

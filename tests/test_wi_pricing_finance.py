@@ -225,7 +225,8 @@ def test_component_workbook(world):
             await pool.close()
     out = asyncio.run(build())
     wb = openpyxl.load_workbook(out["path"], read_only=True)
-    assert wb.sheetnames == ["Summary", "Pages", "Prices", "Finance", "Interactions", "API calls", "Analytics"]
+    assert wb.sheetnames == ["Summary", "Pages", "Prices", "Finance", "Component values", "Interactions", "API calls",
+                             "Analytics"]
     pages = list(wb["Pages"].iter_rows(values_only=True))
     assert pages[0][:3] == ("URL", "Component", "Status")
     by = {(r[0].replace(world["base"], ""), r[1]): r for r in pages[1:]}
