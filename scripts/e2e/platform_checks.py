@@ -315,7 +315,8 @@ def phase_ssrf(run: Run, base_env: dict, cwd: str):
                    capture_output=True, timeout=60)
     db = f"{base}/{dbname}"
     data = os.path.join(run.out, "ssrf_data")
-    env = {k: v for k, v in base_env.items() if k != "QC6_ALLOW_PRIVATE_TARGETS"}
+    # QC6_PORT would win over PORT and start the second instance on the first one's port
+    env = {k: v for k, v in base_env.items() if k not in ("QC6_ALLOW_PRIVATE_TARGETS", "QC6_PORT")}
     env.update({"PORT": str(port), "QC6_DATABASE_URL": db, "QC6_DATA_DIR": data, "QC6_NO_BROWSER": "1", "QC6_ENV_FILE": "none"})
     app = f"http://127.0.0.1:{port}"
     log_path = os.path.join(run.out, "ssrf_launcher.log")
@@ -411,6 +412,9 @@ def phase_restart(run: Run, port: int):
         return
     q = ("select (select count(*) from sites), (select count(*) from runs), (select count(*) from pages), "
          "(select count(*) from fixes), (select count(*) from reports where status='ready')")
+    # a check starts its report package by itself: let packages still being made finish, so "before" counts them
+    building = "select count(*) from reports where status in ('queued', 'building')"
+    settled = until(lambda: int(run.sql(building)[0][0]) == 0, 180, 1)
     before = run.sql(q)[0]
     wpid = worker_of(lp)
     import psutil
@@ -451,6 +455,7 @@ def phase_restart(run: Run, port: int):
                "database and data folder; compare sites, checks, pages, fixes and ready reports; download a report made "
                "before the restart", expected="everything is still there and the old report downloads",
                actual={"started": bool(up), "seconds_to_answer": up_s, "before": before, "after": after,
+                       "reports_settled_before_stop": bool(settled),
                        "report_download": rep, "launcher_pid": p.pid},
                result="PASS" if ok else "FAIL")
 
