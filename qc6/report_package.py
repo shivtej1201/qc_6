@@ -209,13 +209,17 @@ def _examples(s: Optional[str]) -> List[str]:
 # ------------------------------------------------------------------ the package
 def build_files(run_id: int, host: str, templates: Dict[str, str], out_dir: str, summary_xlsx: Optional[str],
                 seed: Optional[Dict[str, Any]] = None, site_for_audit: Optional[Dict[str, Any]] = None,
-                images_checked: bool = True) -> Dict[str, Any]:
+                images_checked: bool = True, summary_later: bool = False) -> Dict[str, Any]:
     """Write every file of the package into out_dir (blocking; run in a thread). images_checked: the check's image
-    audit was on (run option images), so an empty image list means none were found rather than none were checked."""
+    audit was on (run option images), so an empty image list means none were found rather than none were checked.
+    summary_later: the management report is still being made (beside this, by build_for_run) and is copied in as
+    Crawl_Summary.xlsx afterwards; it is listed in the same place as when it is copied first."""
     os.makedirs(os.path.join(out_dir, "data"), exist_ok=True)
     db = os.path.join(run_dir(run_id), "coverage.db")
     files: Dict[str, int] = {}
-    if summary_xlsx and os.path.exists(summary_xlsx):
+    if summary_later:
+        files["Crawl_Summary.xlsx"] = 1
+    elif summary_xlsx and os.path.exists(summary_xlsx):
         shutil.copyfile(summary_xlsx, os.path.join(out_dir, "Crawl_Summary.xlsx"))
         files["Crawl_Summary.xlsx"] = 1
     if not os.path.exists(db):
@@ -689,21 +693,46 @@ async def build_for_run(pool, run_id: int, site: Dict[str, Any], report_id: Opti
     try:
         templates = {r["url"]: r["name"] for r in await pool.fetch(
             "SELECT p.url, t.name FROM pages p JOIN templates t ON t.id = p.template_id WHERE p.run_id = $1", run_id)}
-        try:
-            from qc6 import smt_report
-            # cache: the crawl-file figures are kept (exact-input key, qc6.report_cache), so the management report
-            # asked for next in the Report Centre doesn't read the 2M-link check again
-            summary = await smt_report.report_file(pool, site, run_id, cache=True)
-        except Exception as e:                              # noqa: BLE001 - the rest of the package still helps
-            from qc6 import connectivity
-            if connectivity.is_db_connection_error(e):      # ... but never a package quietly missing it: build it again
-                raise
-            log.warning("management report for run %s failed", run_id, exc_info=True)
+
+        async def management() -> Optional[str]:
+            try:
+                from qc6 import smt_report
+                # cache: the crawl-file figures are kept (exact-input key, qc6.report_cache), so the management report
+                # asked for next in the Report Centre doesn't read the 2M-link check again
+                return await smt_report.report_file(pool, site, run_id, cache=True)
+            except Exception as e:                          # noqa: BLE001 - the rest of the package still helps
+                from qc6 import connectivity
+                if connectivity.is_db_connection_error(e):  # ... but never a package quietly missing it: build it again
+                    raise
+                log.warning("management report for run %s failed", run_id, exc_info=True)
+                return None
+
+        from qc6 import child_process
+        pages = await pool.fetchval("SELECT COUNT(*) FROM pages WHERE run_id = $1", run_id) or 0
+        if not child_process.worth_it(pages):
+            summary = await management()
         seed = await seed_for_run(pool, run_id)
         if os.path.isdir(out_dir):
             shutil.rmtree(out_dir)
         images = ((await pool.fetchval("SELECT options FROM runs WHERE id = $1", run_id)) or {}).get("images", True) is not False
-        files = await asyncio.to_thread(build_files, run_id, host, templates, out_dir, summary, seed, site, images)
+        if child_process.worth_it(pages):
+            # A big check: the workbooks and CSV files in another process while the management report is made here
+            # (each is a minute of pure Python at 50,000 pages); it is copied in when both are done.
+            books = asyncio.create_task(child_process.run(build_files, run_id, host, templates, out_dir, None, seed, site,
+                                                        images, summary_later=True, data_dir=settings.data_dir))
+            try:
+                summary = await management()
+            except BaseException:
+                books.cancel()
+                raise
+            files = await books
+            if summary and os.path.exists(summary):
+                shutil.copyfile(summary, os.path.join(out_dir, "Crawl_Summary.xlsx"))
+            else:                                           # no management report: build as before, without it listed
+                shutil.rmtree(out_dir, True)
+                files = await asyncio.to_thread(build_files, run_id, host, templates, out_dir, summary, seed, site, images)
+        else:
+            files = await asyncio.to_thread(build_files, run_id, host, templates, out_dir, summary, seed, site, images)
         n = await asyncio.to_thread(zip_dir, out_dir, zip_path)
         size = os.path.getsize(zip_path)
         # the ZIP is verified: the unzipped copies are duplicates (they were about 2/3 of a check's disk use)

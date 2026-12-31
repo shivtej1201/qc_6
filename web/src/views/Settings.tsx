@@ -26,7 +26,8 @@ const SITE_GROUPS: { title: string; lede: string; fields: Field[] }[] = [
   ] },
   { title: "Crawl speed and limits", lede: "Faster is only better when the site and its CDN keep up; QC slows down by itself when they don't.", fields: [
     { key: "preset", label: "Speed preset", kind: "choice", def: "target", choices: [["conservative", "Careful (8 a second)"], ["target", "Standard (12 a second)"],
-      ["max_tested", "Fast (14 a second)"], ["enterprise_150k", "Large site (16 to 18 a second)"]],
+      ["max_tested", "Fast (14 a second)"], ["enterprise_150k", "Large site (16 to 18 a second)"],
+      ["pages_1000", "1,000 pages a minute (18 a second)"]],
       help: "Choosing a preset sets the requests a second below." },
     { key: "rate_rps", label: "Requests a second", kind: "float", min: 0.5, max: 200, step: 0.5, def: 12,
       help: "Up to 200 for a site you run, after agreeing it with whoever runs the CDN." },
@@ -120,7 +121,7 @@ export function SiteSettings({ site, onSaved }: { site: Site; onSaved: () => voi
             {g.fields.map((f) => <Input key={f.key} f={f} value={vals[f.key]} onChange={(v) => {
               const next = { ...vals, [f.key]: v };
               if (f.key === "preset") {                  // a preset sets its speed, as the server does
-                const rps: Record<string, string> = { conservative: "8", target: "12", max_tested: "14", enterprise_150k: "16" };
+                const rps: Record<string, string> = { conservative: "8", target: "12", max_tested: "14", enterprise_150k: "16", pages_1000: "18" };
                 if (rps[String(v)]) next.rate_rps = rps[String(v)];
               }
               setVals(next);
