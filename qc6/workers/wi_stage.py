@@ -27,7 +27,7 @@ from typing import Any, Dict, List, Optional
 
 from qc6.crawl.budget import HostBudget
 from qc6.settings import settings
-from qc6.wi import capture, findings as WF, interact, observe, redact
+from qc6.wi import capture, evidence, findings as WF, interact, observe, redact
 from qc6.workers.analysis import VERIFIABLE_STATES, Item, apply, close_run, page_outcomes, spot_pages
 
 log = logging.getLogger("qc6.wi")
@@ -67,18 +67,25 @@ def sample(rows: List[Dict[str, Any]], per_template: int, urls: List[str]) -> Li
 
 
 async def _browse(pool, browser, run_id: int, site: Dict[str, Any], opts: Dict[str, Any], comps, todo: List[str],
-                  stop: asyncio.Event) -> Dict[str, int]:
+                  stop: asyncio.Event, device: str = "desktop", ids: Optional[Dict[str, int]] = None,
+                  shots: Optional[evidence.Budget] = None) -> Dict[str, int]:
+    """Open the sample pages in the browser and keep what each component shows (pages.facts.wi_browser). On a phone
+    (device "mobile", WI-8) only the page's views are read, into pages.facts.wi_phone: the page API calls, the
+    analytics data layer and the clicks are read once, on the computer screen."""
     from qc6.presets import engine_options
     from qc6.robots_delay import paced_rate
-    from qc6.workers.visit import default_user_agent, make_route_guard
+    from qc6.workers.visit import DEVICES, default_user_agent, make_route_guard
+    phone = device == "mobile"
+    fact = "wi_phone" if phone else "wi_browser"
     st = site.get("settings") or {}
     rate = paced_rate(engine_options(st, opts)["target_rps"], opts.get("_crawl_delay"))
     await HostBudget.ensure(pool, site["primary_host"], rate_rps=rate, burst=max(1.0, min(2.0, rate)))
     budget = HostBudget(pool, site["primary_host"], share=max(settings.visit_share, 0.5))
     guard = make_route_guard(site, budget)
     ua = await default_user_agent(browser)
+    screen = DEVICES["mobile"] if phone else {}       # the computer screen keeps the browser's default size
     ctx = await browser.new_context(user_agent=ua, locale=st.get("locale", "en-IN"), java_script_enabled=True,
-                                    accept_downloads=False, service_workers="block")
+                                    accept_downloads=False, service_workers="block", **screen)
 
     interacting: set = set()                            # pages whose clicks run now: no navigation away allowed
 
@@ -94,9 +101,9 @@ async def _browse(pool, browser, run_id: int, site: Dict[str, Any], opts: Dict[s
         await guard(r)
     await ctx.route("**/*", route)
     args = observe.browser_args(comps)
-    watch = capture.watched(comps)
+    watch = [] if phone else capture.watched(comps)
     dl_signals = capture.datalayer_signals(comps)
-    clicks = [c for c in comps if c.get("interaction")]
+    clicks = [] if phone else [c for c in comps if c.get("interaction")]
     q: asyncio.Queue = asyncio.Queue()
     for u in todo:
         q.put_nowait(u)
@@ -167,8 +174,11 @@ async def _browse(pool, browser, run_id: int, site: Dict[str, Any], opts: Dict[s
                     except Exception:                    # noqa: BLE001  a page that never goes quiet: read it as it is
                         pass
                     hyd = observe.clean_browser(await page.evaluate(observe.BROWSER_JS, args), comps)
-                    dl = capture.clean_datalayer(await page.evaluate(capture.DATALAYER_JS, dl_signals))
-                    out = {"dom": dom, "hydrated": hyd, "datalayer": dl}
+                    out = {"dom": dom, "hydrated": hyd}
+                    if not phone:
+                        out["datalayer"] = capture.clean_datalayer(await page.evaluate(capture.DATALAYER_JS, dl_signals))
+                    if shots is not None and ids and url in ids:   # before any click: the page as it loaded
+                        out.update(await shots.take(page, ids[url], device))
                     if clicks:                           # after every view was read: clicks can't change them
                         interacting.add(page)
                         try:
@@ -193,8 +203,11 @@ async def _browse(pool, browser, run_id: int, site: Dict[str, Any], opts: Dict[s
                             f.cancel()
                 async with pool.acquire() as conn:
                     async with conn.transaction():
-                        await conn.execute("UPDATE pages SET facts = facts || jsonb_build_object('wi_browser', $3::jsonb) "
-                                           "WHERE run_id = $1 AND url = $2", run_id, url, out)
+                        await conn.execute("UPDATE pages SET facts = facts || jsonb_build_object($4::text, $3::jsonb) "
+                                           "WHERE run_id = $1 AND url = $2", run_id, url, out, fact)
+                        if phone:
+                            done["n"] += 1
+                            continue
                         await conn.execute("DELETE FROM wi_api_calls WHERE run_id = $1 AND page_url = $2", run_id, url)
                         for c in calls:
                             await conn.execute(
@@ -212,6 +225,35 @@ async def _browse(pool, browser, run_id: int, site: Dict[str, Any], opts: Dict[s
     finally:
         await ctx.close()
     return done
+
+
+def _phone_records(run_id: int, site_id: int, c: Dict[str, Any], r: Dict[str, Any], ssr: Optional[Dict[str, Any]],
+                   browser_note: Optional[str]) -> List[tuple]:
+    """One component on one sample page as read on a phone: device "mobile" rows of the browser views, each with the
+    status the page would have from that screen (qc6.wi.observe.page_status, as for the computer screen). The
+    "hydrated" row is always kept, so a page not read on a phone says why. Evidence only: problems and the WI score
+    come from the computer screen, as before."""
+    ph = r.get("ph") if isinstance(r.get("ph"), dict) else None
+    dom = ph.get("dom", {}).get(c["key"]) if ph and "dom" in ph else None
+    hyd = ph.get("hydrated", {}).get(c["key"]) if ph and "hydrated" in ph else None
+    res = observe.page_status(c, r["url"], r["ptype"], ssr, dom, hyd)
+    ev: Dict[str, Any] = {"client_only": res["client_only"], "hidden": res["hidden"],
+                          **{k: ph[k] for k in ("screenshot", "screenshot_skipped") if ph and k in ph}}
+    if res["status"] == "NOT_VERIFIED":
+        why = browser_note or (ph or {}).get("error") or (None if ph else "Not read on a phone in this check")
+        if ssr is None:
+            why = why or "The server HTML of this page was not read for components"
+        if why:
+            ev["reason"] = why
+    out = []
+    for view, src in (("dom", dom), ("hydrated", hyd), ("visible", hyd)):
+        found = res["views"][view]
+        if found is None and view != "hydrated":
+            continue
+        value = {"text": src["text"]} if src and src.get("found") and src.get("text") else {}
+        evid = {**ev, **({"selector": src["selector"], "count": src.get("count")} if src and src.get("selector") else {})}
+        out.append((run_id, site_id, c["key"], r["url"], "mobile", view, found, res["status"], value, evid))
+    return out
 
 
 async def record_fixes(pool, run_id: int, site: Dict[str, Any], comps, items: List[Item], judged: Dict[tuple, tuple],
@@ -306,23 +348,32 @@ async def run_wi_stage(pool, browser, run_id: int, site: Dict[str, Any], opts: D
     per_tpl = max(0, min(MAX_PER_TEMPLATE, int(st.get("wi_per_template", PER_TEMPLATE))))
     urls = [str(u) for u in (st.get("wi_urls") or [])][:MAX_URLS]
     rows = [dict(r) for r in await pool.fetch(
-        """SELECT url, template_id, facts->'wi_ssr' AS ssr, facts->'wi_browser' AS br, facts->>'site_page_type' AS ptype
+        """SELECT id, url, template_id, facts->'wi_ssr' AS ssr, facts->'wi_browser' AS br, facts->'wi_phone' AS ph,
+                  facts->>'site_page_type' AS ptype
            FROM pages WHERE run_id = $1 AND http_status BETWEEN 200 AND 299
              AND coalesce(facts->>'content_type', 'text/html') ILIKE '%html%' ORDER BY id""", run_id)]
     chosen = sample(rows, per_tpl, urls) if (per_tpl or urls) else []
-    have_browser = {r["url"] for r in rows if r["br"] is not None}
-    todo = [u for u in chosen if u not in have_browser]
+    phone = bool(st.get("wi_phone"))                   # WI-8: the sample also on a phone screen
+    shots = evidence.Budget(run_id) if st.get("wi_screenshots") else None   # WI-8: screenshots, 500 MB per check
+    ids = {r["url"]: r["id"] for r in rows}
+    todo = [u for u in chosen if u not in {r["url"] for r in rows if r["br"] is not None}]
+    todo_phone = [u for u in chosen if u not in {r["url"] for r in rows if r["ph"] is not None}] if phone else []
     stop = (control or {}).get("stop") or asyncio.Event()
     browser_note = None
     own_pw = None
     browsed = {"n": 0, "failed": 0, "calls": 0}
-    if todo:
+    phoned = {"n": 0, "failed": 0}
+    if todo or todo_phone:
         try:
             if browser is None:
                 from playwright.async_api import async_playwright
                 own_pw = await async_playwright().start()
                 browser = await own_pw.chromium.launch()
-            browsed = await _browse(pool, browser, run_id, site, opts, comps, todo, stop)
+            if todo:
+                browsed = await _browse(pool, browser, run_id, site, opts, comps, todo, stop, ids=ids, shots=shots)
+            if todo_phone and not stop.is_set():
+                phoned = await _browse(pool, browser, run_id, site, opts, comps, todo_phone, stop, device="mobile",
+                                       ids=ids, shots=shots)
         except Exception as e:                           # noqa: BLE001  no browser: NOT_VERIFIED, never a pass
             browser_note = f"The browser could not be started: {str(e).splitlines()[0][:150]}"
             log.warning("WI browser views skipped for run %s: %s", run_id, browser_note)
@@ -334,12 +385,13 @@ async def run_wi_stage(pool, browser, run_id: int, site: Dict[str, Any], opts: D
                     pass
     if control is not None and control.get("pause"):
         return {"paused": True}
-    if todo and browser_note is None:                    # read the browser views back (this run's, resumed ones too)
-        got = {r["url"]: r["br"] for r in await pool.fetch(
-            "SELECT url, facts->'wi_browser' AS br FROM pages WHERE run_id = $1 AND url = ANY($2::text[])", run_id, chosen)}
+    if (todo or todo_phone) and browser_note is None:   # read the browser views back (this run's, resumed ones too)
+        got = {r["url"]: r for r in await pool.fetch(
+            "SELECT url, facts->'wi_browser' AS br, facts->'wi_phone' AS ph FROM pages WHERE run_id = $1 "
+            "AND url = ANY($2::text[])", run_id, chosen)}
         for r in rows:
             if r["url"] in got:
-                r["br"] = got[r["url"]]
+                r["br"], r["ph"] = got[r["url"]]["br"], got[r["url"]]["ph"]
     sampled = set(chosen)
     api_fields: Dict[tuple, Dict[str, Any]] = {}       # (page, component) -> fields of its first good API call
     for a in await pool.fetch("SELECT page_url, component_key, fields FROM wi_api_calls WHERE run_id = $1 "
@@ -378,7 +430,8 @@ async def run_wi_stage(pool, browser, run_id: int, site: Dict[str, Any], opts: D
             elif br and br.get("error"):
                 reason = br["error"]
             ev = {"sampled": r["url"] in sampled, "client_only": res["client_only"], "hidden": res["hidden"], **extra,
-                  **({"reason": reason} if reason and res["status"] == "NOT_VERIFIED" else {})}
+                  **({"reason": reason} if reason and res["status"] == "NOT_VERIFIED" else {}),
+                  **{k: br[k] for k in ("screenshot", "screenshot_skipped") if br and k in br}}
             for view, found, src in (("ssr", res["views"]["ssr"], ssr), ("dom", res["views"]["dom"], dom),
                                      ("hydrated", res["views"]["hydrated"], hyd), ("visible", res["views"]["visible"], hyd)):
                 if view != "ssr" and found is None:
@@ -386,6 +439,8 @@ async def run_wi_stage(pool, browser, run_id: int, site: Dict[str, Any], opts: D
                 value = {"text": src["text"]} if src and src.get("found") and src.get("text") else {}
                 evid = {**ev, **({"selector": src["selector"], "count": src.get("count")} if src and src.get("selector") else {})}
                 records.append((run_id, site["id"], c["key"], r["url"], "desktop", view, found, res["status"], value, evid))
+            if phone and r["url"] in sampled:            # WI-8: the same component on a phone (evidence, no problem)
+                records.extend(_phone_records(run_id, site["id"], c, r, ssr, browser_note))
             counts[c["key"]][res["status"]] += 1
             judged[(r["url"], c["key"])] = (res["status"], ev)
             rule = WF.RULE_OF_STATUS.get(res["status"])
@@ -412,4 +467,7 @@ async def run_wi_stage(pool, browser, run_id: int, site: Dict[str, Any], opts: D
             "wi_browsed": browsed["n"], "wi_browser_failed": browsed["failed"], "wi_api_calls": await pool.fetchval("SELECT count(*) FROM wi_api_calls WHERE run_id = $1", run_id),
             "wi_urls_not_in_check": len([u for u in urls if u not in {r['url'] for r in rows}]),
             "wi_browser_unavailable": browser_note is not None, "wi_observations": len(records),
+            "wi_phone_browsed": phoned["n"], "wi_phone_failed": phoned["failed"],
+            **({"wi_screenshots": shots.kept, "wi_screenshots_skipped": shots.skipped,
+                "wi_screenshots_failed": shots.failed, "wi_evidence_bytes": shots.used} if shots is not None else {}),
             "wi_status": {k: dict(v) for k, v in counts.items()}}

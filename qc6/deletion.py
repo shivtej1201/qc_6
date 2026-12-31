@@ -39,6 +39,12 @@ def _remove_objects(keys: Iterable[str]) -> int:
     return n
 
 
+def _wi_shots(run_ids: Iterable[int]) -> List[str]:
+    """The checks' Website Intelligence screenshots (qc6.wi.evidence): named after their check, used by no other."""
+    from qc6.wi import evidence
+    return evidence.of_runs(run_ids)
+
+
 async def _orphan_screens(conn, keys: List[str]) -> List[str]:
     """Of these screenshot keys, the ones no remaining visit or journey step uses."""
     if not keys:
@@ -74,7 +80,7 @@ async def delete_check(pool, run_id: int) -> Dict[str, Any]:
                    RETURNING f.id""", fix_ids)
             orphans = await _orphan_screens(conn, shots)
     shutil.rmtree(_run_dir(run_id), ignore_errors=True)
-    files = _remove_objects(orphans)
+    files = _remove_objects(orphans + _wi_shots([run_id]))
     _forget_caches()
     return {"check": run_id, "site_id": run["site_id"], "pages": pages, "journey_runs": journey_runs,
             "fixes_removed": len(gone), "screenshots_removed": files}
@@ -115,7 +121,7 @@ async def delete_site(pool, site_id: int) -> Dict[str, Any]:
             orphans = await _orphan_screens(conn, shots)
     for rid in run_ids:
         shutil.rmtree(_run_dir(rid), ignore_errors=True)
-    files = _remove_objects(orphans)
+    files = _remove_objects(orphans + _wi_shots(run_ids))
     _forget_caches()
     return {"site": site_id, "name": s["name"], "checks": len(run_ids), "screenshots_removed": files}
 
@@ -157,6 +163,6 @@ async def clear_workspace_data(pool, workspace_id: int) -> Dict[str, Any]:
         except OSError:
             pass
         shutil.rmtree(os.path.join(settings.data_dir, "lists", str(int(lid))), ignore_errors=True)   # the list's seed files
-    files = _remove_objects(orphans)
+    files = _remove_objects(orphans + _wi_shots(run_ids))
     _forget_caches()
     return {"sites": len(site_ids), "checks": len(run_ids), "url_lists": len(list_ids), "screenshots_removed": files}
