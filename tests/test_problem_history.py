@@ -76,6 +76,7 @@ def test_compared_with_the_previous_check(pg_pool):
         assert s[(lab, "All problems open now")]["All problems"] == 3
         assert s[(lab, "All problems open now")]["Page x problem pairs now"] == 4
         assert s[(lab, PH.GONE)]["All problems"] == 0                       # listed, with 0, so nothing is hidden
+        assert s[(lab, PH.GONE)]["Page x problem pairs in previous check"] == 0    # 0, not blank: there is a check before
         assert s[("Age of problems open now", "31-90 days")]["All problems"] == 2
         assert s[("Age of problems open now", "0-7 days")]["All problems"] == 1
         assert s[("Open problems by type", "Content")]["All problems"] == 3

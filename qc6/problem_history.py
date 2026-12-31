@@ -162,8 +162,8 @@ def _summary(rows: List[List[Any]], prev: Optional[int]) -> List[List[Any]]:
     check, by age of the problems still open, and by type."""
     def tally(group_rows: List[List[Any]]) -> List[Any]:
         sev = [sum(1 for r in group_rows if r[1].lower() == s) for s in SEVERITIES]
-        before = [r[11] for r in group_rows if r[11] != ""]
-        return sev + [len(group_rows), sum(r[12] or 0 for r in group_rows), sum(before) if before else ""]
+        before = sum(r[11] for r in group_rows if r[11] != "") if prev else ""     # blank only with nothing to compare
+        return sev + [len(group_rows), sum(r[12] or 0 for r in group_rows), before]
     out: List[List[Any]] = []
     label = f"Compared with check #{prev}" if prev else "No earlier check to compare with"
     for kind in ORDER:
