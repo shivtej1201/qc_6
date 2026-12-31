@@ -50,11 +50,11 @@ export function ComponentsView({ site }: { site: Site }) {
   const [opts, setOpts] = useState({ wi_phone: !!site.settings?.wi_phone, wi_screenshots: !!site.settings?.wi_screenshots });
   const setOpt = async (k: "wi_phone" | "wi_screenshots", v: boolean) => {
     setErr(null);
+    setOpts((o) => ({ ...o, [k]: v }));               // the box follows the click at once; put back if not saved
     try {
       await api.patchSite(site.id, { [k]: v });
-      setOpts((o) => ({ ...o, [k]: v }));
       toast(`${k === "wi_phone" ? "Phone view" : "Screenshots"} ${v ? "on" : "off"} from the next check.`);
-    } catch (e) { setErr(why(e)); }
+    } catch (e) { setOpts((o) => ({ ...o, [k]: !v })); setErr(why(e)); }
   };
 
   const open = async () => {
