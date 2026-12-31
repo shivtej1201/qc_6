@@ -173,7 +173,7 @@ def test_insights(world):
 def test_presets_and_v5_settings(world):
     c = world["c"]
     p = c.get(f"/api/v2/sites/{world['site']}/presets", headers=H).json()
-    assert [x["id"] for x in p["presets"]] == ["conservative", "target", "max_tested", "enterprise_150k"]
+    assert [x["id"] for x in p["presets"]] == ["conservative", "target", "max_tested", "enterprise_150k", "pages_1000"]
     assert p["pages"] and all(x["estimate"]["minutes"] > 0 for x in p["presets"])
     r = c.patch(f"/api/v2/sites/{world['site']}", json={"preset": "conservative", "max_pages": 5000, "read_timeout": 20, "max_retries": 1},
                 headers=H)

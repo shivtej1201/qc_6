@@ -632,22 +632,39 @@ async def run_coverage(pool, run_id: int, site: Dict[str, Any], urls: List[str],
         await conn.execute("UPDATE runs SET progress = progress || $2::jsonb WHERE id = $1", run_id, prog)
         await notify(conn, run_id, "progress", **prog)
     steps = _Steps()
-    pkg = await asyncio.to_thread(build_on_page_csv_package, db_path, job, os.path.join(run_dir, "reports"),
-                                  package_name="QC_V6_COVERAGE", project_id=host,
-                                  make_zip=False, full_integrity_check=False)   # zipped once, into the report ZIP
-    steps.done("report_package")
+    from qc6 import child_process
+    pkg_args = (build_on_page_csv_package, db_path, job, os.path.join(run_dir, "reports"))
+    pkg_kw = dict(package_name="QC_V6_COVERAGE", project_id=host, make_zip=False,
+                  full_integrity_check=False)                                   # zipped once, into the report ZIP
+    pkg_task = None
+    if child_process.worth_it(total):
+        # A big check: the CSV package in another process, beside the link facts and the page weight. Neither reads
+        # what it writes (issue tables; files under reports/) and its writes are two short transactions, so the
+        # result is the same as one after the other. Its step time is then the wait left after those two.
+        pkg_task = asyncio.create_task(child_process.run(*pkg_args, **pkg_kw))
+    else:
+        pkg = await asyncio.to_thread(*pkg_args, **pkg_kw)
+        steps.done("report_package")
     from qc6 import facts
-    fact_counts = await asyncio.to_thread(facts.export, db_path, job, run_id)
-    steps.done("link_facts")
     weight = None
-    from qc6 import page_weight
-    if page_weight.cfg(site)["check"]:                 # bytes per page: HTML + images + CSS / JS / fonts (measured once)
-        try:
-            weight = await page_weight.run(db_path, job, site, {u: r.get("html_bytes") or 0 for u, r in eng.page_checks.items()},
-                                           crawl_delay=float(opts.get("_crawl_delay") or 0.0))
-        except Exception:
-            log.warning("page weight not measured (the check goes on): %s", traceback.format_exc())
-        steps.done("page_weight")
+    try:
+        fact_counts = await asyncio.to_thread(facts.export, db_path, job, run_id)
+        steps.done("link_facts")
+        from qc6 import page_weight
+        if page_weight.cfg(site)["check"]:             # bytes per page: HTML + images + CSS / JS / fonts (measured once)
+            try:
+                weight = await page_weight.run(db_path, job, site, {u: r.get("html_bytes") or 0 for u, r in eng.page_checks.items()},
+                                               crawl_delay=float(opts.get("_crawl_delay") or 0.0))
+            except Exception:
+                log.warning("page weight not measured (the check goes on): %s", traceback.format_exc())
+            steps.done("page_weight")
+        if pkg_task is not None:
+            pkg = await pkg_task
+            steps.done("report_package")
+    except BaseException:
+        if pkg_task is not None and not pkg_task.done():   # don't leave the package running on its own
+            pkg_task.cancel()
+        raise
     out = await import_coverage(pool, run_id, site, db_path, job, eng.fingerprints, stats, pkg, text_fps=eng.text_fps,
                                 products=eng.products, steps=steps, schema=eng.schema, page_scans=eng.page_checks,
                                 robots_raw=_primary_robots(eng, site), weight=weight)
