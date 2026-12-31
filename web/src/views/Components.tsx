@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { api, type Site, type WiComponentStatus, type WiStatusCode } from "../api";
+import { api, ApiError, type Site, type WiComponentStatus, type WiStatusCode } from "../api";
 import { DataTable, PageHeader, Panel, StatusBadge, type Column, type Tone } from "../components/ui";
 import { useViewMotion } from "../motion";
 import { ErrorBox, useLoad, useToast } from "../ui";
@@ -23,6 +23,9 @@ const EXAMPLE = `# One entry per component. Selectors are CSS; nothing here is s
   expected_on: {url_patterns: ["^/product/"]}
 `;
 
+/** The server's plain-language reason (ApiError detail, else its title), or the error's message. */
+const why = (e: unknown) => (e instanceof ApiError ? e.detail || e.title : e instanceof Error ? e.message : String(e));
+
 export function ComponentsView({ site }: { site: Site }) {
   const st = useLoad(() => api.wiStatus(site.id), [site.id]);
   const pr = useLoad(() => api.wiPricing(site.id), [site.id]);
@@ -37,7 +40,7 @@ export function ComponentsView({ site }: { site: Site }) {
     setErr(null);
     if (editing) { setEditing(false); return; }
     try { const t = await api.wiComponentsText(site.id); setText(t.trim() && t.trim() !== "[]" ? t : EXAMPLE); setEditing(true); }
-    catch (e: any) { setErr(e.detail || e.message); }
+    catch (e) { setErr(why(e)); }
   };
   const save = async () => {
     setErr(null);
@@ -46,7 +49,7 @@ export function ComponentsView({ site }: { site: Site }) {
       toast(`${out.components.length} component definition${out.components.length === 1 ? "" : "s"} saved. They are checked with the next check.`);
       setEditing(false);
       st.reload();
-    } catch (e: any) { setErr(e.detail || e.message); }
+    } catch (e) { setErr(why(e)); }
   };
 
   const score = st.data?.score.score;
