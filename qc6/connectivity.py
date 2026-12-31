@@ -84,6 +84,17 @@ _INTERFACE_LOST = ("connection is closed", "connection was closed", "pool is clo
                    "cannot perform operation: another operation", "connection lost")
 
 
+def _raised_while_connecting(exc: BaseException) -> bool:
+    """The exception passed through asyncpg's connection set-up: the database could not be reached at that moment,
+    whatever a probe made a moment later says (it may already be back)."""
+    tb = exc.__traceback__
+    while tb is not None:
+        if tb.tb_frame.f_globals.get("__name__") == "asyncpg.connect_utils":
+            return True
+        tb = tb.tb_next
+    return False
+
+
 def is_db_connection_error(exc: BaseException) -> bool:
     """True when the exception (or one it was raised from) is PostgreSQL / asyncpg saying the connection is gone or
     refused: the server shut down or restarted, the network dropped it, or no connection could be made."""
@@ -97,6 +108,9 @@ def is_db_connection_error(exc: BaseException) -> bool:
             return True
         if isinstance(e, asyncpg.InterfaceError) and any(s in str(e).lower() for s in _INTERFACE_LOST):
             return True
+        if isinstance(e, (OSError, asyncio.TimeoutError, TimeoutError)) and not isinstance(e, FileNotFoundError) \
+                and _raised_while_connecting(e):
+            return True                                # refused or timed out opening a database connection
     return False
 
 
