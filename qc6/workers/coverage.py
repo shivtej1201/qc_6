@@ -155,6 +155,9 @@ class FingerprintEngine(OnPageAuditEngine):
                     pchk["hdr"] = self.sec_headers.pop(src_url)
             try:
                 pchk["seo"] = seo_checks.scan(html, final_url or src_url, custom=self.custom_search)
+                og = seo_checks.og_image(html, final_url or src_url)
+                if og:
+                    pchk["og"] = og                    # OG_IMAGE_SHARED, compared across pages after the crawl
             except Exception:                          # noqa: BLE001  an odd page never stops the crawl
                 pchk["seo"] = []
                 pchk.setdefault("scan_errors", []).append("seo")    # its checks didn't run: holds its fixes
@@ -1175,6 +1178,15 @@ async def import_coverage(pool, run_id: int, site: Dict[str, Any], db_path: str,
         for url, rule, fields in product_problems(prows):
             items.append(Item(rule, url, "coverage", db_tpl.get(page_tpl.get(url, -1)), "", fields,
                               {"product": products.get(url), "component": component_of(rule)}))
+        ogs = {u: r.get("og") for u, r in (page_scans or {}).items() if isinstance(r, dict) and r.get("og")}
+        if ogs:                                        # one og:image on many products' pages (qc6.seo_checks.og_shared)
+            orows = [{"url": r["url"], "http_status": r["http_status"], "product": products.get(r["url"]),
+                      "og_image": ogs.get(r["url"]),
+                      "product_key": seo_checks.product_key_of((page_scans.get(r["url"]) or {}).get("el"))} for r in pages]
+            for url, img, n in seo_checks.og_shared(orows):
+                items.append(Item("OG_IMAGE_SHARED", url, "coverage", db_tpl.get(page_tpl.get(url, -1)), img,
+                                  {"value": str(n), "subject": img}, {"og_image": img, "products": n,
+                                                                       "component": component_of("OG_IMAGE_SHARED")}))
         await pool.execute("""UPDATE pages p SET facts = p.facts || jsonb_build_object('product', x.prod::jsonb)
                               FROM unnest($2::text[], $3::text[]) AS x(url, prod) WHERE p.run_id = $1 AND p.url = x.url""",
                            run_id, [u for u, v in products.items() if v], [json.dumps(v) for v in products.values() if v])
@@ -1238,6 +1250,10 @@ async def import_coverage(pool, run_id: int, site: Dict[str, Any], db_path: str,
     rule_pages.update({r: set(with_product) for r in PRODUCT_FIELD_RULES})   # no product data: fields not read
     if unscanned:                                      # the template's other pages unknown: only the page's own data
         rule_pages["PRODUCT_DATA_MISSING"] = set(with_product)
+    # OG_IMAGE_SHARED compares every product page: judged only when every HTML page has a scan record without a
+    # 'seo' scan error (whole-site, uncut and every page answered are added by the cross-page rule handling)
+    seo_failed = {u for u, r in (page_scans or {}).items() if isinstance(r, dict) and "seo" in (r.get("scan_errors") or ())}
+    rule_pages["OG_IMAGE_SHARED"] = set() if unscanned or seo_failed else set(scanned)
     rule_pages.update({r: set() for r in NO_V6_PRODUCER})
     run_opts = await pool.fetchval("SELECT options FROM runs WHERE id = $1", run_id) or {}
     from qc6 import sitemap_audit

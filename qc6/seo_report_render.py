@@ -22,6 +22,7 @@ from qc6 import sheet_dates
 # YIELD_ROWS rows the writer sleeps briefly, which hands the lock to the waiting event loop.
 YIELD_ROWS = 200                     # measured at 10K pages: no loop delay over 50 ms, build about 8 % slower
 YIELD_S = 0.001
+XLSX_VERSION = 2                     # 2: the "SEO tags" sheet (Website Intelligence); part of the workbook's cache key
 SHEET_MAX_ROWS = 1_048_576           # Excel's rows a sheet, the header row included (FU-01: longer lists go on over _2, _3 ...)
 STATE_LABEL = {S.FAIL: "Fail", S.WARNING: "Warning", S.NOT_TESTED: "Not tested", S.PASS: "Pass", S.NOT_APPLICABLE: "Not applicable"}
 STATE_COLOR = {S.FAIL: "#B42318", S.WARNING: "#B54708", S.NOT_TESTED: "#8A969C", S.PASS: "#067647", S.NOT_APPLICABLE: "#C9D2D0"}
@@ -419,6 +420,60 @@ def _relation_rows(db_path: str, kind: str) -> Iterable[List[Any]]:
         c.close()
 
 
+SEO_TAG_HEADER = ["Page", "Title", "Title length", "Meta description", "Description length", "Meta keywords",
+                  "Canonical", "Meta robots", "Viewport", "og:title", "og:description", "og:image", "og:url", "og:type",
+                  "og:locale", "og:site_name", "twitter:card", "Other meta tags", "Empty meta tags",
+                  "Tag manager IDs", "Schema types", "H1", "H2", "Hreflang", "Scripts", "External scripts", "Recorded"]
+SEO_TAG_WIDTHS = [60, 50, 8, 60, 8, 30, 50, 20, 24, 40, 50, 50, 50, 12, 10, 20, 14, 40, 30, 18, 30, 6, 6, 8, 8, 8, 30]
+NOT_RECORDED_TAGS = "not recorded: this page was read before QC kept its meta tags"
+
+
+def _seo_tag_rows(db_path: str) -> Iterable[List[Any]]:
+    """One row per HTML page from its stored SEO elements (qc6.seo_extract), in page order. Meta tags other than the
+    title / description / robots / social ones are listed by name only, never their values; columns a page's elements
+    don't have (read before version 4) say so instead of looking empty."""
+    from qc6.sqlite_ro import ro_uri
+    if not os.path.exists(db_path):
+        return
+    c = sqlite3.connect(ro_uri(db_path), uri=True, timeout=5)
+    try:
+        if not c.execute("SELECT 1 FROM sqlite_master WHERE name = 'qc_seo_elements'").fetchone():
+            return
+        for url, data in c.execute("SELECT page_url, data FROM qc_seo_elements ORDER BY page_url"):
+            if data is None:
+                yield [url] + [None] * (len(SEO_TAG_HEADER) - 2) + ["extraction failed on this page"]
+                continue
+            e = json.loads(data)
+            t, d = e.get("title") or {}, e.get("description") or {}
+            robots = "; ".join(f"{r.get('name')}: {', '.join(r.get('directives') or [])}" for r in e.get("robots_meta") or [])
+            canon = next((x.get("resolved") or x.get("href") for x in e.get("canonicals") or []), None)
+            hs = e.get("headings") or []
+            types = sorted({ty for n in (e.get("structured") or {}).get("jsonld") or [] for ty in n.get("types") or []})
+            row = [url, t.get("text") or None, len(t.get("text") or ""), d.get("text") or None, len(d.get("text") or ""),
+                   None, canon, robots or None, None, None, None, None, None, None, None, None, None, None, None, None,
+                   ", ".join(types) or None, sum(1 for h in hs if h.get("level") == 1),
+                   sum(1 for h in hs if h.get("level") == 2), len(e.get("hreflang") or []), None, None]
+            m = e.get("meta")
+            if not isinstance(m, dict):
+                row[5] = row[8] = NOT_RECORDED_TAGS
+                yield row + [f"version {e.get('v')}: meta, social tags and scripts not recorded"]
+                continue
+            og, tw = m.get("og") or {}, m.get("twitter") or {}
+            other = m.get("other") or []
+            row[5], row[8] = m.get("keywords"), m.get("viewport")
+            row[9:16] = [og.get(k) for k in ("og:title", "og:description", "og:image", "og:url", "og:type", "og:locale",
+                                             "og:site_name")]
+            row[16] = tw.get("twitter:card")
+            row[17] = ", ".join(x.get("name") or "" for x in other) or None
+            row[18] = ", ".join(x.get("name") or "" for x in other if x.get("empty")) or None
+            row[19] = ", ".join(m.get("tag_manager_ids") or []) or None
+            row[24], row[25] = m.get("scripts"), m.get("scripts_external")
+            cut = sorted(set(e.get("truncated") or []) & {"meta_other", "tag_ids"})
+            yield row + ["yes" + (f" (lists cut: {', '.join(cut)})" if cut else "")]
+    finally:
+        c.close()
+
+
 def _relations_recorded(db_path: str) -> bool:
     """Whether this check stored canonical / mobile / hreflang relationships at all (qc_seo_relations exists)."""
     from qc6.sqlite_ro import ro_uri
@@ -555,6 +610,9 @@ def write_xlsx(path: str, site: Dict[str, Any], summ: Dict[str, Any], db_path: s
     sheet("Pages", ["Page", "HTTP status", *labels],
           ([p[0], p[1], *[STATE_LABEL[s] for s in p[2:]]] for p in summ["pages"]), [70, 10] + [14] * len(labels),
           empty="No pages in this check.", palettes={2 + i: X.SEO_STATE for i in range(len(labels))})
+    sheet("SEO tags", SEO_TAG_HEADER, _seo_tag_rows(db_path), SEO_TAG_WIDTHS,
+          empty="No HTML page's SEO elements were recorded in this check (its crawl file is missing, or the check was "
+                "made before QC kept them).")
     sheet("Canonical", ["Page", "Canonical target", "Verdict", "Why", "Page title", "Target title", "Title similarity",
                         "H1 similarity", "Text distance (bits)", "Pages sharing it"], _relation_rows(db_path, "canonical"), [60, 60, 12, 60],
           empty=EMPTY_RELATION["canonical"] if recorded else NOT_RECORDED)

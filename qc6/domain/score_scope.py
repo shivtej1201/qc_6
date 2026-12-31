@@ -18,6 +18,8 @@ SCORE_EXCLUDED_RULES = frozenset({
     # native sitemap findings: the one new rule. Severity approved as medium (owner, 2026-12-26), kept unscored by the
     # owner's decision; the three existing sitemap-file rules keep their score as before (owner decision, 2026-12-26)
     "SITEMAP_FORMAT_INVALID",
+    # Website Intelligence, first rules (WI_0B section 4A): new, so not scored until their severity is approved
+    "HEAD_VALUE_UNFILLED", "IMAGE_ALT_IS_FILENAME", "OG_IMAGE_SHARED",
 })
 
 

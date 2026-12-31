@@ -3859,7 +3859,8 @@ async def seo_report_file(run_id: int, fmt: str, audience: str = Query("executiv
             full = asyncio.run_coroutine_threadsafe(SR.summary(pool, run, detail=True), loop).result()
             return _seo_workbook(site, full, run_id)
         body = await report_cache.cached("seo_xlsx", [SR.db_path(run_id)],
-                                         [SR.VERSION, run_id, run["status"], summ["inputs"], site["name"], site.get("base_url")],
+                                         [SR.VERSION, RR.XLSX_VERSION, run_id, run["status"], summ["inputs"], site["name"],
+                                          site.get("base_url")],
                                          make)
         await services.log(pool, me["workspace_id"], me["id"], "seo_report.xlsx", f"run:{run_id}", {})
         return Response(body, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
