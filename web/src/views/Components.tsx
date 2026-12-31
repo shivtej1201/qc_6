@@ -97,12 +97,14 @@ export function ComponentsView({ site }: { site: Site }) {
             ))}
           </ul>
           {pr.data && pr.data.mismatches.length > 0 && (
-            <table className="mt-2.5"><caption className="sr-only">Pages whose price differs between sources</caption>
+            <div className="mt-2.5 overflow-x-auto">
+            <table className="w-full"><caption className="sr-only">Pages whose price differs between sources</caption>
               <thead><tr><th>Page</th><th>Component</th><th>Amounts</th></tr></thead>
               <tbody>{pr.data.mismatches.map((m) => (
-                <tr key={m.component + m.url}><td className="mono">{m.url}</td><td>{m.component}</td>
+                <tr key={m.component + m.url}><td className="mono break-all">{m.url}</td><td>{m.component}</td>
                   <td>{Object.entries(m.amounts).map(([s, a]) => `${pr.data?.sources?.[s] || s}: ${a}`).join(" · ")}</td></tr>))}</tbody>
             </table>
+            </div>
           )}
         </Panel>
       )}
