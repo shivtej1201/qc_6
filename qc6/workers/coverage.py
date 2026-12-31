@@ -194,6 +194,8 @@ class FingerprintEngine(OnPageAuditEngine):
             if self.wi_ssr:
                 try:
                     pchk["wi"] = self.wi_ssr.run(html)
+                    if slim.get("price") is not None:  # WI-4: the JSON-LD Offer price, compared with the page
+                        pchk["wi"]["_jsonld"] = {"price": slim["price"], "currency": slim.get("currency")}
                 except Exception:                      # noqa: BLE001  observation only: never stops the crawl
                     pchk["wi_error"] = True
             with self._fp_lock:

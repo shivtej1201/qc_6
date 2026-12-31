@@ -86,6 +86,7 @@ async def _browse(pool, browser, run_id: int, site: Dict[str, Any], opts: Dict[s
     await ctx.route("**/*", route)
     args = observe.browser_args(comps)
     watch = capture.watched(comps)
+    dl_signals = capture.datalayer_signals(comps)
     q: asyncio.Queue = asyncio.Queue()
     for u in todo:
         q.put_nowait(u)
@@ -156,7 +157,7 @@ async def _browse(pool, browser, run_id: int, site: Dict[str, Any], opts: Dict[s
                     except Exception:                    # noqa: BLE001  a page that never goes quiet: read it as it is
                         pass
                     hyd = observe.clean_browser(await page.evaluate(observe.BROWSER_JS, args), comps)
-                    dl = capture.clean_datalayer(await page.evaluate(capture.DATALAYER_JS))
+                    dl = capture.clean_datalayer(await page.evaluate(capture.DATALAYER_JS, dl_signals))
                     out = {"dom": dom, "hydrated": hyd, "datalayer": dl}
                 except Exception as e:                   # noqa: BLE001  a page that won't load keeps its reason
                     done["failed"] += 1
@@ -191,6 +192,53 @@ async def _browse(pool, browser, run_id: int, site: Dict[str, Any], opts: Dict[s
     finally:
         await ctx.close()
     return done
+
+
+PRICE_TYPES = ("price", "emi")
+
+
+def business_values(c: Dict[str, Any], ssr: Optional[Dict[str, Any]], hyd: Optional[Dict[str, Any]],
+                    jsonld: Optional[Dict[str, Any]], api: Optional[Dict[str, Any]],
+                    datalayer: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """WI-4 evidence for one component on one page: the price / EMI amount per source and whether they agree; for a
+    finance component, the auto-lead flag from its configured signal and the plans its API returned. Only values the
+    page, its structured data or its API gave; nothing calculated."""
+    from qc6.wi import components as WC, pricing
+    out: Dict[str, Any] = {}
+    if c["type"] in PRICE_TYPES:
+        vals: Dict[str, Any] = {}
+        if ssr and ssr.get("found"):
+            vals["ssr"] = ssr.get("text")
+        if hyd and hyd.get("found"):
+            vals["hydrated"] = hyd.get("text")
+        if c["type"] == "price" and jsonld and jsonld.get("price") is not None:
+            vals["jsonld"] = jsonld["price"]
+        vf = (c.get("api") or {}).get("value_field")
+        if vf and api:
+            vals["api"] = pricing.first_value(api, vf)
+        if vals:
+            out["prices"] = pricing.compare(vals)
+    fin = c.get("finance") or {}
+    found = bool((ssr and ssr.get("found")) or (hyd and hyd.get("found")))
+    if c["type"] == "finance" and found:               # a flag for a component that isn't on the page means nothing
+        sig = fin.get("auto_lead_signal")
+        observed = None
+        if sig:
+            if sig["kind"] == "attribute":
+                observed = (hyd or {}).get("attr") if hyd and hyd.get("found") else (ssr or {}).get("attr")
+            elif sig["kind"] == "datalayer_key":
+                observed = ((datalayer or {}).get("signals") or {}).get(sig["name"])
+            elif sig["kind"] == "api_field" and api:
+                observed = pricing.first_value(api, sig["name"])
+        out["auto_lead"] = WC.auto_lead(sig, observed)
+        if not sig:
+            out["auto_lead_why"] = "No auto-lead signal is configured for this component"
+        elif observed is None:
+            out["auto_lead_why"] = "The configured signal was not observed on this page"
+        p = pricing.plans(api or {}, fin.get("plans_field")) if fin.get("plans_field") else None
+        if p is not None:
+            out["plans"] = {"count": len(p), "values": p[:20]}
+    return out
 
 
 async def run_wi_stage(pool, browser, run_id: int, site: Dict[str, Any], opts: Dict[str, Any],
@@ -237,6 +285,10 @@ async def run_wi_stage(pool, browser, run_id: int, site: Dict[str, Any], opts: D
             if r["url"] in got:
                 r["br"] = got[r["url"]]
     sampled = set(chosen)
+    api_fields: Dict[tuple, Dict[str, Any]] = {}       # (page, component) -> fields of its first good API call
+    for a in await pool.fetch("SELECT page_url, component_key, fields FROM wi_api_calls WHERE run_id = $1 "
+                              "AND outcome IN ('ok', 'slow') ORDER BY id", run_id):
+        api_fields.setdefault((a["page_url"], a["component_key"]), a["fields"] or {})
     records = []
     counts: Dict[str, Dict[str, int]] = {c["key"]: defaultdict(int) for c in comps}
     for r in rows:
@@ -247,7 +299,10 @@ async def run_wi_stage(pool, browser, run_id: int, site: Dict[str, Any], opts: D
             ssr = None if (ssr_all is None or ssr_err) else ssr_all.get(c["key"])
             dom = br.get("dom", {}).get(c["key"]) if br and "dom" in br else None
             hyd = br.get("hydrated", {}).get(c["key"]) if br and "hydrated" in br else None
-            res = observe.page_status(c, r["url"], r["ptype"], ssr, dom, hyd)
+            extra = business_values(c, ssr, hyd, (ssr_all or {}).get("_jsonld"), api_fields.get((r["url"], c["key"])),
+                                    (br or {}).get("datalayer"))
+            mismatch = bool(extra.get("prices") and extra["prices"]["consistent"] is False)
+            res = observe.page_status(c, r["url"], r["ptype"], ssr, dom, hyd, mismatch=mismatch)
             if not res["applies"] and not any(res["views"].values()):
                 continue                                 # not expected here and not found: nothing to keep
             reason = None
@@ -260,7 +315,7 @@ async def run_wi_stage(pool, browser, run_id: int, site: Dict[str, Any], opts: D
                 reason = browser_note
             elif br and br.get("error"):
                 reason = br["error"]
-            ev = {"sampled": r["url"] in sampled, "client_only": res["client_only"], "hidden": res["hidden"],
+            ev = {"sampled": r["url"] in sampled, "client_only": res["client_only"], "hidden": res["hidden"], **extra,
                   **({"reason": reason} if reason and res["status"] == "NOT_VERIFIED" else {})}
             for view, found, src in (("ssr", res["views"]["ssr"], ssr), ("dom", res["views"]["dom"], dom),
                                      ("hydrated", res["views"]["hydrated"], hyd), ("visible", res["views"]["visible"], hyd)):

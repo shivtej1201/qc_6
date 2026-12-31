@@ -81,15 +81,20 @@ def outcome(status: Optional[int], ms: Optional[int], body: Optional[bytes], con
 
 # Run in the page: event names and pushed key names from window.dataLayer (never values), and whether a tag manager
 # container script is on the page.
-DATALAYER_JS = """() => {
+# signals: the dataLayer keys a finance definition's auto-lead signal names; only those keys' latest values are read
+# (as short text), to be compared with the definition's yes / no values.
+DATALAYER_JS = """(signals) => {
   const dl = window.dataLayer;
-  const out = {present: Array.isArray(dl), events: [], keys: [], length: Array.isArray(dl) ? dl.length : 0};
+  const out = {present: Array.isArray(dl), events: [], keys: [], length: Array.isArray(dl) ? dl.length : 0, signals: {}};
   if (Array.isArray(dl)) {
     const ev = new Set(), ks = new Set();
     for (const e of dl.slice(0, 500)) {
       if (e && typeof e === 'object' && !Array.isArray(e)) {
         if (typeof e.event === 'string') ev.add(e.event.slice(0, 80));
         for (const k of Object.keys(e).slice(0, 50)) ks.add(String(k).slice(0, 80));
+        for (const s of (signals || [])) {
+          if (Object.prototype.hasOwnProperty.call(e, s) && (typeof e[s] !== 'object' || e[s] === null)) out.signals[s] = String(e[s]).slice(0, 50);
+        }
       }
     }
     out.events = Array.from(ev).slice(0, 50); out.keys = Array.from(ks).slice(0, 100);
@@ -106,5 +111,20 @@ def clean_datalayer(raw: Any) -> Dict[str, Any]:
     def names(v, n):
         return sorted({str(x) for x in (v or []) if isinstance(x, str) and _NAME.match(x)
                        and not redact.sensitive_text(x)})[:n]
-    return {"present": bool(raw.get("present")), "length": int(raw.get("length") or 0) if raw.get("present") else 0,
-            "events": names(raw.get("events"), 50), "keys": names(raw.get("keys"), 100)}
+    sig = raw.get("signals") if isinstance(raw.get("signals"), dict) else {}
+    out = {"present": bool(raw.get("present")), "length": int(raw.get("length") or 0) if raw.get("present") else 0,
+           "events": names(raw.get("events"), 50), "keys": names(raw.get("keys"), 100)}
+    kept = {str(k)[:80]: str(v)[:50] for k, v in list(sig.items())[:10]
+            if isinstance(v, str) and not redact.sensitive_text(v)}
+    if kept:
+        out["signals"] = kept
+    return out
+
+
+def datalayer_signals(comps: List[Dict[str, Any]]) -> List[str]:
+    out = []
+    for c in comps:
+        sig = (c.get("finance") or {}).get("auto_lead_signal")
+        if sig and sig["kind"] == "datalayer_key" and sig["name"] not in out:
+            out.append(sig["name"])
+    return out

@@ -831,6 +831,60 @@ async def wi_analytics(site_id: int, run: Optional[int] = None, me=Depends(curre
             "keys": dict(sorted(keys.items(), key=lambda kv: (-kv[1], kv[0])))}
 
 
+@app.get("/api/v2/sites/{site_id}/wi/pricing")
+async def wi_pricing(site_id: int, run: Optional[int] = None, offset: int = Query(0, ge=0),
+                     limit: int = Query(100, ge=1, le=500), me=Depends(current_member)):
+    """Price / EMI components: per page, the amount each source shows (server HTML, page after scripts, JSON-LD
+    Offer, page API) and whether they agree. Pages with fewer than two readable sources are 'not compared'."""
+    await site_for(site_id, me)
+    pool = await get_pool()
+    rid = await _wi_run(pool, site_id, run)
+    if rid is None:
+        return {"run_id": None, "components": {}, "mismatches": [], "total_mismatches": 0}
+    rows = await pool.fetch("""SELECT component_key, (evidence->'prices'->>'consistent') AS c, count(*) AS n
+                               FROM wi_observations WHERE run_id = $1 AND site_id = $2 AND view = 'ssr'
+                                 AND evidence ? 'prices' GROUP BY 1, 2""", rid, site_id)
+    comps: Dict[str, Dict[str, int]] = {}
+    for r in rows:
+        d = comps.setdefault(r["component_key"], {"consistent": 0, "mismatch": 0, "not_compared": 0})
+        d["consistent" if r["c"] == "true" else "mismatch" if r["c"] == "false" else "not_compared"] += r["n"]
+    total = sum(d["mismatch"] for d in comps.values())
+    mm = await pool.fetch("""SELECT component_key, page_url, evidence->'prices' AS prices FROM wi_observations
+                             WHERE run_id = $1 AND site_id = $2 AND view = 'ssr'
+                               AND evidence->'prices'->>'consistent' = 'false'
+                             ORDER BY component_key, page_url OFFSET $3 LIMIT $4""", rid, site_id, offset, limit)
+    from qc6.wi.pricing import LABEL
+    return {"run_id": rid, "components": comps, "total_mismatches": total, "sources": LABEL,
+            "mismatches": [{"component": r["component_key"], "url": r["page_url"], **(r["prices"] or {})} for r in mm]}
+
+
+@app.get("/api/v2/sites/{site_id}/wi/finance")
+async def wi_finance(site_id: int, run: Optional[int] = None, me=Depends(current_member)):
+    """Finance components: the auto-lead flag per page (YES / NO from the configured signal, UNKNOWN otherwise:
+    never inferred) and the plans the page's API returned."""
+    await site_for(site_id, me)
+    pool = await get_pool()
+    rid = await _wi_run(pool, site_id, run)
+    if rid is None:
+        return {"run_id": None, "components": []}
+    rows = await pool.fetch("""SELECT component_key, page_url, evidence FROM wi_observations
+                               WHERE run_id = $1 AND site_id = $2 AND view = 'ssr' AND evidence ? 'auto_lead'
+                               ORDER BY component_key, page_url""", rid, site_id)
+    by: Dict[str, Dict[str, Any]] = {}
+    for r in rows:
+        ev = r["evidence"] or {}
+        d = by.setdefault(r["component_key"], {"component": r["component_key"], "auto_lead": {"YES": 0, "NO": 0, "UNKNOWN": 0},
+                                               "unknown_why": {}, "pages_with_plans": 0, "pages": []})
+        d["auto_lead"][ev["auto_lead"]] += 1
+        if ev.get("auto_lead_why"):
+            d["unknown_why"][ev["auto_lead_why"]] = d["unknown_why"].get(ev["auto_lead_why"], 0) + 1
+        if ev.get("plans"):
+            d["pages_with_plans"] += 1
+        if len(d["pages"]) < 200:
+            d["pages"].append({"url": r["page_url"], "auto_lead": ev["auto_lead"], "plans": ev.get("plans")})
+    return {"run_id": rid, "components": list(by.values())}
+
+
 class WIPlan(BaseModel):
     priority: Optional[str] = Field(default=None, max_length=20)
     owner_team: Optional[str] = Field(default=None, max_length=60)

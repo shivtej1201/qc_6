@@ -165,7 +165,8 @@ def validate_one(raw: Any) -> Dict[str, Any]:
             raise ComponentError(f"{key}: finance settings belong to a component of type finance.")
         if not isinstance(fin, dict):
             raise ComponentError(f"{key}: finance settings are a list of named settings.")
-        out["finance"] = {"auto_lead_signal": _signal(fin.get("auto_lead_signal"), key)}
+        out["finance"] = {"auto_lead_signal": _signal(fin.get("auto_lead_signal"), key),
+                          "plans_field": str(fin.get("plans_field") or "").strip() or None}
     api = raw.get("api")
     if api is not None:
         if not isinstance(api, dict) or not str(api.get("url_pattern") or "").strip():
@@ -179,7 +180,20 @@ def validate_one(raw: Any) -> Dict[str, Any]:
             fields = validate_paths(api.get("fields"))
         except PathError as e:
             raise ComponentError(f"{key}: {e}")
-        out["api"] = {"url_pattern": pat, "fields": fields}
+        vf = str(api.get("value_field") or "").strip() or None
+        if vf and vf not in fields:
+            raise ComponentError(f"{key}: the value field '{vf[:80]}' must be one of the API fields kept.")
+        out["api"] = {"url_pattern": pat, "fields": fields, **({"value_field": vf} if vf else {})}
+    fin_out = out.get("finance")
+    if fin_out:
+        kept = (out.get("api") or {}).get("fields") or []
+        if fin_out["plans_field"] and fin_out["plans_field"] not in kept:
+            raise ComponentError(f"{key}: the plans field must be one of the API fields kept.")
+        sig = fin_out["auto_lead_signal"]
+        if sig and sig["kind"] == "api_field" and sig["name"] not in kept:
+            raise ComponentError(f"{key}: an auto-lead signal read from the API must be one of the API fields kept.")
+        if not fin_out["plans_field"]:
+            fin_out.pop("plans_field")
     return out
 
 

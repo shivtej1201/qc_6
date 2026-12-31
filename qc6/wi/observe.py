@@ -110,6 +110,7 @@ class SsrObserver:
         tr = HTMLTranslator()
         self.comps = [(c["key"], [(s, _compile(s, tr, etree), required_words(s)) for s in c["selectors"]])
                       for c in comps]
+        self.attrs = {c["key"]: signal_attr(c) for c in comps if signal_attr(c)}
 
     @staticmethod
     def _may_match(words: List[List[str]], low: str) -> bool:
@@ -153,9 +154,25 @@ class SsrObserver:
             if hit:
                 sel, res = hit
                 out[key] = {"found": True, "count": len(res), "selector": sel, "text": _short(res[0].text_content())}
+                if key in self.attrs:
+                    out[key]["attr"] = _signal_value(res[0].get(self.attrs[key]))
             else:
                 out[key] = {"found": False, "count": 0}
         return out
+
+
+def signal_attr(c: Dict[str, Any]) -> Optional[str]:
+    """The attribute a finance component's auto-lead signal is read from, if that is how it is configured."""
+    sig = (c.get("finance") or {}).get("auto_lead_signal")
+    return sig["name"] if sig and sig["kind"] == "attribute" else None
+
+
+def _signal_value(v: Any) -> Optional[str]:
+    """A signal's value is compared with the definition's yes / no values only: kept short, None when absent."""
+    if v is None:
+        return None
+    t = " ".join(str(v).split())[:50]
+    return None if redact.sensitive_text(t) else t
 
 
 # Run in the page with [{key, selectors}]; returns {key: {found, count, visible, selector, text}}. Read-only: it
@@ -180,7 +197,9 @@ BROWSER_JS = """(comps) => {
     }
     if (!res) { out[c.key] = {found: false, count: 0, visible: false}; continue; }
     const vis = res.find(shown);
+    const first = vis || res[0];
     out[c.key] = {found: true, count: res.length, selector: used, visible: !!vis,
+                  attr: c.attr ? first.getAttribute(c.attr) : null,
                   text: ((vis || res[0]).innerText || (vis || res[0]).textContent || '').replace(/\\s+/g, ' ').trim().slice(0, 400)};
   }
   return out;
@@ -188,7 +207,7 @@ BROWSER_JS = """(comps) => {
 
 
 def browser_args(comps: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    return [{"key": c["key"], "selectors": c["selectors"]} for c in comps]
+    return [{"key": c["key"], "selectors": c["selectors"], "attr": signal_attr(c)} for c in comps]
 
 
 def clean_browser(raw: Any, comps: List[Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
@@ -204,12 +223,15 @@ def clean_browser(raw: Any, comps: List[Dict[str, Any]]) -> Dict[str, Dict[str, 
             if isinstance(v.get("selector"), str) and v["selector"] in c["selectors"]:
                 d["selector"] = v["selector"]
             d["text"] = _short(v.get("text") or "")
+            if signal_attr(c):
+                d["attr"] = _signal_value(v.get("attr"))
         out[c["key"]] = d
     return out
 
 
 def page_status(defn: Dict[str, Any], url: str, page_type: Optional[str], ssr: Optional[Dict[str, Any]],
-                dom: Optional[Dict[str, Any]] = None, hydrated: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+                dom: Optional[Dict[str, Any]] = None, hydrated: Optional[Dict[str, Any]] = None,
+                mismatch: bool = False) -> Dict[str, Any]:
     """One component on one page: views (found True / False, None when not observed) and its status."""
     views: Dict[str, Optional[bool]] = {
         "ssr": None if ssr is None else bool(ssr.get("found")),
@@ -218,7 +240,7 @@ def page_status(defn: Dict[str, Any], url: str, page_type: Optional[str], ssr: O
         "visible": None if hydrated is None else bool(hydrated.get("visible")),
     }
     applies = WC.applies(defn, url, page_type)
-    status = ST.derive(defn["expectation"], applies, views)
+    status = ST.derive(defn["expectation"], applies, views, mismatch=mismatch)
     # found by the browser but not in the server HTML: crawlers that read the HTML don't see it
     client_only = views["ssr"] is False and bool(views["dom"] or views["hydrated"])
     # in the DOM after scripts, but not shown
