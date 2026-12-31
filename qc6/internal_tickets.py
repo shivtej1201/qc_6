@@ -275,8 +275,9 @@ async def _details_of_run(pool, site_id: int, run_id: int, keys: List[str], mode
                  FROM fx x2 JOIN findings fd ON fd.fix_id = x2.id AND fd.run_id = $3 GROUP BY x2.gkey)
         SELECT x.gkey, COUNT(DISTINCT CASE WHEN x.subject ~ '{_ADDR}' THEN x.subject END) AS urls,
                COALESCE(MIN(pg.pages), 0) AS pages, MIN(pg.example) AS example,
-               (ARRAY_AGG(x.texts ORDER BY x.pages_affected DESC, x.id))[1] AS texts
-          FROM fx x LEFT JOIN pg ON pg.gkey = x.gkey GROUP BY x.gkey""", site_id, keys, int(run_id))
+               (ARRAY_AGG(COALESCE(fc.texts, x.texts) ORDER BY x.pages_affected DESC, x.id))[1] AS texts  -- that check's (035)
+          FROM fx x LEFT JOIN pg ON pg.gkey = x.gkey
+          LEFT JOIN fix_counts fc ON fc.fix_id = x.id AND fc.run_id = $3 GROUP BY x.gkey""", site_id, keys, int(run_id))
     for r in rows:
         out[r["gkey"]].update(urls=int(r["urls"] or 0), pages=int(r["pages"] or 0), example=r["example"] or "",
                               texts=r["texts"] or {})

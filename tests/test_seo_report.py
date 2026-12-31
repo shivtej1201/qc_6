@@ -412,21 +412,32 @@ def test_run_query_is_limited_to_the_members_workspace(world, migrated):
 
 def test_cached_summary_follows_later_changes_to_the_fix_rows(world, migrated):
     """Fix rows are shared by a site's checks: a later check (or a remap) rewrites a fix's texts and severity. A finished
-    check's cached summary must then match a fresh computation, never the texts from when it was cached."""
+    check's cached summary must then match a fresh computation, never the texts from when it was cached.
+
+    Since migration 035 a check keeps its own texts (fix_counts.texts) and its report shows those, so a later rewrite
+    of the fix row doesn't reach it (asserted first). A check recorded before 035 has none and reads the fix row's:
+    that is the case where the cached summary must follow the rewrite, so the rest runs on such a check."""
     c, rid = world["c"], world["runs"][1]
     before = c.get(f"/api/v2/runs/{rid}/seo/summary?issues=true", headers=H).json()
     fix = before["top_issues"][0]["fix_id"]
     assert c.get(f"/api/v2/runs/{rid}/seo/report.xlsx", headers=H).status_code == 200        # cached before the change
 
-    async def edit(text):
+    async def edit(text, legacy):
         pool = await _pool(migrated)
         try:
             old = await pool.fetchval("SELECT texts FROM fixes WHERE id = $1", fix)
+            own = await pool.fetchval("SELECT texts FROM fix_counts WHERE fix_id = $1 AND run_id = $2", fix, rid)
             await pool.execute("UPDATE fixes SET texts = jsonb_set(texts, '{fix}', to_jsonb($2::text)) WHERE id = $1", fix, text)
-            return old
+            if legacy:                                   # as a check recorded before migration 035: no texts of its own
+                await pool.execute("UPDATE fix_counts SET texts = NULL WHERE fix_id = $1 AND run_id = $2", fix, rid)
+            return old, own
         finally:
             await pool.close()
-    old = asyncio.run(edit("Rewritten by a later check"))
+    old, own = asyncio.run(edit("Rewritten by a later check", legacy=False))
+    assert own is not None                               # the check recorded its own texts
+    kept = c.get(f"/api/v2/runs/{rid}/seo/summary?issues=true", headers=H).json()
+    assert {t["fix_id"]: t["recommendation"] for t in kept["top_issues"]}[fix] != "Rewritten by a later check"
+    asyncio.run(edit("Rewritten by a later check", legacy=True))
     try:
         after = c.get(f"/api/v2/runs/{rid}/seo/summary?issues=true", headers=H).json()
         assert {t["fix_id"]: t["recommendation"] for t in after["top_issues"]}[fix] == "Rewritten by a later check"
@@ -439,6 +450,7 @@ def test_cached_summary_follows_later_changes_to_the_fix_rows(world, migrated):
             pool = await _pool(migrated)
             try:
                 await pool.execute("UPDATE fixes SET texts = $2 WHERE id = $1", fix, old)
+                await pool.execute("UPDATE fix_counts SET texts = $3 WHERE fix_id = $1 AND run_id = $2", fix, rid, own)
             finally:
                 await pool.close()
         asyncio.run(restore())

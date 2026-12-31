@@ -621,7 +621,7 @@ async def report_file(pool, site: Dict[str, Any], run_id: int, cache: bool = Fal
     if d is None:
         return None
     tickets = (await internal_tickets.list_for_site(pool, site, "all", "", "", run_id=run_id))["tickets"]
-    texts = await _ticket_texts(pool, site["id"], [t["group_key"] for t in tickets])
+    texts = await _ticket_texts(pool, site["id"], [t["group_key"] for t in tickets], run_id)
     for t in tickets:
         t.update(texts.get(t["group_key"], {}))
     prev_run = await pool.fetchval("""SELECT id FROM runs WHERE site_id = $1 AND id < $2 AND status = 'completed'
@@ -636,16 +636,19 @@ async def report_file(pool, site: Dict[str, Any], run_id: int, cache: bool = Fal
     return await asyncio.to_thread(build, run, site, d, tickets, prev, prev_run if prev else None, score, source)
 
 
-async def _ticket_texts(pool, site_id: int, keys: List[str]) -> Dict[str, Dict[str, str]]:
-    """The 'how to fix' and 'why' lines each ticket uses, for the Tickets sheet and the dashboard's next steps."""
+async def _ticket_texts(pool, site_id: int, keys: List[str], run_id: Optional[int] = None) -> Dict[str, Dict[str, str]]:
+    """The 'how to fix' and 'why' lines each ticket uses, for the Tickets sheet and the dashboard's next steps. With
+    run_id, that check's texts where it recorded them (fix_counts.texts, migration 035), else the fix's current ones."""
     from qc6 import internal_tickets as it
     from qc6.domain.rules import RULES
     out: Dict[str, Dict[str, str]] = {}
     if not keys:
         return out
-    rows = await pool.fetch(f"""SELECT DISTINCT ON (gkey) gkey, texts FROM (SELECT {it.group_key_sql('f', it.mode_of_key(keys[0]) if keys else 'issue_type')} AS gkey, f.texts, f.pages_affected, f.id
-                               FROM fixes f WHERE f.site_id = $1) x WHERE gkey = ANY($2::text[]) ORDER BY gkey, pages_affected DESC, id""",
-                            site_id, keys)
+    rows = await pool.fetch(f"""SELECT DISTINCT ON (gkey) gkey, texts FROM (SELECT {it.group_key_sql('f', it.mode_of_key(keys[0]) if keys else 'issue_type')} AS gkey,
+                                      COALESCE(fc.texts, f.texts) AS texts, f.pages_affected, f.id
+                               FROM fixes f LEFT JOIN fix_counts fc ON fc.fix_id = f.id AND fc.run_id = $3
+                               WHERE f.site_id = $1) x WHERE gkey = ANY($2::text[]) ORDER BY gkey, pages_affected DESC, id""",
+                            site_id, keys, run_id)
     for r in rows:
         rule = r["gkey"].split(":")[0]
         texts = r["texts"] or {}

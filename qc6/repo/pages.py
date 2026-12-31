@@ -107,8 +107,9 @@ async def get_pages_for_page_seo(db, run_id, url):
 async def list_findings_for_page_seo(db, run_id, url):
     """Used by seo_status.page_status: the page's findings in one check, with their fix (rule, severity, texts)."""
     return await db.fetch("""SELECT fd.fix_id, fd.subject, fd.evidence, f.rule, f.subject AS fix_subject, f.severity,
-                                    f.status, f.title, f.texts
+                                    f.status, f.title, COALESCE(c.texts, f.texts) AS texts     -- that check's texts (035)
                              FROM findings fd JOIN fixes f ON f.id = fd.fix_id
+                             LEFT JOIN fix_counts c ON c.fix_id = f.id AND c.run_id = fd.run_id
                              WHERE fd.run_id = $1 AND fd.page_url = $2 ORDER BY fd.fix_id""", run_id, url)
 
 
@@ -147,7 +148,8 @@ async def list_findings_for_seo_report(db, run_id):
 async def list_issues_for_seo_report(db, run_id, examples):
     """Used by seo_report.summary: each fix found in one check, with its pages (counted where a count was recorded) and
     a few example pages with their stored evidence detail."""
-    return await db.fetch("""SELECT f.id AS fix_id, f.rule, f.subject, f.severity, COALESCE(max(c.title), f.title) AS title, f.texts,
+    return await db.fetch("""SELECT f.id AS fix_id, f.rule, f.subject, f.severity, COALESCE(max(c.title), f.title) AS title,
+                                    COALESCE((array_agg(c.texts) FILTER (WHERE c.texts IS NOT NULL))[1], f.texts) AS texts,
                                     count(DISTINCT fd.page_url) AS pages, max(c.pages_counted) AS pages_counted,
                                     (array_agg(fd.page_url ORDER BY fd.page_url))[1:$2] AS example_pages,
                                     (array_agg(coalesce(fd.evidence->>'detail', fd.evidence->>'explanation', '')
@@ -157,13 +159,18 @@ async def list_issues_for_seo_report(db, run_id, examples):
                              WHERE fd.run_id = $1 GROUP BY f.id""", run_id, examples)
 
 
-async def fixes_digest_for_seo_report(db, site_id):
+async def fixes_digest_for_seo_report(db, site_id, run_id=None):
     """Used by seo_report.summary: a digest of the site's fix rows as the summary reads them. Fix rows are shared by a
     site's checks and a later check (or a remap) rewrites their rule, severity, title and texts, so a finished check's
-    cached summary is keyed on this as well as on its crawl file."""
-    return await db.fetchval("""SELECT md5(coalesce(string_agg(concat_ws('|', f.id, f.rule, f.subject, f.severity, f.title,
-                                                                      f.texts::text), ',' ORDER BY f.id), ''))
-                                FROM fixes f WHERE f.site_id = $1""", site_id)
+    cached summary is keyed on this as well as on its crawl file. With run_id, also that check's own wording
+    (fix_counts.title and .texts, migrations 033 and 035), which the summary prefers."""
+    return await db.fetchval("""SELECT md5(coalesce((SELECT string_agg(concat_ws('|', f.id, f.rule, f.subject, f.severity, f.title,
+                                                                         f.texts::text), ',' ORDER BY f.id)
+                                                 FROM fixes f WHERE f.site_id = $1), '')
+                                       || '#' || coalesce((SELECT string_agg(concat_ws('|', c.fix_id, c.title, c.texts::text),
+                                                                             ',' ORDER BY c.fix_id)
+                                                           FROM fix_counts c WHERE c.run_id = $2), ''))""",
+                             site_id, run_id)
 
 
 async def get_run_for_seo_report(db, run_id, workspace_id):

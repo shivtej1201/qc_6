@@ -42,8 +42,9 @@ async def _old_details_of_run(pool, site_id: int, run_id: int, keys: List[str], 
                  WHERE fd.run_id = $3 AND x2.gkey = x.gkey) AS pages,
                (SELECT MIN(fd.page_url) FROM findings fd JOIN fx x2 ON x2.id = fd.fix_id
                  WHERE fd.run_id = $3 AND x2.gkey = x.gkey) AS example,
-               (ARRAY_AGG(x.texts ORDER BY x.pages_affected DESC, x.id))[1] AS texts
-          FROM fx x GROUP BY x.gkey""", site_id, keys, int(run_id))
+               -- that check's own texts where it recorded them (fix_counts.texts, migration 035), as _details_of_run
+               (ARRAY_AGG(COALESCE(fc.texts, x.texts) ORDER BY x.pages_affected DESC, x.id))[1] AS texts
+          FROM fx x LEFT JOIN fix_counts fc ON fc.fix_id = x.id AND fc.run_id = $3 GROUP BY x.gkey""", site_id, keys, int(run_id))
     for r in rows:
         out[r["gkey"]].update(urls=int(r["urls"] or 0), pages=int(r["pages"] or 0), example=r["example"] or "",
                               texts=r["texts"] or {})
