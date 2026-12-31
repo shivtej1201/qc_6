@@ -105,6 +105,12 @@ def checks(migrated, tmp_path_factory):
         fid = await pool.fetchval("SELECT f.id FROM fixes f JOIN findings fd ON fd.fix_id = f.id AND fd.run_id = $1 "
                                   "WHERE f.site_id = $2 ORDER BY f.id LIMIT 1", r1, sid)
         await pool.execute("UPDATE fixes SET status = 'wont_fix' WHERE id = $1", fid)
+        # a later check rewrites each fix's texts, and a text can name an example the later check found ("e.g.
+        # .../img/0.png" where check 1 found img/1.png): check 1's reports must keep its own (fix_counts.texts, 035).
+        # Made explicit here, since which example a check finds first can differ between machines.
+        await pool.execute("""UPDATE fixes SET texts = texts || jsonb_build_object('why', 'rewritten by a later check',
+                                                                             'fix', 'rewritten fix', 'verify', 'rewritten')
+                              WHERE site_id = $1""", sid)
         after = await _reports_of(pool, sid, r1, tmp)
         s = dict(await pool.fetchrow("SELECT * FROM sites WHERE id = $1", sid))
         latest = await internal_tickets.list_for_site(pool, s, "all", "", "", run_id=r2)

@@ -123,13 +123,14 @@ async def problem_rows(pool, run_id: int) -> List[List[Any]]:
     from qc6 import fix_counts
     recs = await run_counts(pool, run_id)
     rows = await pool.fetch(f"""
-        SELECT f.id, f.severity, COALESCE(fc.title, f.title) AS title, f.status, m.name AS owner, f.texts,
+        SELECT f.id, f.severity, COALESCE(fc.title, f.title) AS title, f.status, m.name AS owner,
+               COALESCE(fc.texts, f.texts) AS texts,                                -- this check's texts (035)
                count(DISTINCT fd.page_url) AS pages,
                (SELECT min(coalesce(r.finished_at, r.started_at)) FROM fix_events e JOIN runs r ON r.id = e.run_id
                  WHERE e.fix_id = f.id AND e.kind = 'found') AS first_found
         FROM findings fd JOIN fixes f ON f.id = fd.fix_id LEFT JOIN members m ON m.id = f.owner_id
         LEFT JOIN fix_counts fc ON fc.run_id = fd.run_id AND fc.fix_id = f.id      -- this check's wording (033)
-        WHERE fd.run_id = $1 GROUP BY f.id, m.name, fc.title ORDER BY {SEV_ORDER}, count(DISTINCT fd.page_url) DESC, f.id""", run_id)
+        WHERE fd.run_id = $1 GROUP BY f.id, m.name, fc.title, fc.texts ORDER BY {SEV_ORDER}, count(DISTINCT fd.page_url) DESC, f.id""", run_id)
     ev = {r["fix_id"]: r["t"] for r in await pool.fetch(
         """SELECT fd.fix_id, string_agg(DISTINCT m->>'type', ', ') AS t FROM findings fd
            CROSS JOIN LATERAL jsonb_array_elements(fd.evidence->'measurements') m

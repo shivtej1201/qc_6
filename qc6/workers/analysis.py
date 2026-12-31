@@ -191,29 +191,33 @@ def _group_of(rows, scope: str, template_names: Dict[int, str]) -> tuple:
 
 async def record_counts(conn, run_id: int, ids: Dict[str, int], counts: Dict[str, list]) -> None:
     """Phase 3.4: upsert this check's count evidence for these fixes (key -> fix id; key -> [checked, found, counted,
-    method, template id, template name, template pages, title]). examples_stored is read back from findings (capped
-    rows). title (migration 033) is the fix's wording in this check; None where the caller has none."""
+    method, template id, template name, template pages, title, texts]). examples_stored is read back from findings
+    (capped rows). title (migration 033) and texts (035) are the fix's wording in this check; None where the caller
+    has none."""
     if not counts:
         return
     fids = [ids[k] for k in counts]
     stored = {r["fix_id"]: r["n"] for r in await conn.fetch(
         "SELECT fix_id, count(DISTINCT page_url) AS n FROM findings WHERE run_id = $1 AND fix_id = ANY($2::bigint[]) "
         "GROUP BY fix_id", run_id, fids)}
-    rows = {ids[k]: (ids[k], k, *c[:7], stored.get(ids[k], 0), c[7] if len(c) > 7 else None)   # one row per fix
+    rows = {ids[k]: (ids[k], k, *c[:7], stored.get(ids[k], 0), c[7] if len(c) > 7 else None,   # one row per fix
+                     json.dumps(c[8]) if len(c) > 8 and c[8] is not None else None)
             for k, c in counts.items()}
     cols = list(zip(*rows.values()))
     await conn.execute(                              # one statement for every fix of this call (not one per row)
         """INSERT INTO fix_counts (run_id, fix_id, fix_key, pages_checked, pages_found, pages_counted, count_method,
                                    projection_template_id, projection_template_name, projection_template_pages,
-                                   examples_stored, title)
-           SELECT $1, x.* FROM unnest($2::bigint[], $3::text[], $4::int[], $5::int[], $6::int[], $7::text[],
-                                     $8::bigint[], $9::text[], $10::int[], $11::int[], $12::text[]) AS x
+                                   examples_stored, title, texts)
+           SELECT $1, x.a, x.b, x.c, x.d, x.e, x.f, x.g, x.h, x.i, x.j, x.k, x.l::jsonb
+           FROM unnest($2::bigint[], $3::text[], $4::int[], $5::int[], $6::int[], $7::text[], $8::bigint[], $9::text[],
+                       $10::int[], $11::int[], $12::text[], $13::text[]) AS x(a, b, c, d, e, f, g, h, i, j, k, l)
            ON CONFLICT (run_id, fix_id) DO UPDATE SET fix_key = EXCLUDED.fix_key, pages_checked = EXCLUDED.pages_checked,
              pages_found = EXCLUDED.pages_found, pages_counted = EXCLUDED.pages_counted,
              count_method = EXCLUDED.count_method, projection_template_id = EXCLUDED.projection_template_id,
              projection_template_name = EXCLUDED.projection_template_name,
              projection_template_pages = EXCLUDED.projection_template_pages,
-             examples_stored = EXCLUDED.examples_stored, title = EXCLUDED.title, recorded_at = now()""",
+             examples_stored = EXCLUDED.examples_stored, title = EXCLUDED.title, texts = EXCLUDED.texts,
+             recorded_at = now()""",
         run_id, *[list(c) for c in cols])
 
 
@@ -268,7 +272,7 @@ async def apply(pool, run_id: int, site_id: int, items: Iterable[Item],
                 comp, ttpl = _group_of(g["rows"], rule.scope, template_names)
                 texts = R.render(it.rule, n_pages=n, template=tname or "matching", example=it.page_url,
                                  **{"subject": it.subject, **it.fields})
-                counts[key].append(texts["title"])             # this check's wording (fix_counts.title, migration 033)
+                counts[key] += [texts["title"], texts]         # this check's wording (fix_counts.title 033, texts 035)
                 row = await conn.fetchrow(
                     """INSERT INTO fixes (site_id, fix_key, rule, severity, dimension, scope, template_id, subject, title,
                                           pages_affected, first_seen_run, last_seen_run, source, texts, example_url,

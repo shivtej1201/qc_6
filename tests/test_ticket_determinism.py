@@ -108,6 +108,10 @@ def test_ticket_texts_of_tied_fixes_are_the_lowest_ids_on_every_read(env):
             await pool.execute("""UPDATE fixes SET pages_affected = 7,
                                   texts = texts || jsonb_build_object('fix', 'text of fix ' || id, 'why', 'why of fix ' || id)
                                   WHERE id = ANY($1::bigint[])""", ids)
+            # the check's own texts (fix_counts.texts, migration 035), which its tickets read, tie the same way
+            await pool.execute("""UPDATE fix_counts SET texts = COALESCE(texts, '{}'::jsonb) || jsonb_build_object(
+                                  'fix', 'text of fix ' || fix_id, 'why', 'why of fix ' || fix_id)
+                                  WHERE fix_id = ANY($1::bigint[])""", ids)
             in_run = [r["id"] for r in await pool.fetch(
                 "SELECT DISTINCT fix_id AS id FROM findings WHERE run_id = $1 AND fix_id = ANY($2::bigint[]) ORDER BY 1", rid, ids)]
             got = []

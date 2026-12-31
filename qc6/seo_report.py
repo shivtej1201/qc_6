@@ -313,7 +313,7 @@ async def summary(pool, run: Dict[str, Any], detail: bool = False) -> Dict[str, 
     from qc6 import repo
     rid = int(run["id"])
     path = db_path(rid)
-    inputs = await repo.fixes_digest_for_seo_report(pool, run["site_id"])   # fix rows change after a check
+    inputs = await repo.fixes_digest_for_seo_report(pool, run["site_id"], rid)   # fix rows change after a check
     ident = file_identity([path])
     key = [VERSION, rid, run["status"], inputs, [list(x) for x in ident] if ident else None]
     if ident is not None:

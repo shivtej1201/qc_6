@@ -69,11 +69,11 @@ async def gather(pool, site: Dict[str, Any], run_id: Optional[int] = None) -> Di
     if historical:                      # the problems seen in that check, with the pages they were seen on in it
         fixes = await pool.fetch("""SELECT f.id, COALESCE(fc.title, f.title) AS title, f.severity,
                                            count(DISTINCT fd.page_url) AS pages_affected, NULL AS status,
-                                           NULL AS owner, f.texts->>'fix' AS how
+                                           NULL AS owner, COALESCE(fc.texts, f.texts)->>'fix' AS how
                                     FROM findings fd JOIN fixes f ON f.id = fd.fix_id
                                     LEFT JOIN fix_counts fc ON fc.run_id = fd.run_id AND fc.fix_id = f.id   -- that check's wording
                                     WHERE fd.run_id = $1
-                                    GROUP BY f.id, fc.title ORDER BY CASE f.severity WHEN 'critical' THEN 0 WHEN 'high' THEN 1
+                                    GROUP BY f.id, fc.title, fc.texts ORDER BY CASE f.severity WHEN 'critical' THEN 0 WHEN 'high' THEN 1
                                              WHEN 'medium' THEN 2 ELSE 3 END, 3 DESC, f.id""", anchor)
         # Phase 3.4: this check's own count records; a check before 3.4 keeps the pages it was seen on (not recorded)
         got = await fix_counts.lookup(pool, [(anchor, r["id"]) for r in fixes])
@@ -133,7 +133,7 @@ async def check_problems(pool, run_id: int, statuses: Optional[List[str]] = None
     st, ex = statuses, exclude or []
     fixes = await pool.fetch("""
         WITH seen AS (SELECT fix_id FROM findings WHERE run_id = $1 GROUP BY fix_id)
-        SELECT f.id, f.rule, f.severity, f.dimension, COALESCE(c.title, f.title) AS title, f.texts->>'fix' AS how,
+        SELECT f.id, f.rule, f.severity, f.dimension, COALESCE(c.title, f.title) AS title, COALESCE(c.texts, f.texts)->>'fix' AS how,
                COALESCE(c.pages_counted, f.pages_affected) AS pages, COALESCE(c.examples_stored < c.pages_found, false) AS capped
         FROM seen JOIN fixes f ON f.id = seen.fix_id
         LEFT JOIN fix_counts c ON c.run_id = $1 AND c.fix_id = f.id
