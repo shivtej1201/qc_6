@@ -27,6 +27,15 @@ Links and security:
   HIGH_EXTERNAL_OUTLINKS       more than 100 links to other sites on one page
 Content:
   PLACEHOLDER_TEXT             "lorem ipsum" left on a live page
+  HEAD_VALUE_UNFILLED          a template value left empty in the title, meta description or Open Graph / Twitter
+                               title or description: "{{price}}", "undefined", a currency sign with no amount,
+                               "starting at ." (Website Intelligence; not scored)
+Images (Website Intelligence; not scored):
+  IMAGE_ALT_IS_FILENAME        alt text that is a file name or camera code ("IMG_1234", "front-view-2.jpg"), not a
+                               description
+Cross-page (Website Intelligence; not scored; qc6.workers.coverage after the crawl):
+  OG_IMAGE_SHARED              one og:image on 10 or more different products' pages: a generic picture, not the
+                               product, is shown when the page is shared
   READABILITY_DIFFICULT        English text with a Flesch reading ease under 30 (very difficult), 100+ words
 URL:
   URL_NON_ASCII, URL_HAS_SPACE, URL_REPETITIVE_PATH (the same folder twice in a row, e.g. /shop/shop/)
@@ -117,6 +126,19 @@ _LOCALHOST = re.compile(r"^https?://(?:localhost|127\.0\.0\.1|0\.0\.0\.0)(?::\d+
 _VAGUE = {"click here", "here", "read more", "more", "learn more", "click", "this", "link", "this link", "go",
           "continue", "continue reading", "more info", "find out more", "details", "view more", "see more", "know more"}
 _LOREM = re.compile(r"\blorem ipsum\b|\bdolor sit amet\b", re.I)
+# a template value left empty in a head text (title / description / social cards). Each pattern is a sign that the
+# page's template printed a variable without its value; ordinary words ("null and void") are not matched.
+_UNFILLED = (
+    ("template code", re.compile(r"\{\{.*?\}\}|\$\{[^}]*\}|<%.*?%>|\[object Object\]", re.S)),
+    ("missing value", re.compile(r"(?<![\w-])(?:undefined|NaN)(?![\w-])")),
+    ("currency sign with no amount", re.compile(
+        r"(?:[₹$€£¥]|\bRs\b(?!\.?\s*\d)\.?)(?!\s*\d)(?:\s*[/,;:|)\-–]|\s+\.|\s*(?:only|onwards|per|a month|p\.?m\.?)\b)"
+        r"|\b(?:from|at|of|starting|emi|price|mrp|just|only|for)\s+(?:[₹$€£¥]|Rs\b\.?)\s*$", re.I)),
+    ("empty brackets", re.compile(r"\(\s*\)|\[\s*\]")),
+    ("word followed by nothing", re.compile(r"\b(?:at|from|of|for|only|just)\s+[.,;:!?|](?=\s|$)", re.I)),
+)
+UNFILLED_FIELDS = ("title", "description", "og:title", "og:description", "twitter:title", "twitter:description")
+OG_SHARED_MIN = 10                     # OG_IMAGE_SHARED: different products' pages sharing one og:image (as CANONICAL_SHARED)
 _WORD = re.compile(r"[A-Za-z]+(?:'[A-Za-z]+)?")
 _SENT = re.compile(r"[.!?]+(?:\s|$)")
 
@@ -217,6 +239,81 @@ def validate_custom(rules: Any) -> List[Dict[str, str]]:
     return out
 
 
+def unfilled_values(fields: Dict[str, str]) -> List[Tuple[str, str, str]]:
+    """[(field, kind, text)] for head texts that show a template value left empty (see _UNFILLED)."""
+    out = []
+    for f in UNFILLED_FIELDS:
+        text = fields.get(f) or ""
+        for kind, rx in _UNFILLED:
+            if text and rx.search(text):
+                out.append((f, kind, text))
+                break
+    return out
+
+
+_EXT = re.compile(r"\.(?:jpe?g|png|gif|webp|svg|avif|bmp|tiff?|heic)$", re.I)
+
+
+def alt_is_filename(alt: str, src: str) -> bool:
+    """alt text that is a file name rather than a description: one that reads like a file name or camera code
+    (qc6.seo_extract.filename_like), or the image file's own name without spaces ('Product_Shot_12' on
+    Product_Shot_12.webp). A descriptive alt that happens to match a descriptive file name, with spaces, is fine."""
+    from qc6.seo_extract import filename_like
+    a = (alt or "").strip()
+    if not a:
+        return False
+    if filename_like(a):
+        return True
+    stem = _EXT.sub("", urllib.parse.unquote(urllib.parse.urlsplit(src or "").path.rsplit("/", 1)[-1]))
+    return len(stem) >= 3 and not any(ch.isspace() for ch in a) and _EXT.sub("", a).lower() == stem.lower()
+
+
+_OG_IMAGE = re.compile(r"<meta\b[^>]*>", re.I)
+
+
+def og_image(html: str, page_url: str, limit: int = 3_000_000) -> Optional[str]:
+    """The page's first og:image, as an absolute address (None when it has none); for OG_IMAGE_SHARED."""
+    raw = _COMMENT.sub(" ", (html or "")[:limit])
+    m = _HEAD_END.search(raw)
+    for t in _OG_IMAGE.finditer(raw[:m.start()] if m else raw):
+        a = _tag_attrs(t.group(0))
+        if (a.get("property") or "").strip().lower() == "og:image":
+            v = (a.get("content") or "").strip()
+            return urllib.parse.urljoin(page_url, v)[:500] if v else None
+    return None
+
+
+def og_shared(pages: List[Dict[str, Any]], minimum: int = OG_SHARED_MIN) -> List[Tuple[str, str, int]]:
+    """pages: url, og_image, product (qc6.product.extract or None), product_key, http_status. [(url, image, products
+    sharing it)] for product pages (2xx, with product data) whose og:image is shared by `minimum` or more different
+    products. A product is told apart by product_key (its JSON-LD identifier, else its title; product_key_of), so
+    variant addresses of one product sharing its picture are fine."""
+    by_img: Dict[str, Dict[str, List[str]]] = {}
+    for p in pages:
+        img, prod, st = p.get("og_image"), p.get("product"), p.get("http_status")
+        if not img or not prod or not st or not 200 <= st < 300:
+            continue
+        key = str(p.get("product_key") or p["url"]).strip().lower()
+        by_img.setdefault(img, {}).setdefault(key, []).append(p["url"])
+    out = []
+    for img, products in by_img.items():
+        if len(products) >= minimum:
+            out.extend((u, img, len(products)) for urls in products.values() for u in urls)
+    return sorted(out)
+
+
+def product_key_of(elements: Any) -> Optional[str]:
+    """What tells one product from another for OG_IMAGE_SHARED, from the page's SEO elements (qc6.seo_extract): the
+    JSON-LD Product identifier (sku / gtin / mpn), else the page title; None when neither is known."""
+    if not isinstance(elements, dict):
+        return None
+    for n in (elements.get("structured") or {}).get("jsonld") or []:
+        if n.get("product_id"):
+            return "id:" + str(n["product_id"])
+    t = ((elements.get("title") or {}).get("text") or "").strip()
+    return "title:" + t if t else None
+
+
 def scan(html: str, page_url: str, x_robots: str = "", custom: Optional[List[Dict[str, Any]]] = None,
          limit: int = 3_000_000) -> List[Tuple[str, str, str, List[str]]]:
     """[(rule, subject, value, examples)] for one page."""
@@ -236,9 +333,13 @@ def scan(html: str, page_url: str, x_robots: str = "", custom: Optional[List[Dic
         add("TITLE_OUTSIDE_HEAD", "The <title> is after the end of <head>")
     desc = ""
     robots = []
+    social: Dict[str, str] = {}
     for t in re.finditer(r"<meta\b[^>]*>", doc, re.I):
         a = _tag_attrs(t.group(0))
         nm = (a.get("name") or "").lower()
+        key = (a.get("property") or "").strip().lower() or nm
+        if key in UNFILLED_FIELDS[2:] and key not in social:
+            social[key] = " ".join((a.get("content") or "").split())
         if nm == "description":
             desc = desc or " ".join((a.get("content") or "").split())
             if m and t.start() >= m.start():
@@ -251,6 +352,11 @@ def scan(html: str, page_url: str, x_robots: str = "", custom: Optional[List[Dic
         add("TITLE_OVER_PIXELS", f"{px} px (over {TITLE_MAX_PX} px): '{title[:120]}'")
     if desc and (px := description_px(desc)) > DESC_MAX_PX:
         add("DESCRIPTION_OVER_PIXELS", f"{px} px (over {DESC_MAX_PX} px), {len(desc)} characters")
+    unfilled = unfilled_values({"title": title, "description": desc, **social})
+    if unfilled:
+        field, kind, text = unfilled[0]
+        add("HEAD_VALUE_UNFILLED", f"{field}: {kind}: '{text[:160]}'" + (f" (+{len(unfilled) - 1} more)" if len(unfilled) > 1 else ""),
+            [f"{f}: {k}: '{t[:160]}'" for f, k, t in unfilled])
     directives = " ".join(robots + [(x_robots or "").lower()])
     if re.search(r"\bnosnippet\b|max-snippet\s*:\s*0\b", directives):
         add("SNIPPET_BLOCKED", f"Directives: {directives.strip()[:120]}")
@@ -286,14 +392,18 @@ def scan(html: str, page_url: str, x_robots: str = "", custom: Optional[List[Dic
             add("CANONICAL_HAS_FRAGMENT", f"Canonical has a #part: {href[:150]}")
         break
 
-    # images: long alt
-    long_alt = []
+    # images: long alt, alt that is a file name
+    long_alt, file_alt = [], []
     for t in _IMG_ALT.finditer(body or doc):
         a = _tag_attrs(t.group(0))
         if len(a.get("alt") or "") > ALT_MAX:
             long_alt.append(urllib.parse.urljoin(page_url, a.get("src") or ""))
+        if alt_is_filename(a.get("alt") or "", a.get("src") or a.get("data-src") or ""):
+            file_alt.append(f"alt '{(a.get('alt') or '')[:80]}' on {urllib.parse.urljoin(page_url, a.get('src') or '')[:200]}")
     if long_alt:
         add("IMAGE_ALT_TOO_LONG", f"{len(long_alt)} image(s) with alt text over {ALT_MAX} characters", long_alt)
+    if file_alt:
+        add("IMAGE_ALT_IS_FILENAME", f"{len(file_alt)} image(s) whose alt text is a file name, e.g. {file_alt[0]}", file_alt)
 
     # links
     ids = {x for x in _IDS.findall(doc)}

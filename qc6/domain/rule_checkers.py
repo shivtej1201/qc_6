@@ -84,7 +84,8 @@ CHECKERS: Dict[str, Checker] = {
     "seo_scan": Checker(
         ("ANCHOR_NOT_DESCRIPTIVE", "BROKEN_BOOKMARK", "CANONICAL_HAS_FRAGMENT", "CANONICAL_INVALID", "CANONICAL_RELATIVE",
          "CUSTOM_SEARCH", "DESCRIPTION_OUTSIDE_HEAD", "DESCRIPTION_OVER_PIXELS", "FORM_INSECURE", "H1_TOO_LONG",
-         "H2_MISSING", "H2_TOO_LONG", "HIGH_EXTERNAL_OUTLINKS", "HIGH_INTERNAL_OUTLINKS", "IMAGE_ALT_TOO_LONG",
+         "H2_MISSING", "H2_TOO_LONG", "HEAD_VALUE_UNFILLED", "HIGH_EXTERNAL_OUTLINKS", "HIGH_INTERNAL_OUTLINKS",
+         "IMAGE_ALT_IS_FILENAME", "IMAGE_ALT_TOO_LONG",
          "LINK_NO_ANCHOR_TEXT", "LINK_TO_LOCALHOST", "PLACEHOLDER_TEXT", "PROTOCOL_RELATIVE_URL", "READABILITY_DIFFICULT",
          "ROBOTS_OUTSIDE_HEAD", "SNIPPET_BLOCKED", "TITLE_OUTSIDE_HEAD", "TITLE_OVER_PIXELS", "TITLE_SAME_AS_H1",
          "UNSAFE_CROSS_ORIGIN_LINK", "URL_HAS_SPACE", "URL_NON_ASCII", "URL_REPETITIVE_PATH"),
@@ -115,6 +116,13 @@ CHECKERS: Dict[str, Checker] = {
         "field rules: the page has product data now; PRODUCT_DATA_MISSING: the page has product data now, or a "
         "whole-site check in which every page answered and none was robots-blocked",
         "no scan record, or no product data for a field rule -> unchanged; peers unknown -> held"),
+    "og_shared": Checker(
+        ("OG_IMAGE_SHARED",),
+        "each 2xx product page's og:image (qc6.seo_checks.og_image, same scan record) compared across the site's "
+        "product pages",
+        "a whole-site check, not cut by limits, in which every page answered and every HTML page has a scan record",
+        "spot / cut check -> unchanged; a page failed -> held (site_incomplete); pages robots-blocked -> held "
+        "(robots_blocked_pages); a page without a scan record -> unchanged"),
     "security_headers": Checker(
         ("PAGE_NOT_HTTPS", "SECURITY_NO_HSTS", "SECURITY_NO_CSP", "SECURITY_NO_NOSNIFF", "SECURITY_NO_FRAME_PROTECTION",
          "SECURITY_NO_REFERRER_POLICY"),
@@ -242,6 +250,7 @@ _PROFILE: Dict[str, Tuple[str, str]] = {
     "page_checks": ("page", "parse-hook scan record (pagination: also the rel=next/prev pages' records)"),
     "schema": ("page", "parse-hook schema record (JSON-LD / microdata)"),
     "product": ("template", "parse-hook product extraction of the page and, for PRODUCT_DATA_MISSING, its template"),
+    "og_shared": ("whole site", "each product page's og:image from its scan record, compared across the site's product pages"),
     "security_headers": ("page", "response headers of the page's fetch"),
     "http_redirect": ("host", "one plain-HTTP request to the home page"),
     "robots_lint": ("host", "robots.txt as fetched by this check (BLOCKS_ASSETS: plus the pages' CSS / JS URLs)"),
@@ -274,7 +283,7 @@ RULE_CHECKER: Dict[str, str] = {r: name for name, c in CHECKERS.items() for r in
 # robots-blocked page's title / text / product data / assets can't be read, so while one exists they are held
 ALL_PAGE_CONTENT_RULES = frozenset({"TITLE_DUPLICATE", "DESCRIPTION_DUPLICATE", "H1_DUPLICATE", "CONTENT_DUPLICATE",
                                     "NEAR_DUPLICATE", "SEMANTIC_SIMILAR", "LOW_RELEVANCE", "PRODUCT_DATA_MISSING",
-                                    "ROBOTS_TXT_BLOCKS_ASSETS"})
+                                    "ROBOTS_TXT_BLOCKS_ASSETS", "OG_IMAGE_SHARED"})
 ALL_PAGE_CONTENT_SUBJECTS = frozenset({"DUPLICATE_TITLE", "DUPLICATE_META_DESCRIPTION", "DUPLICATE_H1",
                                        "DUPLICATE_CONTENT"})          # the same, as a generic V5 PAGE_CHECK
 
