@@ -1,5 +1,6 @@
 import asyncio
 import random
+import re
 import time
 
 import pytest
@@ -83,6 +84,27 @@ def test_rule_copy_is_human():
     assert rules.render("PAGE_CHECK", n_pages=1, template="Product", value="not in sitemap")["title"] == "1 Product page: not in sitemap"
     assert rules.format_count(300000) == "3,00,000" and rules.format_count(300000, "intl") == "300,000"
     assert rules.format_count(12345678) == "1,23,45,678"
+
+
+@pytest.mark.parametrize("code, want", [
+    ("H1_MISSING", "1 Product page has no main heading"),                          # the verb right after "page"
+    ("BROKEN_LINK", "1 page links to a page that no longer exists"),
+    ("SECURITY_NO_FRAME_PROTECTION", "1 Product page can be shown inside another site"),          # a modal stays
+    ("SCHEMA_RECOMMENDED_MISSING", "1 Product page could add X to their structured data"),
+    ("PARAMETER_URL_INDEXABLE", "1 Product page with URL parameters can be indexed"),            # after a preposition
+    ("SITEMAP_PAGE_NO_IMPRESSIONS", "1 Product page in the sitemap got no search impressions"),
+    ("SITEMAP_LASTMOD_INVALID", "1 page in a sitemap has an unreadable last-modified date"),
+])
+def test_one_page_titles_read_right(code, want):
+    assert rules.render(code, n_pages=1, template="Product", subject="X", value="X")["title"] == want
+
+
+def test_no_one_page_title_conjugates_a_modal_or_a_preposition():
+    bad = re.compile(r"\bpage (cans|coulds|mays|musts|shoulds|wills|woulds|ins|withs|withouts|ons|froms|ats|fors|ofs)\b")
+    for code, r in rules.RULES.items():
+        if "{n_pages}" in r.title:
+            t = rules.render(code, n_pages=1, template="Product", subject="X", value="X", n=1)["title"]
+            assert not bad.search(t), (code, t)
 
 
 # ------------------------------------------------------------------ pacing

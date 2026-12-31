@@ -1121,12 +1121,22 @@ _IRREGULAR = {"are": "is", "have": "has", "do": "does", "go": "goes"}
 _AFTER_PAGE = re.compile(r"^(1 .*?\bpage) (can't |don't )?([a-z]+)\b")
 
 
+_MODAL = {"can", "could", "may", "might", "must", "shall", "should", "will", "would"}
+_PREPOSITION = {"in", "with", "without", "on", "from", "at", "for", "of", "under", "over"}
+
+
 def _singular_verb(title: str) -> str:
-    """'1 Product page have no main heading' -> '1 Product page has no main heading'."""
+    """'1 Product page have no main heading' -> '1 Product page has no main heading'. A modal stays ('1 Product page
+    can be shown'); after a preposition the verb comes later ('1 page in a sitemap have' -> '1 page in a sitemap has')."""
     m = _AFTER_PAGE.match(title)
     if not m:
         return title
     aux, verb = m.group(2), m.group(3)
+    if not aux and verb in _MODAL:
+        return title
+    if not aux and verb in _PREPOSITION:
+        rest = re.sub(r"\b(" + "|".join(_IRREGULAR) + r")\b", lambda w: _IRREGULAR[w.group(1)], title[m.end():], count=1)
+        return title[:m.end()] + rest
     if aux:                                          # "can't be reached" stays; "don't" -> "doesn't"
         new = m.group(1) + " " + ("doesn't " if aux == "don't " else aux) + verb
     else:
