@@ -22,9 +22,9 @@ VIEWPORTS = ((1366, 900), (390, 844))
 EXTRA = ("account", "design")   # site?id= and page?url= are added at run time from the switcher and the page list
 # menu label -> the h1 a screen deliberately shows instead of the menu label (None: it varies). Empty in UI-2 and UI-3.
 H1_GAPS: dict = {"History": None}     # UI-4: History is the History tab of the site's own page, whose h1 is the site address
-MIGRATED = {"Command Center", "Sites", "New check", "Live crawl", "Crawl queue", "Schedules", "Health & trends", "Performance", "SEO report", "All pages", "Sitemap files", "Links", "Images",
+MIGRATED = {"Command Center", "Sites", "New check", "Live crawl", "Crawl queue", "Schedules", "Health & trends", "Performance", "SEO report", "All pages", "Sitemap files", "Components", "Links", "Images",
             "Problems", "Tickets", "Email summary", "Search growth", "Log files", "Journeys", "Data explorer", "Custom search",
-            "Settings", "Connections", "Reports", "Design system"}     # h1 == menu label (UI-4 adds Reports, Design system; Sitemap QC adds Sitemap files)
+            "Settings", "Connections", "Reports", "Design system"}     # h1 == menu label (UI-4 adds Reports, Design system; Sitemap QC adds Sitemap files; WI-6 Components)
 
 COLLECT_JS = """() => ({
     h1: [...document.querySelectorAll('main h1')].map(h => h.textContent.trim()),
