@@ -27,6 +27,7 @@ from qc6.sqlite_ro import ro_uri
 from qc6.workbook import db_path
 
 PROBLEM_LINKS_MAX = 50_000          # page -> link rows written; the attachments / ZIP have every pair
+HISTORY_ROWS_MAX = 5_000            # Problem History rows here; the full audit workbook has every problem
 HYPERLINKS_MAX = 5_000              # clickable cells per sheet (Excel allows 65,530; each one adds to the file)
 
 CATEGORY_SQL = """CASE
@@ -233,7 +234,8 @@ def findings(d: Dict[str, Any], tickets: List[Dict[str, Any]], prev: Optional[Di
 
 # ------------------------------------------------------------------ the workbook
 def build(run: Dict[str, Any], site: Dict[str, Any], d: Dict[str, Any], tickets: List[Dict[str, Any]],
-          prev: Optional[Dict[str, int]], prev_run: Optional[int], score: Optional[float], source: str = "") -> str:
+          prev: Optional[Dict[str, int]], prev_run: Optional[int], score: Optional[float], source: str = "",
+          history: Optional[Dict[str, Any]] = None) -> str:
     import xlsxwriter
     fd, path = tempfile.mkstemp(suffix=".xlsx")
     os.close(fd)
@@ -248,12 +250,14 @@ def build(run: Dict[str, Any], site: Dict[str, Any], d: Dict[str, Any], tickets:
         pos = _pivot(wb, piv, F, d, run, site, source)
         _non200(wb, wb.add_worksheet("Non-200 Responses"), F, d)
         _tickets(wb.add_worksheet("Tickets"), F, tickets)
+        if history is not None:
+            _history(wb, F, history)
         _problem_links(wb.add_worksheet("Problem Links"), F, d)
         if d["images"]:
             _images(wb.add_worksheet("Images Not OK"), F, d["images"])
         if d["pages_bad"]:
             _pages(wb.add_worksheet("Pages Not OK"), F, d["pages_bad"])
-        _dashboard(wb, dash, F, d, run, site, tickets, prev, prev_run, score, pos, source)
+        _dashboard(wb, dash, F, d, run, site, tickets, prev, prev_run, score, pos, source, history)
         dash.activate()
         wb.close()
         xlsx_style.compact(path, "management")           # Phase 3.4: only when the setting enables this kind
@@ -285,6 +289,7 @@ def _formats(wb) -> Dict[str, Any]:
         "kdown": f(font_color=BRAND, bg_color=SAND, font_size=9, indent=1, bold=True),
         "bullet": f(text_wrap=True, valign="top", font_size=11), "note": f(italic=True, font_color=MUTED, font_size=9),
         "big": f(bold=True, font_size=13, font_color=INK),
+        "date": f(num_format=xlsx_style.DATE),
     }
     for cat, fill in CAT_FILL.items():
         F["cat:" + cat] = f(border=1, border_color=LINE, bg_color=fill, bold=True)
@@ -403,7 +408,7 @@ def _pivot(wb, ws, F, d, run, site, source) -> Dict[str, Any]:
     return pos
 
 
-def _dashboard(wb, ws, F, d, run, site, tickets, prev, prev_run, score, pos, source) -> None:
+def _dashboard(wb, ws, F, d, run, site, tickets, prev, prev_run, score, pos, source, history=None) -> None:
     k = d["kpi"]
     ws.hide_gridlines(2)
     ws.set_column(0, 0, 2)
@@ -442,7 +447,11 @@ def _dashboard(wb, ws, F, d, run, site, tickets, prev, prev_run, score, pos, sou
     r = 9
     ws.write(r, 1, "Key findings", F["big"])
     r += 1
-    for line in findings(d, tickets, prev):
+    lines = findings(d, tickets, prev)
+    if history is not None:                              # problems compared with the previous check (Problem History sheet)
+        from qc6 import problem_history
+        lines.append(problem_history.headline(history) + " (sheet Problem History).")
+    for line in lines:
         ws.merge_range(r, 1, r, 14, "•  " + line, F["bullet"])
         ws.set_row(r, 18)
         r += 1
@@ -528,7 +537,7 @@ def _dashboard(wb, ws, F, d, run, site, tickets, prev, prev_run, score, pos, sou
     ws.set_paper(9)
 
 
-def _table_sheet(ws, F, header, widths, rows_iter, link_cols=(), cat_col=None, note_empty="Nothing to report."):
+def _table_sheet(ws, F, header, widths, rows_iter, link_cols=(), cat_col=None, note_empty="Nothing to report.", date_cols=()):
     for i, w in enumerate(widths):
         ws.set_column(i, i, w)
     ws.write_row(0, 0, header, F["th"])
@@ -547,6 +556,8 @@ def _table_sheet(ws, F, header, widths, rows_iter, link_cols=(), cat_col=None, n
                 ws.write(n, j, v, F.get("cat:" + str(v), F["td"]))
             elif isinstance(v, (int, float)):
                 ws.write_number(n, j, v)
+            elif j in date_cols and isinstance(v, datetime):
+                ws.write_datetime(n, j, v.astimezone(timezone.utc).replace(tzinfo=None) if v.tzinfo else v, F["date"])
             else:
                 ws.write_string(n, j, str(v)[:32000])
     if n:
@@ -579,6 +590,22 @@ def _tickets(ws, F, tickets) -> None:
     for p, fmt in (("P1", "pri:P1"), ("P2", "pri:P2"), ("P3", "pri:P3"), ("P4", "pri:P4")):
         if n:
             ws.conditional_format(1, 1, n, 1, {"type": "cell", "criteria": "==", "value": f'"{p}"', "format": F[fmt]})
+
+
+def _history(wb, F, h) -> None:
+    """History Summary (problems by comparison with the previous check, age and type) and Problem History (one row per
+    problem of this check and of the previous one), from qc6.problem_history."""
+    from qc6 import problem_history as PH
+    _table_sheet(wb.add_worksheet("History Summary"), F, PH.SUMMARY_HEADER, PH.SUMMARY_WIDTHS, h["summary"],
+                 note_empty="No problems in this check or the previous one.")
+    ws = wb.add_worksheet("Problem History")
+    rows = h["rows"]
+    n = _table_sheet(ws, F, PH.HEADER, PH.WIDTHS, rows[:HISTORY_ROWS_MAX],
+                     note_empty="No problems in this check or the previous one.", date_cols=(PH.HEADER.index("First found"),))
+    if len(rows) > n:                                    # the summary sheet counts all of them
+        ws.write(n + 2, 2, f"Showing {n:,} of {len(rows):,} problems (in the order above: still open from before, longest "
+                           f"first). Every problem is in the full audit workbook, sheet Problem History; History Summary "
+                           f"counts all {len(rows):,}.", F["note"])
 
 
 def _problem_links(ws, F, d) -> None:
@@ -633,7 +660,9 @@ async def report_file(pool, site: Dict[str, Any], run_id: int, cache: bool = Fal
         prev = await asyncio.to_thread(_kpis_of_run, prev_run)
     source = await pool.fetchval("SELECT label FROM url_lists WHERE run_id = $1 ORDER BY id DESC LIMIT 1", run_id) or ""
     score = (run.get("summary") or {}).get("score")
-    return await asyncio.to_thread(build, run, site, d, tickets, prev, prev_run if prev else None, score, source)
+    from qc6 import problem_history
+    history = await problem_history.history(pool, site, run_id)
+    return await asyncio.to_thread(build, run, site, d, tickets, prev, prev_run if prev else None, score, source, history)
 
 
 async def _ticket_texts(pool, site_id: int, keys: List[str], run_id: Optional[int] = None) -> Dict[str, Dict[str, str]]:

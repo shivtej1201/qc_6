@@ -30,7 +30,8 @@ from datetime import datetime, timezone
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from qcv5.audit.on_page_issue_rules import (BROKEN_IMAGE_TYPES, BROKEN_STATUS_TYPES, LINK_STATUS_CATEGORIES,
-                                  SEVERITY_ORDER, action_for, image_issues, link_issues, source_issues)
+                                  SEVERITY_ORDER, _scheme, action_for, image_issues, link_issues,
+                                  source_issues)
 from qcv5.audit.on_page_schema import ensure_on_page_image_schema
 from qcv5.audit.issue_store import IssueSink, apply_lifecycle, compute_score, ensure_issue_schema
 from qcv5.audit.seo_audit import (hreflang_reciprocity, lastmod_state, page_issues as seo_page_issues,
@@ -129,7 +130,10 @@ def _safe_rows(rows) -> List[Any]:
 
 
 def _stream(conn: sqlite3.Connection, path: str, header: List[str], sql: str, args: tuple,
-            batch: int = 5000, on_row: Optional[Callable[[Dict[str, Any]], None]] = None) -> int:
+            batch: int = 5000, on_row: Optional[Callable[[Dict[str, Any]], None]] = None,
+            on_rows: Optional[Callable[[List[tuple]], None]] = None) -> int:
+    """Write the query's rows to a CSV. on_row gets each row as a dict; on_rows gets each batch of plain rows (the
+    caller reads columns by position: no dict per row, for the 03 relationships stream)."""
     n = 0
     with open(path, "w", encoding="utf-8", newline="") as f:
         w = csv.writer(f)
@@ -143,10 +147,62 @@ def _stream(conn: sqlite3.Connection, path: str, header: List[str], sql: str, ar
             if on_row is not None:
                 for row in rows:
                     on_row(dict(zip(header, row)))
+            if on_rows is not None:
+                on_rows(rows)
             n += len(rows)
         cur.close()
     return n
 
+
+URL_HEADER = [                               # 03_url_audit.csv
+    "source_page_url", "found_url", "normalized_url", "url_type", "internal_external", "element_type",
+    "anchor_text", "occurrence_count", "http_status", "initial_status", "final_url", "redirect_chain",
+    "status_bucket", "validation_state", "validation_source", "base_validation_source", "remarks", "checked_at",
+    "location", "hop_count", "error_type", "error_message", "status_classification", "response_time_ms",
+    "status_class", "url_category", "rel", "nofollow", "hreflang", "language", "business", "page_type",
+]
+URL_COLS = {c: i for i, c in enumerate(URL_HEADER)}
+
+
+class LinkIssueMemo:
+    """link_issues for 03 rows (plain tuples in URL_HEADER order), worked out once per distinct input and reused.
+    The rules give the same issues for every placement with the same scope, element, validation, destination status,
+    error and page / link scheme, so on the 10K benchmark 430K placements need a few hundred evaluations. Malformed
+    links are never reused (their issue text quotes the link). Same result as link_issues on every row
+    (tests/test_csv_link_memo.py)."""
+
+    def __init__(self, cap: int = 200_000):
+        self.memo: Dict[tuple, List[Tuple[str, str, str, str]]] = {}
+        self.dest: Dict[str, str] = {}
+        self.cap = cap                        # bounded: a large crawl's destinations never all stay in memory
+        self.page = ("", "")                  # rows come grouped by page (r.id order): its scheme is worked out once
+        c = URL_COLS
+        self.cols = (c["internal_external"], c["source_page_url"], c["normalized_url"], c["element_type"],
+                     c["base_validation_source"], c["validation_state"], c["status_bucket"], c["http_status"],
+                     c["initial_status"], c["hop_count"], c["error_type"], c["status_classification"], c["error_message"])
+
+    def _dest_scheme(self, u: str) -> str:
+        s = self.dest.get(u)
+        if s is None:
+            if len(self.dest) >= self.cap:
+                self.dest.clear()
+            s = self.dest[u] = _scheme(u)
+        return s
+
+    def issues(self, row: tuple) -> List[Tuple[str, str, str, str]]:
+        scope, src, norm, elem, bvsrc, state, bucket, http, initial, hops, etype, cls, emsg = self.cols
+        if row[scope] == "INVALID":
+            return link_issues(dict(zip(URL_HEADER, row)))
+        if row[src] != self.page[0]:
+            self.page = (row[src], _scheme(row[src]))
+        key = (row[scope], row[elem], row[bvsrc], row[state], row[bucket], row[http], row[initial], row[hops],
+               row[etype], row[cls], row[emsg], self.page[1] == "https" and self._dest_scheme(row[norm]) == "http")
+        got = self.memo.get(key)
+        if got is None:
+            if len(self.memo) >= self.cap:    # error texts can differ per destination: bounded the same way
+                self.memo.clear()
+            got = self.memo[key] = link_issues(dict(zip(URL_HEADER, row)))
+        return got
 
 ISSUE_HEADER = ["issue_id", "severity", "category", "issue_type", "source_page_url", "element_type", "found_url",
                 "normalized_url", "anchor_or_alt_text", "location", "http_status", "initial_status", "final_url",
@@ -419,11 +475,18 @@ def build_on_page_csv_package(
         if int(r.get("indexable") or 0) and not info.get("non_canonical"):
             dupe_eligible.add(page)
 
-    def on_url(r: Dict[str, Any]):
-        for cat, t, sev, detail in link_issues(r):
-            issues.add(cat, t, sev, detail, r["source_page_url"], r["element_type"], r["found_url"],
-                       r["normalized_url"], r["anchor_text"], r["location"], r["http_status"], r["initial_status"],
-                       r["final_url"], r["hop_count"], r["validation_source"])
+    link_rules = LinkIssueMemo()
+
+    def on_urls(rows: List[tuple]):
+        src, found, norm, elem, anchor, http, initial, final, vsrc, loc, hops = (
+            URL_COLS[c] for c in ("source_page_url", "found_url", "normalized_url", "element_type", "anchor_text",
+                                  "http_status", "initial_status", "final_url", "validation_source", "location",
+                                  "hop_count"))
+        add, rules = issues.add, link_rules.issues
+        for row in rows:
+            for cat, t, sev, detail in rules(row):
+                add(cat, t, sev, detail, row[src], row[elem], row[found], row[norm], row[anchor], row[loc], row[http],
+                    row[initial], row[final], row[hops], row[vsrc])
 
     def on_image(r: Dict[str, Any]):
         for cat, t, sev, detail in image_issues(r):
@@ -469,13 +532,7 @@ def build_on_page_csv_package(
 
     # ---------------------------------------------------------------- 03 URL relationships
     # "+r.job_id": every relationship of the job, so walk the table in id order (no 2M-row temporary sort)
-    files["03_url_audit.csv"] = _stream(conn, out("03_url_audit.csv"), [
-        "source_page_url", "found_url", "normalized_url", "url_type", "internal_external", "element_type",
-        "anchor_text", "occurrence_count", "http_status", "initial_status", "final_url", "redirect_chain",
-        "status_bucket", "validation_state", "validation_source", "base_validation_source", "remarks", "checked_at",
-        "location", "hop_count", "error_type", "error_message", "status_classification", "response_time_ms",
-        "status_class", "url_category", "rel", "nofollow", "hreflang", "language", "business", "page_type",
-    ], f"""SELECT r.source_page_url, r.found_url, r.normalized_found_url, r.url_syntax_type, r.found_url_scope,
+    files["03_url_audit.csv"] = _stream(conn, out("03_url_audit.csv"), URL_HEADER, f"""SELECT r.source_page_url, r.found_url, r.normalized_found_url, r.url_syntax_type, r.found_url_scope,
               r.found_url_type, r.anchor_text, r.occurrence_count, c.http_status, c.initial_http_status, c.final_url,
               c.redirect_chain, c.status_bucket, c.validation_state, {URL_VALSRC_SQL}, r.validation_source,
               TRIM(COALESCE(r.remark, '') || CASE WHEN c.remark IS NOT NULL THEN ' | ' || c.remark ELSE '' END, ' |'),
@@ -486,7 +543,7 @@ def build_on_page_csv_package(
                    WHEN r.found_url_type = 'FORM' THEN 'FORM' ELSE 'RESOURCE' END,
               r.rel, CASE WHEN (' ' || LOWER(COALESCE(r.rel, '')) || ' ') LIKE '% nofollow %' THEN 'true' ELSE 'false' END,
               r.hreflang, r.language, r.business, r.page_type
-         {url_join.replace("WHERE r.job_id = ?", "WHERE +r.job_id = ?")} ORDER BY r.id""", J, on_row=on_url)
+         {url_join.replace("WHERE r.job_id = ?", "WHERE +r.job_id = ?")} ORDER BY r.id""", J, on_rows=on_urls)
 
     # ---------------------------------------------------------------- 04 unique URL validations
     files["04_unique_url_validation.csv"] = _stream(conn, out("04_unique_url_validation.csv"), [
