@@ -331,7 +331,8 @@ def test_related_pages_and_not_scored_chip(app_url):  # noqa: F811
                 api = await (await resp.value).json()
                 real = {"section": await page.locator(".seo-related").count(),
                         "text": await page.locator(".seo-related").inner_text(),
-                        "chips": await page.locator(".seo-card li[data-rule] .not-scored").count(),
+                        "chips": await page.locator(".seo-card li[data-rule]:has(.not-scored)").evaluate_all(
+                            "els => els.map(e => e.dataset.rule)"),
                         "new_rules": await page.locator('.seo-card li[data-rule^="CANONICAL_TARGET_MISMATCH"], .seo-card li[data-rule="CANONICAL_LOOP"], .seo-card li[data-rule="CANONICAL_SHARED"]').count()}
 
                 async def tamper(route):
@@ -388,7 +389,11 @@ def test_related_pages_and_not_scored_chip(app_url):  # noqa: F811
         api, real, shown = r["api"], r["real"], r["shown"]
         assert "relations" in api and real["section"] == 1
         assert real["new_rules"] == 3                                   # the three rules in the canonical card's evidence
-        assert real["chips"] == 6                                       # the six SEO-1c rules, each marked Not scored
+        # each rule on the page's cards that is not scored carries the chip, once: the six SEO-1c rules and the two
+        # page-level Website Intelligence rules (WI-A)
+        assert sorted(real["chips"]) == sorted(
+            ["CANONICAL_TARGET_MISMATCH", "CANONICAL_LOOP", "CANONICAL_SHARED", "MOBILE_ALTERNATE_NOT_RECIPROCAL",
+             "MOBILE_PAIR_MISMATCH", "HREFLANG_LANG_MISMATCH", "HEAD_VALUE_UNFILLED", "IMAGE_ALT_IS_FILENAME"]), real["chips"]
         rel = api["relations"]
         if rel and not rel["canonical"] and not rel["named_by_count"]:
             assert "names itself (or nothing)" in real["text"]

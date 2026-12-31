@@ -193,7 +193,8 @@ def test_workbook_sheets_escape_formulas(world):
     r = c.get(f"/api/v2/runs/{rid}/seo/report.xlsx", headers=H)
     assert r.status_code == 200 and "seo-workbook" in r.headers["content-disposition"]
     wb = openpyxl.load_workbook(io.BytesIO(r.content))
-    assert wb.sheetnames == ["Summary", "Elements", "Rules", "SEO problems", "Pages", "Canonical", "Mobile", "Hreflang"]
+    assert wb.sheetnames == ["Summary", "Elements", "Rules", "SEO problems", "Pages", "SEO tags", "Canonical", "Mobile",
+                             "Hreflang"]
     probs = list(wb["SEO problems"].iter_rows(min_row=2, values_only=True))
     assert len(probs) == c.get(f"/api/v2/runs/{rid}/seo/summary", headers=H).json()["issue_count"]
     summary = {row[0]: row[1] for row in wb["Summary"].iter_rows(min_row=2, values_only=True)}
