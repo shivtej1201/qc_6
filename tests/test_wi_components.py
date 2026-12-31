@@ -226,16 +226,39 @@ def test_status_api(world):
     assert c.get(f"/api/v2/sites/{world['site']}/wi/status?run=999999", headers=H).status_code == 404
 
 
-def test_no_findings_or_score_change(world):
+def test_component_problems_do_not_change_the_health_score(world):
+    """WI-7 adds WI_ problems (missing price, debug banner); they are shown but not scored: the check's health score
+    is the same as the score of the same check without them (recomputed the way qc6.workers.analysis.snapshot_score does, WI_ fixes left out)."""
     import asyncpg
+    from qc6.domain import score_scope
 
     async def go():
         c = await asyncpg.connect(world["dsn"])
         try:
-            return await c.fetchval("SELECT count(*) FROM fixes WHERE site_id = $1 AND rule LIKE 'WI_%'", world["site"])
+            wi = await c.fetch("SELECT id, rule, severity FROM fixes WHERE site_id = $1 AND rule LIKE 'WI_%'", world["site"])
+            stored = await c.fetchval("SELECT score FROM score_snapshots WHERE run_id = $1", world["run"])
+            pages = await c.fetchval("SELECT count(*) FROM pages WHERE run_id = $1", world["run"])
         finally:
             await c.close()
-    assert asyncio.run(go()) == 0
+        pool = await asyncpg.create_pool(world["dsn"], min_size=1, max_size=2)
+        try:
+            async with pool.acquire() as conn:
+                tr = conn.transaction()
+                await tr.start()
+                await conn.execute("DELETE FROM fixes WHERE site_id = $1 AND rule LIKE 'WI_%'", world["site"])
+                rows = await conn.fetch("SELECT rule, title, severity, dimension, pages_affected FROM fixes WHERE site_id = $1 "
+                                        "AND status IN ('open', 'in_progress', 'fixed_pending_check') "
+                                        "AND rule NOT LIKE 'ENV\\_URL\\_%'", world["site"])
+                await tr.rollback()
+        finally:
+            await pool.close()
+        from qc6.domain import score as S
+        without = S.compute(pages, [dict(r) for r in rows if score_scope.scored(r["rule"])])["score"]
+        return wi, stored, without
+    wi, stored, without = asyncio.run(go())
+    assert {r["rule"] for r in wi} == {"WI_COMPONENT_MISSING", "WI_COMPONENT_BROKEN"}
+    assert all(not score_scope.scored(r["rule"]) for r in wi)
+    assert stored is not None and stored == without
 
 
 def test_browser_unavailable_is_not_verified(world):

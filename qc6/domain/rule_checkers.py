@@ -201,6 +201,14 @@ CHECKERS: Dict[str, Checker] = {
         ("CUSTOM_JS_FLAG",), "the pages the custom JavaScript ran on (JavaScript stage or visits)",
         "the script ran on every page (and device) the fix was last found on",
         "script didn't run on the page -> unchanged; page failed -> held"),
+    "wi_components": Checker(
+        ("WI_COMPONENT_MISSING", "WI_COMPONENT_BROKEN", "WI_DATA_MISMATCH"),
+        "the site's component definitions on every page of the check (server HTML) and on the browser sample "
+        "(views, interactions, the page's own API)",
+        "the component was decided on every page the fix was last found on: MISSING - found or not expected; BROKEN - "
+        "the interaction ran (or a forbidden component is gone); MISMATCH - two or more sources compared and agree",
+        "component not verified on a page (no browser view, interaction not run, fewer than two sources) -> held "
+        "(component_not_verified); component no longer defined -> unchanged"),
     "nu": Checker(("HTML_INVALID",), "one page per template, top 10 templates by size",
                   "Nu is configured and returned a complete message list for the page the fix was found on",
                   "not configured or another page -> unchanged; error / non-document-error / no list -> held"),
@@ -251,6 +259,7 @@ _PROFILE: Dict[str, Tuple[str, str]] = {
     "visits": ("page + device", "real-browser visit of the page on the device (template threshold for still_seen)"),
     "visit_challenge": ("host", "coverage fetch outcomes (V5 SOURCE_WAF_BLOCKED) and every real-browser visit"),
     "custom_js": ("page + device", "the site's custom JavaScript result for the page (and device)"),
+    "wi_components": ("page", "wi_observations of the check: each component's status, views and evidence per page"),
     "nu": ("template", "Nu HTML Checker messages for the template's sampled page"),
     "languagetool": ("template", "LanguageTool matches for the template's sampled page"),
     "lighthouse": ("template", "Lighthouse category scores for the template's sampled page"),

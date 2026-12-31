@@ -27,7 +27,8 @@ from typing import Any, Dict, List, Optional
 
 from qc6.crawl.budget import HostBudget
 from qc6.settings import settings
-from qc6.wi import capture, interact, observe, redact
+from qc6.wi import capture, findings as WF, interact, observe, redact
+from qc6.workers.analysis import VERIFIABLE_STATES, Item, apply, close_run, page_outcomes, spot_pages
 
 log = logging.getLogger("qc6.wi")
 TABS = int(os.environ.get("QC6_WI_TABS", "3"))
@@ -213,6 +214,38 @@ async def _browse(pool, browser, run_id: int, site: Dict[str, Any], opts: Dict[s
     return done
 
 
+async def record_fixes(pool, run_id: int, site: Dict[str, Any], comps, items: List[Item], judged: Dict[tuple, tuple],
+                       observed: set) -> Dict[str, Any]:
+    """WI_ problems (qc6.wi.findings) into Problems with the usual lifecycle. A fix not seen in this check is confirmed
+    fixed only where this check decided its component on every page it was last found on; otherwise it is held
+    ('component_not_verified'). A fix whose component is no longer defined is left as it is."""
+    spot = await spot_pages(pool, run_id)
+    applied = await apply(pool, run_id, site["id"], items, spot=spot is not None, checked=len(observed))
+    by_key = {c["key"]: c for c in comps}
+    seen = {r["fix_id"] for r in await pool.fetch("SELECT DISTINCT fix_id FROM findings WHERE run_id = $1", run_id)}
+    rows = await pool.fetch("""SELECT f.id, f.rule, f.subject, array_agg(fd.page_url) AS pages FROM fixes f
+                               JOIN findings fd ON fd.fix_id = f.id AND fd.run_id = f.last_seen_run
+                               WHERE f.site_id = $1 AND f.source = 'visit' AND f.rule = ANY($2::text[])
+                                 AND f.status = ANY($3::text[]) GROUP BY f.id, f.rule, f.subject""",
+                            site["id"], list(WF.RULES), list(VERIFIABLE_STATES))
+    hold: Dict[int, Dict[str, Any]] = {}
+    keep: set = set()
+    for f in rows:
+        if f["id"] in seen:
+            continue
+        comp = by_key.get(f["subject"])
+        if comp is None:
+            keep.add(f["id"])
+            continue
+        undecided = [u for u in f["pages"] if not WF.decided(f["rule"], comp, *(judged.get((u, f["subject"])) or (None, {})))]
+        if undecided:
+            hold[f["id"]] = {"pages": len(undecided), "example": undecided[0], "why": "component_not_verified"}
+    pages = observed if spot is None else observed & spot
+    moved = await close_run(pool, run_id, site["id"], ["visit"], complete=True, pages=pages, rules=list(WF.RULES),
+                            outcomes=await page_outcomes(pool, run_id), hold=hold, keep=keep)
+    return {**{f"wi_{k}": v for k, v in applied.items()}, "wi_lifecycle": moved, "wi_fixes_held": len(hold)}
+
+
 PRICE_TYPES = ("price", "emi")
 
 
@@ -313,6 +346,8 @@ async def run_wi_stage(pool, browser, run_id: int, site: Dict[str, Any], opts: D
                               "AND outcome IN ('ok', 'slow') ORDER BY id", run_id):
         api_fields.setdefault((a["page_url"], a["component_key"]), a["fields"] or {})
     records = []
+    items: List[Item] = []
+    judged: Dict[tuple, tuple] = {}                     # (page, component) -> (status, evidence) of this check
     counts: Dict[str, Dict[str, int]] = {c["key"]: defaultdict(int) for c in comps}
     for r in rows:
         ssr_all = r["ssr"] if isinstance(r["ssr"], dict) else None
@@ -352,6 +387,13 @@ async def run_wi_stage(pool, browser, run_id: int, site: Dict[str, Any], opts: D
                 evid = {**ev, **({"selector": src["selector"], "count": src.get("count")} if src and src.get("selector") else {})}
                 records.append((run_id, site["id"], c["key"], r["url"], "desktop", view, found, res["status"], value, evid))
             counts[c["key"]][res["status"]] += 1
+            judged[(r["url"], c["key"])] = (res["status"], ev)
+            rule = WF.RULE_OF_STATUS.get(res["status"])
+            if rule:
+                items.append(Item(rule, r["url"], "visit", r.get("template_id"), c["key"], {"value": WF.value(rule, c, ev)},
+                                  {"component": "Website components", "component_key": c["key"], "type": c["type"],
+                                   "priority": c.get("priority"), "owner_team": c.get("owner_team"),
+                                   "status": res["status"], **{k: ev[k] for k in ("prices", "interaction", "reason") if k in ev}}))
     async with pool.acquire() as conn:
         async with conn.transaction():
             await conn.execute("DELETE FROM wi_observations WHERE run_id = $1", run_id)
@@ -365,7 +407,8 @@ async def run_wi_stage(pool, browser, run_id: int, site: Dict[str, Any], opts: D
                                             $7::boolean[], $8::text[], $9::text[]::jsonb[], $10::text[]::jsonb[])""",
                     list(cols[0]), list(cols[1]), list(cols[2]), list(cols[3]), list(cols[4]), list(cols[5]),
                     list(cols[6]), list(cols[7]), [json.dumps(v) for v in cols[8]], [json.dumps(v) for v in cols[9]])
-    return {"wi_components": len(comps), "wi_pages": len(rows), "wi_sampled": len(chosen),
+    fixes = await record_fixes(pool, run_id, site, comps, items, judged, {r["url"] for r in rows})
+    return {"wi_components": len(comps), "wi_pages": len(rows), "wi_sampled": len(chosen), **fixes,
             "wi_browsed": browsed["n"], "wi_browser_failed": browsed["failed"], "wi_api_calls": await pool.fetchval("SELECT count(*) FROM wi_api_calls WHERE run_id = $1", run_id),
             "wi_urls_not_in_check": len([u for u in urls if u not in {r['url'] for r in rows}]),
             "wi_browser_unavailable": browser_note is not None, "wi_observations": len(records),

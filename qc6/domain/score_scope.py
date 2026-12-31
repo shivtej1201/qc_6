@@ -3,13 +3,16 @@ touched: this only decides which open fixes are handed to it.
 
 Not scored:
   * the environment-URL audit (ENV_URL_*): additive, it never counted;
+  * Website Intelligence component problems (WI_*): they have their own, separate WI score;
   * new rules, until the owner approves their severity. A new rule is added to SCORE_EXCLUDED_RULES when it is
     introduced and leaves it with a separate, explicit approval.
 Excluded fixes are still shown everywhere (Problems, the page screen, reports), marked "Not scored".
 """
 from __future__ import annotations
 
-SCORE_EXCLUDED_PREFIXES = ("ENV_URL_",)
+# ENV_URL_: the environment-URL audit; WI_: Website Intelligence component problems, which have their own WI score
+# (qc6.wi.weights) and are kept out of the health score (owner decision D4, 2026-12-31)
+SCORE_EXCLUDED_PREFIXES = ("ENV_URL_", "WI_")
 SCORE_EXCLUDED_RULES = frozenset({
     # SEO-1c (cross-page SEO intelligence)
     "CANONICAL_TARGET_MISMATCH", "CANONICAL_LOOP", "CANONICAL_SHARED",
