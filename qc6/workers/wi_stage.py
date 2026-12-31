@@ -27,7 +27,7 @@ from typing import Any, Dict, List, Optional
 
 from qc6.crawl.budget import HostBudget
 from qc6.settings import settings
-from qc6.wi import observe
+from qc6.wi import capture, observe, redact
 
 log = logging.getLogger("qc6.wi")
 TABS = int(os.environ.get("QC6_WI_TABS", "3"))
@@ -85,16 +85,67 @@ async def _browse(pool, browser, run_id: int, site: Dict[str, Any], opts: Dict[s
         await guard(r)
     await ctx.route("**/*", route)
     args = observe.browser_args(comps)
+    watch = capture.watched(comps)
     q: asyncio.Queue = asyncio.Queue()
     for u in todo:
         q.put_nowait(u)
     done = {"n": 0, "failed": 0}
 
+    async def read(resp, key: str, fields: List[str]) -> Dict[str, Any]:
+        """One watched response: status, time, allowlisted redacted fields; never header values or cookies."""
+        req = resp.request
+        try:
+            await asyncio.wait_for(resp.finished(), timeout=SETTLE_MS / 1000)
+        except Exception:                                # noqa: BLE001
+            pass
+        ms = None
+        try:
+            end = (req.timing or {}).get("responseEnd", -1)
+            ms = int(end) if end is not None and end >= 0 else None
+        except Exception:                                # noqa: BLE001
+            pass
+        status = resp.status
+        headers = resp.headers or {}
+        body = None
+        try:
+            size = int(headers.get("content-length") or 0)
+        except ValueError:
+            size = 0
+        if status < 400:
+            if size > capture.MAX_BODY:
+                body = b"x" * (capture.MAX_BODY + 1)    # not read: too large to keep anything from
+            else:
+                try:
+                    body = await asyncio.wait_for(resp.body(), timeout=SETTLE_MS / 1000)
+                except Exception:                        # noqa: BLE001  e.g. a redirect or an aborted body
+                    body = None
+        out, kept, missing = capture.outcome(status, ms, body, headers.get("content-type") or "", fields)
+        return {"component_key": key, "method": req.method, "endpoint": capture.endpoint(req.url), "status": status,
+                "ms": ms, "outcome": out, "fields": {**kept, **({"_missing": missing} if missing else {})},
+                "header_names": redact.header_names(headers)}
+
     async def tab():
         page = await ctx.new_page()
+        cur: Dict[str, Any] = {"pending": [], "calls": []}
+
+        def on_response(resp):
+            m = capture.match(watch, resp.url) if watch else None
+            if m and len(cur["pending"]) + len(cur["calls"]) < capture.MAX_CALLS_PER_PAGE:
+                cur["pending"].append(asyncio.ensure_future(read(resp, *m)))
+
+        def on_failed(req):
+            m = capture.match(watch, req.url) if watch else None
+            if m and len(cur["pending"]) + len(cur["calls"]) < capture.MAX_CALLS_PER_PAGE:
+                why = str(req.failure or "")[:150]
+                cur["calls"].append({"component_key": m[0], "method": req.method, "endpoint": capture.endpoint(req.url),
+                                     "status": None, "ms": None, "outcome": "failed",
+                                     "fields": {"_failure": why} if why else {}, "header_names": []})
+        page.on("response", on_response)
+        page.on("requestfailed", on_failed)
         try:
             while not q.empty() and not stop.is_set():
                 url = q.get_nowait()
+                cur["pending"], cur["calls"] = [], []
                 out: Dict[str, Any]
                 try:
                     await page.goto(url, wait_until="domcontentloaded", timeout=LOAD_MS)
@@ -105,13 +156,34 @@ async def _browse(pool, browser, run_id: int, site: Dict[str, Any], opts: Dict[s
                     except Exception:                    # noqa: BLE001  a page that never goes quiet: read it as it is
                         pass
                     hyd = observe.clean_browser(await page.evaluate(observe.BROWSER_JS, args), comps)
-                    out = {"dom": dom, "hydrated": hyd}
+                    dl = capture.clean_datalayer(await page.evaluate(capture.DATALAYER_JS))
+                    out = {"dom": dom, "hydrated": hyd, "datalayer": dl}
                 except Exception as e:                   # noqa: BLE001  a page that won't load keeps its reason
                     done["failed"] += 1
                     out = {"error": f"Page did not load in the browser: {str(e).splitlines()[0][:150]}"}
-                await pool.execute("UPDATE pages SET facts = facts || jsonb_build_object('wi_browser', $3::jsonb) "
-                                   "WHERE run_id = $1 AND url = $2", run_id, url, out)
+                calls = list(cur["calls"])
+                if cur["pending"]:
+                    fin, _ = await asyncio.wait(cur["pending"], timeout=SETTLE_MS / 1000 + 1)
+                    for f in fin:
+                        if not f.cancelled() and f.exception() is None:
+                            calls.append(f.result())
+                    for f in cur["pending"]:
+                        if not f.done():
+                            f.cancel()
+                async with pool.acquire() as conn:
+                    async with conn.transaction():
+                        await conn.execute("UPDATE pages SET facts = facts || jsonb_build_object('wi_browser', $3::jsonb) "
+                                           "WHERE run_id = $1 AND url = $2", run_id, url, out)
+                        await conn.execute("DELETE FROM wi_api_calls WHERE run_id = $1 AND page_url = $2", run_id, url)
+                        for c in calls:
+                            await conn.execute(
+                                """INSERT INTO wi_api_calls (run_id, page_url, component_key, method, endpoint, status, ms,
+                                                             outcome, fields, header_names)
+                                   VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)""",
+                                run_id, url, c["component_key"], c["method"], c["endpoint"], c["status"], c["ms"],
+                                c["outcome"], c["fields"], c["header_names"])
                 done["n"] += 1
+                done["calls"] = done.get("calls", 0) + len(calls)
         finally:
             await page.close()
     try:
@@ -139,7 +211,7 @@ async def run_wi_stage(pool, browser, run_id: int, site: Dict[str, Any], opts: D
     stop = (control or {}).get("stop") or asyncio.Event()
     browser_note = None
     own_pw = None
-    browsed = {"n": 0, "failed": 0}
+    browsed = {"n": 0, "failed": 0, "calls": 0}
     if todo:
         try:
             if browser is None:
@@ -212,7 +284,7 @@ async def run_wi_stage(pool, browser, run_id: int, site: Dict[str, Any], opts: D
                     list(cols[0]), list(cols[1]), list(cols[2]), list(cols[3]), list(cols[4]), list(cols[5]),
                     list(cols[6]), list(cols[7]), [json.dumps(v) for v in cols[8]], [json.dumps(v) for v in cols[9]])
     return {"wi_components": len(comps), "wi_pages": len(rows), "wi_sampled": len(chosen),
-            "wi_browsed": browsed["n"], "wi_browser_failed": browsed["failed"],
+            "wi_browsed": browsed["n"], "wi_browser_failed": browsed["failed"], "wi_api_calls": await pool.fetchval("SELECT count(*) FROM wi_api_calls WHERE run_id = $1", run_id),
             "wi_urls_not_in_check": len([u for u in urls if u not in {r['url'] for r in rows}]),
             "wi_browser_unavailable": browser_note is not None, "wi_observations": len(records),
             "wi_status": {k: dict(v) for k, v in counts.items()}}
