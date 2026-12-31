@@ -8,10 +8,9 @@ Baseline: `main` at 7d22358. All file references are to that tree.
 
 ## 0. Inputs
 
-* The brief refers to **two Excel workbooks** as reference examples for report structure and audit coverage. They
-  were not attached to this session. The matrix below is built from the brief alone. Once they are shared, WI-1 will
-  map every sheet and column to this design, without copying their sample products, URLs, prices, selectors or
-  findings into code or fixtures.
+* The two reference workbooks and an SEO audit roadmap PDF arrived after this audit was written. Their analysis,
+  item by item against QC, is in [WI_0B_REFERENCE_ANALYSIS.md](WI_0B_REFERENCE_ANALYSIS.md). Their sample products,
+  URLs, prices, selectors and findings are not copied into code or fixtures.
 * All fixtures and examples in this work use generic test domains (`*.test`, `127.0.0.1`) and neutral product
   names.
 
@@ -129,7 +128,7 @@ page type is NOT_APPLICABLE, not a finding.
 
 | Phase | Content | Tests |
 |---|---|---|
-| WI-1 | Migration (4 tables, source value), component definitions (API, Settings, YAML import / export), status model, `WI_` rules unscored, redaction module, weights module; map the two reference workbooks once received | Unit: redaction, status mapping, score unchanged (hash of scores on existing fixtures identical) |
+| WI-1 | Migration (4 tables, source value), component definitions (API, Settings, YAML import / export), status model, `WI_` rules unscored, redaction module, weights module; fields from WI_0B (priority, owner team, sprint, effort) | Unit: redaction, status mapping, score unchanged (hash of scores on existing fixtures identical) |
 | WI-2 | SSR selector pass in the parse step; browser pass: DOM at load, hydrated (bounded wait), visibility, screenshot crop, HTML snippet; inventory and page-type coverage | Fixture shop: SSR-only, hydrated, delayed, hidden, missing components; desktop and mobile |
 | WI-3 | API observation and endpoint inventory; analytics / dataLayer validation | Fixture APIs: 200, empty, 500, slow, retry; dataLayer present / missing / wrong event |
 | WI-4 | Business data, pricing and finance audit (EMI tenures, auto-lead tri-state, consistency, placeholder detection) | Fixture SKUs with changing EMI, blank EMI, mismatches, auto-lead YES / NO / UNKNOWN |
@@ -141,7 +140,7 @@ page type is NOT_APPLICABLE, not a finding.
 
 | # | Decision | Recommendation |
 |---|---|---|
-| D1 | Share the two reference workbooks | Needed to map report sheets and columns; the design does not depend on them otherwise |
+| D1 | Reference workbooks | Received and mapped (WI_0B). Approve the small SSR-only rules in WI_0B section 4A as the first implementation PR |
 | D2 | Browser coverage | Sample per template plus a configurable URL/SKU list; SSR view on every page |
 | D3 | API handling | Observe-only (no direct calls by QC); direct GETs to configured public endpoints only if you ask for them |
 | D4 | Score | All `WI_` rules unscored in the health score; separate WI weights shown only in WI reports |
