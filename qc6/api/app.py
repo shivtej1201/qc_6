@@ -761,6 +761,76 @@ async def wi_observations(site_id: int, component: str, run: Optional[int] = Non
     return {"run_id": rid, "total": total, "pages": [pages[u] for u in urls]}
 
 
+@app.get("/api/v2/sites/{site_id}/wi/api")
+async def wi_api(site_id: int, run: Optional[int] = None, me=Depends(current_member)):
+    """The page API calls the site's components depend on, as observed on the browser sample (observe only): per
+    component and endpoint, calls by outcome, time taken, and which allowlisted fields came back or were missing."""
+    await site_for(site_id, me)
+    pool = await get_pool()
+    rid = await _wi_run(pool, site_id, run)
+    if rid is None:
+        return {"run_id": None, "endpoints": []}
+    rows = await pool.fetch("SELECT page_url, component_key, method, endpoint, status, ms, outcome, fields FROM wi_api_calls "
+                            "WHERE run_id = $1 ORDER BY component_key, endpoint, page_url", rid)
+    from qc6.wi.capture import OUTCOMES
+    by: Dict[Any, Dict[str, Any]] = {}
+    for r in rows:
+        d = by.setdefault((r["component_key"], r["method"], r["endpoint"]), {
+            "component": r["component_key"], "method": r["method"], "endpoint": r["endpoint"], "calls": 0,
+            "pages": set(), "outcomes": {o: 0 for o in OUTCOMES}, "statuses": {}, "ms": [], "fields_seen": {},
+            "fields_missing": {}, "example": None})
+        d["calls"] += 1
+        d["pages"].add(r["page_url"])
+        d["outcomes"][r["outcome"]] = d["outcomes"].get(r["outcome"], 0) + 1
+        d["statuses"][str(r["status"])] = d["statuses"].get(str(r["status"]), 0) + 1
+        if r["ms"] is not None:
+            d["ms"].append(r["ms"])
+        f = r["fields"] or {}
+        for k in f:
+            if not k.startswith("_"):
+                d["fields_seen"][k] = d["fields_seen"].get(k, 0) + 1
+        for k in f.get("_missing") or []:
+            d["fields_missing"][k] = d["fields_missing"].get(k, 0) + 1
+        if d["example"] is None and r["outcome"] == "ok":
+            d["example"] = {"page_url": r["page_url"], "fields": {k: v for k, v in f.items() if not k.startswith("_")}}
+    out = []
+    for d in by.values():
+        ms = sorted(d.pop("ms"))
+        out.append({**d, "pages": len(d["pages"]), "ms_median": ms[len(ms) // 2] if ms else None,
+                    "ms_max": ms[-1] if ms else None})
+    return {"run_id": rid, "endpoints": out}
+
+
+@app.get("/api/v2/sites/{site_id}/wi/analytics")
+async def wi_analytics(site_id: int, run: Optional[int] = None, me=Depends(current_member)):
+    """The dataLayer on the browser sample: on how many pages it was present, and which event names and keys were
+    pushed (names only, never values)."""
+    await site_for(site_id, me)
+    pool = await get_pool()
+    rid = await _wi_run(pool, site_id, run)
+    if rid is None:
+        return {"run_id": None, "pages": 0}
+    rows = await pool.fetch("SELECT url, facts->'wi_browser'->'datalayer' AS dl FROM pages WHERE run_id = $1 "
+                            "AND facts->'wi_browser' ? 'datalayer'", rid)
+    events: Dict[str, int] = {}
+    keys: Dict[str, int] = {}
+    present = 0
+    missing = []
+    for r in rows:
+        dl = r["dl"] or {}
+        if dl.get("present"):
+            present += 1
+        else:
+            missing.append(r["url"])
+        for e in dl.get("events") or []:
+            events[e] = events.get(e, 0) + 1
+        for k in dl.get("keys") or []:
+            keys[k] = keys.get(k, 0) + 1
+    return {"run_id": rid, "pages": len(rows), "with_datalayer": present, "without_datalayer": missing[:200],
+            "events": dict(sorted(events.items(), key=lambda kv: (-kv[1], kv[0]))),
+            "keys": dict(sorted(keys.items(), key=lambda kv: (-kv[1], kv[0])))}
+
+
 class WIPlan(BaseModel):
     priority: Optional[str] = Field(default=None, max_length=20)
     owner_team: Optional[str] = Field(default=None, max_length=60)
