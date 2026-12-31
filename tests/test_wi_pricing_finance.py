@@ -204,3 +204,58 @@ def test_finance_endpoint(world):
     by = {c["component"]: c for c in r["components"]}
     assert by["finance_offer"]["auto_lead"] == {"YES": 1, "NO": 1, "UNKNOWN": 1} and by["finance_offer"]["pages_with_plans"] == 1
     assert by["emi_block"]["auto_lead"] == {"YES": 0, "NO": 0, "UNKNOWN": 1}
+
+
+# ------------------------------------------------------------------ WI-6: the component workbook (Report Centre)
+def test_component_workbook(world):
+    import openpyxl
+    from qc6 import report_centre as RC
+
+    async def build():
+        import asyncpg
+        from qc6.db.pool import _init
+        pool = await asyncpg.create_pool(os.environ["QC6_TEST_DATABASE_URL"], min_size=1, max_size=2, init=_init)
+        try:
+            site = dict(await pool.fetchrow("SELECT * FROM sites WHERE id = $1", world["site"]))
+            assert await RC.why_not(pool, world["run"], "components") is None
+            rid = await RC.enqueue(pool, world["run"], site, "components")
+            await pool.execute("UPDATE reports SET status = 'building' WHERE id = $1", rid)
+            return await RC.build(pool, rid)
+        finally:
+            await pool.close()
+    out = asyncio.run(build())
+    wb = openpyxl.load_workbook(out["path"], read_only=True)
+    assert wb.sheetnames == ["Summary", "Pages", "Prices", "Finance", "Interactions", "API calls", "Analytics"]
+    pages = list(wb["Pages"].iter_rows(values_only=True))
+    assert pages[0][:3] == ("URL", "Component", "Status")
+    by = {(r[0].replace(world["base"], ""), r[1]): r for r in pages[1:]}
+    assert by[("/p/2", "price_block")][2] == "Data mismatch" and by[("/p/1", "price_block")][2] == "Present"
+    prices = {r[0].replace(world["base"], ""): r for r in list(wb["Prices"].iter_rows(values_only=True))[1:]}
+    assert prices["/p/2"][2] == "No" and prices["/p/1"][2] == "Yes" and prices["/p/4"][2] == "Not compared"
+    assert prices["/p/1"][4:8] == ("1001", "1001", "1001.0", "1001")
+    fin = {(r[0].replace(world["base"], ""), r[1]): r for r in list(wb["Finance"].iter_rows(values_only=True))[1:]}
+    assert fin[("/p/1", "finance_offer")][2:5] == ("YES", None, 3) and fin[("/p/5", "emi_block")][2] == "UNKNOWN"
+    api = list(wb["API calls"].iter_rows(values_only=True))
+    assert {r[3].replace(world["base"], "") for r in api[1:]} == {"/api/price/1", "/api/fin/1"}
+    summary = list(wb["Summary"].iter_rows(values_only=True))
+    assert summary[2][0] == "WI score (separate from the SEO score)" and isinstance(summary[2][1], (int, float))
+    r = world["c"].get(f"/api/v2/sites/{world['site']}/reports", headers=H).json()
+    assert [c for c in r["checks"] if c["id"] == world["run"]][0]["can"]["components"] is True
+
+
+def test_long_lists_continue_on_new_sheets(tmp_path, monkeypatch):
+    import openpyxl
+    import xlsxwriter
+    from qc6 import xlsx_style as X
+    from qc6.wi import workbook as WB
+    monkeypatch.setattr(WB, "SHEET_ROWS", 3)
+    path = str(tmp_path / "w.xlsx")
+    wb = xlsxwriter.Workbook(path, {"constant_memory": True})
+    lst = WB._Lists(wb, X.XwStyle(wb), "Pages", WB.PAGES_HEAD, [10] * len(WB.PAGES_HEAD))
+    for i in range(7):
+        lst.add([f"https://site.test/{i}", "c"] + [""] * (len(WB.PAGES_HEAD) - 2))
+    lst.finish("none")
+    wb.close()
+    book = openpyxl.load_workbook(path, read_only=True)
+    assert book.sheetnames == ["Pages", "Pages (2)", "Pages (3)"] and lst.total == 7
+    assert [len(list(book[n].iter_rows(values_only=True))) - 1 for n in book.sheetnames] == [3, 3, 1]   # nothing cut

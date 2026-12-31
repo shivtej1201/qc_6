@@ -75,13 +75,14 @@ function Files({ site, c }: { site: Site; c: ReportCheck }) {
 }
 
 /* Report Centre (Phase 3.5): reports the worker builds in the background and keeps with the check. */
-const CENTRE: { kind: ReportKind; label: string; need: "summary" | "page_reports" }[] = [
+const CENTRE: { kind: ReportKind; label: string; need: "summary" | "page_reports" | "components" }[] = [
   { kind: "management", label: "Management report (Excel)", need: "page_reports" },
   { kind: "full_audit", label: "Full audit workbook (Excel)", need: "page_reports" },
   { kind: "one_sheet", label: "Excel, one sheet", need: "page_reports" },
   { kind: "non_domain", label: "Non-domain URL audit (Excel)", need: "page_reports" },
   { kind: "seo_workbook", label: "SEO workbook (Excel)", need: "page_reports" },
   { kind: "summary_pdf", label: "Summary for people (PDF)", need: "summary" },
+  { kind: "components", label: "Component intelligence (Excel)", need: "components" },
 ];
 const JOB: Record<RunReport["status"], { tone: Tone; label: string }> = {
   queued: { tone: "nt", label: "Waiting" }, building: { tone: "run", label: "Building" }, ready: { tone: "pass", label: "Ready" },

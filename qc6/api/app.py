@@ -3391,7 +3391,9 @@ async def site_reports(site_id: int, me=Depends(current_member)):
             # what this check can give (the same rules the download endpoints apply)
             "can": {"summary": done and not r["is_spot"],           # report.html / report.pdf ?run= : completed whole-site checks
                     "page_reports": done and r["has_pages"],        # export.* / non-domain / crawl file: a finished page list
-                    "package": r["status"] in ("completed", "cancelled", "paused", "failed")},
+                    "package": r["status"] in ("completed", "cancelled", "paused", "failed"),
+                    # the component workbook (WI-6): a finished check with component results
+                    "components": r["status"] in ("completed", "cancelled", "paused", "failed") and r["has_components"]},
             "package": None if pkg is None else _report_out({**pkg, "detail": {}}),
             "package_pending": pending.get(r["id"]),
         })
