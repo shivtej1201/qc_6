@@ -619,6 +619,89 @@ async def patch_site(site_id: int, body: SitePatch, me=Depends(current_member)):
     return public_site(await site_for(site_id, me))
 
 
+# ------------------------------------------------------------------ Website Intelligence (WI-1): definitions, plans
+class WIComponents(BaseModel):
+    components: Optional[List[Dict[str, Any]]] = Field(default=None, max_length=100)
+    text: Optional[str] = Field(default=None, max_length=256_000)     # YAML or JSON, instead of components
+
+
+@app.get("/api/v2/wi/model")
+async def wi_model(me=Depends(current_member)):
+    """The component types, statuses, priorities and WI weights (no site data)."""
+    from qc6.wi import components as WC, status as WS, weights as WW
+    return {"types": WC.TYPES, "statuses": [{"key": k, "label": WS.LABEL[k], "meaning": WS.MEANING[k]} for k in WS.STATUSES],
+            "expectations": list(WS.EXPECTATIONS), "views": list(WS.VIEWS), "priorities": list(WC.PRIORITIES),
+            "default_priority": WC.DEFAULT_PRIORITY, "weights": WW.WEIGHTS, "weights_version": WW.VERSION}
+
+
+@app.get("/api/v2/sites/{site_id}/wi/components")
+async def wi_components(site_id: int, format: Optional[str] = None, me=Depends(current_member)):
+    s = await site_for(site_id, me)
+    comps = (s["settings"] or {}).get("components") or []
+    if format in ("yaml", "json"):
+        from qc6.wi.components import export
+        return Response(export(comps, format), media_type="application/json" if format == "json" else "application/yaml",
+                        headers={"Content-Disposition": f'attachment; filename="components-site-{site_id}.{format}"'})
+    return {"components": comps}
+
+
+@app.put("/api/v2/sites/{site_id}/wi/components")
+async def wi_put_components(site_id: int, body: WIComponents, me=Depends(current_member)):
+    """Replace the site's component definitions, from a list or from YAML / JSON text (validated; nothing kept on
+    an error)."""
+    can_edit(me)
+    s = await site_for(site_id, me)
+    from qc6.wi.components import ComponentError, parse_import, validate
+    if (body.components is None) == (body.text is None):
+        raise problem(400, "Send the components as a list or as YAML / JSON text", "Give one of components or text.")
+    try:
+        comps = validate(body.components) if body.components is not None else parse_import(body.text or "")
+    except ComponentError as e:
+        raise problem(400, "Check the components", str(e))
+    st = dict(s["settings"] or {})
+    st["components"] = comps
+    pool = await get_pool()
+    await repo.update_sites_for_patch_site(pool, site_id, st, None)
+    await services.log(pool, me["workspace_id"], me["id"], "site.wi_components", f"site:{site_id}",
+                       {"components": len(comps), "keys": [c["key"] for c in comps][:100]})
+    return {"components": comps}
+
+
+class WIPlan(BaseModel):
+    priority: Optional[str] = Field(default=None, max_length=20)
+    owner_team: Optional[str] = Field(default=None, max_length=60)
+    sprint: Optional[str] = Field(default=None, max_length=40)
+    effort: Optional[str] = Field(default=None, max_length=20)
+    verification_gate: Optional[str] = Field(default=None, max_length=300)
+
+
+@app.get("/api/v2/fixes/{fix_id}/plan")
+async def wi_get_plan(fix_id: int, me=Depends(current_member)):
+    pool = await get_pool()
+    if not await repo.value_fixes_for_patch_fix(pool, fix_id, me["workspace_id"]):
+        raise problem(404, "Fix not found")
+    from qc6.wi import plans
+    return await plans.get(pool, fix_id)
+
+
+@app.put("/api/v2/fixes/{fix_id}/plan")
+async def wi_put_plan(fix_id: int, body: WIPlan, me=Depends(current_member)):
+    """Planning fields for a fix (priority, owner team, sprint, effort, verification gate). Only the fields sent
+    change; an empty value clears one. The fix itself (status, severity, identity, score) is not touched."""
+    can_edit(me)
+    pool = await get_pool()
+    if not await repo.value_fixes_for_patch_fix(pool, fix_id, me["workspace_id"]):
+        raise problem(404, "Fix not found")
+    from qc6.wi import plans
+    try:
+        values = plans.clean(body.model_dump(exclude_unset=True))
+    except plans.PlanError as e:
+        raise problem(400, "Check the plan", str(e))
+    out = await plans.put(pool, fix_id, values, me["id"])
+    await services.log(pool, me["workspace_id"], me["id"], "fix.plan", f"fix:{fix_id}", values)
+    return out
+
+
 @app.post("/api/v2/sites/{site_id}/login-test")
 async def test_login(site_id: int, me=Depends(current_member)):
     """Sign in with the saved login form details, the way a check would, and say whether it worked."""
