@@ -27,7 +27,8 @@ OLD_SCREENS = {"start", "fixes", "tickets", "links", "data", "custom", "queue", 
                "growth", "pages", "journeys", "live", "logs", "connections", "settings"}     # the menu before R1
 NEW_SCREENS = {"sites", "links?d=images", "performance",   # WP-3 adds Sites; UI-1 lists Images (a Links view); UI-3 adds Performance
                "reports", "site?tab=history", "design",      # UI-4: Reports, History (the site page's tab; id removed below), Design system
-               "sitemaps"}                                   # Sitemap QC: Sitemap files
+               "sitemaps",                                   # Sitemap QC: Sitemap files
+               "components"}                                 # WI-6: Components (Website Intelligence)
 
 
 def _errors(page, errors, key):
