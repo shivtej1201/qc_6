@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { api, type Site, type WiComponentStatus, type WiStatusCode } from "../api";
+import { api, ApiError, type Site, type WiComponentStatus, type WiStatusCode } from "../api";
 import { DataTable, PageHeader, Panel, StatusBadge, type Column, type Tone } from "../components/ui";
 import { useViewMotion } from "../motion";
 import { ErrorBox, useLoad, useToast } from "../ui";
@@ -22,6 +22,9 @@ const EXAMPLE = `# One entry per component. Selectors are CSS; nothing here is s
   expectation: required
   expected_on: {url_patterns: ["^/product/"]}
 `;
+
+/** The server's plain-language reason (ApiError detail, else its title), or the error's message. */
+const why = (e: unknown) => (e instanceof ApiError ? e.detail || e.title : e instanceof Error ? e.message : String(e));
 
 const PHONE_BAD: WiStatusCode[] = ["BROKEN", "NOT_PRESENT", "DATA_MISMATCH"];
 const phoneProblems = (c: WiComponentStatus) => PHONE_BAD.reduce((n, k) => n + (c.phone?.[k] || 0), 0);
@@ -51,14 +54,14 @@ export function ComponentsView({ site }: { site: Site }) {
       await api.patchSite(site.id, { [k]: v });
       setOpts((o) => ({ ...o, [k]: v }));
       toast(`${k === "wi_phone" ? "Phone view" : "Screenshots"} ${v ? "on" : "off"} from the next check.`);
-    } catch (e: any) { setErr(e.detail || e.message); }
+    } catch (e) { setErr(why(e)); }
   };
 
   const open = async () => {
     setErr(null);
     if (editing) { setEditing(false); return; }
     try { const t = await api.wiComponentsText(site.id); setText(t.trim() && t.trim() !== "[]" ? t : EXAMPLE); setEditing(true); }
-    catch (e: any) { setErr(e.detail || e.message); }
+    catch (e) { setErr(why(e)); }
   };
   const save = async () => {
     setErr(null);
@@ -67,7 +70,7 @@ export function ComponentsView({ site }: { site: Site }) {
       toast(`${out.components.length} component definition${out.components.length === 1 ? "" : "s"} saved. They are checked with the next check.`);
       setEditing(false);
       st.reload();
-    } catch (e: any) { setErr(e.detail || e.message); }
+    } catch (e) { setErr(why(e)); }
   };
 
   const score = st.data?.score.score;
