@@ -26,6 +26,10 @@ from qc6.domain.rules import RULES
 PASS, WARNING, FAIL, NOT_TESTED, NOT_APPLICABLE = "PASS", "WARNING", "FAIL", "NOT_TESTED", "NOT_APPLICABLE"
 STATES = (FAIL, WARNING, NOT_TESTED, PASS, NOT_APPLICABLE)
 JUDGED_VERSION = 1
+# rules added after the judged record existed, with the record's "rules" number that first judged them: an older record
+# shows them NOT_TESTED (rule_newer), never PASS. SEO-1c rules have their own number (seo_relations.RULE_SINCE).
+RULES_SINCE = {"HEAD_VALUE_UNFILLED": 1, "IMAGE_ALT_IS_FILENAME": 1, "OG_IMAGE_SHARED": 1}
+RULES_VERSION = 1
 
 
 class Category(NamedTuple):
@@ -72,7 +76,8 @@ CATEGORIES: Tuple[Category, ...] = (
               "PAGINATION_REL_INVALID", "PAGINATION_REL_NOT_RECIPROCAL", "PROTOCOL_RELATIVE_URL", "REDIRECTED_LINK",
               "REDIRECT_CHAIN", "REDIRECT_LOOP", "UNSAFE_CROSS_ORIGIN_LINK")),
     Category("images", "Images", "Every image loads, has alt text and set dimensions",
-             ("BROKEN_IMAGE", "IMAGE_ALT_MISSING", "IMAGE_ALT_TOO_LONG", "IMAGE_DIMENSIONS_MISSING", "IMAGE_NOT_RESPONSIVE")),
+             ("BROKEN_IMAGE", "IMAGE_ALT_MISSING", "IMAGE_ALT_TOO_LONG", "IMAGE_DIMENSIONS_MISSING", "IMAGE_NOT_RESPONSIVE",
+              "IMAGE_ALT_IS_FILENAME")),                                           # Website Intelligence
     Category("language", "Language and hreflang", "A valid lang attribute; hreflang complete, valid and returned",
              ("HREFLANG_CONFLICT", "HREFLANG_INVALID_CODE", "HREFLANG_NO_RETURN_LINK", "HREFLANG_NO_SELF",
               "HREFLANG_NO_X_DEFAULT", "HREFLANG_RELATIVE", "HREFLANG_TO_BROKEN", "HREFLANG_TO_NOINDEX",
@@ -85,7 +90,8 @@ CATEGORIES: Tuple[Category, ...] = (
               "SCHEMA_VALUE_INVALID")),
     Category("content", "Content", "Enough unique, readable text in the server HTML",
              ("CONTENT_DUPLICATE", "JS_SHELL_SUSPECTED", "LOW_RELEVANCE", "NEAR_DUPLICATE", "PAGE_EMPTY", "PLACEHOLDER_TEXT",
-              "READABILITY_DIFFICULT", "SEMANTIC_SIMILAR", "THIN_CONTENT")),
+              "READABILITY_DIFFICULT", "SEMANTIC_SIMILAR", "THIN_CONTENT",
+              "HEAD_VALUE_UNFILLED")),                                             # Website Intelligence
 )
 CATEGORY_OF: Dict[str, str] = {r: c.key for c in CATEGORIES for r in c.rules}
 CATEGORY_KEYS = tuple(c.key for c in CATEGORIES)
@@ -209,7 +215,8 @@ def store_judged(db_path: str, *, pages: Iterable[str], rule_pages: Dict[str, se
     meta = {"version": JUDGED_VERSION, "whole": bool(whole), "spot": bool(spot), "cut": cut or "",
             "pages_without_answer": len(bad), "robots_blocked_pages": blocked, "images": bool(images),
             "checker_errors": dict(checker_errors or {}),
-            "relations": _record_version()}            # which SEO-1c rules this record judged (seo_relations.RULE_SINCE)
+            "relations": _record_version(),            # which SEO-1c rules this record judged (seo_relations.RULE_SINCE)
+            "rules": RULES_VERSION}                    # which later rules it judged (RULES_SINCE)
     rows: List[Tuple[str, str, str]] = []
     for rule, judged in rule_pages.items():
         inside = set(judged) & universe
@@ -408,6 +415,8 @@ def rule_state(rule: str, url: str, found: Optional[Dict[str, Any]], record: Opt
         return NOT_TESTED, "not_recorded"
     if rule in RELATION_RULES and int(record.get("relations") or 0) < _since(rule):
         return NOT_TESTED, "rule_newer"                # the check ran before this SEO-1c rule existed
+    if rule in RULES_SINCE and int(record.get("rules") or 0) < RULES_SINCE[rule]:
+        return NOT_TESTED, "rule_newer"                # the check ran before this rule existed
     if RC.RULE_CHECKER.get(rule) in (record.get("checker_errors") or {}):
         return NOT_TESTED, "checker_error"
     if record.get("outcome") and record["outcome"] != "removed":

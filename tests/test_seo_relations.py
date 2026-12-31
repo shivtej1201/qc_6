@@ -267,7 +267,7 @@ def test_new_rules_never_change_the_health_score():
     norm = lambda fs: [{**f, "pages_affected": f["pages"]} for f in fs]
     assert SC.compute(100, norm(keep(base + extra))) == SC.compute(100, norm(keep(base)))
     assert SC.explain(100, norm(keep(base + extra))) == SC.explain(100, norm(keep(base)))
-    assert set(R.RULES) | {"SITEMAP_FORMAT_INVALID"} == SCORE_EXCLUDED_RULES   # + the new native sitemap rule
+    assert set(R.RULES) | {"SITEMAP_FORMAT_INVALID", "HEAD_VALUE_UNFILLED", "IMAGE_ALT_IS_FILENAME", "OG_IMAGE_SHARED"} == SCORE_EXCLUDED_RULES   # + the native sitemap rule, the first WI rules
     assert all(not scored(r) for r in R.RULES) and not scored("ENV_URL_ON_PRODUCTION") and scored("TITLE_MISSING")
 
 
@@ -291,7 +291,7 @@ def test_rules_are_registered_and_cross_page():
     assert RULES["MOBILE_ALTERNATE_NOT_RECIPROCAL"].severity == "medium"
     assert RULES["MOBILE_PAIR_MISMATCH"].severity == RULES["HREFLANG_LANG_MISMATCH"].severity == "low"
     assert {"MOBILE_ALTERNATE_NOT_RECIPROCAL", "MOBILE_PAIR_MISMATCH", "HREFLANG_LANG_MISMATCH"} <= SITE_DEPENDENT_RULES
-    assert len(R.RULES) == 6 and set(R.RULES) | {"SITEMAP_FORMAT_INVALID"} == SCORE_EXCLUDED_RULES
+    assert len(R.RULES) == 6 and set(R.RULES) | {"SITEMAP_FORMAT_INVALID", "HEAD_VALUE_UNFILLED", "IMAGE_ALT_IS_FILENAME", "OG_IMAGE_SHARED"} == SCORE_EXCLUDED_RULES
 
 
 def test_a_check_from_before_seo1c_shows_the_new_rules_not_tested():
@@ -946,7 +946,7 @@ def test_extraction_v3_keeps_html_lang():
     assert X.extract(html("T", "T", "x", None, "", "pt-BR"), f"{H}/p")["html_lang"] == "pt-BR"
     assert X.extract(html("T", "T", "x", None, "", None), f"{H}/p")["html_lang"] is None
     assert X.extract(html("T", "T", "x", None, "", ""), f"{H}/p")["html_lang"] is None
-    assert X.VERSION == 3
+    assert X.VERSION == 4                         # 4 adds meta / social tags (Website Intelligence); html_lang kept
 
 
 def test_store_keeps_every_hreflang_target_and_replaces_an_older_table(tmp_path, monkeypatch):

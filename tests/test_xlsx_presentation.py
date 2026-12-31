@@ -277,6 +277,7 @@ def test_seo_workbook_empty_states_tell_not_tested_from_nothing_found(tmp_path):
     for name in ("Canonical", "Mobile", "Hreflang"):
         assert wb[name]["A2"].value == RR.NOT_RECORDED and wb[name]["A2"].font.i and wb[name].auto_filter.ref is None
     assert wb["SEO problems"]["A2"].value == "No SEO problems were found in this check."
+    assert wb["SEO tags"]["A2"].value.startswith("No HTML page's SEO elements were recorded")         # WI-A sheet
     assert len(wb["Elements"]._charts) == 0                                               # all zero: no chart
     db = str(tmp_path / "coverage.db")
     c = sqlite3.connect(db)
@@ -288,7 +289,8 @@ def test_seo_workbook_empty_states_tell_not_tested_from_nothing_found(tmp_path):
     wb = openpyxl.load_workbook(found)
     for name, kind in (("Canonical", "canonical"), ("Mobile", "mobile"), ("Hreflang", "hreflang")):
         assert wb[name]["A2"].value == RR.EMPTY_RELATION[kind]
-    assert wb.sheetnames == ["Summary", "Elements", "Rules", "SEO problems", "Pages", "Canonical", "Mobile", "Hreflang"]
+    assert wb.sheetnames == ["Summary", "Elements", "Rules", "SEO problems", "Pages", "SEO tags", "Canonical", "Mobile",
+                             "Hreflang"]
 
 
 def test_seo_workbook_colours_states_and_severity_and_charts_real_counts(tmp_path):

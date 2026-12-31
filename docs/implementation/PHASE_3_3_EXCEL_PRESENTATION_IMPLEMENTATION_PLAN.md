@@ -5,7 +5,7 @@ Owner approval: D1–D5 approved on 23 December 2026, with these decisions:
 - Hyperlinks only on worksheets with at most 10,000 data rows. Bigger sheets keep plain URL text.
 - The full audit workbook's `Contents` sheet goes first.
 - Budget: at most +10% generation time and +10% file size, or a measured exception for the owner to review.
-- Bajaj Mall vernacular SEO is a separate future workstream and is not part of this phase.
+- Vernacular (multi-language) SEO for one external site is a separate future workstream and is not part of this phase.
 
 ## 1. Verified repository state
 

@@ -18,6 +18,10 @@ that need them are NOT_TESTED / leave that signal unknown.
 Version 3 (SEO-1c.2) adds `html_lang`: the first <html> tag's lang attribute (None when absent or empty), for the hreflang
 language check. Older rows have none: that check is NOT_TESTED.
 
+Version 4 (Website Intelligence) adds `meta`: meta keywords, the Open Graph and Twitter card tags, the page's other
+named meta tags (name, whether empty, length; not their values), tag manager container IDs and the script count, for the
+SEO tags sheet. Older rows have none: those cells read "not recorded".
+
 Not extracted: canonicals / hreflang sent in HTTP Link headers (the crawl doesn't keep that header).
 """
 from __future__ import annotations
@@ -28,13 +32,23 @@ import urllib.parse
 from html.parser import HTMLParser
 from typing import Any, Dict, List, Optional, Tuple
 
-VERSION = 3                                            # 2: rel=alternate links, Product identifier (SEO-1c)
+VERSION = 4                                            # 2: rel=alternate links, Product identifier (SEO-1c)
                                                        # 3: <html lang> (SEO-1c.2)
+                                                       # 4: meta / Open Graph / Twitter tags, scripts (Website Intelligence)
 LIMIT_BYTES = 3_000_000                                # same cap as page_checks.scan
 PRODUCT_KEYS = ("sku", "gtin", "gtin13", "gtin14", "gtin12", "gtin8", "mpn")
 CAPS = {"canonicals": 20, "headings": 200, "hreflang": 200, "jsonld": 50, "jsonld_props": 40, "microdata": 50,
-        "rdfa": 50, "props": 100, "alt_examples": 5, "robots": 20, "alternates": 20}
-TEXT = {"title": 300, "description": 500, "heading": 200, "href": 500}
+        "rdfa": 50, "props": 100, "alt_examples": 5, "robots": 20, "alternates": 20, "meta_other": 50,
+        "tag_ids": 10}
+TEXT = {"title": 300, "description": 500, "heading": 200, "href": 500, "meta": 500}
+OG_KEYS = ("og:title", "og:description", "og:image", "og:url", "og:type", "og:locale", "og:site_name")
+TWITTER_KEYS = ("twitter:card", "twitter:title", "twitter:description", "twitter:image")
+# meta names read elsewhere or not page-specific: not listed among the page's other meta tags
+_KNOWN_META = {"description", "keywords", "viewport", "generator", "theme-color", "format-detection", "referrer",
+               "color-scheme", "msapplication-tilecolor", "msapplication-config", "apple-mobile-web-app-capable",
+               "apple-mobile-web-app-status-bar-style", "apple-mobile-web-app-title", "application-name", "author",
+               "google-site-verification", "msvalidate.01", "yandex-verification", "p:domain_verify", "facebook-domain-verification"}
+_TAG_ID = re.compile(r"\bGTM-[A-Z0-9]{4,12}\b")
 HEADINGS = {"h1": 1, "h2": 2, "h3": 3, "h4": 4, "h5": 5, "h6": 6}
 _WS = re.compile(r"\s+")
 _IMG_EXT = re.compile(r"\.(?:jpe?g|png|gif|webp|svg|avif|bmp|tiff?|heic)$", re.I)
@@ -167,6 +181,13 @@ class _Parser(HTMLParser):
         self.md_props: List[str] = []
         self.rdfa_items: List[Dict[str, Any]] = []
         self.rdfa_props: List[str] = []
+        self.keywords: Optional[str] = None           # v4: meta keywords, Open Graph / Twitter tags, other meta, scripts
+        self.og: Dict[str, str] = {}
+        self.twitter: Dict[str, str] = {}
+        self.viewport: Optional[str] = None
+        self.meta_other: List[Dict[str, Any]] = []
+        self.scripts = 0
+        self.scripts_external = 0
         self.truncated: set = set()
 
     def _add(self, lst: List, item: Any, cap: str) -> None:
@@ -195,6 +216,18 @@ class _Parser(HTMLParser):
             elif name in ROBOTS_NAMES:
                 self._add(self.robots, {"name": name, "directives": parse_directives(a.get("content", "")),
                                         "where": where}, "robots")
+            content = _clean(a.get("content", ""), TEXT["meta"])
+            prop = a.get("property", "").strip().lower()
+            if prop in OG_KEYS and prop not in self.og:
+                self.og[prop] = content
+            elif name in TWITTER_KEYS and name not in self.twitter:
+                self.twitter[name] = content
+            elif name == "keywords" and self.keywords is None:
+                self.keywords = content
+            elif name == "viewport" and self.viewport is None:
+                self.viewport = content
+            elif name and name not in _KNOWN_META and name not in ROBOTS_NAMES and not name.startswith(("og:", "twitter:")):
+                self._add(self.meta_other, {"name": name[:80], "empty": not content, "chars": len(content)}, "meta_other")
         elif tag == "link":
             rels = a.get("rel", "").lower().split()
             if "canonical" in rels:
@@ -234,6 +267,10 @@ class _Parser(HTMLParser):
                     self.h_alt.append(a["alt"])
         elif tag == "script" and "ld+json" in a.get("type", "").lower():
             self.script_ld = []
+        if tag == "script" and not self.svg:          # v4: every script, inline or loaded
+            self.scripts += 1
+            if a.get("src", "").strip():
+                self.scripts_external += 1
         if "itemscope" in a:
             self._add(self.md_items, {"itemtype": a.get("itemtype", "")[:200] or None, "line": self.getpos()[0]}, "microdata")
         if a.get("itemprop"):
@@ -343,8 +380,23 @@ def _elements(p: "_Parser", html: str) -> Dict[str, Any]:
                        "microdata": p.md_items, "microdata_props": p.md_props,
                        "rdfa": p.rdfa_items, "rdfa_props": p.rdfa_props},
         "images_alt": p.alt,
+        "meta": {"keywords": p.keywords, "viewport": p.viewport, "og": p.og, "twitter": p.twitter,
+                 "other": p.meta_other, "tag_manager_ids": _tag_ids(html, p.truncated),
+                 "scripts": p.scripts, "scripts_external": p.scripts_external},
         "truncated": sorted(p.truncated | ({"html"} if cut else set())),
     }
+    return out
+
+
+def _tag_ids(html: str, truncated: set) -> List[str]:
+    """Tag manager container IDs named on the page (public IDs, e.g. in the loader script or its noscript frame)."""
+    out: List[str] = []
+    for m in _TAG_ID.finditer((html or "")[:LIMIT_BYTES]):
+        if m.group(0) not in out:
+            if len(out) >= CAPS["tag_ids"]:
+                truncated.add("tag_ids")
+                break
+            out.append(m.group(0))
     return out
 
 

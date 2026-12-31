@@ -432,6 +432,23 @@ _r("PLACEHOLDER_TEXT", "page", "high", "content",
    "Placeholder text left on a live page looks unfinished to visitors and search engines: {value}.",
    "Replace the placeholder with the real content.",
    "The next check finds no lorem ipsum.")
+_r("HEAD_VALUE_UNFILLED", "template", "high", "content",
+   "{n_pages} {template} show a template value left empty in the title or meta tags",
+   "Search results and shared links show text like 'starting at .' or '{{{{price}}}}' instead of the real value: {value}.",
+   "Fill the value in the server HTML (title, meta description, og: and twitter: tags), or leave the words out when "
+   "there is no value.",
+   "The next check finds every head text filled in.")
+_r("IMAGE_ALT_IS_FILENAME", "page", "low", "experience",
+   "{n_pages} {template} use an image's file name as its alt text",
+   "Screen readers read out the file name, and search engines learn nothing about the image: {value}.",
+   "Describe what each image shows in a few words, instead of its file name or camera code.",
+   "The next check finds descriptive alt text.")
+_r("OG_IMAGE_SHARED", "subject", "low", "content",
+   "{n_pages} product pages share one og:image",
+   "When these pages are shared, every one shows the same picture ({subject}) instead of its own product: {value} "
+   "different products use it.",
+   "Set og:image on each product page to that product's main photo.",
+   "The next whole-site check finds fewer than 10 products sharing it.")
 _r("READABILITY_DIFFICULT", "page", "low", "content",
    "{n_pages} {template} are very hard to read",
    "Long sentences and long words make the text hard for most readers: {value}.",

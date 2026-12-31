@@ -161,6 +161,33 @@ def test_classification_keeps_target_site_failures_apart():
     assert connectivity.maybe_db_connection_error(ConnectionRefusedError(111, "refused"))   # decided by a probe
 
 
+def test_a_refused_database_connect_is_an_outage_even_if_the_database_is_back_by_the_probe():
+    """A connection refused while asyncpg was opening it is a database outage. It must not depend on a probe a moment
+    later failing too: the database may already be back, and the check would then be marked failed, not resumed."""
+    import socket
+    import asyncpg
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    port = s.getsockname()[1]
+    s.close()                                        # nothing listens on this port now
+
+    async def refused():
+        try:
+            await asyncpg.connect(host="127.0.0.1", port=port, user="x", database="x", timeout=5, ssl=False)
+        except Exception as e:
+            return e
+    err = asyncio.run(refused())
+    assert isinstance(err, OSError), err
+    assert connectivity.is_db_connection_error(err)
+    try:
+        raise RuntimeError("could not read the next batch") from err
+    except RuntimeError as wrapped:
+        assert connectivity.is_db_connection_error(wrapped)
+    assert asyncio.run(connectivity.classify(None, err))        # decided without a probe (no pool needed)
+    # the same error type raised anywhere else is still only "maybe", decided by a probe
+    assert not connectivity.is_db_connection_error(ConnectionRefusedError(111, "refused"))
+
+
 def test_backoff_is_bounded_with_jitter():
     b = connectivity.Backoff(base=1, cap=30, rng=random.Random(7))
     for n in range(1, 40):

@@ -277,7 +277,7 @@ compatibility. Phase 3.4 compaction stays **off by default** until the owner has
 | 5 | Filters not set on key/value and empty-state sheets that had a header-only filter on `main` | Approved D2 rule; listed here because a filter that existed on `main` is gone from 7 sheets |
 | 6 | The pre-merge intermittent test failure | Pre-existing (§3); fixed by PR #109 (not merged) |
 | 7 | The preliminary §5 times for four workbooks measured the cache | Corrected in §5 |
-| 8 | Bajaj Mall vernacular SEO | Separate workstream |
+| 8 | Vernacular (multi-language) SEO for one external site | Separate workstream |
 | 9 | Management report look (brand Dashboard) | Kept on purpose; only properties and print setup changed |
 
 ## 8. What changed in this document after the merge
