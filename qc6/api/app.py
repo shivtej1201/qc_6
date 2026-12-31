@@ -481,6 +481,8 @@ class SitePatch(BaseModel):
     js_max_pages: Optional[int] = Field(default=None, ge=1, le=1_000_000)
     wi_per_template: Optional[int] = Field(default=None, ge=0, le=50)   # WI-2: browser sample per page type (0: off)
     wi_urls: Optional[List[str]] = Field(default=None, max_length=200)  # WI-2: addresses always in the browser sample
+    wi_phone: Optional[bool] = None                                     # WI-8: the browser sample also on a phone screen
+    wi_screenshots: Optional[bool] = None                               # WI-8: keep screenshots (500 MB per check)
 
 
 @app.patch("/api/v2/sites/{site_id}")
@@ -546,6 +548,9 @@ async def patch_site(site_id: int, body: SitePatch, me=Depends(current_member)):
         st["js_max_pages"] = body.js_max_pages
     if body.wi_per_template is not None:
         st["wi_per_template"] = body.wi_per_template
+    for k in ("wi_phone", "wi_screenshots"):
+        if getattr(body, k) is not None:
+            st[k] = bool(getattr(body, k))
     if body.wi_urls is not None:
         clean_urls = []
         for u in body.wi_urls:
@@ -710,6 +715,11 @@ async def wi_status(site_id: int, run: Optional[int] = None, me=Depends(current_
                   count(*) FILTER (WHERE (evidence->>'hidden')::boolean) AS hidden
            FROM wi_observations WHERE run_id = $1 AND site_id = $2 AND view = 'ssr'
            GROUP BY component_key, status""", rid, site_id)
+    phone: Dict[str, Dict[str, int]] = {}             # WI-8: the sample pages read on a phone, one status per page
+    for r in await pool.fetch("""SELECT component_key, status, count(*) AS n FROM wi_observations
+                                 WHERE run_id = $1 AND site_id = $2 AND device = 'mobile' AND view = 'hydrated'
+                                 GROUP BY 1, 2""", rid, site_id):
+        phone.setdefault(r["component_key"], {})[r["status"]] = r["n"]
     by: Dict[str, Dict[str, Any]] = {}
     for r in rows:
         d = by.setdefault(r["component_key"], {"key": r["component_key"], "counts": {k: 0 for k in WS.STATUSES},
@@ -721,7 +731,8 @@ async def wi_status(site_id: int, run: Optional[int] = None, me=Depends(current_
     for key, d in by.items():
         c = defs.get(key) or {}
         out.append({**d, "label": c.get("label", key), "type": c.get("type"), "expectation": c.get("expectation"),
-                    "priority": c.get("priority"), "owner_team": c.get("owner_team"), "defined": key in defs})
+                    "priority": c.get("priority"), "owner_team": c.get("owner_team"), "defined": key in defs,
+                    "phone": phone.get(key)})
     statuses = (st for d in by.values() for st, n in d["counts"].items() for _ in range(n))
     return {"run_id": rid, "components": sorted(out, key=lambda x: x["key"]),
             "score": WW.score({"components": statuses})}
@@ -746,11 +757,18 @@ async def wi_observations(site_id: int, component: str, run: Optional[int] = Non
         "SELECT page_url FROM wi_observations WHERE run_id = $1 AND site_id = $2 AND component_key = $3 AND view = 'ssr' "
         "AND ($4::text IS NULL OR status = $4) ORDER BY page_url OFFSET $5 LIMIT $6",
         rid, site_id, component, status, offset, limit)]
-    rows = await pool.fetch("SELECT page_url, view, found, status, value, evidence FROM wi_observations WHERE run_id = $1 "
+    rows = await pool.fetch("SELECT page_url, device, view, found, status, value, evidence FROM wi_observations WHERE run_id = $1 "
                             "AND site_id = $2 AND component_key = $3 AND page_url = ANY($4::text[])", rid, site_id, component, urls)
     pages: Dict[str, Dict[str, Any]] = {u: {"url": u, "views": {v: None for v in WS.VIEWS}} for u in urls}
     for r in rows:
         p = pages[r["page_url"]]
+        if r["device"] == "mobile":                    # WI-8: the same page read on a phone
+            ph = p.setdefault("phone", {"views": {v: None for v in WS.VIEWS if v != "ssr"}})
+            ph["views"][r["view"]] = r["found"]
+            if r["view"] == "hydrated":
+                ph.update(status=r["status"], label=WS.LABEL[r["status"]], evidence=r["evidence"],
+                          text=(r["value"] or {}).get("text"))
+            continue
         p["views"][r["view"]] = r["found"]
         if r["view"] == "ssr":
             p["status"], p["label"] = r["status"], WS.LABEL[r["status"]]
@@ -4420,7 +4438,7 @@ async def access_test(site_id: int, me=Depends(current_member)):
 # ------------------------------------------------------------------ objects (screenshots)
 @app.get("/api/v2/objects/{name}")
 async def objects(name: str, me=Depends(current_member)):
-    if not re.fullmatch(r"(visit|journey)-[0-9]+(-[0-9]+)?\.jpg", name):
+    if not re.fullmatch(r"(visit|journey)-[0-9]+(-[0-9]+)?\.jpg|wi-[0-9]+-[0-9]+-[12]\.jpg", name):   # wi-: WI-8
         raise problem(404, "Not found")
     path = os.path.join(settings.objects_dir, name)
     if not os.path.isfile(path):

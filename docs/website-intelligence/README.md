@@ -14,6 +14,7 @@ HTML of every page and in a real browser on a sample. It reports what it found w
 | WI-5 | `WI_5_INTERACTIONS.md` | opt-in safe clicks; store-locator results |
 | WI-6 | `WI_6_SCREEN_AND_WORKBOOK.md` | Components screen; component workbook in the Report Centre |
 | WI-7 | `WI_7_PROBLEMS.md` | component problems with fix tracking, not scored |
+| WI-8 | `WI_8_EVIDENCE.md` | the browser sample on a phone screen; screenshots with the 500 MB cap |
 
 ## Owner decisions applied (2026-12-31)
 
@@ -21,12 +22,12 @@ HTML of every page and in a real browser on a sample. It reports what it found w
   every page.
 * **D3:** API capture is observe-only.
 * **D4:** every new rule is unscored.
-* **D5:** the evidence cap is 500 MB per check. It is for screenshots, which are not added yet.
+* **D5:** the evidence cap is 500 MB per check, for the screenshots (WI-8).
 * **D6:** auto-lead comes only from a configured per-site signal; otherwise it is UNKNOWN.
 
 ## Not done yet
 
-* Screenshots, and with them the 500 MB evidence cap (D5).
-* Mobile views. Only the desktop browser is used; `device` is recorded as `desktop`.
+* Problems found only on a phone. The phone view is evidence; problems and the WI score come from the computer
+  screen (WI-8).
 * Typing into inputs, and multi-step flows (Journeys covers those).
 * Opening the component workbook in Microsoft Excel. It was only read back with openpyxl.

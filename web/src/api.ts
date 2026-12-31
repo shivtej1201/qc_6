@@ -354,6 +354,8 @@ export type WiStatusCode = "PRESENT" | "NOT_PRESENT" | "BROKEN" | "DATA_MISMATCH
 export interface WiComponentStatus {
   key: string; label: string; type: string | null; expectation: string | null; priority: string | null; owner_team: string | null;
   defined: boolean; pages: number; sampled: number; client_only: number; hidden: number; counts: Record<WiStatusCode, number>;
+  /** WI-8: the browser sample read on a phone, pages per status; null when the site doesn't read it on a phone. */
+  phone?: Partial<Record<WiStatusCode, number>> | null;
 }
 export interface WiStatus { run_id: number | null; components: WiComponentStatus[];
   score: { version: string; score: number | null; areas_without_evidence: string[] } }

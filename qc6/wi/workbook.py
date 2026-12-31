@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import asyncio
 import json
-from typing import Any, Dict, List, Sequence
+from typing import Any, Dict, List, Optional, Sequence
 
 from qc6.wi import status as ST, weights as W
 
@@ -28,7 +28,8 @@ STATUS_COLOURS = {ST.LABEL[ST.PRESENT]: ("#E6F4EA", "#1E4620"), ST.LABEL[ST.BROK
                   ST.LABEL[ST.NOT_VERIFIED]: ("#F1F3F4", "#3C4043")}
 
 PAGES_HEAD = ["URL", "Component", "Status", "Server HTML", "Page before scripts", "Page after scripts", "Visible",
-              "In browser sample", "Shown only after scripts", "Hidden", "Why not verified", "Text found"]
+              "In browser sample", "Shown only after scripts", "Hidden", "Why not verified", "Text found",
+              "Status on a phone", "Visible on a phone", "Screenshot", "Phone screenshot"]   # the last four: WI-8
 PRICES_HEAD = ["URL", "Component", "Consistent", "Sources compared", "Server HTML", "Page after scripts",
                "Structured data (Offer)", "Page API"]
 FINANCE_HEAD = ["URL", "Component", "Auto-lead", "Why unknown", "Plans returned", "Plan values"]
@@ -45,6 +46,12 @@ def _views(rows: List[Dict[str, Any]]) -> Dict[tuple, Dict[str, Any]]:
     out: Dict[tuple, Dict[str, Any]] = {}
     for r in rows:
         d = out.setdefault((r["page_url"], r["component_key"]), {"views": {}})
+        if r.get("device") == "mobile":                  # WI-8: the same page read on a phone
+            ph = d.setdefault("phone", {"views": {}})
+            ph["views"][r["view"]] = r["found"]
+            if r["view"] == "hydrated":
+                ph.update(status=r["status"], evidence=r["evidence"] or {})
+            continue
         d["views"][r["view"]] = r["found"]
         if r["view"] == "ssr":
             d.update(status=r["status"], value=r["value"] or {}, evidence=r["evidence"] or {})
@@ -125,7 +132,7 @@ async def write(pool, site: Dict[str, Any], run_id: int, path: str) -> Dict[str,
             st.empty_state(ws, 5, "No component observations in this check. Define components in the site's settings.")
         counts["components"] = len(by)
         # -------- the per-page lists, streamed in id order
-        pages = _Lists(wb, st, "Pages", PAGES_HEAD, [60, 24, 16, 12, 12, 12, 10, 10, 12, 10, 40, 50], status_col=2)
+        pages = _Lists(wb, st, "Pages", PAGES_HEAD, [60, 24, 16, 12, 12, 12, 10, 10, 12, 10, 40, 50, 16, 12, 26, 26], status_col=2)
         prices = _Lists(wb, st, "Prices", PRICES_HEAD, [60, 24, 12, 10, 16, 16, 16, 16])
         finance = _Lists(wb, st, "Finance", FINANCE_HEAD, [60, 24, 12, 44, 10, 40])
         inter = _Lists(wb, st, "Interactions", INTER_HEAD, [60, 24, 10, 10, 50])
@@ -137,7 +144,7 @@ async def write(pool, site: Dict[str, Any], run_id: int, path: str) -> Dict[str,
             if not urls:
                 break
             last = urls[-1]
-            rows = await pool.fetch("""SELECT page_url, component_key, view, found, status, value, evidence
+            rows = await pool.fetch("""SELECT page_url, component_key, device, view, found, status, value, evidence
                                        FROM wi_observations WHERE run_id = $1 AND page_url = ANY($2::text[])
                                        ORDER BY page_url, component_key, id""", run_id, urls)
             await asyncio.to_thread(_write_chunk, _views([dict(r) for r in rows]), pages, prices, finance, inter)
@@ -182,6 +189,17 @@ async def write(pool, site: Dict[str, Any], run_id: int, path: str) -> Dict[str,
     return counts
 
 
+def _shot(ev: Dict[str, Any]) -> str:
+    return ev.get("screenshot") or ev.get("screenshot_skipped") or ""
+
+
+def _phone_cells(ph: Optional[Dict[str, Any]], ev: Dict[str, Any]) -> List[str]:
+    """Status on a phone, visible there, and both screenshots (file name, or why none was kept); blank when not read."""
+    pe = (ph or {}).get("evidence") or {}
+    st = (ph or {}).get("status")
+    return [ST.LABEL.get(st, st) if st else "", _yn((ph or {}).get("views", {}).get("visible")), _shot(ev), _shot(pe)]
+
+
 def _write_chunk(grouped, pages: _Lists, prices: _Lists, finance: _Lists, inter: _Lists) -> None:
     for (url, key), d in grouped.items():
         if "status" not in d:
@@ -189,7 +207,8 @@ def _write_chunk(grouped, pages: _Lists, prices: _Lists, finance: _Lists, inter:
         ev, v = d.get("evidence") or {}, d["views"]
         pages.add([url, key, ST.LABEL.get(d["status"], d["status"]), _yn(v.get("ssr")), _yn(v.get("dom")),
                    _yn(v.get("hydrated")), _yn(v.get("visible")), _yn(ev.get("sampled")), _yn(ev.get("client_only")),
-                   _yn(ev.get("hidden")), ev.get("reason") or "", (d.get("value") or {}).get("text") or ""])
+                   _yn(ev.get("hidden")), ev.get("reason") or "", (d.get("value") or {}).get("text") or "",
+                   *_phone_cells(d.get("phone"), ev)])
         p = ev.get("prices")
         if p:
             a = p.get("amounts") or {}

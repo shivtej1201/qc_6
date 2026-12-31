@@ -23,6 +23,18 @@ const EXAMPLE = `# One entry per component. Selectors are CSS; nothing here is s
   expected_on: {url_patterns: ["^/product/"]}
 `;
 
+const PHONE_BAD: WiStatusCode[] = ["BROKEN", "NOT_PRESENT", "DATA_MISMATCH"];
+const phoneProblems = (c: WiComponentStatus) => PHONE_BAD.reduce((n, k) => n + (c.phone?.[k] || 0), 0);
+function phoneCell(c: WiComponentStatus) {
+  if (!c.phone) return <span className="faint">–</span>;
+  const read = Object.values(c.phone).reduce((n, v) => n + (v || 0), 0);
+  const bad = phoneProblems(c);
+  const nv = (c.phone.NOT_VERIFIED || 0) + (c.phone.UNKNOWN || 0);
+  return <>{bad ? <StatusBadge tone="fail" label={`${bad.toLocaleString()} with a problem`} /> : <span>{read - nv > 0 ? "No problem" : ""}</span>}
+    {nv > 0 && <span className="faint"> {nv.toLocaleString()} not verified</span>}
+    <span className="faint"> of {read.toLocaleString()}</span></>;
+}
+
 export function ComponentsView({ site }: { site: Site }) {
   const st = useLoad(() => api.wiStatus(site.id), [site.id]);
   const pr = useLoad(() => api.wiPricing(site.id), [site.id]);
@@ -32,6 +44,15 @@ export function ComponentsView({ site }: { site: Site }) {
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState("");
   const [err, setErr] = useState<string | null>(null);
+  const [opts, setOpts] = useState({ wi_phone: !!site.settings?.wi_phone, wi_screenshots: !!site.settings?.wi_screenshots });
+  const setOpt = async (k: "wi_phone" | "wi_screenshots", v: boolean) => {
+    setErr(null);
+    try {
+      await api.patchSite(site.id, { [k]: v });
+      setOpts((o) => ({ ...o, [k]: v }));
+      toast(`${k === "wi_phone" ? "Phone view" : "Screenshots"} ${v ? "on" : "off"} from the next check.`);
+    } catch (e: any) { setErr(e.detail || e.message); }
+  };
 
   const open = async () => {
     setErr(null);
@@ -67,6 +88,9 @@ export function ComponentsView({ site }: { site: Site }) {
       key: s.key, header: s.label, sortValue: (c) => c.counts[s.key] || 0,
       cell: (c) => (c.counts[s.key] ? <StatusBadge tone={s.tone} label={c.counts[s.key].toLocaleString()} /> : <span className="faint">0</span>) })),
     { key: "sampled", header: "In browser", sortValue: (c) => c.sampled, cell: (c) => c.sampled.toLocaleString() },
+    ...(st.data?.components.some((c) => c.phone) ? [{
+      key: "phone", header: "On a phone", sortValue: (c: WiComponentStatus) => phoneProblems(c),
+      cell: (c: WiComponentStatus) => phoneCell(c) }] : []),
   ];
   const priceRows = Object.entries(pr.data?.components || {});
   const finRows = fin.data?.components || [];
@@ -83,6 +107,12 @@ export function ComponentsView({ site }: { site: Site }) {
         </Panel>
       )}
       {!editing && err && <div className="mb-4.5"><ErrorBox text={err} /></div>}
+      <fieldset className="row mb-4.5 gap-4 text-[13px]" aria-label="Browser evidence">
+        <label className="row gap-1.5"><input type="checkbox" checked={opts.wi_phone}
+          onChange={(e) => setOpt("wi_phone", e.target.checked)} /> Also read the browser sample on a phone screen</label>
+        <label className="row gap-1.5"><input type="checkbox" checked={opts.wi_screenshots}
+          onChange={(e) => setOpt("wi_screenshots", e.target.checked)} /> Keep screenshots (up to 500 MB per check)</label>
+      </fieldset>
       <div className="mb-4.5" data-reveal>
         <DataTable<WiComponentStatus> caption="Components and their status on the latest check" wrapClassName="rt" columns={cols}
           rows={st.data ? st.data.components : null} rowKey={(c) => c.key} loading={st.loading}
