@@ -163,6 +163,20 @@ def two_ways(migrated, tmp_path_factory):
             shutil.copyfile(pkg["path"], keep)
             zips[mode] = (pkg, keep)
         out["zips"] = zips
+        # the CSV package of one crawl, built again from its database in this process and in the helper
+        from qcv5.reports.on_page_csv_packager import build_on_page_csv_package
+        db = os.path.join(report_package.run_dir(rid), "coverage.db")
+        kw = dict(package_name="QC_V6_COVERAGE", project_id="127.0.0.1", make_zip=False, full_integrity_check=False)
+        again = {}
+        for mode in ("thread", "process"):
+            root = str(tmp_path_factory.mktemp(f"pkg_{mode}"))
+            if mode == "thread":
+                await asyncio.to_thread(build_on_page_csv_package, db, f"RUN{rid}", root, **kw)
+            else:
+                await child_process.run(build_on_page_csv_package, db, f"RUN{rid}", root, **kw)
+            d = os.path.join(root, "QC_V6_COVERAGE")
+            again[mode] = {n: open(os.path.join(d, n), "rb").read() for n in sorted(os.listdir(d)) if n.endswith(".csv")}
+        out["again"] = again
         await pool.close()
         return out
     try:
@@ -182,12 +196,23 @@ def test_the_check_completes_with_the_same_findings(two_ways):
     assert {"report_package", "link_facts"} <= set((t.get("timings") or {}))
 
 
-def test_the_csv_package_is_the_same(two_ways):
+def test_both_crawls_write_the_whole_csv_package(two_ways):
+    """Two separate crawls: the same files with the same number of rows. Their cells are not compared here: some
+    depend on crawl timing (whether a link target was a new check or reused one made for another page a moment
+    earlier). The next test compares the cells, from one crawl."""
     a, b = two_ways["thread"]["csv"], two_ways["process"]["csv"]
     assert sorted(a) == sorted(b) and "03_url_audit.csv" in a and "12_issues.csv" in a
-    for name in a:
-        assert a[name] == b[name], name
+    assert {n: len(r) for n, r in a.items()} == {n: len(r) for n, r in b.items()}
     assert len(a["03_url_audit.csv"]) > 1 and len(a["12_issues.csv"]) > 1
+
+
+def test_the_csv_package_is_byte_for_byte_the_same_from_one_crawl(two_ways):
+    a, b = two_ways["again"]["thread"], two_ways["again"]["process"]
+    assert sorted(a) == sorted(b) and "03_url_audit.csv" in a and len(a) >= 16
+    for name in a:
+        if name in ("00_manifest.csv", "01_summary.csv"):
+            continue                                   # when it was made, and how long each file took
+        assert a[name] == b[name], name
 
 
 def test_the_report_zip_has_the_same_files_and_values(two_ways):

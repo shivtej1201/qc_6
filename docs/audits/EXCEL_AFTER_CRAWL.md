@@ -101,7 +101,10 @@ Agree the rate with the site's CDN team before using it.
 * `tests/test_parallel_steps.py`:
   * The helper on its own: it returns a result, raises the step's own error, runs in-process when no process is
     allowed, recovers from a child that dies, and stops the child when cancelled.
-  * The two real paths forced on for a small fixture check, compared with the old path: same findings, same CSV
-    package, and a report ZIP with the same files and values.
+  * The two real paths forced on for a small fixture check, compared with the old path:
+    * the same findings and the same CSV files with the same row counts;
+    * the CSV package built again from that check's database, in this process and in the helper: byte-for-byte the
+      same;
+    * a report ZIP with the same files and values.
 * `tests/test_presets.py`: the new speed is 18 / 18, about 1,000 pages a minute, offered but never the default.
 * `tests/test_api.py`: the preset list includes it.
