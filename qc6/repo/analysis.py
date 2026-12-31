@@ -317,7 +317,8 @@ async def list_runs_for_site_reports(db, site_id):
     return await db.fetch("""SELECT r.id, r.kind, r.status, r.created_at, r.started_at, r.finished_at,
                                     (r.summary->>'pages')::int AS pages, (r.summary->>'score')::float AS score,
                                     r.options->'spot'->>'label' AS spot, r.options ? 'spot' AS is_spot,
-                                    EXISTS (SELECT 1 FROM pages p WHERE p.run_id = r.id) AS has_pages
+                                    EXISTS (SELECT 1 FROM pages p WHERE p.run_id = r.id) AS has_pages,
+                                    EXISTS (SELECT 1 FROM wi_observations o WHERE o.run_id = r.id) AS has_components
                              FROM runs r WHERE r.site_id = $1 ORDER BY r.id DESC LIMIT 50""", site_id)
 
 

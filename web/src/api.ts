@@ -349,6 +349,20 @@ export interface SeoCompare { a: SeoCheckMeta; b: SeoCheckMeta; totals: { a: Seo
   rules: { rule: string; category: string; scored: boolean; a: SeoCounts | null; b: SeoCounts; problem_pages_a: number | null;
     problem_pages_b: number; change: number | null }[] }
 
+export type WiStatusCode = "PRESENT" | "NOT_PRESENT" | "BROKEN" | "DATA_MISMATCH" | "NOT_VERIFIED" | "NOT_APPLICABLE"
+  | "UNKNOWN" | "FIXED_PENDING_RETEST" | "VERIFIED_FIXED";
+export interface WiComponentStatus {
+  key: string; label: string; type: string | null; expectation: string | null; priority: string | null; owner_team: string | null;
+  defined: boolean; pages: number; sampled: number; client_only: number; hidden: number; counts: Record<WiStatusCode, number>;
+}
+export interface WiStatus { run_id: number | null; components: WiComponentStatus[];
+  score: { version: string; score: number | null; areas_without_evidence: string[] } }
+export interface WiPricing { run_id: number | null; total_mismatches: number;
+  components: Record<string, { consistent: number; mismatch: number; not_compared: number }>;
+  mismatches: { component: string; url: string; amounts: Record<string, string>; compared: number }[]; sources?: Record<string, string> }
+export interface WiFinance { run_id: number | null; components: { component: string; auto_lead: { YES: number; NO: number; UNKNOWN: number };
+  unknown_why: Record<string, number>; pages_with_plans: number }[] }
+
 export const api = {
   me: () => req<{ member: Member; workspace: { id: number; name: string } }>("GET", "/api/v2/me"),
   members: () => req<{ members: Member[] }>("GET", "/api/v2/members"),
@@ -514,6 +528,12 @@ export const api = {
   siteReports: (sid: number) => req<{ checks: ReportCheck[] }>("GET", `/api/v2/sites/${sid}/reports`),
   queue: (runId: number, state: string, q: string, offset: number, limit = 100) =>
     req<RunQueue>("GET", `/api/v2/runs/${runId}/queue?${new URLSearchParams({ state, q, offset: String(offset), limit: String(limit) })}`),
+  // Website Intelligence (WI-1..WI-6): component definitions and what the checks found
+  wiStatus: (sid: number) => req<WiStatus>("GET", `/api/v2/sites/${sid}/wi/status`),
+  wiComponentsText: (sid: number) => req<string>("GET", `/api/v2/sites/${sid}/wi/components?format=yaml`),
+  saveWiComponents: (sid: number, text: string) => req<{ components: unknown[] }>("PUT", `/api/v2/sites/${sid}/wi/components`, { text }),
+  wiPricing: (sid: number) => req<WiPricing>("GET", `/api/v2/sites/${sid}/wi/pricing?limit=50`),
+  wiFinance: (sid: number) => req<WiFinance>("GET", `/api/v2/sites/${sid}/wi/finance`),
   sitemapFiles: (sid: number, run: number | null, show: string, q: string, offset: number, limit = 200) =>
     req<SitemapInventory>("GET", `/api/v2/sites/${sid}/sitemap-files?${new URLSearchParams({ ...(run ? { run: String(run) } : {}), show, q, offset: String(offset), limit: String(limit) })}`),
   retryFailed: (runId: number) => req<{ list_id: number; urls: number }>("POST", `/api/v2/runs/${runId}/queue/retry-failed`),
@@ -581,14 +601,14 @@ export interface MailSettings extends Partial<MailForm> { enabled: boolean; can_
   last_result: { ok?: boolean; error?: string; at?: string; run_id?: number; to?: number; report?: string } }
 
 /* Phase 3.5 Report Centre: the reports the worker can build and keep (package = the complete report ZIP). */
-export type ReportKind = "package" | "management" | "full_audit" | "one_sheet" | "non_domain" | "seo_workbook" | "summary_pdf";
+export type ReportKind = "package" | "management" | "full_audit" | "one_sheet" | "non_domain" | "seo_workbook" | "summary_pdf" | "components";
 export interface RunReport { id: number; run_id: number; kind: ReportKind; label: string; file_name: string;
   status: "queued" | "building" | "ready" | "failed" | "replaced";
   size_bytes: number | null; files: number | null; rows: Record<string, number>; seconds: number | null; error: string | null;
   downloads: number; created_at: string | null; finished_at: string | null; download: string | null }
 
 export interface ReportCheck { id: number; kind: string; status: string; spot: string | null; pages: number | null; score: number | null;
-  created_at: string | null; finished_at: string | null; can: { summary: boolean; page_reports: boolean; package: boolean };
+  created_at: string | null; finished_at: string | null; can: { summary: boolean; page_reports: boolean; package: boolean; components?: boolean };
   package: RunReport | null; package_pending: "queued" | "building" | null }
 
 /* A whole-site check's sitemap files (GET /api/v2/sites/{id}/sitemap-files, qc6.sitemap_inventory). Fields a check made

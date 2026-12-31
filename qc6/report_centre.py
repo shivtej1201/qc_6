@@ -41,6 +41,8 @@ KINDS: Dict[str, Dict[str, Any]] = {
                    "name": "qc-non-domain-urls-{host}-check{run}.xlsx"},
     "seo_workbook": {"label": "SEO workbook (Excel)", "type": XLSX, "ext": "xlsx", "needs": "seo",
                      "name": "qc-seo-workbook-{host}-check-{run}.xlsx"},
+    "components": {"label": "Component intelligence (Excel)", "type": XLSX, "ext": "xlsx", "needs": "components",
+                   "name": "qc-components-{host}-check-{run}.xlsx"},
     "summary_pdf": {"label": "Summary for people (PDF)", "type": PDF, "ext": "pdf", "needs": "summary",
                     "name": "qc-report-{host}-check-{run}.pdf"},
 }
@@ -83,6 +85,11 @@ async def why_not(pool, run_id: int, kind: str) -> Optional[str]:
         if r["status"] in SR.NOT_FINISHED:
             return "The SEO workbook is made when the check ends."
         return None if r["has_pages"] else "This check has no page list, so it has no SEO workbook."
+    if needs == "components":
+        if r["status"] not in FINISHED:
+            return "The component workbook is made when the check ends."
+        has = await pool.fetchval("SELECT EXISTS (SELECT 1 FROM wi_observations WHERE run_id = $1)", run_id)
+        return None if has else "This check has no component results: define components in the site's settings."
     if r["status"] != "completed":
         return "This report is made for completed checks only."
     if needs == "summary" and r["is_spot"]:
@@ -138,6 +145,11 @@ async def _seo_workbook(pool, site, run_id, path) -> None:
     await asyncio.to_thread(RR.write_xlsx, path, site, full, SR.db_path(run_id))
 
 
+async def _components(pool, site, run_id, path) -> None:
+    from qc6.wi import workbook
+    await workbook.write(pool, site, run_id, path)
+
+
 async def _summary_pdf(pool, site, run_id, path) -> None:
     from qc6 import report as rep
     data = await rep.gather(pool, site, run_id=run_id)
@@ -156,7 +168,8 @@ def _write(path: str, body: bytes) -> None:
 
 
 BUILDERS: Dict[str, Callable] = {"management": _management, "full_audit": _full_audit, "one_sheet": _one_sheet,
-                                 "non_domain": _non_domain, "seo_workbook": _seo_workbook, "summary_pdf": _summary_pdf}
+                                 "non_domain": _non_domain, "seo_workbook": _seo_workbook, "summary_pdf": _summary_pdf,
+                                 "components": _components}
 
 
 def _unlink(path: Optional[str], run_id: int) -> None:
