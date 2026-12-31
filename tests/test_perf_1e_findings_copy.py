@@ -6,6 +6,7 @@ The findings tables must match row for row, in insertion (id) order, and so must
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 
 os.environ["QC6_ALLOW_PRIVATE_TARGETS"] = "true"
@@ -44,7 +45,9 @@ async def _run(pool, ws, name, copy, monkeypatch):
     counts = await pool.fetch("""SELECT f.rule, c.* FROM fix_counts c JOIN fixes f ON f.id = c.fix_id
                                  WHERE c.run_id = $1 ORDER BY f.rule""", rid)
     strip = lambda r: {k: v for k, v in dict(r).items() if k not in ("fix_id", "run_id", "id", "created_at", "title", "fix_key", "recorded_at")}  # noqa: E731
-    return summary, [tuple(r) for r in rows], [strip(r) for r in counts]
+    # the check's own texts (migration 035) name its example page: compared with the site's address left out, as the rows
+    same = lambda r: {**strip(r), "texts": json.dumps(r["texts"], sort_keys=True).replace(base, "BASE")}  # noqa: E731
+    return summary, [tuple(r) for r in rows], [same(r) for r in counts]
 
 
 @pytest.mark.parametrize("cap_mode, stored", [("legacy", 20 + 10 + 20),   # first 20 rows: a colliding pair uses 2
@@ -65,6 +68,7 @@ def test_copy_path_writes_the_same_findings_in_the_same_order(pg_pool, monkeypat
     assert len(r_old) == stored and len(r_new) == len(r_old)        # 20 cap; colliding pairs keep one row
     assert r_new == r_old                                           # row for row, in insertion order
     assert c_new == c_old and c_old                                 # fix counts read back from findings agree
+    assert all(c["texts"] != "null" for c in c_old)                 # each count kept its check's texts (035)
     first = [r for r in r_old if r[0].startswith("BROKEN_LINK")][0]
     assert '"status": 404' in first[3]      # legacy: the first of two colliding rows; B8: the smallest evidence (also it)
 
