@@ -71,10 +71,11 @@ the commit to test (`git rev-parse HEAD`). One pass, step by step:
    QC6_ALLOW_PRIVATE_TARGETS=true QC6_NO_BROWSER=1 PORT=8097 QC6_DATA_DIR=out/data QC6_DATABASE_URL=postgresql://postgres@127.0.0.1:5432/qc6_e2e python -m qc6.launcher 2>&1 | tee out/launcher.log
    ```
 
-5. Run the routes and workflows, giving the content site's address from step 3:
+5. Run the routes and workflows, giving the content site's address from step 3. `E2E_DATA_DIR` is QC's data folder
+   from step 4: the reports phase looks there for leftover temporary files (without it, only `/tmp` is looked at):
 
    ```bash
-   python scripts/e2e/programme.py --app http://127.0.0.1:8097 --out out --pass-no 1 --db postgresql://postgres@127.0.0.1:5432/qc6_e2e --content http://127.0.0.1:PORT --phase routes-empty --phase sites --phase crawl --phase crawl-control --phase sitemaps --phase fixes --phase reports --phase routes-data
+   E2E_DATA_DIR=out/data python scripts/e2e/programme.py --app http://127.0.0.1:8097 --out out --pass-no 1 --db postgresql://postgres@127.0.0.1:5432/qc6_e2e --content http://127.0.0.1:PORT --phase routes-empty --phase sites --phase crawl --phase crawl-control --phase sitemaps --phase fixes --phase reports --phase routes-data
    ```
 
 6. Run the settings, API, security, worker and restart phases:

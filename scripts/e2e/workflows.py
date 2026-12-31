@@ -597,9 +597,12 @@ def page_urls_in(info: dict, host: str) -> set:
 
 
 def tmp_snapshot(data_dir: str) -> set:
+    """Leftover temporary files. Without a data folder only /tmp is looked at: an empty data_dir would make the patterns
+    start at the file-system root ("/**/*.part") and walk every folder on the machine."""
     import glob
-    pats = ["/tmp/*.xlsx", "/tmp/*.csv", "/tmp/*.zip", "/tmp/*.pdf", "/tmp/*.qccrawl", "/tmp/*.part", "/tmp/qc*", "/tmp/tmp*",
-            f"{data_dir}/**/*.part", f"{data_dir}/**/*.tmp", f"{data_dir}/tmp/**/*"]
+    pats = ["/tmp/*.xlsx", "/tmp/*.csv", "/tmp/*.zip", "/tmp/*.pdf", "/tmp/*.qccrawl", "/tmp/*.part", "/tmp/qc*", "/tmp/tmp*"]
+    if data_dir:
+        pats += [f"{data_dir}/**/*.part", f"{data_dir}/**/*.tmp", f"{data_dir}/tmp/**/*"]
     return {p for pat in pats for p in glob.glob(pat, recursive=True)}
 
 
@@ -610,7 +613,7 @@ def phase_reports(run, br):
     sid, rid = run.state["site_id"], run.state["run_id"]
     host = "good-site.test"
     n_pages = int(run.sql(f"select count(distinct url) from pages where run_id={rid}")[0][0])
-    data_dir = os.environ.get("E2E_DATA_DIR", "")
+    data_dir = os.environ.get("E2E_DATA_DIR") or os.environ.get("QC6_DATA_DIR") or ""   # the app's data folder, if given
     before = tmp_snapshot(data_dir)
     files = run.state.setdefault("report_files", {})
     dl_dir = os.path.join(run.out, "downloads")
