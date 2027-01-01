@@ -22,7 +22,8 @@ from qc6 import sheet_dates
 # YIELD_ROWS rows the writer sleeps briefly, which hands the lock to the waiting event loop.
 YIELD_ROWS = 200                     # measured at 10K pages: no loop delay over 50 ms, build about 8 % slower
 YIELD_S = 0.001
-XLSX_VERSION = 2                     # 2: the "SEO tags" sheet (Website Intelligence); part of the workbook's cache key
+XLSX_VERSION = 3                     # 2: the "SEO tags" sheet (Website Intelligence); 3: the SEO / GEO / AEO scores
+                                     # sheets; part of the workbook's cache key
 SHEET_MAX_ROWS = 1_048_576           # Excel's rows a sheet, the header row included (FU-01: longer lists go on over _2, _3 ...)
 STATE_LABEL = {S.FAIL: "Fail", S.WARNING: "Warning", S.NOT_TESTED: "Not tested", S.PASS: "Pass", S.NOT_APPLICABLE: "Not applicable"}
 STATE_COLOR = {S.FAIL: "#B42318", S.WARNING: "#B54708", S.NOT_TESTED: "#8A969C", S.PASS: "#067647", S.NOT_APPLICABLE: "#C9D2D0"}
@@ -122,6 +123,42 @@ def _areas(extra: Optional[Dict[str, Any]]) -> str:
             "<th class='num'>Weight</th><th class='num'>Score</th><th>0 to 100</th></tr></thead><tbody>" + rows + "</tbody></table>"
             f"<p class='note'>The check's health score {n(sc['score'])} is the areas' weighted mean, as stored with the check "
             f"(formula {e(sc['formula'])}). It covers every problem of the check, not only the SEO elements below.</p></section>")
+
+
+def _scorecard(extra: Optional[Dict[str, Any]], technical: bool) -> str:
+    """SEO, GEO and AEO scores (qc6.search_scorecard): three separate, informational scores, each with its coverage;
+    the critical and high problems to fix first; in the technical report each area and the AI crawler registry too."""
+    sc = (extra or {}).get("scorecard")
+    if not sc:
+        return ""
+    from qc6 import search_scorecard as SC
+
+    def score(v: Optional[float]) -> str:
+        return "—" if v is None else n(round(v))
+    tiles = "".join(f"<div><b>{score(d['score'])}</b><span>{e(d['label'])} score · {d['coverage']}% of its weight tested "
+                    f"({e(d['confidence'])} confidence)</span></div>" for d in sc["dimensions"])
+    nb = len(sc["blockers"])
+    tiles += f"<div><b>{n(nb)}</b><span>critical or high problems to fix first</span></div>"
+    out = ["<section class='keep'><h2>SEO, GEO and AEO scores</h2><div class='facts'>" + tiles + "</div>"]
+    if sc["blockers"]:
+        rows = "".join(f"<tr><td>{_sev(r[0])}</td><td>{ST.code(r[1])}</td><td>{e(r[2])}</td><td class='num'>{n(r[3])}</td>"
+                       f"<td class='num'>{'—' if r[4] == '' else e(r[4]) if isinstance(r[4], str) else n(r[4])}</td></tr>" for r in SC.blocker_rows(sc))
+        out.append("<table class='grid' aria-label='Problems to fix first'><thead><tr><th>Severity</th><th>Rule</th><th>Problem</th>"
+                   "<th class='num'>Pages failing</th><th class='num'>Pages judged</th></tr></thead><tbody>" + rows + "</tbody></table>")
+    if technical:
+        rows = "".join(f"<tr><td>{e(r[0])}</td><td>{e(r[1])}</td><td class='num'>{n(r[2])}</td><td class='num'>"
+                       f"{'—' if r[3] == '' else n(round(r[3]))}</td>" + "".join(f"<td class='num'>{n(x)}</td>" for x in r[4:]) + "</tr>"
+                       for r in SC.summary_rows(sc))
+        out.append("<table class='grid' aria-label='Scores by area'><thead><tr><th>Score</th><th>Area</th><th class='num'>Weight</th>"
+                   "<th class='num'>Score</th><th class='num'>Passed</th><th class='num'>Partly</th><th class='num'>Failed</th>"
+                   "<th class='num'>Not applicable</th><th class='num'>Not tested</th></tr></thead><tbody>" + rows + "</tbody></table>")
+        rows = "".join(f"<tr><td>{e(r[0])}</td><td>{e(r[1])}</td><td>{e(r[2])}</td><td>{e(r[3])}</td></tr>" for r in SC.crawler_rows(sc))
+        out.append("<h3>AI crawlers</h3><table class='grid' aria-label='AI crawlers'><thead><tr><th>Crawler</th><th>What its group "
+                   "controls</th><th>In this check</th><th>robots.txt</th></tr></thead><tbody>" + rows + "</tbody></table>"
+                   "<p class='note'>Told, never scored: the site owner decides which AI crawlers may read the site.</p>")
+    out.append(f"<p class='note'>{e(sc['method'])} Areas that need a person's judgement read Not tested, never Pass. Each rule's "
+               "result is on the workbook's sheet Score rules.</p></section>")
+    return "".join(out)
 
 
 def _coverage(summ: Dict[str, Any], technical: bool = False) -> str:
@@ -321,7 +358,7 @@ def render_site_html(site: Dict[str, Any], summ: Dict[str, Any], audience: str =
     """The SEO executive or technical report. extra: seo_report.report_extra() (score snapshot, indexability, examples,
     groups, other problems); without it, the report is made from the summary alone."""
     technical = audience == "technical"
-    parts = [_head(site, summ, audience, extra), _coverage(summ, technical), _areas(extra)]
+    parts = [_head(site, summ, audience, extra), _coverage(summ, technical), _areas(extra), _scorecard(extra, technical)]
     if technical:
         parts.append(_indexability(extra))
     parts += [_elements(summ), _top(summ, technical, extra), _recs(summ, extra)]
@@ -590,6 +627,9 @@ def write_xlsx(path: str, site: Dict[str, Any], summ: Dict[str, Any], db_path: s
             ("Whole site", (ch.get("record") or {}).get("whole")), ("Pages", cv["pages"]),
             ("Pages with a conclusive answer", cv["pages_with_answer"]), ("HTML pages extracted", cv["pages_extracted"]),
             ("SEO problems found", summ["issue_count"])] + [(f"Element results: {STATE_LABEL[s]}", summ["totals"][s]) for s in S.STATES]
+    for d in (summ.get("scorecard") or {}).get("dimensions", ()):
+        info.append((f"{d['label']} score (informational)",
+                     "not tested" if d["score"] is None else f"{round(d['score'])} of 100, {d['coverage']}% of its weight tested"))
     st.set_properties(X.properties(f"SEO workbook - {site.get('name') or ''} - check #{ch['id']}", str(site.get("name") or ""),
                                    ch["id"], "SEO workbook"))
     recorded = _relations_recorded(db_path)
@@ -597,6 +637,14 @@ def write_xlsx(path: str, site: Dict[str, Any], summ: Dict[str, Any], db_path: s
     sheet("Elements", ["Element", *[STATE_LABEL[s] for s in S.STATES]],
           ([c["label"], *[c["counts"][s] for s in S.STATES]] for c in summ["categories"]), [22] + [14] * 5)
     _state_chart(wb, sheets["Elements"], summ["categories"])
+    sc = summ.get("scorecard")
+    if sc:                                               # SEO / GEO / AEO scores (qc6.search_scorecard), informational
+        from qc6 import search_scorecard as SC
+        sheet("SEO GEO AEO scores", SC.SUMMARY_HEADER, SC.summary_rows(sc), SC.SUMMARY_WIDTHS)
+        sheet("Score rules", SC.RULES_HEADER, SC.rule_rows(sc), SC.RULES_WIDTHS, palettes={3: X.SEVERITY})
+        sheet("Fix first", SC.BLOCKER_HEADER, SC.blocker_rows(sc), SC.BLOCKER_WIDTHS,
+              empty="No critical or high problem fails in this check.", palettes={0: X.SEVERITY})
+        sheet("AI crawlers", SC.CRAWLER_HEADER, SC.crawler_rows(sc), SC.CRAWLER_WIDTHS)
     sheet("Rules", ["Element", "Rule", "Scored", *[STATE_LABEL[s] for s in S.STATES], "Not tested: reasons"],
           ([c["label"], r["rule"], "yes" if r["scored"] else "no", *[r["counts"][s] for s in S.STATES],
             "; ".join(f"{k} {v}" for k, v in sorted(r["not_tested_reasons"].items(), key=lambda kv: -kv[1]))]

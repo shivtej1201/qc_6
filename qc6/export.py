@@ -532,12 +532,15 @@ async def _workbook_inputs(pool, site: Dict[str, Any], run_id: int):
                  "history": await problem_history.history(pool, site, run_id),
                  "severity": sev, "score": (run.get("summary") or {}).get("score"),
                  "page_rows": page_rows, "page_header": DETAIL_HEADER}
+        from qc6 import search_scorecard, workbook       # SEO / GEO / AEO scores, informational
+        extra["scorecard"] = await search_scorecard.scorecard(pool, run_id, workbook.db_path(run_id))
     except BaseException:
         _unlink(tmp)
         raise
     # The key: every input above (the whole run and site rows, the site's access token left out) and the page rows' hash.
     key = [run, {k: v for k, v in site.items() if k != "access_token"}, tickets, extra["problems"], extra["history"], templates,
            sev, h.hexdigest()]
+    key.append(extra["scorecard"])
     return run, extra, tmp, key
 
 
