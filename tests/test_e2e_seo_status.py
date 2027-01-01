@@ -5,8 +5,11 @@ import os
 
 import pytest
 
+from qc6 import answer_checks
 from test_e2e_responsive import METRICS_JS
 from test_e2e_ui import WEB_DIST, _axe, app_url  # noqa: F401  (shared seeded app fixture)
+
+RULESET_RULES = set(answer_checks.RULES) | {"SEARCH_ENGINE_BLOCKED", "AI_CRAWLER_BLOCKED"}
 
 pytestmark = pytest.mark.skipif(not os.path.isdir(WEB_DIST), reason="web app not built (cd web && npm run build)")
 WIDTHS = (320, 390, 768, 1024, 1366)
@@ -389,11 +392,13 @@ def test_related_pages_and_not_scored_chip(app_url):  # noqa: F811
         api, real, shown = r["api"], r["real"], r["shown"]
         assert "relations" in api and real["section"] == 1
         assert real["new_rules"] == 3                                   # the three rules in the canonical card's evidence
-        # each rule on the page's cards that is not scored carries the chip, once: the six SEO-1c rules and the two
-        # page-level Website Intelligence rules (WI-A)
+        # each rule on the page's cards that is not scored carries the chip, once: the six SEO-1c rules, the two
+        # page-level Website Intelligence rules (WI-A) and the seven SEO-view rules of the SEO / GEO / AEO ruleset
         assert sorted(real["chips"]) == sorted(
             ["CANONICAL_TARGET_MISMATCH", "CANONICAL_LOOP", "CANONICAL_SHARED", "MOBILE_ALTERNATE_NOT_RECIPROCAL",
-             "MOBILE_PAIR_MISMATCH", "HREFLANG_LANG_MISMATCH", "HEAD_VALUE_UNFILLED", "IMAGE_ALT_IS_FILENAME"]), real["chips"]
+             "MOBILE_PAIR_MISMATCH", "HREFLANG_LANG_MISMATCH", "HEAD_VALUE_UNFILLED", "IMAGE_ALT_IS_FILENAME",
+             "QUESTION_HEADING_NO_ANSWER", "FAQ_SCHEMA_NOT_VISIBLE", "ARTICLE_AUTHOR_MISSING", "ARTICLE_DATE_MISSING",
+             "SCHEMA_DATE_INVALID", "SCHEMA_SAMEAS_INVALID", "ENTITY_NAME_MISMATCH"]), real["chips"]
         rel = api["relations"]
         if rel and not rel["canonical"] and not rel["named_by_count"]:
             assert "names itself (or nothing)" in real["text"]
@@ -409,7 +414,10 @@ def test_related_pages_and_not_scored_chip(app_url):  # noqa: F811
         assert all(h.startswith("#/page?url=") for h in shown["links"])
         assert r["m"]["overflow"] <= 0 and not r["m"]["tinyN"] and not r["m"]["smallN"], (k, r["m"])
         assert r["axe"] == [], (k, r["axe"])
-        assert all(f.get("scored") is True for f in r["fixes"]["fixes"] if not f["rule"].startswith("CANONICAL_")) and r["fixes"]["fixes"]
+        # every problem of the seeded check is scored but the SEO-1c canonical rules and the SEO / GEO / AEO ruleset's
+        # rules (unscored by design, D4: e.g. the seeded product page's icon button without a name)
+        assert all(f.get("scored") is True for f in r["fixes"]["fixes"]
+                   if not f["rule"].startswith("CANONICAL_") and f["rule"] not in RULESET_RULES) and r["fixes"]["fixes"]
         assert r["plain_chips"] == sum(1 for f in r["fixes"]["fixes"] if f.get("scored") is False)
         assert r["chip"] == "Not scored"
         assert r["fm"]["overflow"] <= 0, (k, r["fm"])
