@@ -36,9 +36,14 @@ def _errors(page, errors, key):
     page.on("console", lambda m: m.type == "error" and "fonts.g" not in m.text and errors.append((key, m.text)))
 
 
-async def _goto(page, url, ready):
+async def _goto(page, url, ready, errors=None):
     await page.goto(url)
-    await page.wait_for_selector(ready)
+    try:
+        await page.wait_for_selector(ready)
+    except Exception as e:                    # noqa: BLE001 - say what the page showed instead, then fail as before
+        body = await page.evaluate("() => (document.body && document.body.innerText || '').slice(0, 800)")
+        raise AssertionError(f"{url} at {page.viewport_size}: {ready!r} never appeared ({type(e).__name__}). "
+                             f"Script errors so far: {errors or []}. The page showed: {body!r}") from e
     await page.wait_for_timeout(250)
 
 
@@ -55,7 +60,7 @@ def test_shell_and_design_page_at_every_width_light_and_dark(app_url):  # noqa: 
                         ctx = await b.new_context(viewport={"width": w, "height": 844 if w < 800 else 900}, has_touch=w < 800, color_scheme=scheme)
                         page = await ctx.new_page()
                         _errors(page, errors, (screen, w, scheme))
-                        await _goto(page, f"{app_url}/#/{screen}", ready)
+                        await _goto(page, f"{app_url}/#/{screen}", ready, errors)
                         out[(screen, w, scheme)] = {
                             "m": await page.evaluate(METRICS_JS), "axe": await _axe(page),
                             "bar": await page.evaluate("""() => { const a = document.querySelector('.appbar'), t = document.querySelector('.topbar');

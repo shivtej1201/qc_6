@@ -232,8 +232,17 @@ def test_launcher_stopped_with_sigterm_stops_its_worker_too(tmp_path):
         assert _until(lambda: len(_runner_pids(p.pid)) == 1, 60), open(tmp_path / "launcher.log").read()
         worker = _runner_pids(p.pid)[0]
         assert _until(lambda: "ready" in open(tmp_path / "launcher.log").read(), 30)
+        # QC is fully up: the web app too, not only the worker (its start-up waits up to 15 s for the database)
+        assert _until(lambda: "Application startup complete" in open(tmp_path / "launcher.log").read(), 60), \
+            open(tmp_path / "launcher.log").read()
         p.send_signal(signal.SIGTERM)                      # what kill, a service manager or docker stop sends
-        p.wait(timeout=45)
+        try:
+            p.wait(timeout=45)
+        except subprocess.TimeoutExpired:                  # say what it was doing, not only that it took too long
+            import psutil
+            state = {w: (psutil.Process(w).status() if psutil.pid_exists(w) else "gone") for w in [worker]}
+            pytest.fail(f"the launcher did not stop within 45 s of SIGTERM; worker {state}; launcher log:\n"
+                        + open(tmp_path / "launcher.log").read()[-4000:])
     finally:
         if p.poll() is None:
             kids = _children(p.pid)
