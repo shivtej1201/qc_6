@@ -147,7 +147,7 @@ Two checks of a local demo shop through `execute_run`.
   - The sharpness value depends on the picture's content, so it is not a blur verdict on its own.
 - A flat single-colour image is recorded (`flat`) but not reported. Colour swatches are legitimate.
 - Animated images are analysed on their first frame.
-- No UI or report changes yet (PR 4). The findings appear wherever findings already appear.
+- No UI or report changes in this part. Part 4 added them (section 10).
 
 ## 8. PR 2 as built: placeholders
 
@@ -251,7 +251,7 @@ Three checks of a local demo shop through `execute_run`:
 
 - No OCR. A "no image" text drawn inside the picture is not read; Tesseract is optional and not used yet.
 - The browser's `TEMPLATE_MISMATCH` evidence is not combined with these rules yet. PR 3 did not add it either (section 9); it is left for a later PR.
-- The placeholder list has an API but no screen yet (PR 4). Findings appear wherever findings already appear.
+- The placeholder list had an API but no screen in this part. Part 4 added the screen (section 10).
 - The keyword lists and thresholds (5 pages, 3 templates, 90 %, 64 px) are constants in `qc6/image_placeholders.py`.
   They are not per-site settings.
 
@@ -365,4 +365,79 @@ each (the same both times):
 - CSS `background-image` pictures are not judged; only `<img>` elements are.
 - The thresholds (8 % / 15 %, 60 %, 1.5× / 2×, 5 %, 16 px, 48 px, 100 px) are constants in `qc6/image_rendered.py`,
   not per-site settings.
-- No UI or report changes (PR 4). The findings appear wherever findings already appear.
+- No UI or report changes in this part. Part 4 added them (section 10).
+
+## 10. PR 4 as built: one summary, a person's review, reports and the screen
+
+`qc6/image_review.py` holds one summary of a check's image problems. The Images screen, the two Excel workbooks and
+both SEO PDFs show the same figures from it.
+
+**How it counts**
+
+- An image problem is one fix of an Image QC rule (parts 1 to 3) with at least one finding in the check.
+- It is *confirmed by QC* when any of its findings in the check has `qc_verdict = confirmed`. Otherwise it *needs
+  manual review*.
+- Findings are counted too, in the same two columns. Together they equal the check's findings for the image rules
+  (a test reconciles this).
+- A person's decision is counted beside QC's verdict. It never moves a needs-review problem into QC's confirmed count.
+
+**A person's review** (table `image_reviews`, migration 037, additive)
+
+- One decision per site, rule and picture. The picture is identified by its content (`sha256:` from the decoded
+  image) where QC knows it, otherwise by its address. A decision on one address of a picture therefore covers every
+  address that serves the same file.
+- Decisions and what they do to the fix. The fix moves through the existing lifecycle (`services.update_fix_in`),
+  with a fix event and the audit log. A move the lifecycle doesn't allow is skipped, never forced.
+
+| Decision | Fix |
+|---|---|
+| Confirmed (by a person) | a won't-fix fix reopens; otherwise unchanged |
+| False positive / Intentional | open, in progress or fixed-pending-check → won't fix |
+| Resolved | open or in progress → fixed, pending check (only a later check can verify it) |
+| Needs review | a won't-fix fix reopens |
+
+- After each check (`runner`, before the score), `sync` puts a problem that is found again back to won't fix when a
+  person dismissed that picture, with a fix event naming the decision. It is idempotent. If it fails, the check is
+  not failed: the fixes stay as found and the run summary records `image_reviews_error`.
+
+**API**
+
+- `GET /api/v2/sites/{id}/image-qc` returns the latest completed check or `?run=`, with filters `rule`, `verdict`
+  (`confirmed` / `needs_review`) and `decision` (`none` = not reviewed). It shows at most 500 problems; the workbooks
+  have every one.
+- `POST /api/v2/sites/{id}/image-qc/{fix_id}/review` takes `{decision, note}`. It needs editor or owner; the site
+  must belong to the caller's workspace.
+
+**Reports**
+
+- Full audit workbook: sheets *Image QC* (per rule with a total row) and *Image QC problems* (every problem). The
+  summary is part of the workbook's cache key.
+- Management workbook: sheets *Image QC* and *Image QC Problems*, only when the check has image problems.
+- SEO PDFs: an *Image QC* section after the recommendations. Both reports show the figures; the technical report also
+  lists the first 25 problems and says how many more are in the workbooks.
+
+**Screen**
+
+The Images view has an *Image QC* panel: four figures, filters (rule, QC verdict, review), the problem table and a
+detail drawer. The drawer shows the evidence, the page screenshot when the visit has one, and the review buttons (for
+editors), with an optional note. A *Placeholder images* drawer lists, adds (by address), confirms, rejects and removes
+placeholder entries through the part 2 API.
+
+**Tests**
+
+`tests/test_image_review.py` (17 tests):
+
+- picture key and filters;
+- each decision against the lifecycle's allowed moves;
+- reconciliation of totals with findings;
+- decisions never changing QC verdicts;
+- one decision moving every address of the same picture;
+- sync across checks;
+- a real crawl's full audit workbook, management workbook and PDF section showing the same figures;
+- no management sheet for a check without image problems;
+- the API, including viewer and other-workspace access.
+
+**Not in this part**
+
+- A cropped preview of the single image: the drawer shows the page screenshot.
+- Bulk review of many problems at once.

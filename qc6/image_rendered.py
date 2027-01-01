@@ -218,7 +218,7 @@ def findings(results: Iterable[Any], max_images: int) -> Dict[str, Any]:
                 old = best.get(key)
                 if old is None or rank > (old[0], old[1]):
                     it = Item(rule, v.url, "visit", v.template_id, subject, {"value": value},
-                              _evidence(el, v.device, v.screenshot, verdict, conf, extra))
+                              _evidence(el, v.device, v.screenshot, verdict, conf, {"reason": value, **extra}))
                     best[key] = (rank[0], rank[1], it)
     items = [b[2] for b in best.values()]
     per: Dict[str, Dict[str, int]] = {r: {CONFIRMED: 0, NEEDS_REVIEW: 0} for r in RULES}

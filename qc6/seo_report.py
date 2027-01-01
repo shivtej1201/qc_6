@@ -414,8 +414,11 @@ async def report_extra(pool, run: Dict[str, Any], summ: Dict[str, Any], technica
         for g in groups:
             g["pages"] = urls.get(g["rule"], 0)
         groups.sort(key=lambda g: (SEV_RANK.get(g["severity"], 9), -g["pages"], -g["problems"], g["rule"]))
+    from qc6 import image_review                                    # Image QC: confirmed and needs review apart
+    image_qc = await image_review.summary(pool, int(run["site_id"]), rid, items=technical)
     if not technical:
-        return {"score": score, "indexability": None, "examples": {}, "groups": groups, "other": None, "urls": bool(urls)}
+        return {"score": score, "indexability": None, "examples": {}, "groups": groups, "other": None, "urls": bool(urls),
+                "image_qc": image_qc}
     need = [g["fix_id"] for g in groups if not g["examples"]]
     rows = await pool.fetch("""SELECT fix_id, page_url, detail FROM (
                                    SELECT fix_id, page_url, coalesce(evidence->>'detail', evidence->>'explanation', '') AS detail,
@@ -429,4 +432,4 @@ async def report_extra(pool, run: Dict[str, Any], summ: Dict[str, Any], technica
     other = (await report.check_problems(pool, rid, exclude=seo_ids, examples=EXAMPLES)) \
         if has_pages and summ.get("issues") is not None else None          # only with every SEO problem known
     return {"score": score, "indexability": (await indexability.summary(pool, rid)) if has_pages else None,
-            "examples": examples, "groups": groups, "other": other, "urls": bool(urls)}
+            "examples": examples, "groups": groups, "other": other, "urls": bool(urls), "image_qc": image_qc}

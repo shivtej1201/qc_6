@@ -3,6 +3,7 @@ import { api, type Anchors, type Site } from "../api";
 import { go } from "../main";
 import { useViewMotion } from "../motion";
 import { ErrorBox, count, useLoad } from "../ui";
+import { ImageQcPanel } from "./ImageQc";
 import { DataTable, HttpStatus, NoCheckYet, PageHeader, Pager, SegmentedControl, Skeleton, StatusBadge, type Column } from "../components/ui";
 
 type Row = { source_page_url: string; url: string; final_url?: string | null; anchor_text?: string | null; alt_present?: boolean | number;
@@ -58,6 +59,7 @@ export function LinksView({ site, params }: { site: Site; params: URLSearchParam
       <PageHeader title={title} actions={tabs || undefined}
         lede={<>Every {dataset === "links" ? "link" : "image"} on every page from check #{run.id}, the last complete check
           {s && !anchorsTab ? <> — <b>{count(s.rows)}</b> placements of <b>{count(s.unique_urls)}</b> different addresses, <b>{count(s.broken)}</b> broken.</> : "."}</>} />
+      {dataset === "images" && <ImageQcPanel site={site} />}
       {anchorsTab ? <AnchorReport runId={run.id} /> : <>
         <div className="toolbar" data-reveal>
           <SegmentedControl label="Filter" value={filter} onChange={setFilter}
