@@ -142,9 +142,115 @@ Two checks of a local demo shop through `execute_run`.
 
 **Limits of PR 1**
 
-- No placeholder detection, rendered-size checks, crop, blur or context rules yet (PRs 2, 3 and 5).
+- No placeholder detection (PR 2, section 8), rendered-size checks, crop, blur or context rules yet (PRs 3 and 5).
   - `sharpness` and `dhash` are stored for them but raise nothing.
   - The sharpness value depends on the picture's content, so it is not a blur verdict on its own.
 - A flat single-colour image is recorded (`flat`) but not reported. Colour swatches are legitimate.
 - Animated images are analysed on their first frame.
 - No UI or report changes yet (PR 4). The findings appear wherever findings already appear.
+
+## 8. PR 2 as built: placeholders
+
+Builds only on PR 1's stored facts (`sha256`, `dhash`, size, `flat`, state) and on the page area the parser already
+records for each image (`representative_location`). It makes no new request, decodes nothing again, and uses no
+browser (browser-rendered checks are PR 3).
+
+**Registry** (migration `036_image_placeholders.sql`, table `image_placeholders`, one list per site)
+
+- Each entry has: label, category (`placeholder`, `no_image`, `coming_soon`, `fallback`, `other`), status, on / off,
+  image address, `sha256`, `dhash`, dHash threshold (0–10 bits, default 4), size, and for suggestions the pages
+  seen, an example address and the first / last check that saw it.
+- **Status**:
+  - `confirmed` means a person said it is a placeholder.
+  - `suggested` means QC saw it repeated. QC never confirms a suggestion by itself.
+  - `not_placeholder` means a person said the picture is intended. It is never reported again.
+- **Matching.** Exact bytes (`sha256`) first, then near-identical pixels (`dhash` within the entry's threshold; the
+  nearest entry wins).
+  - The address decides only for an entry with no fingerprint. An address can later serve the real photo, and the
+    fingerprint says what is shown now. The demo found this: without it, a product's new photo was still flagged.
+  - **Plain pictures** match only by exact bytes. These are near-flat images, whose dHash has fewer than 8 or more
+    than 56 set bits. Their dHash is almost the same for every plain image, so a confirmed grey box would otherwise
+    match every white spacer.
+- **API.** All four endpoints are checked for the site's workspace. Writes need owner or editor and are recorded in
+  the activity log.
+  - `GET /api/v2/sites/{id}/image-placeholders` lists the entries.
+  - `POST /api/v2/sites/{id}/image-placeholders` adds an entry by address, `sha256` or `dhash`. Given only an
+    address, the fingerprint is copied from the site's latest completed check that read that image. Nothing is
+    downloaded, so the API adds no new fetch path.
+  - `PATCH /api/v2/sites/{id}/image-placeholders/{entry}` confirms a suggestion, marks it not a placeholder, turns
+    it off, or edits the label, category or threshold.
+  - `DELETE /api/v2/sites/{id}/image-placeholders/{entry}` removes an entry.
+
+**Rules** (shown, not scored: D4; both medium, dimension content, one fix per image address)
+
+| Rule | Confirmed | Needs review |
+|---|---|---|
+| `IMG_DEFAULT_PLACEHOLDER` | The image matches a confirmed, enabled entry. Confidence 1.0 for exact bytes or address; 0.95 falling 0.03 per differing dHash bit, at least 0.8 | No confirmed entry, but the image itself suggests a placeholder: a placeholder word in its file name or alt text ("no-image", "placeholder", "coming soon", "image not available", "default-image", "dummy"…), or one flat colour as a content image of at least 64 px outside the header, footer and navigation. Confidence 0.6 for one signal, 0.75 for two or more |
+| `IMG_REPEATED_PLACEHOLDER` | Never | The same picture is the main-content image of at least 5 different pages of one template. Confidence 0.7 when those pages' alt texts name 3 or more different things, else 0.55 |
+
+**Which repeated images are not reported** (the brief: "Do not mark every duplicate image as an error")
+
+- Images in the header, footer, navigation, sidebar, a modal or reviews.
+- Images whose file name or alt text says logo, icon, sprite, badge, avatar, flag, payment, social, brand or
+  favicon.
+- Images under 64 px on the short side, SVGs, and any image that wasn't decoded.
+- A picture on pages of 3 or more templates (a site-wide asset).
+- A picture on 90 % or more of a template of 10 or more pages (template decoration).
+- A picture matching a confirmed entry (reported once, as a confirmed default placeholder) or a `not_placeholder`
+  entry.
+
+**How a repeated picture is found**
+
+- **Grouping.** Pictures are grouped by dHash. The most used hash becomes a group centre and takes every hash within
+  3 bits of itself.
+  - Grouping is not transitive: two different pictures are never joined through a run of small differences.
+  - Plain pictures are grouped by exact bytes.
+- **Neighbour search.** Neighbours are found exactly: two hashes at most 3 bits apart agree on at least one of any
+  4 disjoint chunks of their bits. A large bucket is split again the same way, so many similar hashes never make one
+  quadratic bucket.
+- **Suggestions.** Each reported picture is saved, or refreshed, as a `suggested` entry with its pages and an example
+  address. The example is never used for matching. A picture a person already decided on keeps its status.
+- **Verification.** `IMG_REPEATED_PLACEHOLDER` is in `SITE_DEPENDENT_RULES`: only a whole-site, uncut check in
+  which every page answered can verify it, and a spot check neither reports nor verifies it.
+  - `IMG_DEFAULT_PLACEHOLDER` follows PR 1's rule: it is verified only when its image was decoded again, or when no
+    page uses it any more.
+
+**Measured** (the classification step alone, synthetic rows, 4 CPUs, two runs each, identical)
+
+- n images on n pages of 20 templates.
+- 5 % of the pages show one of 50 repeated pictures.
+- As a worst case, 20 % are near-flat pictures whose dHashes differ only in their low 12 bits.
+
+| Images | Time | Peak RSS (whole process, synthetic rows included) |
+|---|---|---|
+| 10,000 | 0.15 s | 31 MB |
+| 50,000 | 0.90 s | 100 MB |
+| 100,000 | 2.09 s | 180 MB |
+
+- The first version took 42 s at 100K. Single-link grouping chained thousands of near-flat hashes into one group,
+  and choosing the group's address was quadratic. The table is after both fixes.
+- The crawl and decode costs are PR 1's and unchanged.
+- A real 100K-page check was not run.
+
+**Real check**
+
+Three checks of a local demo shop through `execute_run`:
+- 12 product pages of one template. Products 1–7 show one "no photo" picture, each at its own address, two of them
+  re-encoded so their bytes differ; products 8–12 have their own photos.
+- 4 articles. Article 1 also shows `/img/no-image-available.png`.
+- A header logo on every page.
+
+| Check | Result |
+|---|---|
+| 1 | `IMG_REPEATED_PLACEHOLDER` on the 7 product pages (needs review, confidence 0.7, one fix) and one suggestion saved, with no address used for matching. `IMG_DEFAULT_PLACEHOLDER` on the article image (needs review: file name and one flat colour). The header logo: nothing |
+| (the suggestion is confirmed through `PATCH /api/v2/sites/{id}/image-placeholders/{entry}`: 200) | |
+| 2 | `IMG_DEFAULT_PLACEHOLDER` confirmed on all 7 product pages: 5 by exact bytes, the 2 re-encoded copies by dHash (0 bits apart). The repeated fix is verified, because the picture is now reported as a confirmed placeholder |
+| 3 | Products 1–3 got real photos: their 3 fixes are verified; products 4–7 stay open |
+
+**Limits of PR 2**
+
+- No OCR. A "no image" text drawn inside the picture is not read; Tesseract is optional and not used yet.
+- The browser's `TEMPLATE_MISMATCH` evidence is not combined with these rules yet (PR 3).
+- The placeholder list has an API but no screen yet (PR 4). Findings appear wherever findings already appear.
+- The keyword lists and thresholds (5 pages, 3 templates, 90 %, 64 px) are constants in `qc6/image_placeholders.py`.
+  They are not per-site settings.

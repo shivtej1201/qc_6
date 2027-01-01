@@ -373,7 +373,9 @@ SITE_DEPENDENT_RULES = {"CANONICAL_TO_BROKEN", "CANONICAL_TO_NOINDEX", "CANONICA
                         "MOBILE_ALTERNATE_NOT_RECIPROCAL", "MOBILE_PAIR_MISMATCH", "HREFLANG_LANG_MISMATCH",
                         # about the host, not the page: only a whole-site check in which every page answered says
                         # the challenge is gone (acceptance audit)
-                        "ACCESS_CHALLENGED"}
+                        "ACCESS_CHALLENGED",
+                        # a picture repeated across a template's pages: judged against every page of the site
+                        "IMG_REPEATED_PLACEHOLDER"}
 
 
 def judged_site_wide(rule: str, subject: str) -> bool:

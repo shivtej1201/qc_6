@@ -518,6 +518,20 @@ _r("IMG_DIMENSION_TOO_SMALL", "subject", "low", "content",
    "Use a larger image for og:image / twitter:image (at least 1200x630 is the common recommendation).",
    "The next check finds the preview image at or above the minimum, or the pages no longer use it.")
 
+_r("IMG_DEFAULT_PLACEHOLDER", "subject", "medium", "content",
+   "A placeholder image is shown on {n_pages} pages: {subject}",
+   "Visitors see a default or \"no image\" picture instead of the real one ({value}).",
+   "Upload the real image for these pages, or fix the template so it doesn't fall back to {subject}. If the picture is "
+   "intended, mark it as not a placeholder in the image placeholder list.",
+   "The next check finds the pages showing their own image.")
+_r("IMG_REPEATED_PLACEHOLDER", "subject", "medium", "content",
+   "The same picture is the main image of {n_pages} different pages: {subject}",
+   "Different pages of one template show one identical picture where each would normally have its own ({value}); "
+   "it is often a fallback shown when the real image is missing. Needs a person's review: it can be intended.",
+   "Check a few of these pages. If it is a placeholder, confirm it in the image placeholder list and upload the real "
+   "images; if it is intended, mark it as not a placeholder.",
+   "The next whole-site check no longer finds the picture repeated on these pages.")
+
 # ---- Website Intelligence: the site's own component definitions (qc6.wi; not scored, owner decision D4) ---------
 _r("WI_COMPONENT_MISSING", "subject", "medium", "experience",
    "Component '{subject}' is missing (pages: {n_pages})",

@@ -259,7 +259,8 @@ def test_shared_is_not_judged_on_a_spot_check():
 
 # ------------------------------------------------------------------ score guard
 # visual image QC rules: shown, not scored until their severity is approved (owner decision D4)
-VISUAL_IMAGE_RULES = ("IMG_DECODE_FAILED", "IMG_BLANK", "IMG_ORIENTATION_INVALID", "IMG_DIMENSION_TOO_SMALL")
+VISUAL_IMAGE_RULES = ("IMG_DECODE_FAILED", "IMG_BLANK", "IMG_ORIENTATION_INVALID", "IMG_DIMENSION_TOO_SMALL",
+                      "IMG_DEFAULT_PLACEHOLDER", "IMG_REPEATED_PLACEHOLDER")
 
 
 def test_new_rules_never_change_the_health_score():

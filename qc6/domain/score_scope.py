@@ -25,6 +25,7 @@ SCORE_EXCLUDED_RULES = frozenset({
     "HEAD_VALUE_UNFILLED", "IMAGE_ALT_IS_FILENAME", "OG_IMAGE_SHARED",
     # visual image QC (decoded images, qc6.image_qc): new, so not scored until their severity is approved (D4)
     "IMG_DECODE_FAILED", "IMG_BLANK", "IMG_ORIENTATION_INVALID", "IMG_DIMENSION_TOO_SMALL",
+    "IMG_DEFAULT_PLACEHOLDER", "IMG_REPEATED_PLACEHOLDER",
 })
 
 
