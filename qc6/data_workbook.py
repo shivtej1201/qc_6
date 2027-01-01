@@ -985,6 +985,12 @@ def page_rows(d: _Data) -> Iterator[List[Any]]:
     if d.cov_has("on_page_source_pages"):
         src = {r["source_page_url"]: dict(r) for r in d.cov.execute(
             "SELECT source_page_url, redirect_count, page_type, language FROM on_page_source_pages WHERE job_id = ?", (d.job,))}
+    images: Dict[str, int] = {}
+    if d.cov_has("on_page_image_relationships"):       # <img> tags only, as in 05 Image Details
+        for u, a in d.cov.execute("SELECT source_page_url, attribute_source FROM on_page_image_relationships WHERE job_id = ?",
+                                  (d.job,)):
+            if any(x.startswith("img.") and not x.endswith("srcset") for x in str(a or "").split("|")):
+                images[u] = images.get(u, 0) + 1
     counts = {r[0]: (r[1], r[2]) for r in d.sp.execute(
         """SELECT page_url, count(*), min(CASE severity WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2
                                                ELSE 3 END) FROM f GROUP BY page_url""")}
@@ -1006,12 +1012,12 @@ def page_rows(d: _Data) -> Iterator[List[Any]]:
         robots = ", ".join(x for x in (sp.get("meta_robots"), sp.get("x_robots_tag") and f"X-Robots-Tag: {sp['x_robots_tag']}") if x)
         idx = sp.get("indexable")
         yield [u, r["final_url"] or sp.get("final_url"), st, redirect, r["template"] or so.get("page_type") or "",
-               sp.get("html_lang") or so.get("language") or "", sp.get("title") if sp else r["title"],
+               sp.get("html_lang") or so.get("language") or "", (sp.get("title") or "MISSING") if sp else (r["title"] or ""),
                sp.get("meta_description") if sp.get("meta_description") else ("MISSING" if sp else ""),
                sp.get("h1_text") if sp.get("h1_text") else ("NULL" if sp else ""), sp.get("h1_count"),
                sp.get("canonical_href") or ("MISSING" if sp else ""), robots,
                "" if idx is None else ("indexable" if idx else "not indexable"), sp.get("word_count"),
-               None, sp.get("internal_links"), sp.get("external_links"), sp.get("schema_types") or "", n,
+               images.get(u, 0) if d.cov_has("on_page_image_relationships") else None, sp.get("internal_links"), sp.get("external_links"), sp.get("schema_types") or "", n,
                SEV_LABEL[SEV_ORDER[worst]] if worst is not None else "", PRIORITY_TEXT.get(prio_of.get(u, ""), ""),
                sc.get("seo"), sc.get("geo"), sc.get("aeo")]
 

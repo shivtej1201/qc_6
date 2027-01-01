@@ -62,6 +62,22 @@ def test_summary_formula_counts_every_part_of_a_continued_list():
                  "+COUNTIFS('10 SEO Issues_2'!$D:$D,\"Links\",'10 SEO Issues_2'!$E:$E,\"High\")")
 
 
+def test_a_list_past_the_row_limit_goes_on_in_another_sheet_and_nothing_is_cut(tmp_path, monkeypatch):
+    import openpyxl
+    monkeypatch.setattr(DW, "SHEET_MAX_ROWS", 4)                     # 3 data rows a sheet (Excel: 1,048,575)
+    path = str(tmp_path / "split.xlsx")
+    b = DW._Book(path, "t", "site", 1)
+    n = b.table("seo", ["Page", "Rule ID", "Status"], ([f"https://shop.test/p/{i}", "R", "FAIL"] for i in range(7)),
+                status=["Status"])
+    b.close()
+    assert n == 7 and b.counts["seo"] == 7
+    assert b.parts["seo"] == [("10 SEO Issues", 3), ("10 SEO Issues_2", 3), ("10 SEO Issues_3", 1)]
+    wb = openpyxl.load_workbook(path)
+    got = [r[0] for name, _ in b.parts["seo"] for r in wb[name].iter_rows(min_row=2, values_only=True)]
+    assert got == [f"https://shop.test/p/{i}" for i in range(7)]          # every row once, in order
+    assert all(wb[name]["A1"].value == "Page" for name, _ in b.parts["seo"])   # each part has the header
+
+
 def test_element_rules_are_real_rules():
     for el, rules in DW.element_rules().items():
         assert rules, el
@@ -76,6 +92,10 @@ PAGES = [
     {"name": "Glass kettle", "title": "Same title | Fixture Shop", "sku": None,
      "extra_head": '<script type="application/ld+json">{"@type": "Product", bad}</script>'},
     {"name": "", "body": "<h4>Deep detail</h4>"},
+    {"name": "Hidden kettle", "title": None, "description": "One sentence shared by two pages.",
+     "extra_head": '<meta name="robots" content="noindex"><link rel="canonical" href="/no-such-page">'},
+    {"name": "Camp kettle", "description": "One sentence shared by two pages.", "alt": "IMG_2041.jpg",
+     "body": '<img src="/img/plain.png" width="10" height="10">'},
 ]
 
 
@@ -278,7 +298,9 @@ def test_page_inventory_one_row_per_page_with_scores(checked):
     assert p1["H1 count"] == 2 and p1["Meta description"] == "MISSING" and p1["Total issues"] >= 1
     p0 = next(p for p in inv if p["Page"] == f"{b}/p/0")
     assert isinstance(p0["SEO score"], (int, float)) and 0 <= p0["SEO score"] <= 100
-    assert p0["Title"] == "Steel kettle | Fixture Shop"
+    assert p0["Title"] == "Steel kettle | Fixture Shop" and p0["Image count"] == 1      # the product photo <img>
+    p5 = next(p for p in inv if p["Page"] == f"{b}/p/5")
+    assert p5["Image count"] == 2
 
 
 def test_read_only_health_score_unchanged_and_cached(checked):
@@ -321,3 +343,50 @@ def test_empty_value_has_zero_characters(checked):
     ms = rows(book(checked["body"]), "03 Metadata Details")
     d1 = next(m for m in ms if m["Page"] == f"{checked['base']}/p/1" and m["Element type"] == "Meta description")
     assert d1["Actual value"] == "EMPTY" and d1["Character count"] == 0
+
+
+def _rules(checked, n):
+    return {f["rule"]: f["severity"] for f in checked["found"] if f["page_url"] == f"{checked['base']}/p/{n}"}
+
+
+def _worst(found, prefix):
+    order = ["critical", "high", "medium", "low"]
+    sev = sorted((s for r, s in found.items() if r.startswith(prefix)), key=order.index)
+    return DW.STATUS_OF_SEVERITY[sev[0]] if sev else "PASS"
+
+
+def test_missing_title_noindex_and_broken_canonical_rows(checked):
+    wb = book(checked["body"])
+    ms = rows(wb, "03 Metadata Details")
+    p4 = [m for m in ms if m["Page"] == f"{checked['base']}/p/4"]
+    found = _rules(checked, 4)
+    title = next(m for m in p4 if m["Element type"] == "Title")
+    assert title["Actual value"] == "MISSING" and title["Occurrence count"] == 0 and title["Character count"] is None
+    assert "TITLE_MISSING" in found and title["Validation status"] == _worst(found, "TITLE_")
+    assert "TITLE_MISSING" in title["Issue"]
+    robots = next(m for m in p4 if m["Element type"] == "Meta robots")
+    assert robots["Actual value"] == "noindex"
+    can = next(m for m in p4 if m["Element type"] == "Canonical")
+    assert can["Actual value"].endswith("/no-such-page")
+    inv = next(p for p in rows(wb, "02 Page Inventory") if p["Page"] == f"{checked['base']}/p/4")
+    assert inv["Indexability"] != "indexable" and inv["Title"] == "MISSING"
+
+
+def test_duplicate_descriptions_grouped(checked):
+    wb = book(checked["body"])
+    ms = rows(wb, "03 Metadata Details")
+    b = checked["base"]
+    d4, d5 = (next(m for m in ms if m["Page"] == f"{b}/p/{n}" and m["Element type"] == "Meta description") for n in (4, 5))
+    assert d4["Actual value"] == d5["Actual value"] == "One sentence shared by two pages."
+    assert d4["Duplicate group"] == d5["Duplicate group"] and d4["Duplicate group"].startswith("D-")
+    g = next(x for x in rows(wb, "15 Duplicate Analysis") if x["Duplicate group ID"] == d4["Duplicate group"])
+    assert g["Occurrence count"] == 2 and g["Kind"] == "Meta description"
+
+
+def test_missing_and_file_name_alt_on_img_tags(checked):
+    im = [i for i in rows(book(checked["body"]), "05 Image Details") if i["Page"] == f"{checked['base']}/p/5"]
+    named = next(i for i in im if i["Image URL"].endswith("kettle-5.webp") and "img." in i["Placement"])
+    assert named["Alt text"] == "IMG_2041.jpg" and named["Alt-text quality"] == "file name" and named["Status"] == "REVIEW"
+    bare = next(i for i in im if i["Image URL"].endswith("plain.png"))
+    assert bare["Alt text"] == "MISSING" and bare["Alt-text quality"] == "missing" and bare["Status"] == "FAIL"
+    assert bare["Width (attribute)"] == 10
