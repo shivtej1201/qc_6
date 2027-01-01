@@ -375,6 +375,10 @@ ABOUT = {
     "Validation Cache Reuse": "How many checks were new and how many reused, with the invariants.",
     "Sitemap Hreflang": "Sitemap hreflang alternates that do not answer 200.",
     "QC Problems": "Every QC problem of the check with its severity, pages and status now.",
+    "History Summary": "Problems compared with the previous check (new, still open from before, came back, fixed), "
+                       "by severity, by age of the problems still open, and by type.",
+    "Problem History": "Every problem of this check and of the previous one: how it compares, first found, age, checks "
+                       "found in, pages before and now, trend.",
     "QC Problem Pages": "Every page x problem pair of the check.",
 }
 
@@ -571,6 +575,9 @@ def _qc_metrics(run: Dict[str, Any], extra: Dict[str, Any]) -> List[Tuple[str, A
     out: List[Tuple[str, Any]] = [("QC findings", None)]
     if extra.get("score") is not None:
         out.append(("Health score (0-100)", round(float(extra["score"]), 1)))
+    if extra.get("history") is not None:
+        from qc6 import problem_history as PH
+        out.append(("Compared with earlier checks", PH.headline(extra["history"])))
     sev = extra.get("severity") or {}
     for s in ("critical", "high", "medium", "low"):
         n, p, what = (tuple(sev.get(s)) + ("",))[:3] if sev.get(s) else (0, 0, "")
@@ -630,6 +637,13 @@ def _problems_sheet(book: _Book, extra: Dict[str, Any]) -> None:
     if extra.get("problems") is not None:
         book.table("QC Problems", extra["problem_header"], extra["problems"], [12, 10, 50, 10, 12, 12, 30, 16, 16, 20, 60, 60, 50, 20],
                    note_if_empty="No problems found.")
+    h = extra.get("history")
+    if h is not None:
+        from qc6 import problem_history as PH
+        book.table("History Summary", PH.SUMMARY_HEADER, h["summary"], PH.SUMMARY_WIDTHS,
+                   note_if_empty="No problems in this check or the previous one.")
+        book.table("Problem History", PH.HEADER, h["rows"], PH.WIDTHS,
+                   note_if_empty="No problems in this check or the previous one.")
     if extra.get("page_rows") is not None:
         book.table("QC Problem Pages", extra["page_header"], extra["page_rows"](), [70, 10, 22, 12, 10, 50, 40, 60, 20, 30],
                    note_if_empty="No page has a problem.")

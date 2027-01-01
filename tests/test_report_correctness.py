@@ -182,7 +182,7 @@ def _without_status_now(rows):
 def _comparable(name, v):
     if name == "csv":
         return _without_status_now(v)
-    if name in ("workbook", "one_sheet"):
+    if name in ("workbook", "one_sheet", "management"):        # management: its Problem History sheet (problem history)
         return {k: _without_status_now(rows) for k, rows in v.items()}
     return v
 

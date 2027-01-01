@@ -430,8 +430,22 @@ def _fill_xlsx(wb, source: Iterable[List[Any]], site: Dict[str, Any], run_id: in
                              else (f_wrap if i in WRAP_COLS else f_row))
                 tables["problems"][1] = r
         else:
+            # page rows (most of the sheet): the write_* call XlsxWriter's write() would pick for each value type
+            # (XlsxWriter 3.2.9, pinned: no write handlers here, strings_to_* off), called directly
             for i, v in enumerate(vals):
-                ws.write(r, i, v, f_num if i == 3 and isinstance(v, int) else f_row)
+                fmt = f_num if i == 3 and isinstance(v, int) else f_row
+                t = v.__class__
+                if t is str:
+                    if v == "":
+                        ws.write_blank(r, i, v, fmt)
+                    elif v.startswith("{=") and v.endswith("}"):
+                        ws.write(r, i, v, fmt)          # what write() does with it, unchanged
+                    else:
+                        ws.write_string(r, i, v, fmt)
+                elif t is int or t is float:
+                    ws.write_number(r, i, v, fmt)
+                else:
+                    ws.write(r, i, v, fmt)
             if section in tables:
                 tables[section][1] = r
         r += 1
@@ -515,14 +529,17 @@ async def _workbook_inputs(pool, site: Dict[str, Any], run_id: int):
                         row[1] = int(row[1])                # "no answer" stays text
                     yield row
         tickets = (await internal_tickets.list_for_site(pool, site, "all", "", "", run_id=run_id))["tickets"]
+        from qc6 import problem_history
         extra = {"tickets": tickets, "problems": await problem_rows(pool, run_id), "problem_header": PROBLEM_HEADER, "templates": templates,
+                 "history": await problem_history.history(pool, site, run_id),
                  "severity": sev, "score": (run.get("summary") or {}).get("score"),
                  "page_rows": page_rows, "page_header": DETAIL_HEADER}
     except BaseException:
         _unlink(tmp)
         raise
     # The key: every input above (the whole run and site rows, the site's access token left out) and the page rows' hash.
-    key = [run, {k: v for k, v in site.items() if k != "access_token"}, tickets, extra["problems"], templates, sev, h.hexdigest()]
+    key = [run, {k: v for k, v in site.items() if k != "access_token"}, tickets, extra["problems"], extra["history"], templates,
+           sev, h.hexdigest()]
     return run, extra, tmp, key
 
 

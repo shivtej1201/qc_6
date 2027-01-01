@@ -393,7 +393,8 @@ def test_full_workbook_like_the_v5_sample(env):
     charts = [n for n in _zf.ZipFile(io.BytesIO(mr.content)).namelist() if n.startswith("xl/charts/chart")]
     assert len(charts) >= 3, charts                                           # native Excel charts on the dashboard
     mwb = openpyxl.load_workbook(io.BytesIO(mr.content), read_only=True)
-    assert mwb.sheetnames[:5] == ["Dashboard", "Pivot Summary", "Non-200 Responses", "Tickets", "Problem Links"], mwb.sheetnames
+    assert mwb.sheetnames[:7] == ["Dashboard", "Pivot Summary", "Non-200 Responses", "Tickets", "History Summary",
+                                  "Problem History", "Problem Links"], mwb.sheetnames
     mrows = lambda n: [list(x) for x in mwb[n].iter_rows(values_only=True)]                       # noqa: E731
     dash = [str(v) for row in mrows("Dashboard") for v in row if v is not None]
     assert any(v.startswith("Website quality report") for v in dash) and "BROKEN LINKS" in dash and "Key findings" in dash
