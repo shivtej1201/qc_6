@@ -63,8 +63,8 @@ def _facts(raw: Any) -> Optional[Dict[str, Any]]:
 
 
 def load(db_path: str, job: str) -> List[Dict[str, Any]]:
-    """One row per (page, image placement) whose image is an http(s) image: the placement (attribute, alt) and the
-    image's facts (None when it wasn't inspected)."""
+    """One row per (page, image placement) whose image is an http(s) image: the placement (attribute, alt, page area)
+    and the image's facts (None when it wasn't inspected)."""
     c = sqlite3.connect(ro_uri(db_path), uri=True, timeout=30)
     try:
         have = {r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
@@ -73,15 +73,15 @@ def load(db_path: str, job: str) -> List[Dict[str, Any]]:
         cols = {r[1] for r in c.execute("PRAGMA table_info(on_page_image_validation_cache)")}
         facts_col = "c.image_facts" if "image_facts" in cols else "''"
         rows = c.execute(f"""SELECT r.source_page_url, r.normalized_image_url, r.attribute_source, r.alt_present,
-                                    r.alt_text, {facts_col}, c.http_status
+                                    r.alt_text, {facts_col}, c.http_status, r.representative_location
                                FROM on_page_image_relationships r LEFT JOIN on_page_image_validation_cache c
                                  ON c.job_id = r.job_id AND c.normalized_url = r.normalized_image_url
                               WHERE r.job_id = ? AND r.image_type IN ('HTTP_IMAGE', 'HTTPS_IMAGE')""", (job,)).fetchall()
     finally:
         c.close()
     return [{"page": p, "image": u, "sources": [a for a in str(src or "").split("|") if a],
-             "alt_present": alt_p, "alt": str(alt or ""), "facts": _facts(f), "status": st}
-            for p, u, src, alt_p, alt, f, st in rows]
+             "alt_present": alt_p, "alt": str(alt or ""), "facts": _facts(f), "status": st, "location": str(loc or "")}
+            for p, u, src, alt_p, alt, f, st, loc in rows]
 
 
 def _social_kind(sources: Iterable[str]) -> Optional[str]:

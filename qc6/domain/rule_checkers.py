@@ -157,6 +157,15 @@ CHECKERS: Dict[str, Checker] = {
         "header); an image no page uses any more is decided by its pages",
         "image audit off, checker failed -> unchanged; image still used but not decoded (over the size or pixel cap, "
         "format not decodable, not fetched) -> unchanged"),
+    "image_placeholders": Checker(
+        ("IMG_DEFAULT_PLACEHOLDER", "IMG_REPEATED_PLACEHOLDER"),
+        "each decoded image of the fetched pages against the site's placeholder list (image_placeholders) and, for "
+        "REPEATED, against the other pages of its template (qc6.image_placeholders)",
+        "DEFAULT: the page's images were listed and, for a fix whose image is still on the page, that image was decoded "
+        "this check; REPEATED: also a whole-site, uncut check in which every page answered; an image no page uses any "
+        "more is decided by its pages",
+        "image audit off, checker failed, spot check (REPEATED) -> unchanged; image still used but not decoded -> "
+        "unchanged; a page failed -> held (site_incomplete) for REPEATED"),
     "link_graph": Checker(
         ("DEEP_PAGE", "NOT_REACHABLE_FROM_HOME", "CANONICAL_TO_BROKEN", "CANONICAL_TO_REDIRECT", "CANONICAL_TO_NOINDEX",
          "CANONICAL_CHAIN", "LINK_TO_NOINDEX", "LINK_TO_NON_CANONICAL", "NEAR_DUPLICATE", "PARAMETER_URL_INDEXABLE"),
@@ -269,6 +278,8 @@ _PROFILE: Dict[str, Tuple[str, str]] = {
     "page_weight": ("page", "measured transfer sizes of the page and its assets"),
     "image_qc": ("page", "image_facts of each image in the check's crawl database: decode state, size, transparency, "
                          "EXIF orientation, SHA-256 and 64-bit dHash"),
+    "image_placeholders": ("whole site", "image_facts of each image, the site's image_placeholders list, and the "
+                                         "templates of the pages using each picture"),
     "link_graph": ("whole site", "link graph, canonicals and statuses of every fetched page, plus validated link "
                                  "statuses"),
     "seo_relations": ("whole site", "canonical targets and groups, desktop/mobile pairs and hreflang targets among the "

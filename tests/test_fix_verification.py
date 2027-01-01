@@ -1665,6 +1665,29 @@ def test_visual_image_qc_fix_needs_its_image_decoded_again(pg_pool):
     _go(pg_pool, body)
 
 
+def test_repeated_placeholder_is_verified_only_by_a_whole_site_check(pg_pool):
+    """IMG_REPEATED_PLACEHOLDER compares a template's pages: a cut / spot check (not whole) leaves it as it is; a
+    whole-site check that decoded the picture and no longer finds it repeated verifies it."""
+    img = f"{BASE}/img/none.jpg"
+    rules = ("IMG_REPEATED_PLACEHOLDER",)
+
+    def rec(conclusive):
+        return {"conclusive": {r: set(conclusive) for r in rules}, "referenced": {img}}
+
+    async def body(pool):
+        sid, tid, _ = await _site(pool, "Repeated")
+        rep = [Item("IMG_REPEATED_PLACEHOLDER", u, "coverage", tid, img, {"value": "same picture on 2 pages"},
+                    {"qc_verdict": "needs_review"}) for u in (A, B)]
+        judged = {"IMG_REPEATED_PLACEHOLDER": {A, B}}
+        await _cov(pool, sid, rep, {A: OK, B: OK}, rule_pages=judged, image_qc=rec({img}))
+        assert (await _fix(pool, sid, "IMG_REPEATED_PLACEHOLDER"))["status"] == "open"
+        await _cov(pool, sid, [], {A: OK, B: OK}, rule_pages=judged, image_qc=rec({img}), whole=False)
+        assert (await _fix(pool, sid, "IMG_REPEATED_PLACEHOLDER"))["status"] == "open"
+        await _cov(pool, sid, [], {A: OK, B: OK}, rule_pages=judged, image_qc=rec({img}))
+        assert (await _fix(pool, sid, "IMG_REPEATED_PLACEHOLDER"))["status"] == "verified"
+    _go(pg_pool, body)
+
+
 def test_rule_checker_doc_is_generated_from_the_registry():
     """docs/implementation/RULE_CHECKER_MAP.md can't drift from the registry: it must equal the generated text, which
     lists every rule once and names unmapped rules (none) and rules without a live V6 producer."""

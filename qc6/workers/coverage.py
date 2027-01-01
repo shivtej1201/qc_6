@@ -1059,10 +1059,9 @@ async def _image_qc_unsure(pool, site_id: int, conclusive: Dict[str, set], refer
     """Open visual image QC fixes whose image is still used by a page of this check but could not be judged for the
     rule (over the size / pixel cap, a format this build can't decode, not fetched): kept as they are. An image no
     page uses any more is decided by its pages (verified there)."""
-    from qc6 import image_qc
     rows = await pool.fetch("SELECT id, rule, subject FROM fixes WHERE site_id = $1 AND source = 'coverage' "
                             "AND rule = ANY($2::text[]) AND status = ANY($3::text[])",
-                            site_id, list(image_qc.RULES), list(VERIFIABLE_STATES))
+                            site_id, list(conclusive), list(VERIFIABLE_STATES))
     return {r["id"] for r in rows
             if (r["subject"] or "") in referenced and (r["subject"] or "") not in conclusive.get(r["rule"], set())}
 
@@ -1322,7 +1321,8 @@ async def import_coverage(pool, run_id: int, site: Dict[str, Any], db_path: str,
     images_on = run_opts.get("images", True) is not False     # V5 image audit (imported V5 jobs: V5's default, on)
     from qc6 import image_qc
     img_qc: Optional[Dict[str, Any]] = None
-    rule_pages.update({r: set() for r in image_qc.RULES})   # judged only where the decoded facts were read below
+    img_rows: Optional[List[Dict[str, Any]]] = None
+    rule_pages.update({r: set() for r in image_qc.RULES + ("IMG_DEFAULT_PLACEHOLDER", "IMG_REPEATED_PLACEHOLDER")})
     if images_on:                                      # visual image QC: the decoded facts of each image (qc6.image_qc)
         try:
             img_rows = await asyncio.to_thread(image_qc.load, db_path, job)
@@ -1338,6 +1338,35 @@ async def import_coverage(pool, run_id: int, site: Dict[str, Any], db_path: str,
             log.exception("visual image QC failed for run %s", run_id)
             checker_errors["image_qc"] = "exception"
             rule_pages.update({r: set() for r in image_qc.RULES})
+            img_rows = None
+        if img_qc is not None and img_rows is not None:   # placeholders (qc6.image_placeholders + the site's registry)
+            from qc6 import image_placeholders as IP
+            try:
+                ok_pages = {u for u, st in ok_status.items() if st and 200 <= st < 300}
+                registry = await IP.load_registry(pool, site["id"])
+                ph_found, ph_suggest = IP.findings(img_rows, registry,
+                                                   {u: db_tpl.get(page_tpl.get(u, -1)) for u in ok_pages})
+                if spot is not None:                   # a repeated picture is judged across the whole site only
+                    ph_found = [f for f in ph_found if f[1] != "IMG_REPEATED_PLACEHOLDER"]
+                    ph_suggest = []
+                suggested = await IP.save_suggestions(pool, site["id"], run_id, ph_suggest)
+                # nothing below can fail: the findings, judged pages and summary are recorded together or not at all
+                for url, rule, subject, fields, ev in ph_found:
+                    items.append(Item(rule, url, "coverage", db_tpl.get(page_tpl.get(url, -1)), subject, fields, ev))
+                rule_pages["IMG_DEFAULT_PLACEHOLDER"] = set(ok_pages)
+                rule_pages["IMG_REPEATED_PLACEHOLDER"] = set(ok_pages) if spot is None else set()
+                img_qc["conclusive"].update(IP.conclusive_images(img_rows))
+                per = {r: {"confirmed": 0, "needs_review": 0} for r in IP.RULES}
+                for _u, rule, _s, _f, ev in ph_found:
+                    per[rule][ev["qc_verdict"]] += 1
+                img_qc["summary"]["findings"].update(per)
+                img_qc["summary"]["confirmed"] += sum(v["confirmed"] for v in per.values())
+                img_qc["summary"]["needs_review"] += sum(v["needs_review"] for v in per.values())
+                img_qc["summary"]["placeholder_suggestions"] = suggested
+            except Exception:                          # noqa: BLE001 - a failed checker judges nothing
+                log.exception("image placeholder check failed for run %s", run_id)
+                checker_errors["image_placeholders"] = "exception"
+                rule_pages.update({r: set() for r in IP.RULES})
     if weight:                                         # page weight (qc6.page_weight)
         from qc6 import page_weight
         ok = {u for u, st in ok_status.items() if st and 200 <= st < 300}

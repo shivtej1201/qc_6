@@ -687,6 +687,114 @@ async def wi_put_components(site_id: int, body: WIComponents, me=Depends(current
     return {"components": comps}
 
 
+# ------------------------------------------------------------------ visual image QC: the site's placeholder images
+class PlaceholderIn(BaseModel):
+    label: Optional[str] = Field(default=None, max_length=120)
+    category: Optional[str] = None
+    status: Optional[str] = None
+    enabled: Optional[bool] = None
+    image_url: Optional[str] = Field(default=None, max_length=2000)
+    sha256: Optional[str] = Field(default=None, max_length=64)
+    dhash: Optional[str] = Field(default=None, max_length=16)
+    threshold: Optional[int] = None
+    width: Optional[int] = None
+    height: Optional[int] = None
+
+
+def _placeholder_out(r) -> Dict[str, Any]:
+    d = dict(r)
+    for k in ("created_at", "updated_at"):
+        if d.get(k) is not None:
+            d[k] = d[k].isoformat()
+    return d
+
+
+@app.get("/api/v2/sites/{site_id}/image-placeholders")
+async def image_placeholders(site_id: int, me=Depends(current_member)):
+    """The site's placeholder images: confirmed by a person, suggested by QC (a picture repeated as the main image of
+    many pages; never confirmed by QC itself), or marked as not a placeholder."""
+    await site_for(site_id, me)
+    from qc6 import image_placeholders as IP
+    pool = await get_pool()
+    return {"entries": [_placeholder_out(r) for r in await IP.load_registry(pool, site_id)],
+            "categories": list(IP.CATEGORIES), "statuses": list(IP.STATUSES), "can_edit": me["role"] in ("owner", "editor")}
+
+
+@app.post("/api/v2/sites/{site_id}/image-placeholders")
+async def image_placeholder_add(site_id: int, body: PlaceholderIn, me=Depends(current_member)):
+    """Add a placeholder image by its address, sha256 or dhash. Given only an address, its fingerprint comes from the
+    site's latest check that read that image (nothing is downloaded here)."""
+    can_edit(me)
+    await site_for(site_id, me)
+    from qc6 import image_placeholders as IP
+    try:
+        v = IP.clean(body.model_dump(exclude_none=True))
+    except (IP.RegistryError, ValueError) as e:
+        raise problem(400, "Check the placeholder", str(e))
+    pool = await get_pool()
+    if v.get("image_url") and not (v.get("sha256") or v.get("dhash")):
+        run = await pool.fetchval("SELECT max(id) FROM runs WHERE site_id = $1 AND kind = 'coverage' AND status = 'completed'",
+                                  site_id)
+        f = await anyio.to_thread.run_sync(IP.facts_from_check, run, v["image_url"]) if run else None
+        if f and f.get("sha256"):
+            v.setdefault("sha256", f["sha256"])
+            if f.get("dhash"):
+                v.setdefault("dhash", f["dhash"])
+            for k in ("width", "height"):
+                if f.get(k):
+                    v.setdefault(k, f[k])
+    dup = await pool.fetchval(
+        "SELECT id FROM image_placeholders WHERE site_id = $1 AND (sha256 = $2 OR image_url = $3 OR (dhash = $4 AND $5)) "
+        "ORDER BY id LIMIT 1", site_id, v.get("sha256"), v.get("image_url"), v.get("dhash"), IP.detailed(v.get("dhash")))
+    if dup:
+        raise problem(409, "This picture is already in the list", f"Change entry {dup} instead.")
+    cols = ["site_id", "created_by", "updated_by", *v.keys()]
+    vals = [site_id, me["id"], me["id"], *v.values()]
+    row = await pool.fetchrow(f"INSERT INTO image_placeholders ({', '.join(cols)}) VALUES "
+                              f"({', '.join(f'${i}' for i in range(1, len(vals) + 1))}) RETURNING {', '.join(IP.COLS)}", *vals)
+    await services.log(pool, me["workspace_id"], me["id"], "site.image_placeholder_add", f"site:{site_id}",
+                       {"id": row["id"], "status": row["status"], "has_sha256": bool(row["sha256"]), "has_dhash": bool(row["dhash"])})
+    return _placeholder_out(row)
+
+
+@app.patch("/api/v2/sites/{site_id}/image-placeholders/{entry_id}")
+async def image_placeholder_edit(site_id: int, entry_id: int, body: PlaceholderIn, me=Depends(current_member)):
+    """Confirm a suggestion, mark a picture as not a placeholder, rename, recategorise, change the threshold or turn an
+    entry off. Only a person changes an entry's status."""
+    can_edit(me)
+    await site_for(site_id, me)
+    from qc6 import image_placeholders as IP
+    try:
+        v = IP.clean(body.model_dump(exclude_none=True), partial=True)
+    except (IP.RegistryError, ValueError) as e:
+        raise problem(400, "Check the placeholder", str(e))
+    if not v:
+        raise problem(400, "Nothing to change")
+    pool = await get_pool()
+    sets = ", ".join(f"{k} = ${i}" for i, k in enumerate(v, start=3))
+    n = len(v) + 3
+    row = await pool.fetchrow(f"UPDATE image_placeholders SET {sets}, updated_by = ${n}, updated_at = now() "
+                              f"WHERE id = $1 AND site_id = $2 RETURNING {', '.join(IP.COLS)}",
+                              entry_id, site_id, *v.values(), me["id"])
+    if row is None:
+        raise problem(404, "Placeholder entry not found")
+    await services.log(pool, me["workspace_id"], me["id"], "site.image_placeholder_edit", f"site:{site_id}",
+                       {"id": entry_id, "changed": sorted(v)})
+    return _placeholder_out(row)
+
+
+@app.delete("/api/v2/sites/{site_id}/image-placeholders/{entry_id}")
+async def image_placeholder_delete(site_id: int, entry_id: int, me=Depends(current_member)):
+    can_edit(me)
+    await site_for(site_id, me)
+    pool = await get_pool()
+    got = await pool.fetchval("DELETE FROM image_placeholders WHERE id = $1 AND site_id = $2 RETURNING id", entry_id, site_id)
+    if got is None:
+        raise problem(404, "Placeholder entry not found")
+    await services.log(pool, me["workspace_id"], me["id"], "site.image_placeholder_delete", f"site:{site_id}", {"id": entry_id})
+    return {"deleted": entry_id}
+
+
 async def _wi_run(pool, site_id: int, run: Optional[int]) -> Optional[int]:
     if run is not None:
         ok = await pool.fetchval("SELECT 1 FROM wi_observations WHERE run_id = $1 AND site_id = $2 LIMIT 1", run, site_id)
