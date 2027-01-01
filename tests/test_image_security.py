@@ -56,12 +56,16 @@ def jpeg_with_size(w: int, h: int) -> bytes:
 
 
 # ------------------------------------------------------------------ decompression bombs and hostile files
-@pytest.mark.parametrize("name, data", [
+BOMBS = [
     ("png header 30000x30000", png_header_only(30000, 30000)),
     ("gif header 65535x65535", gif_header_only(65535, 65535)),
     ("jpeg frame 60000x60000", jpeg_with_size(60000, 60000)),
     ("png 7000x7000 real", enc(Image.new("L", (7000, 7000)), "PNG")),
-])
+]
+
+
+# ids are the names, never the bytes: Windows caps PYTEST_CURRENT_TEST (which holds the id) at 32,767 characters
+@pytest.mark.parametrize("name, data", BOMBS, ids=[n for n, _ in BOMBS])
 def test_bombs_are_refused_from_the_header_in_each_format(name, data):
     t = time.perf_counter()
     f = inspect(data)
