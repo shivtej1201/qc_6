@@ -6,7 +6,9 @@ bytes are dropped by the caller.
 
     inspect(data, complete, declared_length) -> {"state": "OK", "sha256": ..., "dhash": "9f3c...", "format": "JPEG",
         "width": 1200, "height": 800, "frames": 1, "has_alpha": False, "transparent_share": 0.0,
-        "flat": False, "sharpness": 412.7, "exif_orientation": 1, "file_bytes": 183204}
+        "flat": False, "sharpness": 412.7, "exif_orientation": 1, "file_bytes": 183204,
+        "ocr": {"state": "READ", "text": "image coming soon", "phrase": "coming soon"}}   # ocr: plain pictures only,
+                                                                                       # when Tesseract is installed
 
 States (never a guess: anything not decoded is "not visually checked", not "correct"):
     OK              decoded
@@ -132,6 +134,13 @@ def inspect(data: Optional[bytes], complete: bool = True, declared_length: Optio
         return {**out, "state": "TOO_MANY_PIXELS"}
     except Exception as e:                                      # noqa: BLE001 - truncated / corrupt pixels
         return {**out, "state": "DECODE_FAILED", "error": f"{type(e).__name__}: {str(e)[:160]}"}
+    try:
+        from qcv5.audit import image_ocr                    # optional: text inside plain pictures (Tesseract, PR 5)
+        ocr = image_ocr.read(im)
+        if ocr:
+            out["ocr"] = ocr
+    except Exception:                                       # noqa: BLE001 - OCR never fails the image check
+        pass
     try:
         im.thumbnail((ANALYSIS_SIDE, ANALYSIS_SIDE))
         has_alpha = im.mode in ("RGBA", "LA", "PA") or (im.mode == "P" and "transparency" in im.info)

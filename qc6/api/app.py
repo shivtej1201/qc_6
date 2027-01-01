@@ -827,8 +827,10 @@ async def image_qc_summary(site_id: int, run: Optional[int] = None, rule: str = 
                 "can_edit": me["role"] in ("owner", "editor")}
     s = await IRV.summary(pool, site_id, run_id, items=True)
     items = IRV.filter_items(s["items"], rule, verdict, decision)
+    rs = await pool.fetchval("SELECT summary FROM runs WHERE id = $1", run_id)
+    notes = IRV.check_notes(json.loads(rs) if isinstance(rs, str) else rs)
     return {**s, "items": items, "items_shown": len(items), "headline": IRV.headline(s), "decisions": list(IRV.DECISIONS),
-            "can_edit": me["role"] in ("owner", "editor")}
+            "can_edit": me["role"] in ("owner", "editor"), "notes": notes}
 
 
 @app.post("/api/v2/sites/{site_id}/image-qc/{fix_id}/review")

@@ -33,6 +33,7 @@ A fix that a check did not see is verified only when the checker that produces i
 | `hreflang_targets` | page | the page's hreflang annotations and the fetch / link status of each target | the hreflang annotations of each scanned page and their targets | the page has a scan record and every hreflang target was fetched (NOINDEX / NON_CANONICAL need its HTML; BROKEN / REDIRECT also accept a validated link status); whole-site, uncut, every page answered | analysis failed, no scan record or a target not fetched -> unchanged; a page failed -> held | `HREFLANG_TO_BROKEN`, `HREFLANG_TO_REDIRECT`, `HREFLANG_TO_NOINDEX`, `HREFLANG_TO_NON_CANONICAL` |
 | `semantic` | whole site | topic terms / embeddings of every scanned page | the topic terms / embeddings of every scanned 2xx page | the same method as before, every fetched HTML page scanned, none robots-blocked; whole-site, uncut, every page answered | failed, not run (no page gave topic words), another method (embeddings fallback) or pages not scanned -> unchanged; a page failed -> held; pages robots-blocked -> held (robots_blocked_pages) | `SEMANTIC_SIMILAR`, `LOW_RELEVANCE` |
 | `visits` | page + device | real-browser visit of the page on the device (template threshold for still_seen) | a random sample of up to 25 pages per template, random device | every page (and device) the fix was last found on had an ok 2xx visit and the problem is gone from it | page not sampled -> unchanged; visit failed / challenged / skipped -> held; still showing below the template threshold -> held (still_seen); LCP element unknown -> held (lcp_evidence_missing) | `A11Y_SERIOUS`, `CONSENT_SHIFTS_PAGE`, `CONSOLE_ERRORS`, `CONTENT_ONLY_AFTER_JS`, `LAYOUT_SHIFT`, `LCP_IMAGE_LAZY`, `LINKS_ONLY_AFTER_JS`, `SLOW_MAIN_CONTENT`, `SLOW_RESPONSE_TO_TAP` |
+| `image_vision` | page | the page's first content picture (fetched again, SSRF-guarded, size and pixel caps) and its title, H1 and alt text, judged by the configured vision model | an optional vision model through the AI provider setting (qc6.image_vision): the first content picture of up to QC6_IMAGE_VISION_MAX pages, spread over the templates, with the page's title, H1 and alt text | the model gave a clear yes or no for that rule on the page's picture in this check | vision off, provider unavailable, cap or time budget reached, picture not fetched or not decoded, model unsure -> unchanged | `IMG_CONTEXT_MISMATCH`, `IMG_WRONG_VARIANT` |
 | `image_rendered` | page + device | the visit's per-image record: natural size, layout box less border and padding, object-fit / object-position, visibility, attributes, pixel density | each <img> of the sampled visits (up to 25 pages per template, random device, up to 100 images per page) as the browser drew it: natural size, layout box, object-fit, visibility, width / height attributes (qc6.image_rendered) | every page and device the fix was last found on had an ok 2xx visit in which the image was measured (drawn, visible, not SVG, not tiny) without the problem, or the page's complete image list no longer has it | page not visited on that device -> unchanged; visited but the image not measured (not drawn, hidden, too small, image list cut at 100, older visit record) -> held (image_not_measured) | `IMG_DISTORTED`, `IMG_EXCESSIVE_CROP`, `IMG_UPSCALE_BLUR`, `IMG_ASPECT_RATIO_MISMATCH` |
 | `visit_challenge` | host | coverage fetch outcomes (V5 SOURCE_WAF_BLOCKED) and every real-browser visit | every request of a check: coverage pages (V5 SOURCE_WAF_BLOCKED) and real-browser visits | coverage: a whole-site, uncut check in which every page answered and the challenged page loaded; visits: no visit challenged, every visit loaded (ok, 2xx / 404 / 410) and the challenged page had an ok visit | coverage: spot / cut check -> unchanged, a page failed -> held (site_incomplete); visits: the challenged page not visited -> unchanged, any visit failed / skipped / blocked status -> held (visits_incomplete) | `ACCESS_CHALLENGED` |
 | `custom_js` | page + device | the site's custom JavaScript result for the page (and device) | the pages the custom JavaScript ran on (JavaScript stage or visits) | the script ran on every page (and device) the fix was last found on | script didn't run on the page -> unchanged; page failed -> held | `CUSTOM_JS_FLAG` |
@@ -43,7 +44,7 @@ A fix that a check did not see is verified only when the checker that produces i
 | `pagespeed` | template | PageSpeed Insights page-level field data (CrUX) for the template's sampled page | one page per template, top 10 templates by size | page-level (not origin) real-user data with LCP, INP and CLS each having p75 and a rating | local Lighthouse (no field data) or another page -> unchanged; origin-only / missing metric -> held (tool_incomplete) | `FIELD_EXPERIENCE_POOR` |
 | `journeys` | whole site | the configured journey's scripted run | the journeys run in this check | the journey ran and passed | journey not run or errored -> unchanged | `JOURNEY_FAILED` |
 
-## Rules (217)
+## Rules (219)
 
 | Rule | Checker | Inspection scope | Fix scope | Dimension |
 |---|---|---|---|---|
@@ -128,6 +129,7 @@ A fix that a check did not see is verified only when the checker that produces i
 | `IMAGE_NOT_RESPONSIVE` | `page_checks` | page | template | performance |
 | `IMG_ASPECT_RATIO_MISMATCH` | `image_rendered` | page + device | subject | experience |
 | `IMG_BLANK` | `image_qc` | page | subject | content |
+| `IMG_CONTEXT_MISMATCH` | `image_vision` | page | subject | content |
 | `IMG_DECODE_FAILED` | `image_qc` | page | subject | content |
 | `IMG_DEFAULT_PLACEHOLDER` | `image_placeholders` | whole site | subject | content |
 | `IMG_DIMENSION_TOO_SMALL` | `image_qc` | page | subject | content |
@@ -136,6 +138,7 @@ A fix that a check did not see is verified only when the checker that produces i
 | `IMG_ORIENTATION_INVALID` | `image_qc` | page | subject | content |
 | `IMG_REPEATED_PLACEHOLDER` | `image_placeholders` | whole site | subject | content |
 | `IMG_UPSCALE_BLUR` | `image_rendered` | page + device | subject | content |
+| `IMG_WRONG_VARIANT` | `image_vision` | page | subject | content |
 | `INDEX_SIGNALS_CONFLICT` | `v5_page` | page | page | technical |
 | `INTERNAL_NOFOLLOW` | `v5_page` | page | template | links |
 | `JOURNEY_FAILED` | `journeys` | whole site | subject | experience |

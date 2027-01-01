@@ -382,7 +382,7 @@ export type ImageQcRule = { rule: string; title: string; severity: string; image
   findings_confirmed: number; findings_needs_review: number; decisions: Record<ImageDecision, number> };
 export type ImageQc = { run_id: number | null; rules: ImageQcRule[]; headline?: string; can_edit: boolean; decisions: ImageDecision[];
   totals: null | { images: number; confirmed: number; needs_review: number; needs_review_undecided: number; decisions: Record<ImageDecision, number> };
-  items: ImageQcItem[]; items_total: number; items_shown?: number };
+  items: ImageQcItem[]; items_total: number; items_shown?: number; notes?: { ocr: string | null; vision: string | null } };
 export type ImagePlaceholder = { id: number; label: string; category: string; status: string; enabled: boolean; image_url: string | null;
   sha256: string | null; dhash: string | null; threshold: number | null; width: number | null; height: number | null; source?: string;
   pages_seen?: number | null; created_at?: string; updated_at?: string };
