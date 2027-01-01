@@ -39,7 +39,9 @@ class Seq:
 
             def do_GET(self):
                 path = self.path.split("?", 1)[0]
-                seq.hits.append((time.monotonic(), path))
+                # perf_counter: time.monotonic() ticks every ~15.6 ms on Windows, enough to make a real 0.2 s gap
+                # between two requests read as 0.187 s
+                seq.hits.append((time.perf_counter(), path))
                 answers = seq.script.get(path) or [(404, {}, b"", 0)]
                 n = sum(1 for _, p in seq.hits if p == path)
                 code, headers, body, delay = answers[min(n, len(answers)) - 1]
