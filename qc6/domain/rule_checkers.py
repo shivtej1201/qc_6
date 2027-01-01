@@ -148,6 +148,15 @@ CHECKERS: Dict[str, Checker] = {
         ("PAGE_WEIGHT_HEAVY", "PAGE_JS_HEAVY", "HEAVY_ASSET", "ASSET_NOT_COMPRESSED", "PAGE_CO2_HIGH"),
         "pages whose weight was measured (qc6.page_weight)", "the page's weight was measured",
         "weight not measured (off, failed, page not measured) -> unchanged"),
+    "image_qc": Checker(
+        ("IMG_DECODE_FAILED", "IMG_BLANK", "IMG_ORIENTATION_INVALID", "IMG_DIMENSION_TOO_SMALL"),
+        "each distinct image of the fetched pages, read once by the image audit's own GET up to the per-image cap and "
+        "decoded with a pixel cap (qcv5.audit.image_inspect, qc6.image_qc)",
+        "the image audit ran and the page's images were listed; for a fix whose image is still on the page, that image "
+        "was decoded this check (DIMENSION_TOO_SMALL also accepts an image over the pixel cap: its size is in the "
+        "header); an image no page uses any more is decided by its pages",
+        "image audit off, checker failed -> unchanged; image still used but not decoded (over the size or pixel cap, "
+        "format not decodable, not fetched) -> unchanged"),
     "link_graph": Checker(
         ("DEEP_PAGE", "NOT_REACHABLE_FROM_HOME", "CANONICAL_TO_BROKEN", "CANONICAL_TO_REDIRECT", "CANONICAL_TO_NOINDEX",
          "CANONICAL_CHAIN", "LINK_TO_NOINDEX", "LINK_TO_NON_CANONICAL", "NEAR_DUPLICATE", "PARAMETER_URL_INDEXABLE"),
@@ -258,6 +267,8 @@ _PROFILE: Dict[str, Tuple[str, str]] = {
     "robots_lint": ("host", "robots.txt as fetched by this check (BLOCKS_ASSETS: plus the pages' CSS / JS URLs)"),
     "env_audit": ("page", "the fetched pages' link URLs"),
     "page_weight": ("page", "measured transfer sizes of the page and its assets"),
+    "image_qc": ("page", "image_facts of each image in the check's crawl database: decode state, size, transparency, "
+                         "EXIF orientation, SHA-256 and 64-bit dHash"),
     "link_graph": ("whole site", "link graph, canonicals and statuses of every fetched page, plus validated link "
                                  "statuses"),
     "seo_relations": ("whole site", "canonical targets and groups, desktop/mobile pairs and hreflang targets among the "

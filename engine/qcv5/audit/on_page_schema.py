@@ -52,6 +52,7 @@ ON_PAGE_IMAGE_SCHEMA_SQL = """
         status_classification TEXT DEFAULT 'Pending',
         remark TEXT DEFAULT 'Pending Validation',
         image_issue TEXT DEFAULT '',
+        image_facts TEXT DEFAULT '',
         error_type TEXT DEFAULT '',
         error_message TEXT DEFAULT '',
         robots_status TEXT DEFAULT 'ALLOWED',
@@ -188,6 +189,8 @@ ON_PAGE_IMAGE_ALTERS = (
     "ALTER TABLE on_page_source_pages ADD COLUMN html_bytes INTEGER DEFAULT 0",
     "ALTER TABLE on_page_source_pages ADD COLUMN html_truncated INTEGER DEFAULT 0",
     "ALTER TABLE on_page_source_pages ADD COLUMN attempts INTEGER DEFAULT 0",
+    # visual image QC (image_inspect): the decoded image's facts as JSON, '' when not inspected
+    "ALTER TABLE on_page_image_validation_cache ADD COLUMN image_facts TEXT DEFAULT ''",
 )
 
 

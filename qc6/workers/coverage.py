@@ -917,7 +917,8 @@ def _store_page_checks(db_path: str, job: str, scans: Dict[str, Any]) -> None:
 
 async def close_coverage(pool, run_id: int, site_id: int, reach: Optional[set], outcomes: Dict[str, str], complete: bool,
                          whole: bool, rule_pages: Dict[str, set], items: List[Item], fetched: Optional[set] = None,
-                         products: Optional[Dict[str, Any]] = None, images: bool = True) -> Dict[str, int]:
+                         products: Optional[Dict[str, Any]] = None, images: bool = True,
+                         image_qc: Optional[Dict[str, Any]] = None) -> Dict[str, int]:
     """The coverage lifecycle (Phase 3.1). whole: a whole-site check the limits didn't cut. rule_pages: rule -> pages its
     checker decided (qc6.domain.rule_checkers); outcomes: page_outcomes plus pages whose own checks were incomplete.
     Generic PAGE_CHECK fixes (V5 code as subject, from before Phase 2) get the judged set of their code's rule; the V5
@@ -929,6 +930,8 @@ async def close_coverage(pool, run_id: int, site_id: int, reach: Optional[set], 
     if not images:
         keep |= await _image_audit_fixes(pool, site_id, handled=outcomes)
     keep |= await _link_targets_unsure(pool, site_id, items)
+    if image_qc is not None:
+        keep |= await _image_qc_unsure(pool, site_id, image_qc["conclusive"], image_qc["referenced"])
     if fetched is not None:                            # links to noindex / non-canonical pages: the target's own HTML
         keep |= await _subjects_not_fetched(pool, site_id, ("LINK_TO_NOINDEX", "LINK_TO_NON_CANONICAL"), fetched)
     # Pages that failed (5xx, timeout, network ...) gave no answer at all: while any exists, every site-wide verdict
@@ -1050,6 +1053,18 @@ async def _image_audit_fixes(pool, site_id: int, handled: Iterable[str] = ()) ->
                 or any(RC.is_image_audit_code(c or "") for c in r["codes"])) and not set(r["pages"]) <= handled:
             out.add(r["id"])
     return out
+
+
+async def _image_qc_unsure(pool, site_id: int, conclusive: Dict[str, set], referenced: set) -> set:
+    """Open visual image QC fixes whose image is still used by a page of this check but could not be judged for the
+    rule (over the size / pixel cap, a format this build can't decode, not fetched): kept as they are. An image no
+    page uses any more is decided by its pages (verified there)."""
+    from qc6 import image_qc
+    rows = await pool.fetch("SELECT id, rule, subject FROM fixes WHERE site_id = $1 AND source = 'coverage' "
+                            "AND rule = ANY($2::text[]) AND status = ANY($3::text[])",
+                            site_id, list(image_qc.RULES), list(VERIFIABLE_STATES))
+    return {r["id"] for r in rows
+            if (r["subject"] or "") in referenced and (r["subject"] or "") not in conclusive.get(r["rule"], set())}
 
 
 async def _subjects_not_fetched(pool, site_id: int, rules: Tuple[str, ...], fetched: set) -> set:
@@ -1305,6 +1320,24 @@ async def import_coverage(pool, run_id: int, site: Dict[str, Any], db_path: str,
     if not orphan_ran:                                 # the orphan check didn't run: no page's orphan state is known
         rule_pages["ORPHAN_PAGE"] = set()
     images_on = run_opts.get("images", True) is not False     # V5 image audit (imported V5 jobs: V5's default, on)
+    from qc6 import image_qc
+    img_qc: Optional[Dict[str, Any]] = None
+    rule_pages.update({r: set() for r in image_qc.RULES})   # judged only where the decoded facts were read below
+    if images_on:                                      # visual image QC: the decoded facts of each image (qc6.image_qc)
+        try:
+            img_rows = await asyncio.to_thread(image_qc.load, db_path, job)
+            img_found = image_qc.findings(img_rows)
+            for url, rule, subject, fields, ev in img_found:
+                items.append(Item(rule, url, "coverage", db_tpl.get(page_tpl.get(url, -1)), subject, fields, ev))
+            # the page's images were listed: an image gone from the page decides its fixes there; an image still on
+            # the page but not decoded this time keeps them (close_coverage, _image_qc_unsure)
+            rule_pages.update({r: {u for u, st in ok_status.items() if st and 200 <= st < 300} for r in image_qc.RULES})
+            img_qc = {"conclusive": image_qc.conclusive_images(img_rows), "referenced": {r["image"] for r in img_rows},
+                      "summary": image_qc.summary(img_rows, img_found)}
+        except Exception:                              # noqa: BLE001 - a failed checker judges nothing
+            log.exception("visual image QC failed for run %s", run_id)
+            checker_errors["image_qc"] = "exception"
+            rule_pages.update({r: set() for r in image_qc.RULES})
     if weight:                                         # page weight (qc6.page_weight)
         from qc6 import page_weight
         ok = {u for u, st in ok_status.items() if st and 200 <= st < 300}
@@ -1414,7 +1447,7 @@ async def import_coverage(pool, run_id: int, site: Dict[str, Any], db_path: str,
                             images=images_on, fetched=fetched, checker_errors=checker_errors)
     moved = await close_coverage(pool, run_id, site["id"], reach=reach, outcomes=outcomes, complete=complete,
                                  whole=spot is None and not cut, rule_pages=rule_pages, items=items, fetched=fetched,
-                                 products=products or {}, images=images_on)
+                                 products=products or {}, images=images_on, image_qc=img_qc)
     if cut:
         moved["coverage_partial"] = cut
     # a spot check doesn't speak for the whole site: no health score from it
@@ -1424,7 +1457,8 @@ async def import_coverage(pool, run_id: int, site: Dict[str, Any], db_path: str,
                "page_weight": {k: weight[k] for k in ("measured", "assets", "seconds")} if weight else None,
                "link_graph": graph,
                "score": sc.get("score"), "trust_gate": pkg.get("final_qc_status"), "zip": pkg.get("zip_path"),
-               "links": stats.get("url_relationships_persisted"), "images": stats.get("image_relationships_persisted")}
+               "links": stats.get("url_relationships_persisted"), "images": stats.get("image_relationships_persisted"),
+               "image_qc": img_qc["summary"] if img_qc else None}
     return summary
 
 

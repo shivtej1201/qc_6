@@ -1,0 +1,150 @@
+# Human-like visual image QC: Phase 1 discovery and gap analysis
+
+This document is read-only discovery on `main` at `1ae0053`. No code was changed.
+
+## 1. What Image Audit does today
+
+| Stage | Where | What it knows about each image |
+|---|---|---|
+| Discovery | V5 engine (`engine/qcv5/crawler/on_page_audit_engine.py`); placements in `on_page_image_relationships` | Every `<img>` / `srcset` / `data-src` placement per page: address as written, alt text present / empty / missing, width and height attributes |
+| Fetch | Same engine, `fetch_url_manual_redirects` | A GET, never HEAD alone. Manual redirects with an SSRF check on every hop, robots.txt, per-host budgets and a calm second check of transient failures. **Only the first 64 KB of the body is read** (`IMAGE_SNIFF_BYTES`); the rest is never downloaded |
+| Bytes | `engine/qcv5/audit/image_sniff.py` | Real format from the magic bytes (JPEG, PNG, GIF, WebP, AVIF/HEIF, BMP, ICO, TIFF, SVG, HTML page, empty, unknown). Width × height where the header gives them. No pixel decoding |
+| Verdict | `_image_issue`, `qc6/domain/v5_map.py`, `qc6/workers/coverage.py` | `BROKEN_IMAGE` (4xx/5xx, HTML or invalid bytes, empty), redirects, `LINK_NOT_VERIFIED` for no answer. `evidence.image_status` and `evidence.bytes` (format and size) |
+| Browser | `qc6/image_render.py` inside the existing visit stage (`qc6/workers/visit.py`: Chromium, SSRF route guard, host budget, scroll for lazy images) | Per `<img>` on a **sampled** page (up to 25 pages per template, up to 100 images per page): `src`, `data-src`, srcset / `<picture>`, `currentSrc`, whether it loaded, natural and rendered size, `loading`. An init script keeps the `src` the HTML gave when a script swaps it. On a crawler finding: `RENDERS_IN_BROWSER`, `BROKEN_IN_BROWSER`, **`TEMPLATE_MISMATCH`** (a fallback or placeholder replaced the address), or no verdict. Evidence only |
+| Other rules | `qc6/domain/rules.py` | `IMAGE_ALT_MISSING`, `IMAGE_ALT_TOO_LONG`, `IMAGE_ALT_IS_FILENAME`, `IMAGE_DIMENSIONS_MISSING`, `IMAGE_NOT_RESPONSIVE`, `LCP_IMAGE_LAZY`, `OG_IMAGE_SHARED`, `PRODUCT_IMAGE_MISSING` |
+| Facts | `qc6/facts.py`: per-run Parquet, queried with DuckDB | The Images screen (`#/links?d=images`): placements, alt, status; filters All / Broken / No description / Other sites; CSV export |
+| Evidence files | `qc6/wi/evidence.py` | Screenshots with a 500 MB cap per data folder (WI-8), phone view |
+| Pixels | `qc6/domain/visual.py` | Pillow is a pinned dependency. Used only to diff two page screenshots. numpy is pinned too |
+| AI | `qc6/ai.py` | Optional model: Ollama locally by default, or OpenAI / Gemini / Anthropic with the user's key. Results are drafts a person approves |
+| Lifecycle | `fixes` / `fix_events` | Fixes are per rule and page or template. Status `open`, `in_progress`, `fixed_pending_check`, `verified`, `wont_fix`, `superseded`; it survives later checks |
+| Scoring | `qc6/domain/score_scope.py` | New rules have been kept **unscored** until their severity is approved (owner decision D4) |
+
+## 2. Gap against the brief
+
+| Brief section | Today | Gap |
+|---|---|---|
+| A. Loading and rendering | HTTP status, real content type from bytes, browser loaded or failed, lazy status, `src` vs `currentSrc`, natural and rendered size | No full **decode** (a truncated or corrupt file past 64 KB passes). No empty or transparent check. Natural and rendered sizes are collected but no rule reads them |
+| B. Default image and placeholder | Only `TEMPLATE_MISMATCH` evidence (a script replaced the address) | No fingerprint (file hash or perceptual hash), no repeated-image clustering, no placeholder registry, no OCR, no filename / alt keyword signal |
+| C. Dimensions and resolution | Header size (from the bytes) and browser natural / rendered size on sampled pages | No upscale, too-small, oversized-file, or tracking-pixel exclusion rules |
+| D. Distortion and cropping | Rendered box size only | No `object-fit` / `object-position`, no aspect comparison, no per-image screenshot |
+| E. Context relevance | Nothing | Only weak deterministic signals (filename / alt vs page title). Anything stronger needs the optional vision model |
+| F. Quality | Nothing | No blur / pixelation estimate, no EXIF orientation check |
+| 4. Registry | Nothing | New table and settings screen |
+| 5. Issue codes | 9 image-related rules (above) | The 17 proposed codes, reconciled: `IMG_BROKEN` **is** the existing `BROKEN_IMAGE` and `IMG_OVERSIZED_FILE` **is** the existing `HEAVY_ASSET` (images over their size budget); neither gets a second code. The rest are new |
+| 6. Evidence | Status, bytes, browser view | Fingerprint, placeholder match, confidence, preview / crop screenshot |
+| 7. UI | A table with 4 filters | Cards, QC filters, detail panel, review workflow |
+| 8. Reports | Image findings appear as ordinary problems | No Image QC summary section in the Excel or PDF reports |
+| 9. Performance | Bounded: 64 KB per image in flight, image workers, per-host budgets | Full decode costs CPU and memory per distinct image: needs caching by content hash and a pixel limit |
+| 10. Security | SSRF on every hop, content sniffing, size-bounded reads | A decoder sees untrusted pixels: needs a decompression-bomb limit and a per-image time limit |
+
+## 3. The central design point: where the pixels come from
+
+Every visual check needs the decoded image, and today the crawler reads at most 64 KB. There are two ways to get the
+pixels without new requests to the site:
+
+1. **Recommended: the crawler's existing GET reads the rest of the body, up to a cap.**
+   - **Traffic:** no extra requests and the same rate limits. Only more bytes per distinct image: an image above the
+     cap is not downloaded further and is reported as "not checked: too large to inspect".
+   - **Memory:** one image at a time per image worker. Pillow decodes it with a pixel limit, and the bytes are dropped
+     once the fingerprint and measurements are taken. No binaries are stored.
+   - **Dedup:** a distinct image address is downloaded and decoded once per check. An image whose file hash was
+     already seen reuses its measurements.
+2. **Only the images on browser-visited pages** (Playwright already receives them). Fewer bytes, but only sampled
+   pages (25 per template) get visual QC.
+
+Option 1 gives every distinct image a fingerprint, size, decode, transparency, blur and orientation check. The browser
+visit adds rendered size, `object-fit` and, for suspected issues only, a crop screenshot.
+
+## 4. Proposed delivery (focused PRs, each with tests and no merge without approval)
+
+| PR | Content |
+|---|---|
+| 1. Pixels and fingerprints | Full body up to the cap on the existing GET. Safe decode (pixel limit, the formats already sniffed; SVG is not rasterised). Per distinct image: SHA-256, dHash, size, alpha / transparency share, sharpness estimate, EXIF orientation, file size. Rules: `IMG_DECODE_FAILED`, `IMG_BLANK`, `IMG_ORIENTATION_INVALID`, `IMG_DIMENSION_TOO_SMALL` (social preview images; content images need the rendered size, PR 3). Built: see section 7 |
+| 2. Placeholders | Registry table and settings (address, dHash, SHA-256, size, category, threshold, on/off; matched by content, not address). `IMG_DEFAULT_PLACEHOLDER` when it matches the registry (confirmed) or `TEMPLATE_MISMATCH` plus a placeholder filename / alt signal. `IMG_REPEATED_PLACEHOLDER` **always as Needs manual review**: the same dHash on many pages of *different products in one template*, not in the header / footer / logo position, and not the og:image. Logos, icons and shared banners are excluded by position and by repetition across templates |
+| 3. Rendered checks | From the browser visit's natural vs rendered size, `object-fit` and the container box: `IMG_UPSCALE_BLUR`, `IMG_ASPECT_RATIO_MISMATCH`, `IMG_DISTORTED` (fill / stretch only: `cover` and `contain` are intentional), `IMG_EXCESSIVE_CROP` (Needs manual review), `IMG_HIDDEN`. A crop screenshot only for suspected issues, inside the 500 MB evidence cap |
+| 4. Review, UI and reports | Review decisions per image **content** (hash) and page, kept across checks: confirm, false positive, intentional, needs review, resolved. Cards, filters and detail panel on the Images screen. An Image QC summary in the full audit and management Excel and in both PDFs, with **confirmed** and **needs manual review** always counted separately. Totals reconciled with the findings by test |
+| 5. Optional text and vision | OCR for "no image / coming soon" only if Tesseract is installed (otherwise "not checked"; it's a system program, not pip-installable on every platform). `IMG_CONTEXT_MISMATCH` / `IMG_WRONG_VARIANT` only through the optional `qc6/ai.py` model, off by default, with a cap on images per check, and always Needs manual review |
+| 6. Benchmarks and final validation | 10K and 50K here (100K if disk allows). Images per second, total time, peak memory, cache hit ratio, screenshot overhead. Security tests (decompression bomb, truncated files, SVG with script, redirects to private addresses). Full suite and CI on macOS and Windows |
+
+## 5. Rule principles carried over
+
+- New rules are shown but **unscored** until their severity is approved (D4). No change to weights or the formula.
+- No new issue code duplicates an existing one: `BROKEN_IMAGE` stays `BROKEN_IMAGE`.
+- Uncertain means **Needs manual review**, never a confirmed defect. Reports never add the two together.
+- A browser view stays evidence and does not rewrite a crawler finding (as today).
+- There is no "correct" verdict from HTTP 200 alone: an image without a decode is "not visually checked".
+
+## 6. Decisions needed from the owner
+
+1. **Pixels source:** read the rest of each image on the existing GET, up to a cap (recommended), or only images on
+   browser-visited pages.
+2. **Cap per image:** recommended **5 MB** and **40 megapixels**. Larger images are reported as not checked and are
+   not downloaded further.
+3. **OCR:** optional when Tesseract is installed (recommended), or left out.
+4. **Vision model for context mismatch:** optional, off by default, through the existing AI provider setting
+   (recommended), or left out entirely.
+5. **Order:** PR 1 → 2 → 3 → 4 → 5 → 6 as above (recommended), each reviewed and merged separately.
+
+## 7. PR 1 as built
+
+**What it does**
+
+- **Reading.** The image audit's own GET reads the rest of each image body, up to `QC6_IMAGE_INSPECT_MAX_BYTES`
+  (5 MB). When Content-Length already says the body is over the cap, nothing past the first 64 KB is read.
+  - At most `QC6_IMAGE_INSPECT_READS` (16) bodies are read past 64 KB at once.
+  - No new request is made, and robots.txt, SSRF checks on every hop, host budgets and retries are unchanged.
+- **Decoding.** `engine/qcv5/audit/image_inspect.py` decodes in a worker thread, at most `QC6_IMAGE_DECODE_CONCURRENCY`
+  (2) at once.
+  - The pixel count is checked from the header before any decode (40 megapixels), and Pillow's own
+    decompression-bomb error is caught.
+  - JPEGs are decoded at reduced scale, and the analysis runs on an image of at most 256 px.
+  - PNG chunk checksums are verified, because Pillow alone decodes some corrupt PNGs into wrong pixels without an
+    error.
+  - SVG is fingerprinted, never rasterised.
+  - Only web formats are decoded: JPEG, PNG, GIF, WebP, AVIF, BMP and ICO. Others, such as TIFF, are reported as
+    not visually checked.
+  - Images over 10 megapixels decode one at a time. Worst-case decode memory is about 160 MB for one large image
+    plus about 40 MB for one other.
+- **Storage.** Only the facts are stored, as JSON in `on_page_image_validation_cache.image_facts` (a new column added
+  to the crawl's SQLite file; there is no PostgreSQL migration). The bytes are dropped after decoding.
+- **Findings.** `qc6/image_qc.py` turns the facts into findings, one per page and image. Each finding carries
+  `qc_verdict` (`confirmed` or `needs_review`), a confidence, the reason and the facts it rests on.
+  - The four rules are shown, not scored (D4).
+  - The run summary has `image_qc`: images by state, and findings per rule as confirmed and needs review, kept
+    separate.
+- **Fixes.** A fix is verified only when its image was decoded again and the problem is gone, or when no page uses
+  the image any more. An image that is still on the page but wasn't decoded (over a cap, a format this build can't
+  decode, not fetched) keeps its fix open.
+- **Kill switch.** `QC6_IMAGE_INSPECT=0` restores the old 64 KB read.
+
+**Measured**
+
+Engine only, a local server in its own process, 4 CPUs. 10,000 pages, each with one distinct 1200×800 JPEG
+(110 KB) and one shared logo, so 10,001 images. Runs interleaved off / on / off / on:
+
+| Visual QC | Wall time | Images / s | Peak RSS |
+|---|---|---|---|
+| off | 50.2 s, 50.2 s | 199 | 128 MB, 127 MB |
+| on | 69.0 s, 68.7 s | 145 | 182 MB, 182 MB |
+
+On localhost the network costs nothing, so this is the worst case for the decode overhead: +37 % wall time and
++55 MB peak memory. A real site adds network time and per-host rate limits, which were not measured here. 50K and
+100K were not run for PR 1.
+
+**Real check**
+
+Two checks of a local demo shop through `execute_run`.
+- **Check 1** found all four planted defects: a blank image (confirmed), a truncated JPEG (confirmed), an og:image
+  under 200×200 (confirmed) and an EXIF-rotated JPEG (needs review).
+- **Check 2** had the blank and truncated images fixed, and a banner grown over the test cap. It verified the two
+  fixed images as fixed, reported the banner as `TOO_LARGE` (not visually checked, no verdict), and kept the other
+  two fixes open.
+
+**Limits of PR 1**
+
+- No placeholder detection, rendered-size checks, crop, blur or context rules yet (PRs 2, 3 and 5).
+  - `sharpness` and `dhash` are stored for them but raise nothing.
+  - The sharpness value depends on the picture's content, so it is not a blur verdict on its own.
+- A flat single-colour image is recorded (`flat`) but not reported. Colour swatches are legitimate.
+- Animated images are analysed on their first frame.
+- No UI or report changes yet (PR 4). The findings appear wherever findings already appear.
