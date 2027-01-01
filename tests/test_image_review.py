@@ -177,6 +177,7 @@ def test_workbooks_and_pdf_show_the_same_figures(pg_pool, tmp_path):
         assert len(list(wb["Image QC problems"].iter_rows(values_only=True))) == 1 + 3
         path = await smt_report.report_file(pool, site_row, rid)
         assert path
+        wb2 = None
         try:
             wb2 = openpyxl.load_workbook(path, read_only=True)
             got2 = [list(r) for r in wb2["Image QC"].iter_rows(values_only=True)]
@@ -185,6 +186,8 @@ def test_workbooks_and_pdf_show_the_same_figures(pg_pool, tmp_path):
             assert items[0] == IRV.ITEMS_HEADER and len(items) == 4
             assert sorted(r[2] for r in items[1:]) == ["Confirmed by QC"] * 2 + ["Needs manual review"]
         finally:
+            if wb2 is not None:
+                wb2.close()                   # a read-only workbook keeps its file open; Windows can't delete an open file
             os.unlink(path)
         html = seo_report_render._image_qc({"image_qc": s}, technical=True)
         assert "Image QC" in html and "need manual review" in html and "IMG_<wbr>EXCESSIVE_<wbr>CROP" in html
@@ -194,9 +197,11 @@ def test_workbooks_and_pdf_show_the_same_figures(pg_pool, tmp_path):
         rid2 = await services.start_run(pool, sid, "coverage", {"urls": pages[:1], "images": False})
         await execute_run(pool, rid2)
         path = await smt_report.report_file(pool, site_row, rid2)
+        wb3 = openpyxl.load_workbook(path, read_only=True)
         try:
-            assert "Image QC" not in openpyxl.load_workbook(path, read_only=True).sheetnames
+            assert "Image QC" not in wb3.sheetnames
         finally:
+            wb3.close()
             os.unlink(path)
     try:
         _go(pg_pool, body)
