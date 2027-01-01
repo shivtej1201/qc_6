@@ -460,7 +460,7 @@ Both steps are optional. Neither one ever confirms a problem: what they add is *
 | `READ` | text found; `phrase` is set when it says an image is missing ("no image", "image coming soon", "photo not available" and similar, whole words) |
 | `NO_TEXT` | Tesseract ran and found no text |
 | `NOT_INSTALLED` | a plain picture, but Tesseract isn't on the server: not read, never "no text" |
-| `CAP` | over `QC6_IMAGE_OCR_MAX` readings in this process (default 2,000) |
+| `CAP` | over `QC6_IMAGE_OCR_MAX` readings in this check (default 2,000; per check since part 6, section 12) |
 | `FAILED` | Tesseract failed or timed out |
 
 - Settings: `QC6_IMAGE_OCR=off` turns it off; `QC6_TESSERACT` names the program when it isn't on the PATH.
@@ -561,3 +561,117 @@ model was available in this environment. The tests use a stand-in model.
 - The vision step runs in the check's post-crawl stage, one picture at a time. With the defaults it adds at most 180 s
   to a check.
 
+
+## 12. PR 6 as built: benchmarks, security tests and what they found
+
+**Benchmark** (`scripts/bench_image_qc.py`)
+
+- Setup: the V5 engine on a local shop, which runs in its own process. The machine has 4 CPUs; each run is a fresh
+  child process.
+- Each page has three images:
+  - its own product photo: a 1200 × 800 JPEG of 110 KB, with distinct bytes per address;
+  - the shop logo, in the header;
+  - one of 40 category banners, in page content.
+- On every 20th page the product photo is a plain "Image coming soon" picture instead.
+- Three modes: visual QC off, on, and on with OCR (Tesseract 5.3.4).
+- Network time is zero on localhost, so this is the worst case for the decode and OCR share.
+
+| Pages | Mode | Wall time | Images fetched | Images / s | Peak RSS (crawl) |
+|---|---|---|---|---|---|
+| 10,000 | off | 57.1 s, 67.9 s | 10,041 | 176, 148 | 143 MB |
+| 10,000 | on | 102.7 s, 113.3 s | 10,041 | 98, 89 | 189 MB |
+| 10,000 | on + OCR | 153.5 s, 149.2 s | 10,041 | 65, 67 | 190 MB |
+| 50,000 | off | 260.8 s | 50,041 | 192 | 299 MB |
+| 50,000 | on | 372.3 s | 50,041 | 134 | 345 MB |
+| 50,000 | on + OCR | 513.5 s | 50,041 | 97 | 345 MB |
+
+- **Runs:** 10K was run twice per mode, interleaved (off / on / OCR / off / on / OCR). 50K was run once per mode.
+  A later 50K "on" run, made to keep its database for the memory comparison, took 456.9 s (110 images/s) against
+  372.3 s: runs on this machine vary by up to about 20 %, so read single figures with that margin.
+- **Cache hits:** the check's image cache served 19,959 of 30,000 references at 10K (66.5 %) and 99,959 of 150,000 at 50K
+  (66.6 %). Each distinct image is fetched and decoded once.
+- **Visual QC:**
+  - at 10K it adds 45–46 s and 46 MB peak memory;
+  - at 50K it adds 112 s (+43 %) and 46 MB.
+
+  It decodes every distinct image, two at a time (`QC6_IMAGE_DECODE_CONCURRENCY`).
+- **OCR:**
+  - at 10K it adds 36–51 s for 500 plain pictures, about 0.1 s of wall time each;
+  - at 50K it adds 141 s for 2,000 readings.
+
+  At 50K the 2,500 plain pictures went over the cap (2,000 per check). The other 500 are recorded as `CAP` (not
+  read), never as "no text". On a real site the network and the per-host rate limits hide much of this, but that was
+  not measured here.
+- **Post-crawl Image QC steps** on the check database: `image_qc.load`, `findings` and `summary`, placeholders, and
+  the vision picks.
+
+| Pages | Rows (placements) | load | image_qc | placeholders | vision picks |
+|---|---|---|---|---|---|
+| 10,000 | 30,000 | 0.26–0.40 s | 0.03–0.06 s | 0.31–0.42 s | 0.09–0.29 s |
+| 50,000 | 150,000 | 1.35 s (0.87 s after fix 3) | 0.16 s | 1.76 s | 0.73 s |
+
+- **Screenshots:** Image QC takes none. Part 3 reads the visit's existing records and screenshot; its cost is in
+  section 9 (0.31 s for 10,000 measured images). Part 4's drawer shows the visit's screenshot.
+
+**Found and fixed in this part**
+
+1. **Tesseract oversubscribed the CPU beside a crawl.** Tesseract starts one OpenMP thread per core. Each of the two
+   decode workers ran one, next to the crawl, and single readings took up to 9.5 s instead of 0.1 s: a 200-page
+   run took 8–13 s instead of 2.5 s. Tesseract now runs with `OMP_THREAD_LIMIT=1` (`image_ocr._run`, tested), and
+   readings are back to 0.09–0.16 s under load.
+2. **The OCR cap counted per worker process, not per check.** The engine runs inside the worker. After 2,000
+   readings in total across checks, every later check would have recorded `CAP` until a restart. Each check now
+   starts its own count (`image_ocr.new_budget()` in `run_coverage`). The count is held in a context variable, which
+   the check's tasks and decode threads inherit, so checks of different sites running at once never share or reset
+   each other's count. A test runs two checks at once, then a third.
+3. **Post-crawl memory.** `image_qc.load` parsed an image's stored facts once for every placement. It now parses them
+   once per image and shares the dict; nothing downstream changes it. The output was checked identical (one hash
+   over rows, findings, summary, placeholder findings, suggestions and vision picks) on the 10,000-page database.
+   Peak memory of the steps went from 106 MB to 76 MB and `load` from 0.22 s to 0.15 s there. On a 50,000-page
+   database (150,000 placements, the same hash check) the steps' peak went from 438 MB to 293 MB, and `load` from
+   1.33 s to 0.87 s. In the benchmark process, which still holds the crawl's memory, the post-crawl peak went from
+   618 MB to 495 MB.
+
+**Security tests** (`tests/test_image_security.py`, 24 tests)
+
+- **Decompression bombs** are refused from the header, never decoded, in under 5 s each: a PNG header claiming
+  30,000², a GIF claiming 65,535², a JPEG frame rewritten to 60,000², and a real 49 MP PNG. A 36 MP JPEG just under
+  the cap still decodes, at reduced scale.
+- **Truncated files** (JPEG, PNG, WebP and GIF, cut at 50 % and at 10 %) and a PNG with a broken checksum never pass
+  as OK.
+- **Bounded cost:**
+  - a PNG whose text chunk inflates to 64 MB is refused or ignored in under 5 s;
+  - a 600-frame animation is counted in under 10 s;
+  - OCR of a 6000 × 4000 plain picture gets a copy of at most 1,024 px.
+- **Hostile content:** an SVG with script, an external `<image>` and the words "Image coming soon" is never
+  rasterised and never read. HTML served as an image is not an image.
+- **Redirects to private addresses:**
+  - The engine's image fetch never requests a redirect to 169.254.169.254, 10.0.0.7, 127.0.0.1 or [::1], nor a
+    private start address. All are "Blocked (SSRF)"; only robots.txt and the public addresses were requested.
+  - The vision fetch refuses private addresses and never follows a redirect.
+  - Without a test transport the site client is built on `safe_net.safe_transport`.
+- **Page text and answers:**
+  - Page text goes to the model as data, never into the system prompt.
+  - Model answers that are lists, objects, HTML or over-long are kept as shortened plain text, or judge nothing.
+- **Formulas:** text that starts with `=` (an alt text, a page address, a model's answer) stays text in the *Image QC
+  problems* sheet.
+
+**Observed, not changed: shared banners and the repeated-picture rule** (needs the owner's decision)
+
+In this benchmark each of the 40 category banners sits in page content on 250 pages of the one product template,
+2.5 % of the template's pages. Part 2's `IMG_REPEATED_PLACEHOLDER` therefore reported 10,000 needs-review findings and
+40 suggestions for them, next to the 500 real placeholder pages. That is the rule as approved: the same picture on 5
+or more pages of one template, in content, not on 90 % of the template, is worth a look. It is not an error, and a
+person's "not a placeholder" on one banner silences it for good. But on a real shop with promotional banners it is
+review noise. Two possible narrowings, not built:
+
+1. Count only the page's first content picture, which is usually the product photo.
+2. Leave out a picture served from one address on every page that uses it, where a placeholder usually comes from
+   each product's own address.
+
+**Limits**
+
+- The benchmark serves from localhost, so real network latency and per-host rate limits are not in these figures.
+- 100K was not run.
+- The vision step was not benchmarked against a real model; none was available here.
+- CI runners don't install Tesseract, so the real-OCR tests run only where it is installed (here).

@@ -4,7 +4,7 @@ Optional by design: Tesseract is a system program (not pip-installable on every 
 
     QC6_IMAGE_OCR        auto (default): used when the tesseract program is found; off: never
     QC6_TESSERACT        path to the tesseract program (default: found on PATH)
-    QC6_IMAGE_OCR_MAX    pictures read per process and check run, at most (default 2,000); more: "not read (cap)"
+    QC6_IMAGE_OCR_MAX    pictures read per check, at most (default 2,000); more: "not read (cap)"
 
 Only candidate pictures are read: decoded, at least 64 px on each side, and mostly one colour (a "no image" or
 "coming soon" picture is a plain background with a few words or an icon). Photos are not sent to OCR.
@@ -15,7 +15,7 @@ The result is a fact of the image, never a verdict on its own:
     {"state": "READ", "text": "summer sale"}                                  text, but no placeholder phrase
     {"state": "NO_TEXT"}                 nothing readable
     {"state": "NOT_INSTALLED"}           Tesseract isn't installed: not read (never "no text")
-    {"state": "CAP"}                     over QC6_IMAGE_OCR_MAX this run: not read
+    {"state": "CAP"}                     over QC6_IMAGE_OCR_MAX in this check: not read
     {"state": "FAILED", "error": "..."}  Tesseract failed or timed out: not read
 
 Safety: Tesseract reads a PNG that QC made itself from already-decoded pixels (at most OCR_SIDE px), through
@@ -24,6 +24,7 @@ stdin, with a time limit; nothing from the site reaches its command line. Its te
 from __future__ import annotations
 
 import io
+import contextvars
 import os
 import re
 import shutil
@@ -43,7 +44,10 @@ PHRASES = ("no image available", "image not available", "image unavailable", "no
 _PHRASE_RE = re.compile(r"\b(" + "|".join(re.escape(p).replace(r"\ ", r"\s+") for p in PHRASES) + r")\b")
 
 _lock = threading.Lock()
-_used = 0
+_used = 0                        # readings outside any check's budget (tests, scripts)
+# each check's own count (new_budget): copied into the tasks and to_thread workers the check starts, so checks of
+# different sites running in one worker never share or reset each other's count
+_budget: contextvars.ContextVar = contextvars.ContextVar("qc6_image_ocr_budget", default=None)
 _found: Optional[str] = None
 _looked = False
 
@@ -80,6 +84,11 @@ def status() -> Dict[str, Any]:
     return {"available": True, "reason": None}
 
 
+def new_budget() -> None:
+    """Start a fresh QC6_IMAGE_OCR_MAX count for the current check (call before its crawl starts)."""
+    _budget.set({"used": 0})
+
+
 def reset() -> None:
     """Forget the program lookup and the count (tests; a new check run)."""
     global _used, _found, _looked
@@ -102,10 +111,12 @@ def phrase(text: str) -> Optional[str]:
 
 
 def _run(png: bytes) -> str:
-    """Tesseract on one PNG through stdin; its text on stdout. Raises on failure or timeout."""
+    """Tesseract on one PNG through stdin; its text on stdout. Raises on failure or timeout. One OpenMP thread: with
+    Tesseract's default (a thread per core) several readings beside a running crawl oversubscribe the CPU, and one
+    reading was measured at up to 9.5 s instead of 0.1 s (docs: Image QC section 12)."""
     prog = program()
     r = subprocess.run([prog, "stdin", "stdout", "--psm", "11", "-l", "eng"], input=png, capture_output=True,
-                       timeout=TIMEOUT_S, check=False)
+                       timeout=TIMEOUT_S, check=False, env={**os.environ, "OMP_THREAD_LIMIT": "1"})
     if r.returncode != 0:
         raise RuntimeError((r.stderr or b"").decode("utf-8", "replace").strip().splitlines()[-1:][0][:160]
                            if r.stderr else f"exit {r.returncode}")
@@ -129,10 +140,14 @@ def read(image) -> Optional[Dict[str, Any]]:
     rgb = src.convert("RGB")
     if program() is None:
         return {"state": "NOT_INSTALLED"}
+    b = _budget.get()
     with _lock:
-        if _used >= _cap():
+        if (b["used"] if b is not None else _used) >= _cap():
             return {"state": "CAP"}
-        _used += 1
+        if b is not None:
+            b["used"] += 1
+        else:
+            _used += 1
     grey = rgb.convert("L")
     grey.thumbnail((OCR_SIDE, OCR_SIDE))
     if min(grey.size) < 300:                           # small pictures are read enlarged: Tesseract wants ~30 px letters

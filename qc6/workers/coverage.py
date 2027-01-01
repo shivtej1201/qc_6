@@ -506,6 +506,8 @@ async def run_coverage(pool, run_id: int, site: Dict[str, Any], urls: List[str],
     # The whole agreed rate: a check's real-browser visits run after this stage (one check per site at a time), so
     # holding back their share here only left it unused (a Full check crawled at 9.6 of 12 requests a second).
     coverage_rate, coverage_max = max(0.5, eo["target_rps"]), max(0.5, eo["max_rps"])
+    from qcv5.audit import image_ocr
+    image_ocr.new_budget()                          # QC6_IMAGE_OCR_MAX counts per check, not per worker process
     eng = FingerprintEngine(
         db_path=db_path, job_id=job, job_name=f"Run {run_id}", allow_local=settings.allow_private_targets,
         primary_domain=host, target_rps=coverage_rate, min_rps=max(0.5, coverage_rate / 3), max_rps=coverage_max,
