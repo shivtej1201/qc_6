@@ -2,6 +2,7 @@ import asyncio
 import random
 import re
 import time
+import types
 
 import pytest
 
@@ -147,8 +148,13 @@ def test_score():
 
 
 # ------------------------------------------------------------------ host budget (real Postgres)
-def test_host_budget_enforces_rate(pg_pool):
+def test_host_budget_enforces_rate(pg_pool, monkeypatch):
+    from qc6.crawl import budget
     from qc6.crawl.budget import HostBudget, Paused
+    # Each wait for a token is jittered 0.8-1.2x (so workers don't poll in step). A wait a little short of the refill
+    # misses the token and waits again, so with jitter 5 requests of the 25% class took up to 1.57 s on an idle
+    # database, against the 1.6 s bound. Without jitter every run takes 0.81 s: the bounds measure the rate, not luck.
+    monkeypatch.setattr(budget, "random", types.SimpleNamespace(random=lambda: 0.5))
 
     async def go():
         pool = await pg_pool()

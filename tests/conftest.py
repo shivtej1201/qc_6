@@ -28,7 +28,31 @@ def migrated():
         asyncio.run(reset())
     except OSError as e:
         pytest.skip(f"Postgres not reachable: {e}")
+    _DB.append(dsn)
     return dsn
+
+
+# Every test file shares one database. A check a file starts and leaves queued (a site that is never crawled, a check
+# started through the API with no worker) would be the one the next file's worker claims: tests that claim "the next
+# queued check" (runner.CLAIM_SQL) and assert it is their own then fail only in some file orders. When a file ends,
+# the checks it left queued are cancelled. A file's own tests are untouched: this runs after its last test.
+_DB: list = []
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _no_queued_check_outlives_its_test_file():
+    yield
+    if not _DB:
+        return
+    import asyncpg
+
+    async def tidy():
+        conn = await asyncpg.connect(_DB[0])
+        try:
+            await conn.execute("UPDATE runs SET status = 'cancelled', finished_at = now() WHERE status = 'queued'")
+        finally:
+            await conn.close()
+    asyncio.run(tidy())
 
 
 @pytest.fixture
