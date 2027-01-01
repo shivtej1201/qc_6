@@ -1609,7 +1609,8 @@ def test_failed_checkers_in_a_real_check_keep_their_fixes(pg_pool, tmp_path, mon
 X = f"{BASE}/private/x"                                    # a robots-blocked page
 
 
-async def _cov(pool, sid, items, pages, rule_pages=None, products=None, whole=True, fetched=None, images=True):
+async def _cov(pool, sid, items, pages, rule_pages=None, products=None, whole=True, fetched=None, images=True,
+               image_qc=None):
     """One coverage check closed by the production close (coverage.close_coverage)."""
     from qc6.workers.coverage import close_coverage
     rid = await _run(pool, sid)
@@ -1617,7 +1618,7 @@ async def _cov(pool, sid, items, pages, rule_pages=None, products=None, whole=Tr
     await analysis.apply(pool, rid, sid, items)
     return await close_coverage(pool, rid, sid, reach=await covered_pages(pool, rid), outcomes=await page_outcomes(pool, rid),
                                 complete=True, whole=whole, rule_pages=rule_pages or {}, items=items, fetched=fetched,
-                                products=products, images=images)
+                                products=products, images=images, image_qc=image_qc)
 
 
 def test_every_rule_has_one_checker():
@@ -1628,6 +1629,40 @@ def test_every_rule_has_one_checker():
     assert sorted(listed) == sorted(set(listed)) and set(listed) == set(RULES) == set(RULE_CHECKER)
     assert all(c.scope and c.conclusive and c.hold and c.evidence and c.level in LEVELS for c in CHECKERS.values())
     assert "ASSET_NOT_COMPRESSED" in coverage.WEIGHT_RULES                    # was missing: verified unmeasured
+
+
+def test_visual_image_qc_fix_needs_its_image_decoded_again(pg_pool):
+    """A visual image QC fix (subject: the image) is verified only when this check decoded that image again and found
+    nothing, or no page uses the image any more. An image still on the page but not decoded this time (over the size
+    or pixel cap, not fetched) keeps the fix as it is: "not visually checked" is never "fixed"."""
+    from qc6 import image_qc
+    img, other = f"{BASE}/img/blank.png", f"{BASE}/img/ok.png"
+    judged = {r: {A} for r in image_qc.RULES}
+
+    def rec(conclusive, referenced):
+        return {"conclusive": {r: set(conclusive) for r in image_qc.RULES}, "referenced": set(referenced)}
+
+    async def body(pool):
+        sid, tid, _ = await _site(pool, "ImageQc")
+        blank = Item("IMG_BLANK", A, "coverage", tid, img, {"value": "300x200, 100% transparent"},
+                     {"qc_verdict": "confirmed", "confidence": 0.9})
+        await _cov(pool, sid, [blank], {A: OK}, rule_pages=judged, image_qc=rec({img}, {img}))
+        assert (await _fix(pool, sid, "IMG_BLANK"))["status"] == "open"
+        await _cov(pool, sid, [], {A: OK}, rule_pages=judged, image_qc=rec({other}, {img, other}))   # not decoded
+        assert (await _fix(pool, sid, "IMG_BLANK"))["status"] == "open"
+        await _cov(pool, sid, [], {A: OK}, rule_pages=judged, image_qc=rec({img, other}, {img, other}))   # decoded: fine
+        assert (await _fix(pool, sid, "IMG_BLANK"))["status"] == "verified"
+        # found again, then the page stops using the image: decided by the page (verified)
+        await _cov(pool, sid, [blank], {A: OK}, rule_pages=judged, image_qc=rec({img}, {img}))
+        assert (await _fix(pool, sid, "IMG_BLANK"))["status"] != "verified"
+        await _cov(pool, sid, [], {A: OK}, rule_pages=judged, image_qc=rec({other}, {other}))
+        assert (await _fix(pool, sid, "IMG_BLANK"))["status"] == "verified"
+        # the image audit off or the checker failed (no judged pages): unchanged
+        await _cov(pool, sid, [blank], {A: OK}, rule_pages=judged, image_qc=rec({img}, {img}))
+        before = (await _fix(pool, sid, "IMG_BLANK"))["status"]
+        await _cov(pool, sid, [], {A: OK}, rule_pages={r: set() for r in image_qc.RULES}, image_qc=None)
+        assert (await _fix(pool, sid, "IMG_BLANK"))["status"] == before != "verified"
+    _go(pg_pool, body)
 
 
 def test_rule_checker_doc_is_generated_from_the_registry():

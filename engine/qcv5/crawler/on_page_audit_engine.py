@@ -326,6 +326,7 @@ def extract_on_page_urls(
 
 
 from qcv5.audit.image_sniff import IMAGE_SNIFF_BYTES, SNIFFABLE_TYPES, describe as describe_image, sniff as sniff_image  # noqa: E402
+from qcv5.audit import image_inspect  # noqa: E402
 
 IMAGE_EXTENSIONS = (".jpg", ".jpeg", ".png", ".gif", ".webp", ".avif", ".svg", ".bmp", ".ico", ".tif", ".tiff", ".jfif")
 
@@ -1600,6 +1601,7 @@ class OnPageAuditEngine:
         timeout: Optional[httpx.Timeout] = None,
         discard_limit: Optional[int] = None,
         sniff_head: Optional[bool] = None,
+        inspect_body: bool = False,
     ) -> Dict[str, Any]:
         """
         Fetch URL with:
@@ -1672,6 +1674,8 @@ class OnPageAuditEngine:
         net_ms = 0.0            # network time of the FINAL attempt only (no rate-limit waits / retry sleeps)
         html_bytes = 0
         image_head: Optional[bytes] = None
+        image_body: Optional[bytes] = None
+        image_cut = False
         html_truncated = False
         initial_status: Optional[int] = None
         final_status: Optional[int] = None
@@ -1704,6 +1708,8 @@ class OnPageAuditEngine:
             t_req = None
             html_bytes = 0
             image_head = None
+            image_body = None
+            image_cut = False
             html_truncated = False
             current_url = url
             redirect_chain = []
@@ -1792,11 +1798,32 @@ class OnPageAuditEngine:
                                     # the first bytes say what the image really is (image_sniff): the same 64 KB that
                                     # used to be drained and dropped, decoded, never more; the rest is not downloaded
                                     buf = bytearray()
-                                    async for chunk in resp.aiter_bytes():
+                                    chunks = resp.aiter_bytes()
+                                    done = True
+                                    async for chunk in chunks:
                                         buf.extend(chunk)
                                         if len(buf) >= IMAGE_SNIFF_BYTES:
+                                            done = False
                                             break
                                     image_head = bytes(buf[:IMAGE_SNIFF_BYTES])
+                                    if inspect_body and image_inspect.ENABLED and sniff_image(image_head).get("kind") == "image":
+                                        # visual image QC: the rest of the same response, up to the per-image cap (no
+                                        # extra request). Over the cap (by Content-Length or by reading): not
+                                        # downloaded further, reported as not visually checked.
+                                        cap = image_inspect.IMAGE_INSPECT_BYTES
+                                        declared = str(resp.headers.get("content-length", ""))
+                                        if not done and declared.isdigit() and int(declared) > cap:
+                                            image_cut = True
+                                        elif not done:
+                                            async with image_inspect.read_slot():
+                                                async for chunk in chunks:
+                                                    buf.extend(chunk)
+                                                    if len(buf) > cap:
+                                                        image_cut = True
+                                                        break
+                                        # over the cap: only the first bytes go on (they still say format and size)
+                                        image_body = bytes(buf[:IMAGE_SNIFF_BYTES]) if image_cut else bytes(buf)
+                                    del buf
                                 else:
                                     await self._discard_body(resp, discard_limit)
                                 net_ms += (time.perf_counter() - t_req) * 1000.0
@@ -1932,6 +1959,8 @@ class OnPageAuditEngine:
             "html_truncated": html_truncated,
             "content_length": int(resp_headers.get("content-length")) if str(resp_headers.get("content-length", "")).isdigit() else None,
             **({"image_head": image_head} if image_head is not None else {}),
+            **({"image_body": image_body} if image_body is not None else {}),
+            **({"image_cut": True} if image_cut else {}),
             "x_robots_tag": str(resp_headers.get("x-robots-tag", "") or "")[:300],
             # the response's security headers, for the per-page security checks (names lower-case, values clipped)
             "security_headers": {k: str(resp_headers.get(k))[:500] for k in SECURITY_HEADERS if resp_headers.get(k) is not None},
@@ -2191,12 +2220,12 @@ class OnPageAuditEngine:
                 job_id, normalized_url, image_type, internal_external, validation_state, initial_http_status,
                 http_status, final_url, redirect_count, redirect_chain, response_time_ms, content_type,
                 content_length, status_bucket, status_classification, remark, image_issue, error_type,
-                error_message, robots_status, waf_status, checked_at
+                error_message, robots_status, waf_status, checked_at, image_facts
             ) VALUES (
                 :job_id, :normalized_url, :image_type, :internal_external, :validation_state, :initial_http_status,
                 :http_status, :final_url, :redirect_count, :redirect_chain, :response_time_ms, :content_type,
                 :content_length, :status_bucket, :status_classification, :remark, :image_issue, :error_type,
-                :error_message, :robots_status, :waf_status, :checked_at
+                :error_message, :robots_status, :waf_status, :checked_at, :image_facts
             )
             ON CONFLICT(job_id, normalized_url) DO UPDATE SET
                 validation_state = excluded.validation_state, initial_http_status = excluded.initial_http_status,
@@ -2207,9 +2236,10 @@ class OnPageAuditEngine:
                 status_classification = excluded.status_classification, remark = excluded.remark,
                 image_issue = excluded.image_issue, error_type = excluded.error_type,
                 error_message = excluded.error_message, robots_status = excluded.robots_status,
-                waf_status = excluded.waf_status, checked_at = excluded.checked_at
+                waf_status = excluded.waf_status, checked_at = excluded.checked_at,
+                image_facts = excluded.image_facts
             """,
-            img_updates,
+            [u if "image_facts" in u else {**u, "image_facts": ""} for u in img_updates],
         )
 
     def _flush_dest_batch_sync(self, dest_updates: List[Dict[str, Any]]):
@@ -3030,11 +3060,28 @@ class OnPageAuditEngine:
             return "EMPTY_IMAGE: Content-Length is 0"
         return ""
 
+    async def _inspect_image(self, res: Dict[str, Any]) -> Dict[str, Any]:
+        """Visual image QC facts from the body the image GET read (image_inspect), decoded off the event loop. The
+        bytes are dropped here: only the small facts stay on the result."""
+        body = res.pop("image_body", None)
+        cut = res.pop("image_cut", False)
+        if body is None:
+            return res
+        try:
+            res["image_facts"] = await image_inspect.inspect_async(body, complete=not cut,
+                                                                   declared_length=res.get("content_length"))
+        except Exception as e:                                  # noqa: BLE001 - never lose the HTTP verdict over it
+            res["image_facts"] = {"state": "DECODE_FAILED", "error": f"{type(e).__name__}"}
+        self.metrics["image_inspected"] = self.metrics.get("image_inspected", 0) + 1
+        return res
+
     def _image_record(self, url: str, image_type: str, internal_external: str, res: Dict[str, Any]) -> Dict[str, Any]:
         rec = self._dest_record(url, "", res)
         rec.pop("url_scope", None)
         rec.update(image_type=image_type, internal_external=internal_external,
                    content_length=res.get("content_length"), image_issue=self._image_issue(url, res))
+        facts = res.get("image_facts")
+        rec["image_facts"] = json.dumps(facts, separators=(",", ":"), sort_keys=True) if facts else ""
         if res.get("image_head") is not None:               # evidence: what the bytes are ("JPEG 900x506")
             got = describe_image(sniff_image(res["image_head"]))
             if got and not rec.get("image_issue"):
@@ -3086,7 +3133,10 @@ class OnPageAuditEngine:
                 try:
                     # images: keep the first bytes for the verdict; links: the call is exactly as before
                     res = await self.fetch_url_manual_redirects(client, url, need_body=False, kind="recheck", timeout=tmo,
-                                                                **({"sniff_head": True} if kind == "image" else {}))
+                                                                **({"sniff_head": True, "inspect_body": True}
+                                                                   if kind == "image" else {}))
+                    if kind == "image":
+                        res = await self._inspect_image(res)
                 except Exception:
                     return
             still = res["status_bucket"] in TRANSIENT_BUCKETS or res.get("http_status") in (502, 503, 504)
@@ -3183,8 +3233,8 @@ class OnPageAuditEngine:
         fut = asyncio.get_running_loop().create_future()
         self._img_inflight[url] = fut
         try:
-            res = await self.fetch_url_manual_redirects(client, url, need_body=False, kind="image",
-                                                        discard_limit=self.image_discard_body_limit)
+            res = await self._inspect_image(await self.fetch_url_manual_redirects(
+                client, url, need_body=False, kind="image", discard_limit=self.image_discard_body_limit, inspect_body=True))
             self.metrics["image_validations"] += 1
             rec = self._image_record(url, image_type, internal_external, res)
             await self._complete_image(url, rec)
@@ -4464,8 +4514,9 @@ class OnPageAuditEngine:
                                 self.metrics["image_validations_skipped_cached"] += 1
                             self._img_done()
                             continue
-                        res = await self._unless_stopped(self.fetch_url_manual_redirects(
-                            client, url, need_body=False, kind="image", discard_limit=self.image_discard_body_limit))
+                        res = await self._inspect_image(await self._unless_stopped(self.fetch_url_manual_redirects(
+                            client, url, need_body=False, kind="image", discard_limit=self.image_discard_body_limit,
+                            inspect_body=True)))
                         self.metrics["image_validations"] += 1
                         if res["is_primary_waf"] or res.get("is_budget_waf"):
                             trigger = self._note_primary_waf() if res["is_primary_waf"] else False

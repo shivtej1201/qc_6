@@ -493,6 +493,31 @@ _r("CUSTOM_JS_FLAG", "subject", "medium", "content",
    "Fix what the snippet looks for, or change it on the Custom search screen (JavaScript tab).",
    "The next full check flags no pages for this snippet.")
 
+# ---- Visual image QC: the decoded image itself (qc6.image_qc; not scored until severity is approved, D4) --------
+_r("IMG_DECODE_FAILED", "subject", "medium", "content",
+   "An image used on {n_pages} pages can't be decoded: {subject}",
+   "The file starts as a real image but its pixels are truncated or corrupt, so visitors see a broken or partly drawn "
+   "picture ({value}).",
+   "Re-export and upload the image again at {subject}, or replace it in the {template} template.",
+   "The next check decodes the image, or the pages no longer use it.")
+_r("IMG_BLANK", "subject", "medium", "content",
+   "An image used on {n_pages} pages shows nothing: {subject}",
+   "The decoded image is fully transparent ({value}), so the space it takes on the page stays empty.",
+   "Replace it with the intended picture, or remove it if it is only a spacer (use CSS for spacing).",
+   "The next check finds visible pixels in the image, or the pages no longer use it.")
+_r("IMG_ORIENTATION_INVALID", "subject", "low", "content",
+   "An image used on {n_pages} pages relies on its EXIF orientation: {subject}",
+   "The stored pixels are rotated or mirrored and only the file's orientation tag says how to show them ({value}); "
+   "browsers follow it, but some apps, email clients and older software show the picture sideways or mirrored.",
+   "Save the image upright (apply the rotation to the pixels and reset the orientation tag to 1).",
+   "The next check finds the image stored upright, or the pages no longer use it.")
+_r("IMG_DIMENSION_TOO_SMALL", "subject", "low", "content",
+   "A social preview image used on {n_pages} pages is too small: {subject}",
+   "Sharing platforms skip or shrink preview images below their minimum size ({value}), so shared links show no "
+   "picture or a poor one.",
+   "Use a larger image for og:image / twitter:image (at least 1200x630 is the common recommendation).",
+   "The next check finds the preview image at or above the minimum, or the pages no longer use it.")
+
 # ---- Website Intelligence: the site's own component definitions (qc6.wi; not scored, owner decision D4) ---------
 _r("WI_COMPONENT_MISSING", "subject", "medium", "experience",
    "Component '{subject}' is missing (pages: {n_pages})",

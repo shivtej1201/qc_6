@@ -158,7 +158,8 @@ def test_second_check_reads_image_bytes_and_keeps_link_calls_unchanged(monkeypat
             out[kind] = rec
         return out
     out = asyncio.run(go())
-    assert calls == {"https://img.example/a.jpg": {"sniff_head": True}, "https://a.test/page": {}}
+    # images also ask for the body (visual image QC decodes it); the link's call is unchanged
+    assert calls == {"https://img.example/a.jpg": {"sniff_head": True, "inspect_body": True}, "https://a.test/page": {}}
     img = out["image"]
     assert img["http_status"] == 200 and "image bytes: JPEG 900x506" in img["remark"]
     assert "worked on a second check" in img["remark"]
