@@ -216,10 +216,15 @@ async def scorecard(pool, run_id: int, db: str) -> Dict[str, Any]:
         universe = int(bulk["pages"])                 # the universe the record judged against
     results = {r: rule_result(r, bulk, universe, failing.get(r, 0)) for r in SCORED_RULES}
     out = build(results, universe)
-    if out["blockers"]:                               # the problems' own titles, as Problems shows them
+    if out["blockers"]:                               # the problems' own titles, as this check wrote them
+        # fix_counts.title is the title in this check ("3 pages ..."); fixes.title is the latest check's, so a past
+        # check's report would change after a later check. Checks from before fix_counts keep fixes.title.
         titles = {r["rule"]: r["title"] for r in await pool.fetch(
-            """SELECT DISTINCT ON (f.rule) f.rule, f.title FROM fixes f JOIN findings fd ON fd.fix_id = f.id
-               WHERE fd.run_id = $1 AND f.rule = ANY($2::text[]) ORDER BY f.rule, f.pages_affected DESC, f.id""",
+            """SELECT DISTINCT ON (f.rule) f.rule, coalesce(fc.title, f.title) AS title
+               FROM fixes f JOIN findings fd ON fd.fix_id = f.id
+               LEFT JOIN fix_counts fc ON fc.run_id = fd.run_id AND fc.fix_id = f.id
+               WHERE fd.run_id = $1 AND f.rule = ANY($2::text[])
+               ORDER BY f.rule, coalesce(fc.pages_counted, f.pages_affected) DESC, f.id""",
             run_id, [b["rule"] for b in out["blockers"]])}
         for b in out["blockers"]:
             b["title"] = titles.get(b["rule"], "")

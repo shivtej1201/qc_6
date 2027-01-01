@@ -946,6 +946,7 @@ td.num .chip[class*="co2-"] { margin-left: 6px; font-size: 12px; }
 .seo-recs ul { margin: 0; padding-left: 18px; font-size: 13.5px; }
 .seo-recs .sub, .seo-rules .sub { display: block; font-size: 12.5px; color: var(--text-3); }
 .seo-rules summary { cursor: pointer; font-size: 13px; color: var(--text-2); min-height: 24px; line-height: 24px; }
+.seo-scorecard summary { cursor: pointer; min-height: 24px; line-height: 24px; }   /* a tap target of 24px at least */
 .seo-rules ul { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 8px; font-size: 12.5px; }
 .seo-rules .sub a { display: inline-block; min-height: 24px; line-height: 24px; }
 .seo-more { display: inline-block; min-height: 24px; line-height: 24px; font-size: 13px; }
