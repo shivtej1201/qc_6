@@ -236,10 +236,10 @@ def findings(d: Dict[str, Any], tickets: List[Dict[str, Any]], prev: Optional[Di
 def build(run: Dict[str, Any], site: Dict[str, Any], d: Dict[str, Any], tickets: List[Dict[str, Any]],
           prev: Optional[Dict[str, int]], prev_run: Optional[int], score: Optional[float], source: str = "",
           history: Optional[Dict[str, Any]] = None) -> str:
-    import xlsxwriter
+    from qc6 import sheet_safe
     fd, path = tempfile.mkstemp(suffix=".xlsx")
     os.close(fd)
-    wb = xlsxwriter.Workbook(path, {"strings_to_urls": False, "strings_to_numbers": False, "strings_to_formulas": False})
+    wb = sheet_safe.xlsx_workbook(path, {"strings_to_urls": False, "strings_to_numbers": False, "strings_to_formulas": False})
     props = xlsx_style.properties(f"QC report - {site['primary_host']} - check #{run['id']}", site["primary_host"], run["id"],
                                   "Management report")
     try:

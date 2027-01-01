@@ -522,9 +522,9 @@ def _state_chart(wb: Any, ws: Any, categories: List[Dict[str, Any]]) -> bool:
 
 def write_xlsx(path: str, site: Dict[str, Any], summ: Dict[str, Any], db_path: str) -> None:
     import itertools
-    import xlsxwriter
+    from qc6 import sheet_safe
     from qc6 import xlsx_style as X
-    wb = xlsxwriter.Workbook(path, {"constant_memory": True, "strings_to_urls": False, "strings_to_formulas": False,
+    wb = sheet_safe.xlsx_workbook(path, {"constant_memory": True, "strings_to_urls": False, "strings_to_formulas": False,
                                     "strings_to_numbers": False})
     st = X.XwStyle(wb)                                   # Phase 3.3: the shared look (qc6.xlsx_style)
     date_fmt = st.date                                   # D4 (Phase 3.1): date cells, one format

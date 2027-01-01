@@ -70,9 +70,8 @@ class _Xlsx:
     xlsx_style.LINK_MAX_ROWS rows."""
 
     def __init__(self, path: str, props: Optional[Dict[str, str]] = None, kind: str = "package"):
-        import xlsxwriter
         self.path, self.kind = path, kind
-        self.wb = xlsxwriter.Workbook(path, {"constant_memory": True, "strings_to_urls": False,
+        self.wb = sheet_safe.xlsx_workbook(path, {"constant_memory": True, "strings_to_urls": False,
                                              "strings_to_formulas": False, "strings_to_numbers": False})
         self.st = xlsx_style.XwStyle(self.wb)
         self.head = self.st.head
