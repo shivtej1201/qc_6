@@ -24,6 +24,24 @@ export interface FixVerification {
          error: string | null; sitemap_complete: boolean | null } | null;
 }
 
+/* Content quality (qc6.content_quality / content_report). */
+export type ContentSummary = {
+  run_id: number; site_id: number; pages: number; blocks: number; words: number; affected_pages: number; truncated_pages: number;
+  suppressed: number; not_listed: number; issues: number; by_category: Record<string, number>; by_severity: Record<string, number>;
+  by_confidence: Record<string, number>; languages: Record<string, number>; change: Record<string, number>;
+  top_mistakes: { rule: string; cat: string; orig: string; sugg: string; n: number; pages: number }[];
+  most_affected: { url: string; title: string | null; n: number; n_spelling: number; n_grammar: number; n_punct: number }[];
+  duplicates: { exact_blocks: number; near_pages: number }; conventions: { a: string; b: string; a_n: number; b_n: number }[];
+  reviews: Record<string, number>; bands: { high: number; likely: number; review: number }; locale: string;
+  states: { key: string; label: string }[]; categories: Record<string, string>; languages_label: Record<string, string>; can_edit: boolean;
+};
+export type ContentIssue = {
+  id: string; url: string; rule: string; cat: string; orig: string; sugg: string; sentence: string; sugg_sentence: string; tag: string;
+  path: string; section: string; lang: string; conf: number; band: string; sev: string; prio: string; method: string; why: string;
+  rec: string; occ: number; change: string; site_occurrences: number; site_pages: number;
+  review: { state: string; approved_correction?: string | null; owner?: string | null; note?: string | null; fix_date?: string | null; revalidation?: string | null };
+};
+
 async function req<T>(method: string, path: string, body?: unknown): Promise<T> {
   const headers: Record<string, string> = { "X-QC-Requested-With": "qc6" };      // QC's own sign-in: proves the request is the app's
   const user = localStorageGet("qc6-user");
@@ -400,6 +418,15 @@ export const api = {
         ...(category ? { category } : {}), ...(seoStatus ? { seo_status: seoStatus } : {}) })}`),
   seoSummary: (run: number) => req<SeoSummary>("GET", `/api/v2/runs/${run}/seo/summary`),
   seoScorecard: (run: number) => req<Scorecard>("GET", `/api/v2/runs/${run}/seo/scorecard`),
+  contentQuality: (run: number) => req<ContentSummary>("GET", `/api/v2/runs/${run}/content-quality`),
+  contentIssues: (run: number, q: Record<string, string>) =>
+    req<{ total: number; offset: number; limit: number; items: ContentIssue[] }>("GET",
+      `/api/v2/runs/${run}/content-quality/issues?${new URLSearchParams(Object.fromEntries(Object.entries(q).filter(([, v]) => v)))}`),
+  contentReview: (run: number, body: { ids: string[]; state: string; approved_correction?: string; owner?: string; note?: string; fix_date?: string }) =>
+    req<{ state: string; changed: string[]; refused: { id: string; from: string; to: string; why: string }[]; not_found: string[] }>(
+      "POST", `/api/v2/runs/${run}/content-reviews`, body),
+  contentRevalidate: (run: number) =>
+    req<{ run_id: number; checked: number; revalidated: number; reopened: number; noted: number }>("POST", `/api/v2/runs/${run}/content-reviews/revalidate`),
   seoHistory: (sid: number) => req<{ checks: SeoHistoryItem[] }>("GET", `/api/v2/sites/${sid}/seo/history`),
   seoCompare: (sid: number, a: number, b: number) => req<SeoCompare>("GET", `/api/v2/sites/${sid}/seo/compare?a=${a}&b=${b}`),
   pageSeo: (sid: number, url: string, run?: number | null) =>

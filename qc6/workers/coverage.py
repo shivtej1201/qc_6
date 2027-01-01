@@ -35,6 +35,7 @@ from qc6 import schema_check
 from qc6 import page_checks
 from qc6 import seo_checks
 from qc6 import answer_checks
+from qc6 import content_quality
 from qc6 import seo_extract
 from qc6.components import component as component_of
 from qc6.product import extract as product_extract
@@ -127,6 +128,8 @@ class FingerprintEngine(OnPageAuditEngine):
         self.embed_left = semantic.embed_max()         # pages whose text is kept for AI embeddings
         self.sec_headers: Dict[str, Dict[str, str]] = {}  # security response headers per page (qc6.security_checks)
         self.analysis_store: Optional[PageAnalysisStore] = None   # each page's analysis, saved as it is parsed
+        self.content_store: Optional[content_quality.ContentStore] = None   # each page's text and its checks
+        self.cq_cfg: Optional[Dict[str, Any]] = None  # the site's content-quality settings (qc6.content_quality)
         self._fp_lock = threading.Lock()
 
     def on_source_fetched(self, src_url, fetch_res):
@@ -134,12 +137,16 @@ class FingerprintEngine(OnPageAuditEngine):
             self.sec_headers[src_url] = dict(fetch_res.get("security_headers") or {})
 
     def _parse_and_classify(self, src_url, final_url, html, seo_ctx=None):
-        sk = sx = None
+        sk = sx = cq = None
         if html and SHARED_PARSE and len(html) <= SHARED_PARSE_MAX:
             # PERF-1D: the layout skeleton and the SEO elements read the V5 Parser's tokenization (qcv5 html_tee)
             # instead of tokenizing the page twice more; pages longer than the skeleton's cut keep separate passes.
+            # The content blocks (qc6.content_quality) read the same tokenization.
             sk, sx = T.skeleton(), seo_extract.parser(final_url or src_url)
-            out = super()._parse_and_classify(src_url, final_url, html, seo_ctx, listeners=(sk, sx), closers=(sx,))
+            cq = content_quality.BlockParser() if self.content_store is not None else None
+            more = (cq,) if cq is not None else ()
+            out = super()._parse_and_classify(src_url, final_url, html, seo_ctx, listeners=(sk, sx, *more),
+                                              closers=(sx, *more))
         else:
             out = super()._parse_and_classify(src_url, final_url, html, seo_ctx)
         if html:
@@ -191,6 +198,13 @@ class FingerprintEngine(OnPageAuditEngine):
                                                  error=getattr(sx, "tee_error", None) if sx is not None else None)
             except Exception:                          # noqa: BLE001  extraction only: never holds fixes or the crawl
                 pchk["el_error"] = True
+            if self.content_store is not None:         # the page's text and its checks, to content.db
+                try:
+                    fed = cq if cq is not None and getattr(cq, "tee_error", None) is None else None
+                    rec = content_quality.analyse(html, final_url or src_url, fed=fed, cfg=self.cq_cfg)
+                    self.content_store.put(src_url, rec)
+                except Exception:                      # noqa: BLE001  evidence only: never holds fixes or the crawl
+                    pchk["cq_error"] = True
             if self.extractor:
                 try:
                     ext = self.extractor.run(html)
@@ -584,6 +598,15 @@ async def run_coverage(pool, run_id: int, site: Dict[str, Any], urls: List[str],
     analysis = PageAnalysisStore(run_dir)             # pages parsed before a pause or a crash, saved page by page
     eng.restore_analysis(await asyncio.to_thread(analysis.finished, db_path, job))
     eng.analysis_store = analysis
+    cq_cfg = content_quality.config(site.get("settings"))
+    content = None
+    if cq_cfg["enabled"]:                             # each page's text and its checks (content.db, this check's own)
+        try:
+            content = content_quality.ContentStore(run_dir)
+            eng.cq_cfg = cq_cfg
+            eng.content_store = content
+        except Exception:                             # noqa: BLE001  the check goes on without it
+            log.warning("content quality off for run %s: %s", run_id, traceback.format_exc(limit=1))
     if control is not None:
         control["engine"] = eng
     from qc6 import html_store
@@ -636,6 +659,9 @@ async def run_coverage(pool, run_id: int, site: Dict[str, Any], urls: List[str],
         eng.close()
         eng.analysis_store = None
         analysis.close()
+        eng.content_store = None
+        if content is not None:
+            content.close()
         if store is not None:
             store.close()
         if control is not None:

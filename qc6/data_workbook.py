@@ -28,7 +28,7 @@ from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from typing import Any, Dict, Iterable, Iterator, List, Optional, Sequence, Tuple
 
-VERSION = 1
+VERSION = 2                                           # 2: sheets 08 and 09 (content quality)
 SHEET_MAX_ROWS = 1_048_576
 CELL_MAX = 32_000                                     # Excel keeps at most 32,767 characters in a cell
 
@@ -47,7 +47,8 @@ QC_FIX_STATE = {"open": "Open", "in_progress": "In progress", "fixed_pending_che
 SHEETS = {
     "summary": "01 Executive Summary", "pages": "02 Page Inventory", "meta": "03 Metadata Details",
     "headings": "04 Heading Details", "images": "05 Image Details", "links": "06 Link Details",
-    "schema": "07 Structured Data", "seo": "10 SEO Issues", "geo": "11 GEO Issues", "aeo": "12 AEO Issues",
+    "schema": "07 Structured Data", "spell": "08 Spelling & Grammar", "content": "09 Content Details",
+    "seo": "10 SEO Issues", "geo": "11 GEO Issues", "aeo": "12 AEO Issues",
     "tech": "13 Technical Details", "perf": "14 Performance", "dups": "15 Duplicate Analysis",
     "fixes": "16 Fix Priority", "rules": "17 Rule Reference", "dict": "18 Data Dictionary", "method": "19 Method",
 }
@@ -1388,6 +1389,48 @@ def _write_summary(b: _Book, ws: Any, d: _Data, inp: Dict[str, Any], fixes: List
               f"$B${top_pages_first + 1}:$B${top_pages_last + 1}", "J60")
 
 
+# ------------------------------------------------------------------------------------------------ content quality
+CONTENT_SPELL_HEADER = ["Issue ID", "URL", "Category", "Rule", "Original text", "Suggested correction", "Full sentence",
+                        "Suggested sentence", "HTML element", "DOM location", "Content section", "Language",
+                        "Confidence", "Confidence band", "Status", "Priority", "Reason", "Recommendation"]
+CONTENT_BLOCK_HEADER = ["URL", "HTML tag", "Element sequence", "DOM path", "Content section", "Normalised text",
+                        "Language", "Word count", "Character count", "Visibility"]
+
+
+def _content_sheets(b: "_Book", inp: Dict[str, Any]) -> None:
+    """08 and 09 from the check's content.db (qc6.content_quality), when it has one; the full analysis (12 sheets) is
+    Website_Content_Quality_Intelligence_Report.xlsx."""
+    from qc6 import content_quality as CQ, content_report as CR
+    run_dir = os.path.dirname(inp["db"])
+    if not os.path.exists(CQ.db_path(run_dir)):
+        note = "No content analysis in this check (checks before content quality, or it was turned off)."
+        b.table("spell", CONTENT_SPELL_HEADER, [], empty=note)
+        b.table("content", CONTENT_BLOCK_HEADER, [], empty=note)
+        return
+    spill = CR.cached_spill(run_dir)
+    c = CR._con(spill)
+    try:
+        def issue_rows() -> Iterator[List[Any]]:
+            for r in c.execute("SELECT * FROM iss WHERE cat IN ('spelling', 'grammar', 'punctuation') ORDER BY url, rowid"):
+                status = STATUS_OF_SEVERITY.get(r["sev"], INFO) if r["band"] != "review" else REVIEW
+                yield [r["id"], r["url"], CR.CAT_LABEL.get(r["cat"], r["cat"]), r["rule"], r["orig"], r["sugg"] or "",
+                       r["sentence"], r["sugg_sentence"] or "", r["tag"], r["path"], r["section"],
+                       CQ.LANGS.get(r["lang"], r["lang"]), r["conf"], CR.BAND_LABEL.get(r["band"], r["band"]), status,
+                       PRIORITY_TEXT.get(r["prio"], r["prio"]), r["why"], r["rec"]]
+
+        def block_rows() -> Iterator[List[Any]]:
+            for r in c.execute("SELECT * FROM blk ORDER BY url, seq"):
+                yield [r["url"], r["tag"], r["seq"], r["path"], r["section"],
+                       r["norm"] if r["norm"] is not None else "NOT KEPT (page text budget)",
+                       CQ.LANGS.get(r["lang"], r["lang"]), r["words"], r["chars"], "Visible" if r["visible"] else "Hidden"]
+        b.table("spell", CONTENT_SPELL_HEADER, issue_rows(),
+                [12, 50, 12, 24, 24, 24, 60, 60, 14, 40, 12, 12, 10, 14, 10, 16, 40, 40], status=["Status"],
+                prio=["Priority"], empty="No spelling, grammar or punctuation findings.")
+        b.table("content", CONTENT_BLOCK_HEADER, block_rows(), [50, 16, 8, 50, 14, 80, 12, 8, 8, 10])
+    finally:
+        c.close()
+
+
 # ------------------------------------------------------------------------------------------------ write
 def write(path: str, inp: Dict[str, Any]) -> Dict[str, int]:
     """Write the workbook (blocking). Returns the rows written per list."""
@@ -1409,6 +1452,7 @@ def write(path: str, inp: Dict[str, Any]) -> Dict[str, int]:
                 empty="No link records: the check didn't record links.")
         b.table("schema", SCHEMA_HEADER, schema_rows(d), SCHEMA_WIDTHS, status=["Validation status"],
                 severity=["Severity"], missing=["Actual property value"], empty="No structured data on the pages.")
+        _content_sheets(b, inp)
         counter: Dict[Tuple[str, str], int] = {}
         for which in ("seo", "geo", "aeo"):
             b.table(which, ISSUE_HEADER, issue_rows(d, which, counter), ISSUE_WIDTHS, severity=["Severity"],
