@@ -276,6 +276,13 @@ def test_summary_numbers_are_formulas_that_match_the_detail_sheets(checked):
     assert wv.cell(labels["Indexable pages"], 2).value == sum(1 for p in inv if p["Indexability"] == "indexable")
     assert str(ws.cell(labels["Indexable pages"], 2).value).startswith("=COUNTIFS(")
     assert len(ws._charts) >= 3                                           # category, severity, indexability
+    # a reader that doesn't recalculate shows the stored value: it equals the count of the rows the formula counts
+    sd = rows(vals, "07 Structured Data")
+    for label, word in (("Rows failing", "FAIL"), ("Rows with a warning", "WARNING"), ("Rows to review", "REVIEW")):
+        r = next(r for r in range(1, ws.max_row + 1) if ws.cell(r, 1).value == label)
+        assert str(ws.cell(r, 2).value).startswith("=COUNTIFS(")
+        assert wv.cell(r, 2).value == sum(1 for x in sd if x["Validation status"] == word), label
+    assert any(x["Validation status"] != "PASS" for x in sd)             # the fixture has structured-data problems
 
 
 def test_fix_priority_ranked_with_status_dropdown_and_revalidation(checked):

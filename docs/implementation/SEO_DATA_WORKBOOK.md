@@ -130,7 +130,7 @@ Each real-check assertion compares an exact cell value with the check's own find
 | 27 | performance measurement failures | not asserted (no visit → no row, never a pass) |
 | 28 | large pages | not tested here |
 | 29 | multiple page types | not tested here |
-| 30 | Excel export and re-import | ✓ read back with openpyxl. Sample: all 63 formulas recalculated by LibreOffice equal the cached values. Not validated in Microsoft Excel. |
+| 30 | Excel export and re-import | ✓ read back with openpyxl. Sample: every summary formula recalculated by LibreOffice gives no error and equals the value stored beside it (a test checks the stored values against the detail rows). Not validated in Microsoft Excel. |
 
 The brief also says every test should verify the issue classification, the summary aggregation and that no finding is
 duplicated:

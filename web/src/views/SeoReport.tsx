@@ -124,7 +124,7 @@ function Scorecard({ run }: { run: number }) {
         </div>
       </div>
       {s.blockers.length > 0 && (
-        <ul className="seo-top mt-4" role="list" aria-label="Problems to fix first">{s.blockers.map((b) => (
+        <ul className="seo-top sga-list mt-4" role="list" aria-label="Problems to fix first">{s.blockers.map((b) => (
           <li key={b.rule}><Sev s={b.severity} /> {b.title && <b>{b.title} </b>}<span className="faint mono">{b.rule}</span>
             <span className="faint"> · {b.site ? "about the whole site" : `${count(b.failing)} of ${b.judged == null ? "—" : count(b.judged)} judged page${b.judged === 1 ? "" : "s"} failing`}</span></li>))}
         </ul>)}
@@ -241,7 +241,7 @@ function History({ site, checks, current }: { site: Site; checks: number[]; curr
           </div>
           <p className="faint text-[13px]">Check #{cmp.a.id} → #{cmp.b.id}. A rule the older check didn't judge reads Not tested there, never Pass.</p>
           {changed.length > 0 && (
-            <ul className="seo-top" role="list" aria-label="Rules whose problem pages changed">{changed.slice(0, 15).map((r) => (
+            <ul className="seo-top sga-list" role="list" aria-label="Rules whose problem pages changed">{changed.slice(0, 15).map((r) => (
               <li key={r.rule}><span className="mono">{r.rule}</span>{!r.scored && <> <NotScored /></>} <span className="faint">
                 {count(r.problem_pages_a ?? 0)} → {count(r.problem_pages_b)} problem pages</span> <b className={r.change! > 0 ? "down" : "up"}>{r.change! > 0 ? "+" : ""}{r.change}</b></li>))}
             </ul>
