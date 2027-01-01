@@ -258,6 +258,10 @@ def test_shared_is_not_judged_on_a_spot_check():
 
 
 # ------------------------------------------------------------------ score guard
+# visual image QC rules: shown, not scored until their severity is approved (owner decision D4)
+VISUAL_IMAGE_RULES = ("IMG_DECODE_FAILED", "IMG_BLANK", "IMG_ORIENTATION_INVALID", "IMG_DIMENSION_TOO_SMALL")
+
+
 def test_new_rules_never_change_the_health_score():
     base = [{"rule": "TITLE_MISSING", "severity": "high", "dimension": "content", "pages": 3},
             {"rule": "ENV_URL_ON_PRODUCTION", "severity": "high", "dimension": "technical", "pages": 1}]
@@ -267,7 +271,8 @@ def test_new_rules_never_change_the_health_score():
     norm = lambda fs: [{**f, "pages_affected": f["pages"]} for f in fs]
     assert SC.compute(100, norm(keep(base + extra))) == SC.compute(100, norm(keep(base)))
     assert SC.explain(100, norm(keep(base + extra))) == SC.explain(100, norm(keep(base)))
-    assert set(R.RULES) | {"SITEMAP_FORMAT_INVALID", "HEAD_VALUE_UNFILLED", "IMAGE_ALT_IS_FILENAME", "OG_IMAGE_SHARED"} == SCORE_EXCLUDED_RULES   # + the native sitemap rule, the first WI rules
+    assert set(R.RULES) | {"SITEMAP_FORMAT_INVALID", "HEAD_VALUE_UNFILLED", "IMAGE_ALT_IS_FILENAME", "OG_IMAGE_SHARED"} | \
+        set(VISUAL_IMAGE_RULES) == SCORE_EXCLUDED_RULES   # + the native sitemap rule, the first WI rules, visual image QC
     assert all(not scored(r) for r in R.RULES) and not scored("ENV_URL_ON_PRODUCTION") and scored("TITLE_MISSING")
 
 
@@ -291,7 +296,8 @@ def test_rules_are_registered_and_cross_page():
     assert RULES["MOBILE_ALTERNATE_NOT_RECIPROCAL"].severity == "medium"
     assert RULES["MOBILE_PAIR_MISMATCH"].severity == RULES["HREFLANG_LANG_MISMATCH"].severity == "low"
     assert {"MOBILE_ALTERNATE_NOT_RECIPROCAL", "MOBILE_PAIR_MISMATCH", "HREFLANG_LANG_MISMATCH"} <= SITE_DEPENDENT_RULES
-    assert len(R.RULES) == 6 and set(R.RULES) | {"SITEMAP_FORMAT_INVALID", "HEAD_VALUE_UNFILLED", "IMAGE_ALT_IS_FILENAME", "OG_IMAGE_SHARED"} == SCORE_EXCLUDED_RULES
+    assert len(R.RULES) == 6 and set(R.RULES) | {"SITEMAP_FORMAT_INVALID", "HEAD_VALUE_UNFILLED", "IMAGE_ALT_IS_FILENAME",
+                                                 "OG_IMAGE_SHARED"} | set(VISUAL_IMAGE_RULES) == SCORE_EXCLUDED_RULES
 
 
 def test_a_check_from_before_seo1c_shows_the_new_rules_not_tested():
