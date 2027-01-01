@@ -101,6 +101,10 @@ visit adds rendered size, `object-fit` and, for suspected issues only, a crop sc
   - PNG chunk checksums are verified, because Pillow alone decodes some corrupt PNGs into wrong pixels without an
     error.
   - SVG is fingerprinted, never rasterised.
+  - Only web formats are decoded: JPEG, PNG, GIF, WebP, AVIF, BMP and ICO. Others, such as TIFF, are reported as
+    not visually checked.
+  - Images over 10 megapixels decode one at a time. Worst-case decode memory is about 160 MB for one large image
+    plus about 40 MB for one other.
 - **Storage.** Only the facts are stored, as JSON in `on_page_image_validation_cache.image_facts` (a new column added
   to the crawl's SQLite file; there is no PostgreSQL migration). The bytes are dropped after decoding.
 - **Findings.** `qc6/image_qc.py` turns the facts into findings, one per page and image. Each finding carries

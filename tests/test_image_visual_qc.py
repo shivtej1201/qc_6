@@ -126,6 +126,29 @@ def test_svg_is_fingerprinted_never_rasterised():
     assert f["state"] == "SVG" and "width" not in f and "dhash" not in f
 
 
+def test_only_web_formats_are_decoded():
+    tiff = enc(PHOTO, "TIFF")
+    f = inspect(tiff)
+    assert f["state"] == "UNSUPPORTED" and "dhash" not in f and f["sha256"]
+
+
+def test_large_images_decode_one_at_a_time(monkeypatch):
+    """Images over LARGE_PIXELS hold the one large-decode lock while their full-size pixels exist."""
+    monkeypatch.setattr(image_inspect, "LARGE_PIXELS", 100_000)      # the 480x320 test photo (153,600 px) is "large"
+    held = []
+
+    class Spy:
+        def __enter__(self):
+            held.append(True)
+
+        def __exit__(self, *a):
+            return False
+    monkeypatch.setattr(image_inspect, "_LARGE", Spy())
+    assert inspect(PNG)["state"] == "OK" and held == [True]
+    held.clear()
+    assert inspect(enc(photo((200, 200)), "PNG"))["state"] == "OK" and held == []
+
+
 def test_not_an_image():
     assert inspect(b"<!DOCTYPE html><html><body>Not found</body></html>")["state"] == "NOT_IMAGE"
     assert inspect(b"")["state"] == "NOT_IMAGE"

@@ -14,12 +14,14 @@ States (never a guess: anything not decoded is "not visually checked", not "corr
     TOO_LARGE       over IMAGE_INSPECT_BYTES: not downloaded further, not decoded
     TOO_MANY_PIXELS over MAX_PIXELS (decompression-bomb guard): the header is read, the pixels are not
     SVG             vector image: fingerprinted, never rasterised (no script or external reference is ever run)
-    UNSUPPORTED     an image format this Pillow build can't decode (HEIF, ...)
+    UNSUPPORTED     a format outside DECODE_FORMATS (TIFF, HEIF, ...), or one this Pillow build can't decode
     NOT_IMAGE       the bytes are not an image (the crawler's own rules already report it)
 
-Safety: the pixel count is checked from the header before any decode. JPEGs are decoded at reduced scale
-(Image.draft), everything is analysed at <= ANALYSIS_SIDE px, and at most DECODE_CONCURRENCY decodes run at once
-(inspect_async). Pillow's own decompression-bomb error is caught like any other decode failure.
+Safety: only the web formats in DECODE_FORMATS are decoded. The pixel count is checked from the header before any
+decode. JPEGs are decoded at reduced scale (Image.draft), images over LARGE_PIXELS one at a time, everything is
+analysed at <= ANALYSIS_SIDE px, and at most DECODE_CONCURRENCY decodes run at once (inspect_async). Pillow's own
+decompression-bomb error is caught like any other decode failure. Worst-case decode memory: one large image (40 MP x
+4 bytes, ~160 MB) plus one under LARGE_PIXELS (~40 MB).
 """
 from __future__ import annotations
 
@@ -46,12 +48,17 @@ MAX_PIXELS = _env_int("QC6_IMAGE_INSPECT_MAX_PIXELS", 40_000_000)               
 DECODE_CONCURRENCY = _env_int("QC6_IMAGE_DECODE_CONCURRENCY", 2)
 READ_SLOTS = _env_int("QC6_IMAGE_INSPECT_READS", 16)          # full-body reads in flight: at most 16 x 5 MB buffered
 ENABLED = os.environ.get("QC6_IMAGE_INSPECT", "1").strip().lower() not in ("0", "false", "no", "off")
+LARGE_PIXELS = 10_000_000          # decoded one at a time above this (a 40 MP PNG decodes to ~160 MB)
+# the web image formats decoded. Others (TIFF, PSD, EPS, ...) are rare on pages and add decoder attack surface:
+# reported as not visually checked (UNSUPPORTED)
+DECODE_FORMATS = ("JPEG", "PNG", "GIF", "WEBP", "AVIF", "BMP", "ICO")
 ANALYSIS_SIDE = 256                 # analysis size: enough for transparency, flatness, sharpness and a 64-bit dHash
 TRANSPARENT_ALPHA = 16              # alpha below this counts as a transparent pixel
 FLAT_STDDEV = 2.0                   # grey-level standard deviation at or below this: one flat colour
 
 _SEMS: Dict[str, Any] = {}
 _LOCK = threading.Lock()
+_LARGE = threading.Lock()           # one large decode at a time, across every thread
 
 
 def _dhash(grey) -> str:
@@ -95,7 +102,7 @@ def inspect(data: Optional[bytes], complete: bool = True, declared_length: Optio
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("error", Image.DecompressionBombWarning)
-            im = Image.open(io.BytesIO(body))
+            im = Image.open(io.BytesIO(body), formats=DECODE_FORMATS)
             w, h = im.size
             out["width"], out["height"] = w, h
             out["format"] = im.format or out.get("format")
@@ -110,10 +117,15 @@ def inspect(data: Optional[bytes], complete: bool = True, declared_length: Optio
                 out["exif_orientation"] = -1
             if im.format == "PNG":
                 # chunk checksums: a corrupt PNG can otherwise decode "successfully" into wrong pixels (~0.1 ms)
-                Image.open(io.BytesIO(body)).verify()
+                Image.open(io.BytesIO(body), formats=("PNG",)).verify()
             if im.format == "JPEG":
                 im.draft("RGB", (ANALYSIS_SIDE * 2, ANALYSIS_SIDE * 2))   # decode at 1/2 .. 1/8 scale: far less memory
-            im.load()
+            if im.width * im.height > LARGE_PIXELS:
+                with _LARGE:
+                    im.load()
+                    im.thumbnail((ANALYSIS_SIDE, ANALYSIS_SIDE))     # drop the full-size pixels before releasing
+            else:
+                im.load()
     except UnidentifiedImageError:
         return {**out, "state": "UNSUPPORTED"}
     except (Image.DecompressionBombError, Image.DecompressionBombWarning):
