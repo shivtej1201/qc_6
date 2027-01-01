@@ -328,10 +328,10 @@ def _write_xlsx(source: Iterable[List[Any]], site: Dict[str, Any], run_id: int) 
     """One worksheet, styled like a report: a title band, a summary card with a severity chart beside it, section bands,
     table headers with filters, severity colours and wrapped long texts. Written row by row in XlsxWriter's
     constant-memory mode to a temporary file, so 3,00,000 page rows stay cheap. Blocking: run in a thread."""
-    import xlsxwriter
+    from qc6 import sheet_safe
     fd, path = tempfile.mkstemp(suffix=".xlsx")
     os.close(fd)
-    wb = xlsxwriter.Workbook(path, {"constant_memory": True, "strings_to_urls": False, "strings_to_formulas": False,
+    wb = sheet_safe.xlsx_workbook(path, {"constant_memory": True, "strings_to_urls": False, "strings_to_formulas": False,
                                     "strings_to_numbers": False})
     try:
         _fill_xlsx(wb, source, site, run_id)
@@ -431,17 +431,15 @@ def _fill_xlsx(wb, source: Iterable[List[Any]], site: Dict[str, Any], run_id: in
                 tables["problems"][1] = r
         else:
             # page rows (most of the sheet): the write_* call XlsxWriter's write() would pick for each value type
-            # (XlsxWriter 3.2.9, pinned: no write handlers here, strings_to_* off), called directly
+            # (XlsxWriter 3.2.9, pinned; strings_to_* off), called directly. Text is always a string (sheet_safe).
             for i, v in enumerate(vals):
                 fmt = f_num if i == 3 and isinstance(v, int) else f_row
                 t = v.__class__
                 if t is str:
                     if v == "":
                         ws.write_blank(r, i, v, fmt)
-                    elif v.startswith("{=") and v.endswith("}"):
-                        ws.write(r, i, v, fmt)          # what write() does with it, unchanged
                     else:
-                        ws.write_string(r, i, v, fmt)
+                        ws.write_string(r, i, v, fmt)   # also "{=...}": crawled text, never an array formula
                 elif t is int or t is float:
                     ws.write_number(r, i, v, fmt)
                 else:

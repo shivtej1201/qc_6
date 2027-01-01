@@ -103,10 +103,10 @@ class _Lists:
 
 
 async def write(pool, site: Dict[str, Any], run_id: int, path: str) -> Dict[str, int]:
-    import xlsxwriter
+    from qc6 import sheet_safe
     from qc6 import xlsx_style as X
     comps = {c["key"]: c for c in ((site.get("settings") or {}).get("components") or []) if isinstance(c, dict)}
-    wb = xlsxwriter.Workbook(path, {"constant_memory": True, "strings_to_urls": False, "strings_to_formulas": False})
+    wb = sheet_safe.xlsx_workbook(path, {"constant_memory": True, "strings_to_urls": False, "strings_to_formulas": False})
     counts: Dict[str, int] = {}
     try:
         st = X.XwStyle(wb)

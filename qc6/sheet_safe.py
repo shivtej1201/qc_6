@@ -7,7 +7,9 @@ someone opens the export, Excel / LibreOffice / Google Sheets would run it (HYPE
 - CSV: such text gets a leading apostrophe, the OWASP-recommended neutralisation that spreadsheets show as plain text.
   Also when spaces come first (owner decision D3): some spreadsheet apps trim them on import.
 - XLSX (openpyxl): a string cell is stored with the string type, so it is never a formula; the text is unchanged.
-  (The xlsxwriter books already set strings_to_formulas=False.)
+- XLSX (XlsxWriter): every book is made with `xlsx_workbook`. `strings_to_formulas=False` only covers text starting
+  with "="; XlsxWriter's write() still saves text shaped like "{=...}" as a live array formula, whatever the options.
+  Each sheet of an `xlsx_workbook` stores that text as text too, unchanged.
 
 Numbers, dates and other non-text values pass through unchanged, so they stay numbers in the spreadsheet.
 """
@@ -51,6 +53,34 @@ class writer:
     def writerows(self, rows: Iterable[Iterable[Any]]) -> None:
         for r in rows:
             self._w.writerow(csv_row(r))
+
+
+def _text_not_array_formula(ws: Any, row: int, col: int, token: str, *args: Any) -> Any:
+    """XlsxWriter write handler for str: "{=...}" is written as a string; anything else goes on to write() as usual."""
+    if token.startswith("{=") and token.endswith("}"):
+        return ws.write_string(row, col, token, *args)
+    return None
+
+
+def guard_xlsx_sheet(ws: Any) -> Any:
+    """Make one XlsxWriter sheet store "{=...}" text as text. Covers write, write_row, write_column, merge_range and
+    table data, which all go through write()."""
+    ws.add_write_handler(str, _text_not_array_formula)
+    return ws
+
+
+def xlsx_workbook(path: Any, options: Any = None) -> Any:
+    """An xlsxwriter.Workbook whose text never becomes a formula: strings_to_formulas is always off, and every sheet
+    it adds is guarded. Use it in place of xlsxwriter.Workbook for every book QC writes."""
+    import xlsxwriter
+
+    class _Book(xlsxwriter.Workbook):
+        def add_worksheet(self, name: Any = None, worksheet_class: Any = None) -> Any:
+            return guard_xlsx_sheet(super().add_worksheet(name, worksheet_class))
+
+    opts = dict(options or {})
+    opts["strings_to_formulas"] = False
+    return _Book(path, opts)
 
 
 def xlsx_row(ws: Any, values: Iterable[Any]) -> List[Any]:
