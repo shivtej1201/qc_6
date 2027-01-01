@@ -36,6 +36,7 @@ What is checked, and how (deterministic, no paid service, no network):
 """
 from __future__ import annotations
 
+import functools
 import hashlib
 import json
 import os
@@ -43,6 +44,7 @@ import re
 import sqlite3
 import threading
 import unicodedata
+import zlib
 from html.parser import HTMLParser
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
@@ -137,6 +139,7 @@ dialogue/dialog programme/program travelled/traveled travelling/traveling cancel
 jewellery/jewelry defence/defense licence/license offence/offense enrolment/enrollment fulfil/fulfill
 """.split())
 _VARIANT_OF = {w: i for i, pair in enumerate(VARIANTS) for w in pair}
+_LISTED = frozenset(MISSPELLINGS) | frozenset(_VARIANT_OF)     # the words the built-in spelling check acts on
 
 EN_STOP = frozenset("""
 the and of to a in is for on with that this you your our are we it as be at by or from an will can more all
@@ -416,15 +419,18 @@ def normalise(raw: str) -> str:
     return _WS.sub(" ", unicodedata.normalize("NFC", raw).translate(_ZW).replace("\u00a0", " ")).strip()
 
 
-_MASKS = [re.compile(p, re.I) for p in (
-    r"https?://\S+", r"\bwww\.\S+", r"[\w.+-]+@[\w-]+\.[\w.-]+",                 # URLs, e-mail
-    r"\b[\w-]+\.(?:com|in|org|net|co|io|gov|edu|info|biz|uk|us|ai|app|dev|shop|store)\b(?:/\S*)?",   # domains
-    r"(?:\+?\d[\d\s().-]{7,}\d)",                                              # phone numbers
-    r"[@#][\w-]+",                                                              # handles, hashtags
-    r"\b\w*\d\w*\b",                                                            # SKUs, codes, numbers
-    r"\b\w+_\w+\b", r"\b\w+\.(?:jpe?g|png|gif|webp|svg|pdf|docx?|xlsx?|csv|zip|html?|php|js|css)\b",
-    r"\{\{.*?\}\}|\$\{.*?\}|<[^>]+>",                                           # template tokens, stray tags
+# (pattern, characters one of which a match must contain): a pattern is skipped when the text has none of them (a
+# mask only ever removes characters, so a pattern that can't match the text can't match it after the earlier masks)
+_MASKS = [(re.compile(p, re.I), need) for p, need in (
+    (r"https?://\S+", ("://",)), (r"\bwww\.\S+", (".",)), (r"[\w.+-]+@[\w-]+\.[\w.-]+", ("@",)),    # URLs, e-mail
+    (r"\b[\w-]+\.(?:com|in|org|net|co|io|gov|edu|info|biz|uk|us|ai|app|dev|shop|store)\b(?:/\S*)?", (".",)),   # domains
+    (r"(?:\+?\d[\d\s().-]{7,}\d)", None),                                       # phone numbers (needs a digit)
+    (r"[@#][\w-]+", ("@", "#")),                                                # handles, hashtags
+    (r"\b\w*\d\w*\b", None),                                                     # SKUs, codes, numbers (a digit)
+    (r"\b\w+_\w+\b", ("_",)), (r"\b\w+\.(?:jpe?g|png|gif|webp|svg|pdf|docx?|xlsx?|csv|zip|html?|php|js|css)\b", (".",)),
+    (r"\{\{.*?\}\}|\$\{.*?\}|<[^>]+>", ("{", "<")),                                 # template tokens, stray tags
 )]
+_DIGIT = re.compile(r"\d")
 
 
 MASK = "\x00"
@@ -434,8 +440,10 @@ def mask(text: str) -> str:
     """Identifiers, addresses and codes blanked out with NUL characters (same length, so positions still match the
     text): never spell- or grammar-checked, and never read as a word, a space or punctuation ("Shop 2026." is not a
     space before a full stop; "the 42 the" is not a repeated word)."""
-    for rx in _MASKS:
-        text = rx.sub(lambda m: MASK * len(m.group(0)), text)
+    digit = _DIGIT.search(text) is not None
+    for rx, need in _MASKS:
+        if (digit if need is None else any(c in text for c in need)):
+            text = rx.sub(lambda m: MASK * len(m.group(0)), text)
     return text
 
 
@@ -468,10 +476,15 @@ def context(text: str, start: int, end: int, pad: int = 25) -> str:
     return text[s:e].strip()
 
 
+_ASCII_LETTER = re.compile(r"[A-Za-z]")
+_NON_ASCII = re.compile(r"[^\x00-\x7f]")
+
+
 def detect_language(text: str) -> Tuple[str, float]:
     """(language, confidence 0-1) of a piece of text from its script and marker words."""
-    latin = deva = other = 0
-    for ch in text:
+    latin = len(_ASCII_LETTER.findall(text))        # ASCII letters at C speed; the loop reads the other characters
+    deva = other = 0
+    for ch in (() if text.isascii() else _NON_ASCII.findall(text)):
         o = ord(ch)
         if 0x0900 <= o <= 0x097F:                    # letters and vowel signs (isalpha() is False for the signs)
             if not (0x0964 <= o <= 0x096F):          # not the danda or a Devanagari digit
@@ -507,6 +520,7 @@ def detect_language(text: str) -> Tuple[str, float]:
     return "other", round(other / total, 2)
 
 
+@functools.lru_cache(maxsize=65536)
 def _syllables(word: str) -> int:
     w = word.lower()
     groups = re.findall(r"[aeiouy]+", w)
@@ -527,12 +541,12 @@ def simhash(words: Sequence[str]) -> Optional[int]:
     """64-bit simhash of word 3-shingles (near-duplicate pages); None under 30 words."""
     if len(words) < 30:
         return None
-    v = [0] * 64
-    for i in range(len(words) - 2):
-        h = int.from_bytes(hashlib.blake2b(" ".join(words[i:i + 3]).encode(), digest_size=8).digest(), "big")
-        for b in range(64):
-            v[b] += 1 if h >> b & 1 else -1
-    return sum(1 << b for b in range(64) if v[b] > 0)
+    n = len(words) - 2
+    bits = "".join(format(int.from_bytes(hashlib.blake2b(" ".join(words[i:i + 3]).encode(), digest_size=8).digest(), "big"),
+                          "064b") for i in range(n))
+    # bit b of the result (b = 0 is the lowest) is set when more than half of the shingles have it; in the 64-character
+    # binary strings, bit b is character 63 - b, so each column is counted with one slice
+    return sum(1 << (63 - c) for c in range(64) if 2 * bits[c::64].count("1") > n)
 
 
 def fingerprint(text: str) -> str:
@@ -744,6 +758,9 @@ def _vowel_sound(word: str) -> Optional[bool]:
     return w[0] in "aeiou"
 
 
+_ASCII_LOWER = re.compile(r"[a-z]")               # any lowercase ASCII letter: the text is not all capitals
+
+
 class _Checker:
     def __init__(self, cfg: Dict[str, Any]):
         self.cfg = cfg
@@ -756,8 +773,14 @@ class _Checker:
         self.occ: Dict[str, int] = {}
         self.dropped = 0
 
+    def variant(self, vi: int, lw: str) -> None:
+        d = self.variants.setdefault(vi, {})
+        d[lw] = d.get(lw, 0) + 1
+
     def add(self, rule: str, block: Dict[str, Any], orig: str, sugg: str, conf: int, pos: int = 0, why: str = "",
-            sentence: Optional[str] = None, sugg_sentence: Optional[str] = None) -> None:
+            sentence: Optional[str] = None, sugg_sentence: Optional[str] = None, anchor: Optional[str] = None) -> None:
+        """anchor: what identifies the finding across checks when `orig` is a window of the text around it (the
+        mark of a punctuation finding): fixing a word next to it must not make it a new finding."""
         bnd = band(conf, self.bands)
         if bnd == "suppressed":
             self.suppressed += 1
@@ -768,7 +791,7 @@ class _Checker:
         sent = sentence if sentence is not None else sentence_at(text, pos)
         if sugg_sentence is None and orig and sugg is not None and orig in sent:
             sugg_sentence = sent.replace(orig, sugg, 1)
-        key = f"{rule}|{orig.lower()}|{block['section']}"
+        key = f"{rule}|{(anchor if anchor is not None else orig).lower()}|{block['section']}"
         self.occ[key] = self.occ.get(key, 0) + 1
         self.counts[cat] = self.counts.get(cat, 0) + 1
         if len(self.issues) >= MAX_ISSUES:
@@ -779,11 +802,14 @@ class _Checker:
                             "tag": block["tag"], "path": block["path"], "section": block["section"],
                             "lang": block.get("lang", ""), "conf": conf, "band": bnd, "sev": sev,
                             "prio": _priority(sev, bnd, cat), "method": RULES[rule]["method"], "why": why or RULES[rule]["what"],
-                            "rec": RULES[rule]["fix"], "occ": self.occ[key], "key": key})
+                            "rec": RULES[rule]["fix"], "occ": self.occ[key], "key": key,
+                            **({"anchor": anchor[:200]} if anchor is not None else {})})
 
     # -- English
     def spelling(self, b: Dict[str, Any], masked: str) -> None:
         speller = _speller() if self.cfg["dictionary"] == "pyspellchecker" else None
+        if speller is None and _LISTED.isdisjoint(map(str.lower, _WORD.findall(masked))):
+            return                                    # no listed misspelling or spelling variant in the block
         for m in _WORD.finditer(masked):
             w = m.group(0)
             lw = w.lower()
@@ -793,8 +819,7 @@ class _Checker:
                 continue                              # acronyms, CamelCase brand and product names
             vi = _VARIANT_OF.get(lw)
             if vi is not None:
-                d = self.variants.setdefault(vi, {})
-                d[lw] = d.get(lw, 0) + 1
+                self.variant(vi, lw)
             fix = MISSPELLINGS.get(lw)
             if fix:
                 mid_sentence_cap = w[:1].isupper() and m.start() > 0 and masked[:m.start()].rstrip()[-1:] not in ".!?:\"'“("
@@ -849,7 +874,7 @@ class _Checker:
         for m in _SPACE_BEFORE.finditer(masked):
             ctx = context(b["norm"], m.start(), m.end())
             self.add("PUNCT_SPACE_BEFORE", b, ctx, re.sub(r"[ \t]+([,;:!?.])", r"\1", ctx, count=1), 88, m.start(),
-                     why=f"a space before '{m.group(1)}'")
+                     why=f"a space before '{m.group(1)}'", anchor=m.group(0))
         if english:
             clean = _ABBREV.sub(lambda x: MASK * len(x.group(0)), masked)
             for rx, conf in _MISSING_SPACE:
@@ -857,11 +882,12 @@ class _Checker:
                     ctx = context(b["norm"], m.start(), m.end())
                     off = ctx.find(b["norm"][max(0, m.start() - 2):m.end() + 2])
                     fixd = ctx[:off + 2 + len(m.group(1))] + " " + ctx[off + 2 + len(m.group(1)):] if off >= 0 else ""
-                    self.add("PUNCT_MISSING_SPACE", b, ctx, fixd, conf, m.start(), why=f"no space after '{m.group(1)}'")
+                    self.add("PUNCT_MISSING_SPACE", b, ctx, fixd, conf, m.start(), why=f"no space after '{m.group(1)}'",
+                             anchor=b["norm"][m.start():m.end()])
         for m in _REPEATED_PUNCT.finditer(masked):
             ctx = context(b["norm"], m.start(), m.end())
             self.add("PUNCT_REPEATED", b, ctx, ctx.replace(m.group(0), m.group(0)[0], 1), 90, m.start(),
-                     why=f"'{m.group(0)}'")
+                     why=f"'{m.group(0)}'", anchor=m.group(0))
         for m in _EXCL.finditer(masked):
             self.add("STYLE_EXCLAMATIONS", b, m.group(0), m.group(0)[0], 70, m.start())
         t = masked
@@ -869,19 +895,78 @@ class _Checker:
             for o, c, name in (("(", ")", "bracket"), ("[", "]", "square bracket"), ("“", "”", "quotation mark")):
                 if t.count(o) != t.count(c):
                     self.add("PUNCT_UNMATCHED", b, b["norm"][:120], "", 75, 0, why=f"{t.count(o)} opening and "
-                             f"{t.count(c)} closing {name}s", sentence=b["norm"][:600])
+                             f"{t.count(c)} closing {name}s", sentence=b["norm"][:600], anchor=name)
             if t.count('"') % 2:
                 self.add("PUNCT_UNMATCHED", b, b["norm"][:120], "", 75, 0, why="an odd number of \" marks",
-                         sentence=b["norm"][:600])
+                         sentence=b["norm"][:600], anchor='"')
 
     def style(self, b: Dict[str, Any]) -> None:
         text = b["norm"]
-        letters = [c for c in text if c.isalpha()]
-        if len(text.split()) >= 5 and len(letters) >= 25 and all(c.isupper() for c in letters if c.isascii()) \
+        letters = [c for c in text if c.isalpha()] if _ASCII_LOWER.search(text) is None else None
+        if letters is not None and len(text.split()) >= 5 and len(letters) >= 25 and all(c.isupper() for c in letters if c.isascii()) \
                 and b["section"] not in ("navigation", "header", "footer") and b.get("lang") == "en":
             self.add("STYLE_ALL_CAPS", b, text[:120], text[:1] + text[1:120].lower(), 65, 0, sentence=text[:600])
         if b["tag"] in ("h1", "h2", "h3", "h4", "h5", "h6") and text.endswith(".") and not text.endswith(".."):
             self.add("STYLE_HEADING_FULL_STOP", b, text[-40:], text[-40:-1], 62, len(text) - 1, sentence=text[:600])
+
+
+class _Recorder(_Checker):
+    """Runs the block checks and keeps what they found, to be added to a page's checker (_Checker.add) later: the
+    same text block (a menu, a footer, a repeated notice) is checked once per check, not once per page."""
+
+    def __init__(self, cfg: Dict[str, Any]):
+        super().__init__(cfg)
+        self.rec: List[Tuple[Any, ...]] = []
+
+    def add(self, rule: str, block: Dict[str, Any], orig: str, sugg: str, conf: int, pos: int = 0, why: str = "",
+            sentence: Optional[str] = None, sugg_sentence: Optional[str] = None, anchor: Optional[str] = None) -> None:
+        self.rec.append((rule, orig, sugg, conf, pos, why, sentence, sugg_sentence, anchor))
+
+    def variant(self, vi: int, lw: str) -> None:
+        self.rec.append((None, vi, lw))
+
+
+BLOCK_CACHE_MAX = 20_000          # blocks kept (text up to BLOCK_CACHE_TEXT characters); cleared when full
+BLOCK_CACHE_TEXT = 2_000
+_BLOCK_CACHE: Dict[Tuple[Any, ...], Tuple[Any, ...]] = {}
+_CFG_SIG: Dict[int, Tuple[Dict[str, Any], int]] = {}
+
+
+def _cfg_sig(cfg: Dict[str, Any]) -> int:
+    """What the block checks depend on in the settings (not the bands: those are applied when a finding is added)."""
+    got = _CFG_SIG.get(id(cfg))
+    if got is not None and got[0] is cfg:
+        return got[1]
+    sig = hash((tuple(sorted(cfg["allow"])), cfg["dictionary"], cfg["locale"], bool(cfg["check_hidden"])))
+    if len(_CFG_SIG) > 64:
+        _CFG_SIG.clear()
+    _CFG_SIG[id(cfg)] = (cfg, sig)                   # the entry holds cfg, so its id is not reused while it is here
+    return sig
+
+
+def _block_facts(b: Dict[str, Any], cfg: Dict[str, Any], checked: bool) -> Tuple[Any, ...]:
+    """A block's language, words, sentences, fingerprint and the findings of its checks: they depend only on its
+    text, tag and section (and the settings), so they are computed once for the same block on many pages."""
+    norm = b["norm"]
+    lang, lconf = detect_language(norm)
+    words = _WORD.findall(norm)
+    n = len(words) + len(_DEVA_WORD.findall(norm))
+    sents = sentences(norm) if b["section"] not in ("metadata", "images", "structured data") else [norm]
+    rec: Tuple[Any, ...] = ()
+    if checked:
+        r = _Recorder(cfg)
+        blk = dict(b, lang=lang)
+        if lang == "en" or lang == "mixed":
+            masked = mask(norm)
+            if lang == "en":
+                r.spelling(blk, masked)
+                r.grammar(blk, masked)
+            r.punctuation(blk, masked, english=lang == "en")
+            r.style(blk)
+        elif lang in ("hi", "mr", "deva"):
+            r.punctuation(blk, mask(norm), english=False)
+        rec = tuple(r.rec)
+    return lang, lconf, n, tuple(sents), fingerprint(norm), tuple(w.lower() for w in words), rec
 
 
 def scan(parser: BlockParser, url: str, cfg: Dict[str, Any]) -> Dict[str, Any]:
@@ -896,14 +981,22 @@ def scan(parser: BlockParser, url: str, cfg: Dict[str, Any]) -> Dict[str, Any]:
     long_sentences = 0
     sent_lengths: List[int] = []
     truncated = False
+    sig = _cfg_sig(cfg)
     for b in parser.blocks:
         b["norm"] = normalise(b["raw"])
         if not b["norm"]:
             continue
-        lang, lconf = detect_language(b["norm"])
+        checked = bool(b["visible"] or cfg["check_hidden"])
+        ckey = (sig, b["norm"], b["tag"], b["section"], checked)
+        facts = _BLOCK_CACHE.get(ckey) if len(b["norm"]) <= BLOCK_CACHE_TEXT else None
+        if facts is None:
+            facts = _block_facts(b, cfg, checked)
+            if len(b["norm"]) <= BLOCK_CACHE_TEXT:
+                if len(_BLOCK_CACHE) >= BLOCK_CACHE_MAX:
+                    _BLOCK_CACHE.clear()
+                _BLOCK_CACHE[ckey] = facts
+        lang, lconf, n, sents, fp, lw, rec = facts
         b["lang"], b["lconf"] = lang, lconf
-        words = _WORD.findall(b["norm"]) + _DEVA_WORD.findall(b["norm"])
-        n = len(words)
         totals["blocks"] += 1
         totals["words"] += n
         totals["chars"] += len(b["norm"])
@@ -912,10 +1005,9 @@ def scan(parser: BlockParser, url: str, cfg: Dict[str, Any]) -> Dict[str, Any]:
         if b["tag"] == "p":
             totals["paragraphs"] += 1
         lang_words[lang] = lang_words.get(lang, 0) + n
-        sents = sentences(b["norm"]) if b["section"] not in ("metadata", "images", "structured data") else [b["norm"]]
         totals["sentences"] += len(sents)
         keep = {k: b[k] for k in ("seq", "tag", "id", "cls", "path", "section", "visible")}
-        keep.update(lang=lang, lconf=lconf, chars=len(b["norm"]), words=n, h=fingerprint(b["norm"]))
+        keep.update(lang=lang, lconf=lconf, chars=len(b["norm"]), words=n, h=fp)
         if budget > 0:
             raw = b["raw"].strip()
             keep["norm"] = b["norm"][:budget]
@@ -926,19 +1018,14 @@ def scan(parser: BlockParser, url: str, cfg: Dict[str, Any]) -> Dict[str, Any]:
         else:
             truncated = True
         out_blocks.append(keep)
-        if not b["visible"] and not cfg["check_hidden"]:
+        if not checked:
             continue
-        if lang in ("en", "mixed", "und") and lang != "und":
-            masked = mask(b["norm"])
-            if lang == "en":
-                ck.spelling(b, masked)
-                ck.grammar(b, masked)
-            ck.punctuation(b, masked, english=lang == "en")
-            ck.style(b)
-        elif lang in ("hi", "mr", "deva"):
-            ck.punctuation(b, mask(b["norm"]), english=False)
+        for r in rec:
+            if r[0] is None:
+                ck.variant(r[1], r[2])
+            else:
+                ck.add(r[0], b, *r[1:])
         if b["section"] == "main" and b["tag"] not in ("title",) and not b["tag"].startswith(("meta", "img@", "jsonld")):
-            lw = [w.lower() for w in _WORD.findall(b["norm"])]
             if lang == "en":
                 main_words.extend(lw)
             for s in sents:
@@ -1034,7 +1121,8 @@ class ContentStore:
 
     def put(self, url: str, rec: Dict[str, Any]) -> None:
         try:
-            data = json.dumps(rec, ensure_ascii=False)
+            # zlib-compressed JSON: about a sixth of the size (10,000 pages: 129 MB as text), 0.2 ms a page
+            data = zlib.compress(json.dumps(rec, ensure_ascii=False).encode("utf-8"), 6)
             with self._lock:
                 self._c.execute("INSERT OR REPLACE INTO content_pages (url, v, data) VALUES (?, ?, ?)", (url, VERSION, data))
                 self._c.commit()
@@ -1067,8 +1155,8 @@ def read_pages(path: str) -> Iterable[Dict[str, Any]]:
     try:
         for (data,) in c.execute("SELECT data FROM content_pages ORDER BY url"):
             try:
-                yield json.loads(data)
-            except ValueError:
+                yield json.loads(zlib.decompress(data) if isinstance(data, bytes) else data)   # text: an older record
+            except (ValueError, zlib.error):
                 continue
     finally:
         c.close()

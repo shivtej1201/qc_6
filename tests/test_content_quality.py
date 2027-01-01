@@ -167,6 +167,29 @@ def test_the_sites_allowlist_and_hidden_text_are_never_flagged():
     assert [i["orig"] for i in iss] == ["Teh"]                # hidden text checked when asked; the allowlist still holds
 
 
+def test_a_block_repeated_on_many_pages_is_checked_once_and_reported_on_each():
+    footer = "<footer><p>We recieve orders daily , call us.</p></footer>"
+    one = page("<p>Page one text is here for you.</p>" + footer)
+    two = page("<p>A different second page text.</p><h2>Also recieve it.</h2>" + footer)
+    CQ._BLOCK_CACHE.clear()
+    cold = [found(h)[0] for h in (one, two)]
+    assert len(CQ._BLOCK_CACHE) > 0
+    warm = [found(h)[0] for h in (one, two)]                   # the footer's findings come from the cache
+    assert warm == cold
+    assert [i["section"] for i in warm[1] if i["orig"] == "recieve"] == ["main", "footer"]
+    assert sorted(i["tag"] for i in warm[1] if i["rule"] == "SPELLING_KNOWN_MISSPELLING") == ["h2", "p"]
+    # another site's allowlist is never served from the cache: the settings are part of its key
+    assert [i for i in found(one, {"content_quality": {"allow": ["recieve"]}})[0] if i["orig"] == "recieve"] == []
+    assert [i["orig"] for i in found(one)[0] if i["rule"] == "SPELLING_KNOWN_MISSPELLING"] == ["recieve"]
+
+
+def test_fixing_a_word_beside_a_punctuation_mistake_keeps_the_mistake_the_same_finding():
+    before = found(page("<p>We help as well , and we recieve new clients.</p>"), rules={"PUNCT_SPACE_BEFORE"})[0]
+    after = found(page("<p>We help as well , and we receive new clients.</p>"), rules={"PUNCT_SPACE_BEFORE"})[0]
+    assert len(before) == len(after) == 1 and before[0]["orig"] != after[0]["orig"]     # the text around it changed
+    assert CR.issue_key("https://shop.test/p", before[0]) == CR.issue_key("https://shop.test/p", after[0])
+
+
 def test_punctuation_errors_apart_from_style_suggestions():
     iss, _ = found(page("<h2>Our plans.</h2><p>We ship fast ,and well.Then we rest,,always. Really!! (see below.</p>"))
     by = {(i["rule"], i["cat"]) for i in iss}
@@ -263,6 +286,24 @@ def test_store_report_groups_every_occurrence_and_finds_duplicates(tmp_path):
         assert near["urls"] == ["https://shop.test/c", "https://shop.test/d"]
     finally:
         os.unlink(spill)
+
+
+def test_records_are_stored_compressed_and_an_older_text_record_still_reads(tmp_path):
+    import json
+    import sqlite3
+    st = CQ.ContentStore(str(tmp_path))
+    rec = CQ.analyse(page("<p>We recieve orders daily.</p>"), "https://shop.test/a")
+    st.put("https://shop.test/a", rec)
+    st.close()
+    c = sqlite3.connect(CQ.db_path(str(tmp_path)))
+    (data,) = c.execute("SELECT data FROM content_pages").fetchone()
+    assert isinstance(data, bytes) and len(data) < len(json.dumps(rec))
+    old = dict(rec, url="https://shop.test/b")
+    c.execute("INSERT INTO content_pages (url, v, data) VALUES (?, 1, ?)", (old["url"], json.dumps(old)))
+    c.commit()
+    c.close()
+    assert [r["url"] for r in CQ.read_pages(CQ.db_path(str(tmp_path)))] == ["https://shop.test/a", "https://shop.test/b"]
+    assert next(iter(CQ.read_pages(CQ.db_path(str(tmp_path)))))["issues"] == rec["issues"]
 
 
 def test_no_finding_is_written_twice_and_keys_are_stable(tmp_path):
@@ -460,6 +501,13 @@ def test_the_workbook_has_the_12_sheets_and_its_summary_matches_the_details(chec
     assert any(x["Normalised text"] == "Our company provide legal services. We recieve orders daily." for x in ext)
     summ = {row[0].value: row[1].value for row in wb["01 Executive Summary"].iter_rows() if row[0].value}
     assert summ["Spelling findings"].startswith("=") and summ["Analysed URLs"].startswith("=")
+    # the value stored with each formula (what a reader that doesn't recalculate shows) is the count itself
+    vals = openpyxl.load_workbook(io.BytesIO(r.content), data_only=True)
+    got = {row[0].value: row[1].value for row in vals["01 Executive Summary"].iter_rows() if row[0].value}
+    assert got["Analysed URLs"] == len(pages) >= 4 and got["Spelling findings"] == len(spell) == 3
+    assert got["Grammar findings"] == len(gram) == 1 and got["Pages affected"] == sum(1 for x in pages if x["Total issues"])
+    assert got["Medium"] + got["High"] + got["Low"] + got["Informational"] == len(spell) + len(gram) + sum(
+        1 for x in data("05 Punctuation & Formatting"))
     dv = wb["03 Spelling Details"].data_validations.dataValidation
     assert dv and "Revalidated" in dv[0].formula1
 

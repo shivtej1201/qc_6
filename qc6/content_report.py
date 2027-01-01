@@ -67,8 +67,10 @@ def url_key(u: str) -> str:
 
 
 def issue_key(url: str, it: Dict[str, Any]) -> str:
-    """Stable across checks: the page, the rule, the text, the element and its occurrence number on the page."""
-    raw = "|".join((url_key(url), it["rule"], (it.get("orig") or "").lower(), it.get("tag") or "", str(it.get("occ") or 1)))
+    """Stable across checks: the page, the rule, the text (or the finding's anchor: a punctuation mark, whose `orig` is
+    the text around it), the element and its occurrence number on the page."""
+    what = it.get("anchor") if it.get("anchor") is not None else (it.get("orig") or "")
+    raw = "|".join((url_key(url), it["rule"], what.lower(), it.get("tag") or "", str(it.get("occ") or 1)))
     return hashlib.blake2b(raw.encode("utf-8"), digest_size=10).hexdigest()
 
 
@@ -756,6 +758,25 @@ def _summary(b: _Book, ws: Any, c: sqlite3.Connection, meta: Dict[str, Any], gro
     tr = b.parts["tracker"]
     t = c.execute("""SELECT count(*), coalesce(sum(blocks), 0), coalesce(sum(words), 0), sum(n > 0), coalesce(sum(suppressed), 0),
                             sum(truncated) FROM pg""").fetchone()
+    # each formula's value, counted from the same rows, stored beside it: a reader that doesn't recalculate (a
+    # viewer, pandas, LibreOffice by default) shows the count, not 0; Excel recalculates it on opening
+    def one(sql: str, *a: Any) -> int:
+        return int(c.execute(sql, a).fetchone()[0] or 0)
+    cached = {
+        "Analysed URLs": one("SELECT count(*) FROM pg"),
+        "Spelling findings": one("SELECT count(*) FROM iss WHERE cat = 'spelling'"),
+        "Grammar findings": one("SELECT count(*) FROM iss WHERE cat IN ('grammar', 'duplicate') AND substr(rule, 1, 8) = 'GRAMMAR_'"),
+        "Duplicate sentences on a page": one("SELECT count(*) FROM iss WHERE cat IN ('grammar', 'duplicate') "
+                                             "AND substr(rule, 1, 10) = 'DUPLICATE_'"),
+        "Punctuation findings": one("SELECT count(*) FROM iss WHERE cat IN ('punctuation', 'style') AND substr(rule, 1, 6) = 'PUNCT_'"),
+        "Style suggestions (not errors)": one("SELECT count(*) FROM iss WHERE cat IN ('punctuation', 'style') "
+                                              "AND substr(rule, 1, 6) = 'STYLE_'"),
+        "Duplicate content groups across pages": b.counts.get("dups", 0),
+        "Pages affected": one("SELECT count(*) FROM pg WHERE n > 0"),
+        "High-confidence findings": one("SELECT sum(n_high) FROM pg"),
+        "Manual-review findings": one("SELECT sum(n_review) FROM pg"),
+        "Issues in the action tracker": b.counts.get("tracker", 0),
+    }
     facts: List[Tuple[str, Any, str]] = [
         ("Website", meta.get("site") or "", ""), ("Crawl ID", meta.get("run_id"), ""),
         ("Crawl started (UTC)", meta.get("started_at") or "", ""), ("Crawl finished (UTC)", meta.get("finished_at") or "", ""),
@@ -788,7 +809,7 @@ def _summary(b: _Book, ws: Any, c: sqlite3.Connection, meta: Dict[str, Any], gro
         r += 1
         ws.write_string(r, 0, label, st.key)
         if isinstance(value, str) and value.startswith("="):
-            ws.write_formula(r, 1, value)
+            ws.write_formula(r, 1, value, None, cached.get(label, 0))
         elif isinstance(value, (int, float)):
             ws.write_number(r, 1, value)
         elif value is not None:
@@ -803,7 +824,10 @@ def _summary(b: _Book, ws: Any, c: sqlite3.Connection, meta: Dict[str, Any], gro
         f = []
         for key, col in (("spelling", "N"), ("grammar", "N"), ("punct", "L")):
             f += [f"COUNTIF('{n}'!${col}:${col},\"{sv}\")" for n, _ in b.parts[key]]
-        ws.write_formula(r, 1, "=" + ("+".join(f) if f else "0"))
+        sevs = [k for k, v in SEV_LABEL.items() if v == sv]
+        n_sev = one(f"SELECT count(*) FROM iss WHERE cat IN ('spelling', 'grammar', 'duplicate', 'punctuation', 'style') "
+                    f"AND sev IN ({','.join('?' * len(sevs))})", *sevs) if sevs else 0
+        ws.write_formula(r, 1, "=" + ("+".join(f) if f else "0"), None, n_sev)
     sev_last = r
     r += 2
     ws.write_row(r, 0, ["Language (pages)", "Pages", "", "", ""], st.head)

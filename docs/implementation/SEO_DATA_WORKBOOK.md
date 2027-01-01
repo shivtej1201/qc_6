@@ -61,6 +61,8 @@ Like the scorecard (decision D4), they are informational; QC's health score is u
 | 05 Image Details | page × image address | placement (`img.src`, `og:image`, `jsonld.image` …), alt text and its quality (missing / empty-decorative / file name / generic / too long / descriptive), width/height attributes, loading, HTTP status, type, bytes, format, pixel size and SHA-256 (Image QC), image issue |
 | 06 Link Details | page × link | anchor, rel and follow / sponsored / ugc, type, location, HTTP status, final URL, redirects and chain; broken → FAIL, redirect → WARNING, empty or generic anchor → REVIEW, not checked → N/A |
 | 07 Structured Data | JSON-LD property | block, format, schema type, property path, actual value, data type, status from the schema problems; invalid JSON-LD is one FAIL row with the parser error; the block's original JSON-LD is in the last column; microdata / RDFa are listed by type |
+| 08 Spelling & Grammar | finding | spelling, grammar and punctuation findings of the content analysis (docs/implementation/CONTENT_QUALITY.md): page, element, original, suggestion, sentence, confidence, status (REVIEW for the review band) |
+| 09 Content Details | text block | every text block with its tag, section, DOM path, language, word count and visibility |
 | 10 / 11 / 12 SEO / GEO / AEO Issues | finding | each finding appears once, on the sheet of its category: page, rule, issue, category, severity, priority, evidence, expected, fix, why, whether it counts in a score, fix status |
 | 13 Technical Details | page | HTTP, final URL, redirects, content type, response time, HTML size, depth, discovery, robots, JS-rendering signal, insecure resources, browser render difference |
 | 14 Performance | browser visit | LCP, INP, CLS, TTFB and FCP, each rated good / needs improvement / poor by Google's thresholds; pages without a visit are not listed (no visit is not a pass) |
@@ -69,8 +71,8 @@ Like the scorecard (decision D4), they are informational; QC's health score is u
 | 17 Rule Reference | rule | all 225 rules with severity, scope, dimension, category, whether scored, why / fix / verify, and the ruleset IDs (C covered, P partly, N new) |
 | 18 Data Dictionary, 19 Method | — | what every column and status means, and how the workbook is made |
 
-Sheets 08 (Spelling & Grammar) and 09 (Content Details) are the content-quality part, which is developed separately.
-The numbering leaves room for them.
+Sheets 08 and 09 come from the check's content analysis. A check without it (made before content quality, or with it
+turned off for the site) has a note on both sheets instead of rows.
 
 A list longer than Excel's 1,048,576 rows continues on `<sheet>_2`, `<sheet>_3` and so on. Nothing is cut, and the
 summary formulas count every part.

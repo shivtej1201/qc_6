@@ -662,6 +662,8 @@ async def run_coverage(pool, run_id: int, site: Dict[str, Any], urls: List[str],
         eng.content_store = None
         if content is not None:
             content.close()
+            if content.failed:                        # disk full or similar: those pages have no content record
+                log.warning("content quality: %s page records of run %s could not be written", content.failed, run_id)
         if store is not None:
             store.close()
         if control is not None:
