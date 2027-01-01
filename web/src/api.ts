@@ -625,7 +625,7 @@ export interface MailSettings extends Partial<MailForm> { enabled: boolean; can_
   last_result: { ok?: boolean; error?: string; at?: string; run_id?: number; to?: number; report?: string } }
 
 /* Phase 3.5 Report Centre: the reports the worker can build and keep (package = the complete report ZIP). */
-export type ReportKind = "package" | "management" | "full_audit" | "one_sheet" | "non_domain" | "seo_workbook" | "summary_pdf" | "components";
+export type ReportKind = "package" | "management" | "full_audit" | "one_sheet" | "non_domain" | "seo_workbook" | "seo_data" | "summary_pdf" | "components";
 export interface RunReport { id: number; run_id: number; kind: ReportKind; label: string; file_name: string;
   status: "queued" | "building" | "ready" | "failed" | "replaced";
   size_bytes: number | null; files: number | null; rows: Record<string, number>; seconds: number | null; error: string | null;

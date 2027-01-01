@@ -34,6 +34,7 @@ const files = (id: number): [string, string, string][] => [
   [`/api/v2/runs/${id}/seo/report.pdf`, "SEO report (PDF)", "for people: elements, top problems, what to do first"],
   [`/api/v2/runs/${id}/seo/report.pdf?audience=technical`, "Technical SEO report (PDF)", "also every rule, canonical, mobile and hreflang patterns, example pages"],
   [`/api/v2/runs/${id}/seo/report.xlsx`, "SEO workbook (Excel)", "every rule, every problem, every page's 12 elements, the relationship records"],
+  [`/api/v2/runs/${id}/seo/data-workbook.xlsx`, "Detailed SEO data workbook (Excel)", "each page's actual values: every meta tag, heading, image, link and schema value with its status and fix; P0-P4 fix list"],
 ];
 
 /* The three downloads of the check, in one menu (same addresses as before). */

@@ -4391,6 +4391,42 @@ async def seo_report_file(run_id: int, fmt: str, audience: str = Query("executiv
                     headers={"Content-Disposition": f'attachment; filename="{_seo_name(site, run_id, "seo-" + audience, "pdf")}"'})
 
 
+@app.get("/api/v2/runs/{run_id}/seo/data-workbook.xlsx")
+async def seo_data_workbook(run_id: int, me=Depends(current_member)):
+    """The detailed SEO data workbook (qc6.data_workbook): what each page contains, element by element (metadata,
+    every heading, image, link and structured-data value), each with its status from the check's findings and what to
+    do; issues by SEO / GEO / AEO, duplicates, fix priority P0-P4, rule reference. Read-only, built from the check's
+    own records; cached with the check and rebuilt when its fixes change status."""
+    from qc6 import data_workbook as DW, report_cache, seo_extract, seo_report as SR
+    run, site = await _seo_run(run_id, me)
+    if run["status"] in SR.NOT_FINISHED:
+        raise problem(409, "The check hasn't finished", "The data workbook is made when the check ends.")
+    pool = await get_pool()
+    fixes_at = await pool.fetchval("""SELECT coalesce(max(f.updated_at)::text, '') || ':' || count(*) FROM fixes f
+                                      WHERE f.id IN (SELECT fix_id FROM findings WHERE run_id = $1)""", run_id)
+    loop = asyncio.get_running_loop()
+
+    def make() -> bytes:
+        inp = asyncio.run_coroutine_threadsafe(DW.inputs(pool, run, site, SR.db_path(run_id)), loop).result()
+        import tempfile
+        fd, tmp = tempfile.mkstemp(suffix=".xlsx")
+        os.close(fd)
+        try:
+            with _SEO_WORKBOOK_BUILDS:                 # one XlsxWriter build at a time (see _seo_workbook)
+                DW.write(tmp, inp)
+            with open(tmp, "rb") as f:
+                return f.read()
+        finally:
+            DW.cleanup(inp)
+            os.unlink(tmp)
+    body = await report_cache.cached("seo_data_xlsx", [SR.db_path(run_id)],
+                                     [DW.VERSION, seo_extract.VERSION, _SCORECARD_VERSION, run_id, run["status"], fixes_at,
+                                      site["name"], site.get("base_url")], make)
+    await services.log(pool, me["workspace_id"], me["id"], "seo_data_workbook.xlsx", f"run:{run_id}", {})
+    return Response(body, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": f'attachment; filename="{_seo_name(site, run_id, "seo-data-workbook", "xlsx")}"'})
+
+
 @app.get("/api/v2/runs/{run_id}/seo/page-report.{fmt}")
 async def seo_page_report(run_id: int, fmt: str, url: str = Query(..., min_length=1, max_length=4000), me=Depends(current_member)):
     """SEO-1d: one page's SEO report (its elements, rules, evidence and related pages) in one check."""

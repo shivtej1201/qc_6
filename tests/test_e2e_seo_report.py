@@ -56,7 +56,7 @@ def test_seo_report_screen(app_url):  # noqa: F811
         assert r["shown"] == want, (k, r["shown"], want)
         rid = api["check"]["id"]
         assert r["links"] == [f"/api/v2/runs/{rid}/seo/report.pdf", f"/api/v2/runs/{rid}/seo/report.pdf?audience=technical",
-                              f"/api/v2/runs/{rid}/seo/report.xlsx"]
+                              f"/api/v2/runs/{rid}/seo/report.xlsx", f"/api/v2/runs/{rid}/seo/data-workbook.xlsx"]
         assert r["top"] == len(api["top_issues"]) > 0
         assert r["m"]["overflow"] <= 0 and not r["m"]["tinyN"] and not r["m"]["smallN"], (k, r["m"])
         assert r["axe"] == [], (k, r["axe"])
