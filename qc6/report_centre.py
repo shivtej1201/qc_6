@@ -17,6 +17,7 @@ import os
 import re
 import shutil
 import time
+import traceback
 from typing import Any, Callable, Dict, Optional
 
 from qc6.settings import settings
@@ -142,8 +143,14 @@ async def _non_domain(pool, site, run_id, path) -> None:
 
 async def _seo_workbook(pool, site, run_id, path) -> None:
     from qc6 import seo_report as SR, seo_report_render as RR
+    from qc6 import search_scorecard as SC
     run = dict(await pool.fetchrow("SELECT * FROM runs WHERE id = $1", run_id))
     full = await SR.summary(pool, run, detail=True)
+    try:                                   # the same SEO / GEO / AEO sheets as the endpoint; the workbook goes on without
+        full["scorecard"] = await SC.scorecard(pool, run_id, SR.db_path(run_id))
+    except Exception:                      # noqa: BLE001
+        logging.getLogger("qc6.report_centre").warning("SEO / GEO / AEO scorecard of run %s not made: %s", run_id,
+                                                       traceback.format_exc())
     await asyncio.to_thread(RR.write_xlsx, path, site, full, SR.db_path(run_id))
 
 
