@@ -252,13 +252,13 @@ def build(run: Dict[str, Any], site: Dict[str, Any], d: Dict[str, Any], tickets:
         _tickets(wb.add_worksheet("Tickets"), F, tickets)
         if history is not None:
             _history(wb, F, history)
-        if d.get("scorecard"):
-            _scorecard(wb, F, d["scorecard"])
         _problem_links(wb.add_worksheet("Problem Links"), F, d)
         if d["images"]:
             _images(wb.add_worksheet("Images Not OK"), F, d["images"])
         if d["pages_bad"]:
             _pages(wb.add_worksheet("Pages Not OK"), F, d["pages_bad"])
+        if d.get("scorecard"):                           # added last: the report's existing sheets keep their order
+            _scorecard(wb, F, d["scorecard"])
         _dashboard(wb, dash, F, d, run, site, tickets, prev, prev_run, score, pos, source, history)
         dash.activate()
         wb.close()
