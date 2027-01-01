@@ -8,6 +8,7 @@ from collections import defaultdict
 from typing import Any, Dict, List, Optional
 
 from qc6 import evidence as E
+from qc6 import image_render, image_rendered
 from qc6.crawl.budget import HostBudget
 from qc6.settings import settings
 from qc6.workers.analysis import spot_pages
@@ -134,12 +135,14 @@ def findings_from(results: List[VisitResult], host: str) -> Dict[str, Any]:
                 if r.get("flag"):
                     items.append(Item("CUSTOM_JS_FLAG", v.url, "visit", tpl, name, {"value": str(r.get("value"))[:110]},
                                       {"device": v.device, "value": r.get("value")}))
+    images = image_rendered.findings(results, image_render.MAX_IMAGES)     # Image QC part 3: each image as drawn
+    items.extend(images["items"])
     challenged = [r for r in results if r.status == "challenged"]
     if challenged:
         items.append(Item("ACCESS_CHALLENGED", challenged[0].url, "visit", None, host, {}, {"vendor": challenged[0].error}))
     return {"items": items, "visited": sum(len(v) for v in by_tpl.values()), "templates": len(by_tpl),
             "challenged": len(challenged), "failed": sum(1 for r in results if r.status == "failed"),
-            "lcp_unknown": lcp_unknown, "below": below}
+            "lcp_unknown": lcp_unknown, "below": below, "images": images["summary"], "images_found": images}
 
 
 async def visual_changes(pool, run_id: int, site_id: int, threshold: float = 0.15) -> List[Dict[str, Any]]:
@@ -176,7 +179,7 @@ async def visual_changes(pool, run_id: int, site_id: int, threshold: float = 0.1
 
 VISIT_RULES = ("LAYOUT_SHIFT", "SLOW_MAIN_CONTENT", "SLOW_RESPONSE_TO_TAP", "LCP_IMAGE_LAZY", "CONTENT_ONLY_AFTER_JS",
                "LINKS_ONLY_AFTER_JS", "CONSOLE_ERRORS", "CONSENT_SHIFTS_PAGE", "A11Y_SERIOUS", "CUSTOM_JS_FLAG",
-               "ACCESS_CHALLENGED")      # every rule findings_from can raise (all source 'visit')
+               "ACCESS_CHALLENGED") + image_rendered.RULES      # every rule findings_from can raise (all source 'visit')
 LCP_KEY = "_lcp_element"           # the LCP element, kept inside render_diff (the visits table has no column for it)
 
 
@@ -286,7 +289,8 @@ async def run_visit_stage(pool, browser, run_id: int, site: Dict[str, Any], opts
                           template_pages={r["id"]: r["page_count"] for r in tpl_rows},
                           template_names={r["id"]: r["name"] for r in tpl_rows}, project_templates=spot is None, spot=spot is not None,
                           checked_by_template=visited_pages(results))
-    moved = await close_visits(pool, run_id, site, results, f["challenged"] == 0, f["lcp_unknown"], spot, f["below"])
+    moved = await close_visits(pool, run_id, site, results, f["challenged"] == 0, f["lcp_unknown"], spot, f["below"],
+                               images=f["images_found"])
     try:
         browser_checked = await annotate_image_findings(pool, run_id, results)
     except Exception:                                    # noqa: BLE001 - evidence only: never fails the check
@@ -294,7 +298,7 @@ async def run_visit_stage(pool, browser, run_id: int, site: Dict[str, Any], opts
         browser_checked = 0
     return {"templates_changed": changed, "visits_planned": len(targets), "visited": f["visited"], "templates_visited": f["templates"],
             "challenged": f["challenged"], "visits_failed": f["failed"], **{f"visit_{k}": v for k, v in applied.items()},
-            "visit_lifecycle": moved, "images_browser_checked": browser_checked}
+            "visit_lifecycle": moved, "images_browser_checked": browser_checked, "images_rendered": f["images"]}
 
 
 IMAGE_FINDING_RULES = ("BROKEN_IMAGE", "LINK_NOT_VERIFIED", "REDIRECTED_LINK", "REDIRECT_CHAIN")
@@ -349,7 +353,7 @@ def _uninspected(affected: Dict[int, list], ok: set) -> set:
 
 async def close_visits(pool, run_id: int, site: Dict[str, Any], results: List[VisitResult], complete: bool,
                        lcp_unknown: Dict[Optional[int], str], spot: Optional[set],
-                       below: Optional[set] = None) -> Dict[str, int]:
+                       below: Optional[set] = None, images: Optional[Dict[str, Any]] = None) -> Dict[str, int]:
     """Phase 3.1: verify only what this check inspected. A visit fix is judged only when every page (and device) it
     was last found on had a successful visit in this check; one good visit of another page of the template says
     nothing (the sample is random). A page that still shows the problem, below the template threshold, holds the fix
@@ -358,7 +362,7 @@ async def close_visits(pool, run_id: int, site: Dict[str, Any], results: List[Vi
     ok = [r for r in results if r.status == "ok" and r.http_status is not None and 200 <= r.http_status < 300]
     seen_tpl = {r.template_id for r in ok} | ({None} if ok else set())
     outcomes = visit_outcomes(results)
-    tpl_rules = [r for r in VISIT_RULES if r not in ("CUSTOM_JS_FLAG", "ACCESS_CHALLENGED")]
+    tpl_rules = [r for r in VISIT_RULES if r not in ("CUSTOM_JS_FLAG", "ACCESS_CHALLENGED") + image_rendered.RULES]
     affected = await _affected(pool, site["id"], tpl_rules)
     keep = _uninspected(affected, {(r.url, r.device) for r in ok})
     hold = await _lcp_holds(pool, site["id"], lcp_unknown)
@@ -381,6 +385,17 @@ async def close_visits(pool, run_id: int, site: Dict[str, Any], results: List[Vi
     for k, v in (await close_run(pool, run_id, site["id"], ["visit"], complete=complete, pages=spot,
                                  rules=["ACCESS_CHALLENGED"], outcomes=outcomes, templates=seen_tpl,
                                  keep=ac_keep, hold=ac_hold)).items():
+        moved[k] = moved.get(k, 0) + v
+    # Image QC part 3 (qc6.image_rendered): judged per image on the pages and devices the fix was last found on;
+    # not visited there -> unchanged, visited but the image not measured -> held (image_not_measured)
+    found = images if images is not None else image_rendered.findings(results, image_render.MAX_IMAGES)
+    img = await _affected(pool, site["id"], list(image_rendered.RULES))
+    img_keep = _uninspected(img, {(r.url, r.device) for r in ok})
+    img_hold = image_rendered.holds({k: v for k, v in img.items() if k not in img_keep}, found,
+                                    {(r.url, r.device) for r in ok})
+    for k, v in (await close_run(pool, run_id, site["id"], ["visit"], complete=complete, pages=spot,
+                                 rules=list(image_rendered.RULES), outcomes=outcomes, keep=img_keep,
+                                 hold=img_hold)).items():
         moved[k] = moved.get(k, 0) + v
     if (site.get("settings") or {}).get("custom_js_scope") != "all":       # else the JavaScript stage judges them
         ran = [r for r in ok if "custom_js" in r.render_diff]

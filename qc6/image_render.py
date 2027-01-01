@@ -51,12 +51,28 @@ IMAGES_JS = """async (args) => {
       new Promise(r => setTimeout(r, waitMs))]);
   }
   const cut = (s) => (s || '').slice(0, 300);
+  const num = (v) => { const n = Number(String(v || '').trim()); return isFinite(n) && n > 0 ? n : 0; };
+  const px = (v) => parseFloat(v) || 0;
+  const dpr = window.devicePixelRatio || 1;
   return imgs.slice(0, maxImages).map(i => {
     const b = i.getBoundingClientRect();
+    const cs = getComputedStyle(i);
+    const vis = (typeof i.checkVisibility === 'function')
+      ? i.checkVisibility({ opacityProperty: true, visibilityProperty: true })
+      : (cs.display !== 'none' && cs.visibility !== 'hidden' && cs.opacity !== '0');
+    const area = i.closest('header, nav, footer, aside, dialog, [role=banner], [role=navigation], [role=contentinfo], [role=dialog]');
     return { src: cut(i.getAttribute('src')), first_src: cut(i.getAttribute('data-qc-first-src')), data_src: cut(i.getAttribute('data-src') || i.getAttribute('data-lazy-src')),
              srcset: !!(i.getAttribute('srcset') || (i.parentElement && i.parentElement.tagName === 'PICTURE')),
              current: cut(i.currentSrc), complete: i.complete, w: i.naturalWidth, h: i.naturalHeight,
-             rw: Math.round(b.width), rh: Math.round(b.height), loading: i.getAttribute('loading') || '' };
+             rw: Math.round(b.width), rh: Math.round(b.height), loading: i.getAttribute('loading') || '',
+             // rendered-size checks (qc6.image_rendered): the layout box without transforms, less border and padding
+             v: 2, fit: cs.objectFit || 'fill', pos: (cs.objectPosition || '').slice(0, 40),
+             cw: Math.max(0, i.offsetWidth - px(cs.borderLeftWidth) - px(cs.borderRightWidth) - px(cs.paddingLeft) - px(cs.paddingRight)),
+             ch: Math.max(0, i.offsetHeight - px(cs.borderTopWidth) - px(cs.borderBottomWidth) - px(cs.paddingTop) - px(cs.paddingBottom)),
+             vis: !!vis && b.width > 0 && b.height > 0, aw: num(i.getAttribute('width')), ah: num(i.getAttribute('height')),
+             pic: !!(i.parentElement && i.parentElement.tagName === 'PICTURE'), dpr: dpr,
+             x: Math.round(b.left + window.scrollX), y: Math.round(b.top + window.scrollY),
+             area: area ? (area.getAttribute('role') || area.tagName.toLowerCase()) : '', alt: cut(i.getAttribute('alt')).slice(0, 120) };
   });
 }"""
 

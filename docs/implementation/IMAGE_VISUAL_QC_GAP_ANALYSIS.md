@@ -61,7 +61,7 @@ visit adds rendered size, `object-fit` and, for suspected issues only, a crop sc
 |---|---|
 | 1. Pixels and fingerprints | Full body up to the cap on the existing GET. Safe decode (pixel limit, the formats already sniffed; SVG is not rasterised). Per distinct image: SHA-256, dHash, size, alpha / transparency share, sharpness estimate, EXIF orientation, file size. Rules: `IMG_DECODE_FAILED`, `IMG_BLANK`, `IMG_ORIENTATION_INVALID`, `IMG_DIMENSION_TOO_SMALL` (social preview images; content images need the rendered size, PR 3). Built: see section 7 |
 | 2. Placeholders | Registry table and settings (address, dHash, SHA-256, size, category, threshold, on/off; matched by content, not address). `IMG_DEFAULT_PLACEHOLDER` when it matches the registry (confirmed) or `TEMPLATE_MISMATCH` plus a placeholder filename / alt signal. `IMG_REPEATED_PLACEHOLDER` **always as Needs manual review**: the same dHash on many pages of *different products in one template*, not in the header / footer / logo position, and not the og:image. Logos, icons and shared banners are excluded by position and by repetition across templates |
-| 3. Rendered checks | From the browser visit's natural vs rendered size, `object-fit` and the container box: `IMG_UPSCALE_BLUR`, `IMG_ASPECT_RATIO_MISMATCH`, `IMG_DISTORTED` (fill / stretch only: `cover` and `contain` are intentional), `IMG_EXCESSIVE_CROP` (Needs manual review), `IMG_HIDDEN`. A crop screenshot only for suspected issues, inside the 500 MB evidence cap |
+| 3. Rendered checks | From the browser visit's natural vs rendered size, `object-fit` and the container box: `IMG_UPSCALE_BLUR`, `IMG_ASPECT_RATIO_MISMATCH`, `IMG_DISTORTED` (fill / stretch only: `cover` and `contain` are intentional), `IMG_EXCESSIVE_CROP` (Needs manual review), `IMG_HIDDEN`. A crop screenshot only for suspected issues, inside the 500 MB evidence cap. Built: see section 9 (`IMG_HIDDEN` and the crop screenshot were not built, for the reasons given there) |
 | 4. Review, UI and reports | Review decisions per image **content** (hash) and page, kept across checks: confirm, false positive, intentional, needs review, resolved. Cards, filters and detail panel on the Images screen. An Image QC summary in the full audit and management Excel and in both PDFs, with **confirmed** and **needs manual review** always counted separately. Totals reconciled with the findings by test |
 | 5. Optional text and vision | OCR for "no image / coming soon" only if Tesseract is installed (otherwise "not checked"; it's a system program, not pip-installable on every platform). `IMG_CONTEXT_MISMATCH` / `IMG_WRONG_VARIANT` only through the optional `qc6/ai.py` model, off by default, with a cap on images per check, and always Needs manual review |
 | 6. Benchmarks and final validation | 10K and 50K here (100K if disk allows). Images per second, total time, peak memory, cache hit ratio, screenshot overhead. Security tests (decompression bomb, truncated files, SVG with script, redirects to private addresses). Full suite and CI on macOS and Windows |
@@ -250,7 +250,119 @@ Three checks of a local demo shop through `execute_run`:
 **Limits of PR 2**
 
 - No OCR. A "no image" text drawn inside the picture is not read; Tesseract is optional and not used yet.
-- The browser's `TEMPLATE_MISMATCH` evidence is not combined with these rules yet (PR 3).
+- The browser's `TEMPLATE_MISMATCH` evidence is not combined with these rules yet. PR 3 did not add it either (section 9); it is left for a later PR.
 - The placeholder list has an API but no screen yet (PR 4). Findings appear wherever findings already appear.
 - The keyword lists and thresholds (5 pages, 3 templates, 90 %, 64 px) are constants in `qc6/image_placeholders.py`.
   They are not per-site settings.
+
+## 9. PR 3 as built: rendered size, cropping and distortion
+
+Builds only on the browser visit the check already makes (`qc6/workers/visit.py`: the same Chromium, SSRF route guard,
+host budget, scroll for lazy images, pages sampled per template). It makes no new request and takes no new screenshot.
+The rules are in `qc6/image_rendered.py`.
+
+**What the visit now records per `<img>`** (`IMAGES_JS` in `qc6/image_render.py`, record version `v: 2`; the fields
+the browser cross-check already read are unchanged)
+
+- The picture's natural size. The browser gives it in CSS pixels, so a `srcset` or `2x` candidate counts at its
+  intended density.
+- The layout box without transforms, less border and padding (`offsetWidth` / `offsetHeight`).
+- `object-fit` and `object-position`.
+- Whether it is visible (`checkVisibility`: not `display:none`, `visibility:hidden` or opacity 0, and a box larger
+  than zero).
+- The `width` / `height` attributes, whether it is inside `<picture>`, and the screen's pixel density.
+- Its position on the page and its page area (header, navigation, footer, sidebar, dialog), as evidence.
+
+**When an image is judged.** All of these must hold; otherwise it is "not measured" and decides nothing:
+
+- The browser drew it, and it is visible.
+- It is not an SVG. Vector pictures scale cleanly and keep their own shape.
+- The picture is at least 16 px on its shorter side. This leaves out tracking pixels, divider lines and tiny icons.
+- The box is at least 48 px on both sides.
+
+**Rules** (source `visit`, one fix per image address, one finding per page and device; all shown, not scored, D4)
+
+| Rule | When | Verdict |
+|---|---|---|
+| `IMG_DISTORTED` (medium) | `object-fit: fill` (the default) and the box's shape differs from the picture's by 8 % or more: the browser stretches it. `cover`, `contain`, `scale-down` and `none` never distort | confirmed from 15 %, needs review from 8 % |
+| `IMG_EXCESSIVE_CROP` (low) | `object-fit: cover` or `none` and less than 60 % of the picture is inside the box | always needs review: cropping is usually intended |
+| `IMG_UPSCALE_BLUR` (medium) | drawn at 1.5× its natural size or more, on a box of at least 100 px. Scale by `object-fit`: fill the larger axis, contain the smaller, cover the larger, scale-down at most 1, none 1. The scale on the screen's own pixels is evidence only | confirmed from 2×, needs review from 1.5× |
+| `IMG_ASPECT_RATIO_MISMATCH` (low) | the `width` / `height` attributes give a shape 5 % or more away from the picture's. Left out when the same element is already `IMG_DISTORTED` (one cause, one fix) | confirmed; needs review inside `<picture>` (art direction can change the shape per screen) |
+
+- None of these duplicates an existing rule. `IMAGE_DIMENSIONS_MISSING` covers missing attributes, not wrong ones.
+  `IMAGE_NOT_RESPONSIVE` covers files too big for phones, not too small. PR 1's `IMG_DIMENSION_TOO_SMALL` covers
+  social preview images only.
+- Each finding carries: `qc_verdict`, confidence, device, natural size, box, `object-fit` / `object-position`,
+  density, the address the browser drew, the position on the page, alt text, page area, the measured value
+  (stretch, visible share, scale, attribute size), and the visit's screenshot. The image is at the stated position in
+  that screenshot when it lies within its height.
+- The check summary has `images_rendered`: images seen, images measured, reasons for the rest, and findings per rule,
+  with confirmed and needs review counted separately.
+
+**Verification** (`close_visits`, its own `close_run` call, like custom JavaScript flags)
+
+- A fix is judged only on the pages and devices it was last found on.
+- **Verified:** the page was visited on that device and the image was measured without the problem, or the page's
+  image list is complete and no longer has the image.
+- **Held** (`unverified`, `image_not_measured`): visited, but the image was not measured (not drawn, hidden, too
+  small now), or the page's list was cut at 100 images or is an older record.
+- **Unchanged:** not visited on that device. The visit sample is random, so a fix waits for its own page and device.
+- The template-threshold logic of the other visit rules (`still_seen`) does not apply to these rules. They are
+  measured per element.
+
+**Tests** (`tests/test_image_rendered.py`, 37)
+
+- 15 measurement cases and 9 "not measured" cases.
+- Geometry per `object-fit`, addresses, findings and evidence.
+- The worst copy of an image on a page is the one kept. Phone and desktop give separate findings.
+- Cut and older lists are never treated as complete; holds.
+- Registration: unscored, in the visit rules.
+- The old browser fields are still returned.
+- 3 lifecycle tests on PostgreSQL:
+  - a fix is verified only when both pages are visited again;
+  - hidden / not-drawn images hold the fix, another device leaves it unchanged, and an image gone from the list
+    verifies it;
+  - the image rules and `LCP_IMAGE_LAZY` on the same page keep separate lifecycles.
+- One real run: crawl and real Chromium visits of a local three-page shop, done twice.
+  - Check 1 finds the stretched photo (box 480×240, picture 480×480, confirmed, 3 pages) and the 3× enlarged thumbnail.
+    The hidden copy on each page is not measured.
+  - The CSS is then fixed. Check 2 verifies the photo's fix; the thumbnail's stays open.
+
+**Measured in real Chromium** (a test page with 14 cases, on a 1280 px desktop and a 390 px phone at 3× density)
+
+- Every case gave the expected result.
+- The `2x` srcset picture is not flagged on either device.
+- Padding, border and a CSS `transform: scale()` do not change the measured box.
+- Hidden, SVG, tracking-pixel and never-loaded lazy images are "not measured".
+
+**Cost.** Judging runs once per check, over the stored visit records. Synthetic visits, 40 images per page, two runs
+each (the same both times):
+
+| Images | Time | Peak RSS (includes building the test data) |
+|---|---|---|
+| 10,000 | 0.31 s | 43 MB |
+| 50,000 | 1.55 s | 124 MB |
+| 100,000 | 3.22 s | 226 MB |
+
+- The time grows in step with the number of images.
+- Visits are capped at 100 images per page and sampled per template (25 pages by default). A typical check judges
+  thousands of images, not hundreds of thousands.
+
+**Not built, and why**
+
+- **`IMG_HIDDEN`.** Hidden images are usually intended: carousel slides, tabs, menus, the other variant of a
+  responsive pair. Nothing the browser reports tells an intended hidden image from a mistake. So a hidden image is
+  recorded as "not measured" and raises nothing.
+- **A separate crop screenshot per image.** It would add files outside the visit's screenshot, which deletion and the
+  500 MB evidence cap do not track yet. The finding points to the image's position in the visit's existing
+  screenshot instead. A cropped preview belongs with the review screen (PR 4).
+- **Combining with PR 1's sharpness value.** The browser may draw a different file (`currentSrc`) from the one the
+  crawler decoded. So `IMG_UPSCALE_BLUR` rests on the measured enlargement only.
+
+**Limits of PR 3**
+
+- Only sampled pages are judged (the visit stage's sample). Images beyond the first 100 on a page are not judged.
+- CSS `background-image` pictures are not judged; only `<img>` elements are.
+- The thresholds (8 % / 15 %, 60 %, 1.5× / 2×, 5 %, 16 px, 48 px, 100 px) are constants in `qc6/image_rendered.py`,
+  not per-site settings.
+- No UI or report changes (PR 4). The findings appear wherever findings already appear.
