@@ -11,7 +11,8 @@ recomputes the check's health score without the `WI_` fixes and gets the same va
 |---|---|---|---|
 | `WI_COMPONENT_MISSING` | medium | a required component is **Missing** on a page where it is expected | the component is decided on every page the fix was last found on: found, or not expected there |
 | `WI_COMPONENT_BROKEN` | high | the component's interaction failed, or a forbidden component is on the page | the same interaction **ran** on those pages and worked (or the forbidden component is gone) |
-| `WI_DATA_MISMATCH` | high | a price / EMI amount differs between its sources | two or more sources were compared on those pages and agree |
+| `WI_DATA_MISMATCH` | high | a price / EMI amount differs between its sources, or a value inside the component doesn't hold together (WI-9: EMI vs price, tenure and rate; the component's price vs the page's; a tenure the API doesn't offer) | two or more sources were compared, or a value check ran, on those pages and every one agrees |
+| `WI_DATA_MISSING` | medium | a value the definition marks required is not shown in the component (WI-9) | the component was found on those pages and every required value was read |
 
 * **One fix per rule and component.** The subject is the component key, and the pages are the pages where the
   problem was found.

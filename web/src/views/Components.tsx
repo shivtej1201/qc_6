@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { api, ApiError, type Site, type WiComponentStatus, type WiStatusCode } from "../api";
+import { api, ApiError, type Site, type WiComponentStatus, type WiData, type WiStatusCode } from "../api";
 import { DataTable, PageHeader, Panel, StatusBadge, type Column, type Tone } from "../components/ui";
 import { useViewMotion } from "../motion";
 import { ErrorBox, useLoad, useToast } from "../ui";
@@ -21,10 +21,35 @@ const EXAMPLE = `# One entry per component. Selectors are CSS; nothing here is s
   selectors: [".price"]
   expectation: required
   expected_on: {url_patterns: ["^/product/"]}
+# A finance or EMI block: its price, EMI amount, tenure and rate are read from its text by themselves,
+# and checked (the EMI fits the price, tenure and rate; its price is the page's price).
+- key: finance_offer
+  type: finance
+  selectors: [".finance"]
+# To pin a value to an element, or read an EMI table one row at a time:
+#  data:
+#    plan_selector: ".emi-row"
+#    fields:
+#      - {name: emi_amount, selector: ".emi", required: true}
+#      - {name: tenure_months, selector: ".months", required: true}
+#      - {name: interest_rate}
 `;
 
 /** The server's plain-language reason (ApiError detail, else its title), or the error's message. */
 const why = (e: unknown) => (e instanceof ApiError ? e.detail || e.title : e instanceof Error ? e.message : String(e));
+
+const CHECK_LABEL: Record<string, string> = {
+  emi_arithmetic: "EMI fits price, tenure and rate", price_matches: "Price matches the page", tenure_offered: "Tenure offered by the API",
+};
+
+/** WI-9: per component, which values were read on how many pages and how the checks came out. */
+function valuesLine(c: WiData["components"][number], labels: Record<string, string>) {
+  const read = Object.entries(c.values_read).sort((a, b) => b[1] - a[1])
+    .map(([k, n]) => `${labels[k] || k.replace(/_/g, " ")} on ${n.toLocaleString()}`).join(", ");
+  const checks = Object.entries(c.checks).map(([k, v]) =>
+    `${CHECK_LABEL[k] || k}: ${v.ok.toLocaleString()} passed, ${v.mismatch.toLocaleString()} mismatched, ${v.not_checked.toLocaleString()} not checked`);
+  return { read, checks };
+}
 
 const PHONE_BAD: WiStatusCode[] = ["BROKEN", "NOT_PRESENT", "DATA_MISMATCH"];
 const phoneProblems = (c: WiComponentStatus) => PHONE_BAD.reduce((n, k) => n + (c.phone?.[k] || 0), 0);
@@ -42,6 +67,7 @@ export function ComponentsView({ site }: { site: Site }) {
   const st = useLoad(() => api.wiStatus(site.id), [site.id]);
   const pr = useLoad(() => api.wiPricing(site.id), [site.id]);
   const fin = useLoad(() => api.wiFinance(site.id), [site.id]);
+  const vals = useLoad(() => api.wiData(site.id), [site.id]);
   const ref = useViewMotion<HTMLDivElement>([!!st.data]);
   const toast = useToast();
   const [editing, setEditing] = useState(false);
@@ -137,6 +163,39 @@ export function ComponentsView({ site }: { site: Site }) {
                 <tr key={m.component + m.url}><td className="mono break-all">{m.url}</td><td>{m.component}</td>
                   <td>{Object.entries(m.amounts).map(([s, a]) => `${pr.data?.sources?.[s] || s}: ${a}`).join(" · ")}</td></tr>))}</tbody>
             </table>
+            </div>
+          )}
+        </Panel>
+      )}
+      {vals.data && vals.data.components.length > 0 && (
+        <Panel title="Values inside components" className="mb-4.5"
+          actions={<span className="faint text-[13px]">Read from what the page, its API and its scripts show; an expected EMI is calculated only to check.</span>}>
+          <ul className="m-0">
+            {vals.data.components.map((c) => {
+              const { read, checks } = valuesLine(c, vals.data?.labels || {});
+              return (
+                <li key={c.component} className="mb-1.5"><b>{c.component}</b>: {c.pages.toLocaleString()} page{c.pages === 1 ? "" : "s"} read
+                  {c.auto && <span className="faint"> (values found in its text)</span>}
+                  {read && <> · {read}</>}
+                  {(c.pages_with_mismatch > 0 || c.pages_missing_values > 0) && <> · {c.pages_with_mismatch > 0 &&
+                    <StatusBadge tone="warn" label={`${c.pages_with_mismatch.toLocaleString()} with values that don't agree`} />}
+                    {c.pages_missing_values > 0 && <> <StatusBadge tone="fail" label={`${c.pages_missing_values.toLocaleString()} missing a required value`} /></>}</>}
+                  {checks.length > 0 && <div className="faint text-[13px]">{checks.join(" · ")}</div>}
+                </li>
+              );
+            })}
+          </ul>
+          {vals.data.pages.length > 0 && (
+            <div className="mt-2.5 overflow-x-auto rt">
+            <table className="w-full"><caption className="sr-only">Pages whose component values have a problem</caption>
+              <thead><tr><th>Page</th><th>Component</th><th>Values</th><th>Problem</th></tr></thead>
+              <tbody>{vals.data.pages.map((p) => (
+                <tr key={p.component + p.url}><td className="mono break-all title">{p.url}</td><td data-label="Component">{p.component}</td>
+                  <td data-label="Values">{p.summary || <span className="faint">none read</span>}</td>
+                  <td className="title" data-label="Problem">{[...p.missing.map((m) => `Not shown: ${vals.data?.labels?.[m] || m}`), ...p.problems].join("; ")}</td></tr>))}</tbody>
+            </table>
+            {vals.data.total_pages > vals.data.pages.length &&
+              <p className="faint text-[13px] mt-1.5">Showing {vals.data.pages.length.toLocaleString()} of {vals.data.total_pages.toLocaleString()} pages; the component workbook lists them all.</p>}
             </div>
           )}
         </Panel>

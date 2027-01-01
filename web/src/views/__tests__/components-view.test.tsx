@@ -25,6 +25,13 @@ vi.mock("../../api", async (orig) => {
       mismatches: [{ component: "price_block", url: "https://shop.test/p/2", amounts: { ssr: "1002", jsonld: "1200" }, compared: 2 }] }),
     wiFinance: async () => ({ run_id: 9, components: [{ component: "finance_offer", auto_lead: { YES: 1, NO: 1, UNKNOWN: 1 },
       unknown_why: { "The configured signal was not observed on this page": 1 }, pages_with_plans: 1 }] }),
+    wiData: async () => ({ run_id: 9, total_pages: 1, labels: { emi_amount: "EMI amount", tenure_months: "Tenure (months)" },
+      sources: { ssr: "Server HTML", hydrated: "Page after scripts" },
+      components: [{ component: "finance_offer", pages: 4, auto: true, pages_with_mismatch: 1, pages_missing_values: 0,
+        values_read: { emi_amount: 4, tenure_months: 3 }, checks: { emi_arithmetic: { ok: 2, mismatch: 1, not_checked: 1 } } }],
+      pages: [{ component: "finance_offer", url: "https://shop.test/p/3", status: "DATA_MISMATCH", auto: true,
+        summary: "EMI 3000 × 12 months, at 0%", plans: [], missing: [],
+        problems: ["EMI 3000 doesn't fit price 30000, 12 months, 0% a year: calculated 2500 (no interest)"] }] }),
     wiComponentsText: async () => "[]\n",
     saveWiComponents: async (_sid: number, text: string) => { saved.push(text); return { components: [{}] }; },
     patchSite: async (_sid: number, b: Record<string, unknown>) => {
@@ -52,6 +59,17 @@ describe("Components screen", () => {
     expect(await screen.findByText(/2 consistent, 1 mismatched, 1 not compared/)).toBeTruthy();
     expect(screen.getByText("Server HTML: 1002 · Structured data (Offer): 1200")).toBeTruthy();
     expect(await screen.findByText(/auto-lead yes 1, no 1, unknown 1/)).toBeTruthy();
+  });
+
+  it("shows the values read inside components and the checks on them (WI-9)", async () => {
+    score = 75;
+    wrap(<ComponentsView site={site as never} />);
+    expect(await screen.findByText("Values inside components")).toBeTruthy();
+    expect(screen.getByText(/EMI amount on 4, Tenure \(months\) on 3/)).toBeTruthy();
+    expect(screen.getByText("1 with values that don't agree")).toBeTruthy();
+    expect(screen.getByText(/EMI fits price, tenure and rate: 2 passed, 1 mismatched, 1 not checked/)).toBeTruthy();
+    expect(screen.getByText("EMI 3000 × 12 months, at 0%")).toBeTruthy();
+    expect(screen.getByText(/calculated 2500 \(no interest\)/)).toBeTruthy();
   });
 
   it("says when nothing was decided instead of showing a score", async () => {

@@ -339,6 +339,35 @@ def business_values(c: Dict[str, Any], ssr: Optional[Dict[str, Any]], hyd: Optio
     return out
 
 
+def page_price(comps, pre: Dict[str, Dict[str, Any]]) -> Optional[Any]:
+    """The page's price for WI-9's checks: the amount its price blocks agree on. None when there is none, or when
+    they disagree (a price mismatch is its own problem; nothing else is checked against a price in doubt)."""
+    from decimal import Decimal
+    seen = set()
+    for c in comps:
+        p = (pre.get(c["key"]) or {}).get("prices") if c["type"] == "price" else None
+        if not p or not p.get("amounts"):
+            continue
+        if p.get("consistent") is False:
+            return None
+        seen |= {Decimal(a).quantize(Decimal("0.01")) for a in p["amounts"].values()}
+    return next(iter(seen)) if len(seen) == 1 else None
+
+
+def data_values(c: Dict[str, Any], ssr: Optional[Dict[str, Any]], hyd: Optional[Dict[str, Any]],
+                api: Optional[Dict[str, Any]], price: Optional[Any], extra: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """WI-9: the values inside one component on one page, and the checks on them (qc6.wi.fields)."""
+    from qc6.wi import fields as WFD
+    spec = c.get("data")
+    if not spec:
+        return None
+    views = {v: (src or {}).get("data") or [] for v, src in (("ssr", ssr), ("hydrated", hyd)) if src and src.get("found")}
+    if not views:
+        return None
+    offered = (extra.get("plans") or {}).get("values")
+    return WFD.checks(spec, views, api, price, offered, list(views))
+
+
 async def run_wi_stage(pool, browser, run_id: int, site: Dict[str, Any], opts: Dict[str, Any],
                        control: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     st = site.get("settings") or {}
@@ -405,18 +434,33 @@ async def run_wi_stage(pool, browser, run_id: int, site: Dict[str, Any], opts: D
         ssr_all = r["ssr"] if isinstance(r["ssr"], dict) else None
         ssr_err = bool(ssr_all and ssr_all.get("_error"))
         br = r["br"] if isinstance(r["br"], dict) else None
+        pre: Dict[str, Dict[str, Any]] = {}
+        views_of: Dict[str, tuple] = {}
         for c in comps:
             ssr = None if (ssr_all is None or ssr_err) else ssr_all.get(c["key"])
             dom = br.get("dom", {}).get(c["key"]) if br and "dom" in br else None
             hyd = br.get("hydrated", {}).get(c["key"]) if br and "hydrated" in br else None
-            extra = business_values(c, ssr, hyd, (ssr_all or {}).get("_jsonld"), api_fields.get((r["url"], c["key"])),
-                                    (br or {}).get("datalayer"))
-            mismatch = bool(extra.get("prices") and extra["prices"]["consistent"] is False)
+            views_of[c["key"]] = (ssr, dom, hyd)
+            pre[c["key"]] = business_values(c, ssr, hyd, (ssr_all or {}).get("_jsonld"),
+                                            api_fields.get((r["url"], c["key"])), (br or {}).get("datalayer"))
+        price = page_price(comps, pre)
+        for c in comps:
+            ssr, dom, hyd = views_of[c["key"]]
+            extra = pre[c["key"]]
+            data = data_values(c, ssr, hyd, api_fields.get((r["url"], c["key"])), price, extra)
+            if data is not None:
+                extra["data"] = data
+                emi = ((data["plans"] or [{}])[0].get("fields") or {}).get("emi_amount") if data["plans"] else None
+                if c["type"] == "emi" and emi:          # the EMI amount, not the first number in the block's text
+                    from qc6.wi import pricing
+                    extra["prices"] = pricing.compare(emi["sources"])
+            mismatch = bool(extra.get("prices") and extra["prices"]["consistent"] is False) or \
+                bool(data and data.get("problems"))
             act = ((br or {}).get("interactions") or {}).get(c["key"])
             if act:
                 extra["interaction"] = act
             res = observe.page_status(c, r["url"], r["ptype"], ssr, dom, hyd, mismatch=mismatch,
-                                      failed=interact.failed(act))
+                                      failed=interact.failed(act) or bool(data and data.get("missing")))
             if not res["applies"] and not any(res["views"].values()):
                 continue                                 # not expected here and not found: nothing to keep
             reason = None
@@ -437,18 +481,20 @@ async def run_wi_stage(pool, browser, run_id: int, site: Dict[str, Any], opts: D
                 if view != "ssr" and found is None:
                     continue
                 value = {"text": src["text"]} if src and src.get("found") and src.get("text") else {}
-                evid = {**ev, **({"selector": src["selector"], "count": src.get("count")} if src and src.get("selector") else {})}
+                evid = {**({k: v for k, v in ev.items() if k != "data"} if view != "ssr" else ev),   # values once
+                        **({"selector": src["selector"], "count": src.get("count")} if src and src.get("selector") else {})}
                 records.append((run_id, site["id"], c["key"], r["url"], "desktop", view, found, res["status"], value, evid))
             if phone and r["url"] in sampled:            # WI-8: the same component on a phone (evidence, no problem)
                 records.extend(_phone_records(run_id, site["id"], c, r, ssr, browser_note))
             counts[c["key"]][res["status"]] += 1
             judged[(r["url"], c["key"])] = (res["status"], ev)
-            rule = WF.RULE_OF_STATUS.get(res["status"])
-            if rule:
+            for rule in WF.rules_for(res["status"], c, ev, interact.failed(act)):
                 items.append(Item(rule, r["url"], "visit", r.get("template_id"), c["key"], {"value": WF.value(rule, c, ev)},
                                   {"component": "Website components", "component_key": c["key"], "type": c["type"],
                                    "priority": c.get("priority"), "owner_team": c.get("owner_team"),
-                                   "status": res["status"], **{k: ev[k] for k in ("prices", "interaction", "reason") if k in ev}}))
+                                   "status": res["status"],
+                                   **{k: ev[k] for k in ("prices", "interaction", "reason") if k in ev},
+                                   **({"values": {k: ev["data"][k] for k in ("problems", "missing")}} if "data" in ev else {})}))
     async with pool.acquire() as conn:
         async with conn.transaction():
             await conn.execute("DELETE FROM wi_observations WHERE run_id = $1", run_id)

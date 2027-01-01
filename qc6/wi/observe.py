@@ -14,7 +14,7 @@ from __future__ import annotations
 import re
 from typing import Any, Dict, List, Optional
 
-from qc6.wi import components as WC, redact, status as ST
+from qc6.wi import components as WC, fields as WFD, redact, status as ST
 
 TEXT_CHARS = 160
 HTML_LIMIT = 3_000_000
@@ -111,6 +111,15 @@ class SsrObserver:
         self.comps = [(c["key"], [(s, _compile(s, tr, etree), required_words(s)) for s in c["selectors"]])
                       for c in comps]
         self.attrs = {c["key"]: signal_attr(c) for c in comps if signal_attr(c)}
+        # WI-9: the values to read inside a found component (plan rows, then each field's element)
+        self.data = {}
+        for c in comps:
+            spec = c.get("data")
+            if spec:
+                plan = etree.XPath(tr.css_to_xpath(spec["plan_selector"])) if spec.get("plan_selector") else None
+                fl = [(f, etree.XPath(tr.css_to_xpath(f["selector"])) if f.get("selector") else None)
+                      for f in spec["fields"]]
+                self.data[c["key"]] = (spec, plan, fl)
 
     @staticmethod
     def _may_match(words: List[List[str]], low: str) -> bool:
@@ -156,9 +165,42 @@ class SsrObserver:
                 out[key] = {"found": True, "count": len(res), "selector": sel, "text": _short(res[0].text_content())}
                 if key in self.attrs:
                     out[key]["attr"] = _signal_value(res[0].get(self.attrs[key]))
+                if key in self.data:
+                    out[key]["data"] = self._read_data(self.data[key], res[0])
             else:
                 out[key] = {"found": False, "count": 0}
         return out
+
+
+    @staticmethod
+    def _read_data(d, el) -> List[Dict[str, Any]]:
+        spec, plan, fl = d
+        try:
+            scopes = [x for x in plan(el) if hasattr(x, "tag")][:WFD.MAX_PLANS] if plan is not None else [el]
+        except Exception:                               # noqa: BLE001
+            scopes = []
+        raws = []
+        for s in scopes:
+            o: Dict[str, Any] = {}
+            for f, xp in fl:
+                t = s
+                if xp is not None:
+                    try:
+                        hit = [x for x in xp(s) if hasattr(x, "tag")]
+                    except Exception:                   # noqa: BLE001
+                        hit = []
+                    t = hit[0] if hit else None
+                o[f["name"]] = None if t is None else (t.get(f["attribute"]) if f.get("attribute") else element_text(t))
+            raws.append(o)
+        return WFD.read_plans(spec, raws)
+
+
+def element_text(el: Any) -> str:
+    """An element's text with a space between text nodes (as the browser side reads it), scripts and styles left out:
+    "<span>₹4,167</span><span>12 months</span>" is "₹4,167 12 months", not "₹4,16712 months"."""
+    parts = el.xpath(".//text()[not(ancestor::script) and not(ancestor::style) and not(ancestor::noscript) "
+                     "and not(ancestor::template)]")
+    return " ".join(" ".join(parts).split())[:WFD.SCOPE_CHARS]
 
 
 def signal_attr(c: Dict[str, Any]) -> Optional[str]:
@@ -179,6 +221,19 @@ def _signal_value(v: Any) -> Optional[str]:
 # never clicks, types or changes the page.
 BROWSER_JS = """(comps) => {
   const out = {};
+  const txt = (el) => {          // text nodes joined with spaces, scripts and styles left out (as the server side)
+    const parts = [];
+    const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    let n;
+    while ((n = w.nextNode())) {
+      let skip = false;
+      for (let p = n.parentElement; p && p !== el.parentElement; p = p.parentElement) {
+        if (/^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE)$/.test(p.tagName)) { skip = true; break; }
+      }
+      if (!skip) parts.push(n.nodeValue);
+    }
+    return parts.join(' ').replace(/\\s+/g, ' ').trim().slice(0, 2000);
+  };
   const shown = (el) => {
     const r = el.getBoundingClientRect();
     if (!(r.width > 0 && r.height > 0)) return false;
@@ -201,13 +256,28 @@ BROWSER_JS = """(comps) => {
     out[c.key] = {found: true, count: res.length, selector: used, visible: !!vis,
                   attr: c.attr ? first.getAttribute(c.attr) : null,
                   text: ((vis || res[0]).innerText || (vis || res[0]).textContent || '').replace(/\\s+/g, ' ').trim().slice(0, 400)};
+    if (c.data) {                // WI-9: the raw text (or attribute) of each field, per plan row
+      let scopes = [first];
+      if (c.data.plan) { try { scopes = Array.from(first.querySelectorAll(c.data.plan)).slice(0, 12); } catch (e) { scopes = []; } }
+      out[c.key].data = scopes.map((s) => {
+        const o = {};
+        for (const f of c.data.fields) {
+          let t = s;
+          if (f.selector) { try { t = s.matches(f.selector) ? s : s.querySelector(f.selector); } catch (e) { t = null; } }
+          o[f.name] = !t ? null : (f.attribute ? t.getAttribute(f.attribute) : txt(t));
+        }
+        return o;
+      });
+    }
   }
   return out;
 }"""
 
 
 def browser_args(comps: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    return [{"key": c["key"], "selectors": c["selectors"], "attr": signal_attr(c)} for c in comps]
+    return [{"key": c["key"], "selectors": c["selectors"], "attr": signal_attr(c),
+             "data": ({"plan": c["data"].get("plan_selector"), "fields": WFD.raw_targets(c["data"])}
+                      if c.get("data") else None)} for c in comps]
 
 
 def clean_browser(raw: Any, comps: List[Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
@@ -225,6 +295,8 @@ def clean_browser(raw: Any, comps: List[Dict[str, Any]]) -> Dict[str, Dict[str, 
             d["text"] = _short(v.get("text") or "")
             if signal_attr(c):
                 d["attr"] = _signal_value(v.get("attr"))
+            if c.get("data"):
+                d["data"] = WFD.read_plans(c["data"], v.get("data"))
         out[c["key"]] = d
     return out
 

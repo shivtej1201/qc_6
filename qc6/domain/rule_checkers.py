@@ -210,11 +210,13 @@ CHECKERS: Dict[str, Checker] = {
         "the script ran on every page (and device) the fix was last found on",
         "script didn't run on the page -> unchanged; page failed -> held"),
     "wi_components": Checker(
-        ("WI_COMPONENT_MISSING", "WI_COMPONENT_BROKEN", "WI_DATA_MISMATCH"),
+        ("WI_COMPONENT_MISSING", "WI_COMPONENT_BROKEN", "WI_DATA_MISMATCH", "WI_DATA_MISSING"),
         "the site's component definitions on every page of the check (server HTML) and on the browser sample "
         "(views, interactions, the page's own API)",
         "the component was decided on every page the fix was last found on: MISSING - found or not expected; BROKEN - "
-        "the interaction ran (or a forbidden component is gone); MISMATCH - two or more sources compared and agree",
+        "the interaction ran (or a forbidden component is gone); MISMATCH - two or more sources compared and agree, and "
+        "every value check on it that could run passed; DATA_MISSING - the component was found and every required "
+        "value was read",
         "component not verified on a page (no browser view, interaction not run, fewer than two sources) -> held "
         "(component_not_verified); component no longer defined -> unchanged"),
     "nu": Checker(("HTML_INVALID",), "one page per template, top 10 templates by size",

@@ -511,6 +511,12 @@ _r("WI_DATA_MISMATCH", "subject", "high", "content",
    "page's API): {value}.",
    "Make every source give the same value, usually by fixing the one that is out of date.",
    "The next check compares at least two sources on these pages and they agree.")
+_r("WI_DATA_MISSING", "subject", "medium", "content",
+   "Component '{subject}' doesn't show a required value (pages: {n_pages})",
+   "The component is on these pages, but a value your team marked required (for example the EMI amount or the "
+   "tenure) is not shown in it: {value}.",
+   "Show the value in the component on these pages, or stop marking it required in the definition.",
+   "The next check reads every required value in the component on these pages.")
 
 # ---- hreflang targets, mobile viewport (qc6.site_checks) -------------------------------------------------------
 _r("HREFLANG_TO_BROKEN", "template", "high", "technical",

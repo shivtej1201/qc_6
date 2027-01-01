@@ -18,6 +18,12 @@ CSS, validated the way custom extraction validates them (qc6.extraction). Exampl
         finance:
           auto_lead_signal: {kind: attribute, name: data-auto-lead, yes_values: ["true"], no_values: ["false"]}
         api: {url_pattern: "/api/finance/", fields: ["data.plans[].months", "data.plans[].amount"]}
+        data:                          # WI-9: the values inside it (finance / EMI: read from the text when omitted)
+          plan_selector: ".emi-row"    # optional: an EMI table, one plan per row
+          fields:
+            - {name: emi_amount, selector: ".emi", required: true, api_field: "data.plans[].amount"}
+            - {name: tenure_months, selector: ".months", api_field: "data.plans[].months"}
+            - {name: interest_rate}    # found in the text ("10.5% p.a.", "No cost EMI")
 
 Rules kept here, from the brief: a missing component is not P0 by default (P2); the auto-lead flag is YES / NO only
 from its configured signal, UNKNOWN otherwise, never from EMI visibility; API fields are an allowlist and pass the
@@ -29,6 +35,7 @@ import json
 import re
 from typing import Any, Dict, List, Optional
 
+from qc6.wi import fields as WFD
 from qc6.wi.redact import PathError, validate_paths
 from qc6.wi.status import EXPECTATIONS
 
@@ -230,6 +237,12 @@ def validate_one(raw: Any) -> Dict[str, Any]:
             raise ComponentError(f"{key}: an auto-lead signal read from the API must be one of the API fields kept.")
         if not fin_out["plans_field"]:
             fin_out.pop("plans_field")
+    try:                                                # WI-9: the values to read inside the component
+        data = WFD.validate(raw.get("data"), key, ctype, (out.get("api") or {}).get("fields") or [])
+    except WFD.FieldError as e:
+        raise ComponentError(str(e))
+    if data:
+        out["data"] = data
     return out
 
 
@@ -277,8 +290,21 @@ def auto_lead(signal: Optional[Dict[str, Any]], observed: Any) -> str:
     return "UNKNOWN"
 
 
+def _for_export(c: Dict[str, Any]) -> Dict[str, Any]:
+    """A definition as a person would write it: the automatic value reading of a finance / EMI component is left
+    out when nothing about it was changed (importing it back gives the same definition)."""
+    d = c.get("data")
+    if d and d.get("auto"):
+        rest = {k: v for k, v in c.items() if k != "data"}
+        if d.get("plan_selector") is None and str(d.get("tolerance_percent")) == str(WFD.DEFAULT_TOLERANCE):
+            return rest
+        return {**rest, "data": {"auto": True, "plan_selector": d.get("plan_selector"),
+                                 "tolerance_percent": d.get("tolerance_percent")}}
+    return c
+
+
 def export(components: List[Dict[str, Any]], fmt: str = "yaml") -> str:
-    data = {"components": components}
+    data = {"components": [_for_export(c) for c in components]}
     if fmt == "json":
         return json.dumps(data, indent=2, ensure_ascii=False)
     import yaml
