@@ -97,6 +97,13 @@ CHECKERS: Dict[str, Checker] = {
         "each HTML page's scan record (qc6.site_checks.page_signals)",
         "the page has a scan record without a 'signals' scan error",
         "scan raised -> held (checks_incomplete); no scan record -> unchanged"),
+    "answer_scan": Checker(
+        ("ARTICLE_AUTHOR_MISSING", "ARTICLE_DATE_MISSING", "BUTTON_NO_NAME", "ENTITY_NAME_MISMATCH",
+         "FAQ_SCHEMA_NOT_VISIBLE", "FORM_FIELD_NO_LABEL", "MAIN_LANDMARK_MISSING", "QUESTION_HEADING_NO_ANSWER",
+         "SCHEMA_DATE_INVALID", "SCHEMA_SAMEAS_INVALID"),
+        "each HTML page's scan record (qc6.answer_checks in the parse hook, same record as qc6.seo_checks)",
+        "the page has a scan record without an 'answer' scan error",
+        "scan raised -> held (checks_incomplete); no scan record -> unchanged"),
     "page_checks": Checker(
         ("IMAGE_DIMENSIONS_MISSING", "IMAGE_NOT_RESPONSIVE", "PAGINATION_CANONICAL_TO_FIRST", "PAGINATION_NOINDEX",
          "PAGINATION_REL_INVALID", "PAGINATION_REL_NOT_RECIPROCAL"),
@@ -135,7 +142,7 @@ CHECKERS: Dict[str, Checker] = {
         "spot check, timeout or other error -> unchanged"),
     "robots_lint": Checker(
         ("ROBOTS_TXT_UNAVAILABLE", "ROBOTS_TXT_TOO_BIG", "ROBOTS_TXT_SYNTAX", "ROBOTS_TXT_SITEMAP", "ROBOTS_TXT_BLOCKS_SITE",
-         "ROBOTS_TXT_BLOCKS_ASSETS"),
+         "ROBOTS_TXT_BLOCKS_ASSETS", "SEARCH_ENGINE_BLOCKED", "AI_CRAWLER_BLOCKED"),
         "the site's robots.txt as fetched by this check; BLOCKS_ASSETS also the CSS / JS the fetched pages load",
         "robots.txt answered (2xx, or 404 / 410: none) and the lint ran; BLOCKS_ASSETS also: the asset list wasn't "
         "capped, and a whole-site check in which every page answered and none was robots-blocked",
@@ -266,6 +273,7 @@ _PROFILE: Dict[str, Tuple[str, str]] = {
     "sitemap_files": ("whole site", "runs/<id>/sitemap_files.json.gz: each sitemap file's outcome, size, entries, repeats and format problems"),
     "v5_sitemap_files": ("whole site", "none in V6 (V5 per-sitemap lastmod tables)"),
     "seo_scan": ("page", "parse-hook scan record of the page's HTML"),
+    "answer_scan": ("page", "parse-hook scan record of the page's HTML (GEO / AEO checks)"),
     "page_signals": ("page", "parse-hook scan record of the page's HTML"),
     "page_checks": ("page", "parse-hook scan record (pagination: also the rel=next/prev pages' records)"),
     "schema": ("page", "parse-hook schema record (JSON-LD / microdata)"),

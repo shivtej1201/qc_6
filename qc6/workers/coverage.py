@@ -34,6 +34,7 @@ from qc6.linkgraph import main_text_words, text_simhash
 from qc6 import schema_check
 from qc6 import page_checks
 from qc6 import seo_checks
+from qc6 import answer_checks
 from qc6 import seo_extract
 from qc6.components import component as component_of
 from qc6.product import extract as product_extract
@@ -162,6 +163,12 @@ class FingerprintEngine(OnPageAuditEngine):
             except Exception:                          # noqa: BLE001  an odd page never stops the crawl
                 pchk["seo"] = []
                 pchk.setdefault("scan_errors", []).append("seo")    # its checks didn't run: holds its fixes
+            try:                                       # GEO / AEO checks (qc6.answer_checks), same scan record
+                ans: Dict[str, int] = {}
+                pchk["seo"].extend(answer_checks.scan(html, final_url or src_url, facts=ans))
+                pchk["ans"] = ans                      # what the page had to check: the rules' applicability
+            except Exception:                          # noqa: BLE001  an odd page never stops the crawl
+                pchk.setdefault("scan_errors", []).append("answer")    # its checks didn't run: holds the page's fixes
             try:                                       # hreflang targets, viewport (qc6.site_checks)
                 sig, sprobs = site_checks.page_signals(html, final_url or src_url)
                 pchk["seo"].extend(sprobs)
@@ -770,13 +777,12 @@ def _page_check_items(db_path: str, job: str, scans: Dict[str, Any], status: Dic
 ROBOTS_ASSET_CAP = 5000
 # Phase 3.1 scope audit: the rules each optional checker raises. When a checker didn't run (or failed) in a check, or
 # didn't run on a page, its rules can't be judged there: the fixes stay as they are.
-ROBOTS_RULES = ("ROBOTS_TXT_UNAVAILABLE", "ROBOTS_TXT_TOO_BIG", "ROBOTS_TXT_SYNTAX", "ROBOTS_TXT_SITEMAP",
-                "ROBOTS_TXT_BLOCKS_SITE", "ROBOTS_TXT_BLOCKS_ASSETS")
+ROBOTS_RULES = RC.rules_of("robots_lint")      # incl. SEARCH_ENGINE_BLOCKED, AI_CRAWLER_BLOCKED (crawler access)
 HEADER_RULES = ("PAGE_NOT_HTTPS", "SECURITY_NO_HSTS", "SECURITY_NO_CSP", "SECURITY_NO_NOSNIFF",
                 "SECURITY_NO_FRAME_PROTECTION", "SECURITY_NO_REFERRER_POLICY")
 WEIGHT_RULES = RC.rules_of("page_weight")       # incl. ASSET_NOT_COMPRESSED (acceptance audit)
 # rules decided from each HTML page's scan record (parse hook, checkpointed): a page without one says nothing
-SCAN_RULES = RC.rules_of("seo_scan", "page_signals", "page_checks", "schema")
+SCAN_RULES = RC.rules_of("seo_scan", "answer_scan", "page_signals", "page_checks", "schema")
 PRODUCT_FIELD_RULES = tuple(r for r in RC.CHECKERS["product"].rules if r != "PRODUCT_DATA_MISSING")
 NO_V6_PRODUCER = RC.CHECKERS["v5_sitemap_files"].rules   # only from imported V5 history: never judged by a V6 check
 ENV_RULES = ("ENV_URL_DEV", "ENV_URL_QA", "ENV_URL_UAT", "ENV_URL_OTHER_SUBDOMAIN")
@@ -1307,6 +1313,7 @@ async def import_coverage(pool, run_id: int, site: Dict[str, Any], db_path: str,
     # 'seo' scan error (whole-site, uncut and every page answered are added by the cross-page rule handling)
     seo_failed = {u for u, r in (page_scans or {}).items() if isinstance(r, dict) and "seo" in (r.get("scan_errors") or ())}
     rule_pages["OG_IMAGE_SHARED"] = set() if unscanned or seo_failed else set(scanned)
+    applicable = answer_applicable(page_scans or {}, ok_status)   # SEO / GEO / AEO report: N/A vs pass
     rule_pages.update({r: set() for r in NO_V6_PRODUCER})
     run_opts = await pool.fetchval("SELECT options FROM runs WHERE id = $1", run_id) or {}
     from qc6 import sitemap_audit
@@ -1473,7 +1480,7 @@ async def import_coverage(pool, run_id: int, site: Dict[str, Any], db_path: str,
         outcomes.setdefault(u, why)
     await asyncio.to_thread(_record_judged, run_id, db_path, pages=[r["url"] for r in pages], rule_pages=rule_pages,
                             outcomes=outcomes, whole=spot is None and not cut, spot=spot is not None, cut=cut,
-                            images=images_on, fetched=fetched, checker_errors=checker_errors)
+                            images=images_on, fetched=fetched, checker_errors=checker_errors, applicable=applicable)
     moved = await close_coverage(pool, run_id, site["id"], reach=reach, outcomes=outcomes, complete=complete,
                                  whole=spot is None and not cut, rule_pages=rule_pages, items=items, fetched=fetched,
                                  products=products or {}, images=images_on, image_qc=img_qc)
@@ -1491,9 +1498,24 @@ async def import_coverage(pool, run_id: int, site: Dict[str, Any], db_path: str,
     return summary
 
 
+def answer_applicable(scans: Dict[str, Any], status: Dict[str, Any]) -> Dict[str, Any]:
+    """For the SEO / GEO / AEO report: on how many 2xx HTML pages each qc6.answer_checks rule applied (the page had
+    question headings, an article, form fields ...), out of the pages whose scan recorded it ("pages")."""
+    counts = {r: 0 for r in answer_checks.APPLIES}
+    n = 0
+    for u, r in scans.items():
+        st = status.get(u)
+        if not isinstance(r, dict) or not isinstance(r.get("ans"), dict) or not st or not 200 <= st < 300:
+            continue
+        n += 1
+        for rule in answer_checks.applicable(r["ans"]):
+            counts[rule] += 1
+    return {"pages": n, "rules": counts}
+
+
 def _record_judged(run_id: int, db_path: str, *, pages, rule_pages: Dict[str, set], outcomes: Dict[str, str], whole: bool,
                    spot: bool, cut: Optional[str], images: bool, fetched: Optional[set],
-                   checker_errors: Dict[str, str]) -> None:
+                   checker_errors: Dict[str, str], applicable: Optional[Dict[str, Any]] = None) -> None:
     """SEO-1a: write what verification is about to use (the same rule -> judged pages sets, the pages without an
     answer, checker exceptions) into this check's own coverage.db, so the page view can show per-page states later.
     Record only: verification itself is untouched. Never written into another database (the V5 importer passes the
@@ -1512,7 +1534,7 @@ def _record_judged(run_id: int, db_path: str, *, pages, rule_pages: Dict[str, se
                 base = judged.get(r, set(pages))
                 judged[r] = set() if unsure is None else set(base) - unsure
         seo_status.store_judged(db_path, pages=pages, rule_pages=judged, outcomes=outcomes, whole=whole, spot=spot,
-                                cut=cut, images=images, checker_errors=checker_errors)
+                                cut=cut, images=images, checker_errors=checker_errors, applicable=applicable)
     except Exception:                                  # noqa: BLE001
         log.warning("SEO page-status record failed for run %s (the check goes on): %s", run_id, traceback.format_exc())
         try:

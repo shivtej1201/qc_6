@@ -56,7 +56,7 @@ class _Handler(BaseHTTPRequestHandler):
         p = self.path.split("?", 1)[0]
         pages = self.server.shop.pages              # type: ignore[attr-defined]
         if p == "/robots.txt":
-            return self._send(200, "User-agent: *\nAllow: /\n", "text/plain")
+            return self._send(200, self.server.shop.robots, "text/plain")   # type: ignore[attr-defined]
         if p == "/sitemap.xml":
             base = self.server.shop.base            # type: ignore[attr-defined]
             locs = "".join(f"<url><loc>{base}/p/{n}</loc></url>" for n in range(len(pages)))
@@ -86,8 +86,9 @@ class _Handler(BaseHTTPRequestHandler):
 
 
 class FixtureShop:
-    def __init__(self, pages: List[Dict[str, Any]]):
+    def __init__(self, pages: List[Dict[str, Any]], robots: str = "User-agent: *\nAllow: /\n"):
         self.pages = pages
+        self.robots = robots
         self.srv = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
         self.srv.shop = self                        # type: ignore[attr-defined]
         self.base = f"http://127.0.0.1:{self.srv.server_address[1]}"

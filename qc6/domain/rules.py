@@ -682,6 +682,79 @@ _r("ROBOTS_TXT_SITEMAP", "subject", "low", "technical",
    "Add 'Sitemap: https://your-site/sitemap.xml' (a full URL) to robots.txt.",
    "The next check finds a valid Sitemap line.")
 
+# ---- SEO / GEO / AEO ruleset (docs/implementation/SEO_GEO_AEO_GAP_ANALYSIS.md): new, so not scored (D4) -------------
+# crawler access (qc6.robots_check, the check's own robots.txt)
+_r("SEARCH_ENGINE_BLOCKED", "subject", "high", "technical",
+   "robots.txt keeps {subject} out of the site",
+   "{value}: that search engine can't read the home page, so the site can drop out of its results.",
+   "Remove the Disallow for this crawler's own group in robots.txt, unless keeping it out is intended.",
+   "The next check finds the home page allowed for this crawler.")
+_r("AI_CRAWLER_BLOCKED", "subject", "low", "technical",
+   "robots.txt keeps the AI crawler {subject} out of the site",
+   "{value}. This can be intended: each of these crawlers serves a different use, and the site owner decides which "
+   "may read the site.",
+   "Confirm the choice. If this crawler should read the site, remove its Disallow; if not, mark the problem "
+   "won't fix.",
+   "The next check finds the home page allowed for this crawler, or the problem stays marked won't fix.")
+# answers and articles (qc6.answer_checks, the page's server HTML)
+_r("QUESTION_HEADING_NO_ANSWER", "page", "low", "content",
+   "A question heading has no answer under it",
+   "Answer engines and readers look for the answer right after a question: {value}.",
+   "Put a short, direct answer (a sentence or two) straight after each question heading, or make the heading a "
+   "label instead of a question.",
+   "The next check finds text under every question heading.")
+_r("FAQ_SCHEMA_NOT_VISIBLE", "page", "medium", "content",
+   "FAQ structured data the page doesn't show",
+   "Questions and answers in structured data must also be visible on the page, or search engines may ignore the "
+   "markup: {value}.",
+   "Show the same questions and answers on the page (in its server HTML), or remove the ones that aren't shown from "
+   "the FAQPage markup.",
+   "The next check finds every FAQPage question and answer in the page text.")
+_r("ARTICLE_AUTHOR_MISSING", "template", "low", "content",
+   "{n_pages} {template} are articles with no author",
+   "Readers, search engines and AI answers can't tell who wrote the article: {value}.",
+   "Name the author: an author in the Article structured data, and a visible byline or a link with rel=\"author\".",
+   "The next check finds an author on each article.")
+_r("ARTICLE_DATE_MISSING", "template", "low", "content",
+   "{n_pages} {template} are articles with no publication date",
+   "Nobody can tell how current the article is: {value}.",
+   "Add datePublished (and dateModified when it changes) to the Article structured data, and show the date on the "
+   "page, for example in a <time datetime> element.",
+   "The next check finds a publication date on each article.")
+_r("SCHEMA_DATE_INVALID", "template", "medium", "content",
+   "{n_pages} {template} have an invalid date in their structured data ({subject})",
+   "Search engines ignore or distrust dates they can't read or that make no sense: {value}.",
+   "Write dates in ISO 8601 (2026-05-01 or 2026-05-01T09:30:00+05:30), never in the future, with dateModified on or "
+   "after datePublished.",
+   "The next check finds valid dates.")
+_r("SCHEMA_SAMEAS_INVALID", "template", "low", "content",
+   "{n_pages} {template} have a sameAs entry that isn't a full address ({subject})",
+   "sameAs links an entity to its official profiles; an entry that isn't a full http(s) address links to nothing: "
+   "{value}.",
+   "List the full addresses of the official profiles (https://...) in sameAs.",
+   "The next check finds only full addresses in sameAs.")
+_r("ENTITY_NAME_MISMATCH", "template", "low", "content",
+   "{n_pages} {template} give the site two different names",
+   "Search engines and AI answers rely on one consistent name for the business or site: {value}.",
+   "Use the same name in og:site_name, the WebSite structured data and the Organization structured data.",
+   "The next check finds one name.")
+# accessibility and machine readability (qc6.answer_checks)
+_r("MAIN_LANDMARK_MISSING", "template", "low", "experience",
+   "{n_pages} {template} have no main content area",
+   "Screen readers and machines use the main landmark to find the page's content: {value}.",
+   "Wrap the page's main content in one <main> element.",
+   "The next check finds a <main> element.")
+_r("FORM_FIELD_NO_LABEL", "template", "low", "experience",
+   "{n_pages} {template} have form fields with no label",
+   "Screen readers can't say what to type in these fields: {value}.",
+   "Give each field a <label for=\"...\">, or an aria-label when there is no visible label.",
+   "The next check finds a label for every form field.")
+_r("BUTTON_NO_NAME", "template", "low", "experience",
+   "{n_pages} {template} have buttons with no name",
+   "Screen readers announce these only as \"button\": {value}.",
+   "Give each icon-only button an aria-label (or visible text) that says what it does.",
+   "The next check finds a name for every button.")
+
 # ---- Phase 2: checks the V5 engine makes that used to arrive as generic page / link checks ------------------------
 # Severity, scope and dimension: docs/implementation/PHASE_2_RULE_COVERAGE_AUDIT.md section 5. {value} is the detail
 # V5 wrote for the finding (never invented); {subject} is the address or file the problem is about.
