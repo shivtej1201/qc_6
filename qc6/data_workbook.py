@@ -378,6 +378,7 @@ class _Data:
         self.rules = _rules()
         self.el_rules = element_rules()
         self.fixes = {r["fix_id"]: dict(r) for r in self.sp.execute("SELECT * FROM fx")}
+        self.schema_status: Dict[Any, int] = {}          # 07 Structured Data rows per validation status, as written
         self.fix_of_rule: Dict[str, Dict[str, Any]] = {}
         for f in sorted(self.fixes.values(), key=lambda f: SEV_ORDER.index(f["severity"]) if f["severity"] in SEV_ORDER else 9):
             self.fix_of_rule.setdefault(f["rule"], f)
@@ -783,6 +784,13 @@ def _schema_problems(d: _Data) -> Dict[str, List[Tuple[str, str, str]]]:
             if m:
                 out[r["page_url"]].append((m.group(1), m.group(2), m.group(3).strip()))
     return out
+
+
+def _tally(rows: Iterable[List[Any]], col: int, into: Dict[Any, int]) -> Iterator[List[Any]]:
+    """The rows unchanged, counting the values of one column as they are written (the summary's stored values)."""
+    for row in rows:
+        into[row[col]] = into.get(row[col], 0) + 1
+        yield row
 
 
 def schema_rows(d: _Data) -> Iterator[List[Any]]:
@@ -1346,7 +1354,7 @@ def _write_summary(b: _Book, ws: Any, d: _Data, inp: Dict[str, Any], fixes: List
     sch_parts = b.parts.get("schema", [])
     for label, word in (("Rows failing", FAIL), ("Rows with a warning", WARNING), ("Rows to review", REVIEW)):
         ws.write_string(r, 0, label)
-        ws.write_formula(r, 1, _countifs(sch_parts, [("I", word)]), st.count, 0)
+        ws.write_formula(r, 1, _countifs(sch_parts, [("I", word)]), st.count, d.schema_status.get(word, 0))
         r += 1
     r += 1
     ws.write_string(r, 0, "Fix first (immediate recommendations)", key)
@@ -1407,7 +1415,8 @@ def write(path: str, inp: Dict[str, Any]) -> Dict[str, int]:
                 empty="No image records: the check didn't inspect images (Image Audit off), or the pages have none.")
         b.table("links", LINK_HEADER, link_rows(d), LINK_WIDTHS, status=["Status"], missing=["Anchor text"],
                 empty="No link records: the check didn't record links.")
-        b.table("schema", SCHEMA_HEADER, schema_rows(d), SCHEMA_WIDTHS, status=["Validation status"],
+        b.table("schema", SCHEMA_HEADER, _tally(schema_rows(d), SCHEMA_HEADER.index("Validation status"), d.schema_status),
+                SCHEMA_WIDTHS, status=["Validation status"],
                 severity=["Severity"], missing=["Actual property value"], empty="No structured data on the pages.")
         counter: Dict[Tuple[str, str], int] = {}
         for which in ("seo", "geo", "aeo"):
