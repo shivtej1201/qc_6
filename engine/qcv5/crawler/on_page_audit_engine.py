@@ -320,6 +320,8 @@ def extract_on_page_urls(
                 "link_types": [el_type],
                 "rel": rel,
                 "hreflang": hreflang,
+                "link_title": el.get("title") or "",
+                "link_target": el.get("target") or "",
                 "occurrence_count": 1,
                 "representative_location": loc,
             }
@@ -338,6 +340,9 @@ def extract_on_page_urls(
                 rec["rel"] = rel
             if not rec["hreflang"] and hreflang:
                 rec["hreflang"] = hreflang
+            for f, k in (("link_title", "title"), ("link_target", "target")):   # first non-empty, as rel
+                if not rec[f] and el.get(k):
+                    rec[f] = el[k]
 
     out = list(grouped.values())
     for rec in out:
@@ -417,6 +422,10 @@ def extract_on_page_images(parser: Parser, source_host: str, rules: Optional[Url
                 "width": el.get("width") or "",
                 "height": el.get("height") or "",
                 "loading": el.get("loading") or "",
+                "title_attr": el.get("title") or "",
+                "decoding": el.get("decoding") or "",
+                "fetchpriority": el.get("fetchpriority") or "",
+                "sizes": el.get("sizes") or "",
                 "occurrence_count": 1,
                 "representative_location": el.get("component") or "",
             }
@@ -424,9 +433,11 @@ def extract_on_page_images(parser: Parser, source_host: str, rules: Optional[Url
             rec["occurrence_count"] += 1
             if el["attribute_source"] not in rec["attribute_sources"]:
                 rec["attribute_sources"].append(el["attribute_source"])
-            for f in ("width", "height", "loading"):
+            for f in ("width", "height", "loading", "decoding", "fetchpriority", "sizes"):
                 if not rec[f] and el.get(f):
                     rec[f] = el[f]
+            if not rec["title_attr"] and el.get("title"):
+                rec["title_attr"] = el["title"]
     parser.excluded_images = list(excluded.values())
     parser.discovered_image_count = len(raw_list)
     return sum(r["occurrence_count"] for r in grouped.values()), list(grouped.values())
@@ -2187,6 +2198,8 @@ class OnPageAuditEngine:
         if rel_inserts:
             for r in rel_inserts:
                 r.setdefault("validation_detail", r.get("validation_source", ""))
+                r.setdefault("link_title", "")
+                r.setdefault("link_target", "")
             rel_rowcount = self.conn.executemany(
                 """
                 INSERT OR IGNORE INTO on_page_link_relationships (
@@ -2194,13 +2207,13 @@ class OnPageAuditEngine:
                     found_url, normalized_found_url, found_url_type, url_syntax_type,
                     found_url_scope, anchor_text, anchor_texts, link_types, rel, hreflang,
                     occurrence_count, representative_location, business, language, page_type,
-                    validation_source, remark, extracted_at, validation_detail
+                    validation_source, remark, extracted_at, validation_detail, link_title, link_target
                 ) VALUES (
                     :job_id, :source_page_url, :source_page_status, :source_page_final_url,
                     :found_url, :normalized_found_url, :found_url_type, :url_syntax_type,
                     :found_url_scope, :anchor_text, :anchor_texts, :link_types, :rel, :hreflang,
                     :occurrence_count, :representative_location, :business, :language, :page_type,
-                    :validation_source, :remark, :extracted_at, :validation_detail
+                    :validation_source, :remark, :extracted_at, :validation_detail, :link_title, :link_target
                 )
                 """,
                 rel_inserts,
@@ -2227,14 +2240,16 @@ class OnPageAuditEngine:
                        job_id, source_page_url, source_page_status, source_page_final_url, image_url,
                        normalized_image_url, image_type, internal_external, attribute_source, alt_present, alt_text,
                        width, height, loading, occurrence_count, representative_location, business, language,
-                       page_type, validation_source, validation_detail, remark, extracted_at
+                       page_type, validation_source, validation_detail, remark, extracted_at,
+                       title_attr, decoding, fetchpriority, sizes
                    ) VALUES (
                        :job_id, :source_page_url, :source_page_status, :source_page_final_url, :image_url,
                        :normalized_image_url, :image_type, :internal_external, :attribute_source, :alt_present, :alt_text,
                        :width, :height, :loading, :occurrence_count, :representative_location, :business, :language,
-                       :page_type, :validation_source, :validation_detail, :remark, :extracted_at
+                       :page_type, :validation_source, :validation_detail, :remark, :extracted_at,
+                       :title_attr, :decoding, :fetchpriority, :sizes
                    )""",
-                img_rels,
+                [{"title_attr": "", "decoding": "", "fetchpriority": "", "sizes": "", **r} for r in img_rels],
             ).rowcount
         if img_incs:
             self.conn.executemany(
@@ -4363,6 +4378,8 @@ class OnPageAuditEngine:
                                 "link_types": json.dumps(er["link_types"]),
                                 "rel": er["rel"],
                                 "hreflang": er["hreflang"],
+                                "link_title": er.get("link_title") or "",
+                                "link_target": er.get("link_target") or "",
                                 "occurrence_count": er["occurrence_count"],
                                 "representative_location": er["representative_location"],
                                 "business": biz,
@@ -4410,6 +4427,8 @@ class OnPageAuditEngine:
                                 "attribute_source": "|".join(ir["attribute_sources"]),
                                 "alt_present": -1 if ap is None else int(bool(ap)), "alt_text": ir["alt_text"],
                                 "width": ir["width"], "height": ir["height"], "loading": ir["loading"],
+                                "title_attr": ir.get("title_attr") or "", "decoding": ir.get("decoding") or "",
+                                "fetchpriority": ir.get("fetchpriority") or "", "sizes": ir.get("sizes") or "",
                                 "occurrence_count": ir["occurrence_count"],
                                 "representative_location": ir["representative_location"],
                                 "business": biz, "language": item["language"], "page_type": pt,

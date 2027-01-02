@@ -25,8 +25,13 @@ Priority: **P1** builds in this initiative now, **P2** next, **P3** proposal onl
 | Module | Existing state | Gap | Required change | Priority | Evidence |
 |---|---|---|---|---|---|
 | Page attributes (6.1–6.7) | Extraction v5: title, description, robots, X-Robots-Tag, canonical(s), viewport, lang, hreflang, every H1–H6 in order, Open Graph, Twitter, charset, JSON-LD values with property paths and the original JSON-LD text, icons, manifest, resource hints. Actual values, with `MISSING` / `EMPTY` / `NULL` / `NOT RECORDED` kept apart | None for the fields listed | none | — | `qc6/seo_extract.py`, `docs/implementation/SEO_DATA_WORKBOOK.md`, sheets 02–07 |
+ fix/land-stranded-stacks
 | Image placement (6.8) | placement, alt and its quality, width / height attributes, loading, HTTP status, type, bytes, format, pixel size, SHA-256; Image QC separately | `title` and `decoding` attributes are not kept per image | add both to extraction | P2 | `data_workbook.py` dictionary: "srcset, sizes, fetchpriority, decoding and title attributes aren't kept" |
 | Link placement (6.9) | anchor, rel, type, location, status, final URL, redirects; Link Audit separate | link `title` and `target` are not kept | add both to extraction | P2 | dictionary: "The link's title and target attributes aren't kept." |
+
+| Image placement (6.8) | placement, alt and its quality, width / height attributes, loading, HTTP status, type, bytes, format, pixel size, SHA-256; Image QC separately | `title` and `decoding` attributes are not kept per image | **Done in the link / image attributes PR:** title, decoding, fetchpriority and sizes kept and shown on sheet 05 | P2 | `data_workbook.py` dictionary: "srcset, sizes, fetchpriority, decoding and title attributes aren't kept" |
+| Link placement (6.9) | anchor, rel, type, location, status, final URL, redirects; Link Audit separate | link `title` and `target` are not kept | **Done in the link / image attributes PR:** both kept and shown on sheet 06 and in the links CSV | P2 | dictionary: "The link's title and target attributes aren't kept." |
+ main
 | Rule coverage (9) | each check stores which pages each page rule judged (`qc_seo_judged_rules`), the judged universe, checker errors; per-page NOT_TESTED / NOT_APPLICABLE | not shown anywhere as a per-rule table of eligible / checked / passed / failed / not checked / error | **coverage and data-quality sheet** | **P1** | `qc6/seo_status.py` `record_judged` |
 | Pareto (10.2) | none | findings and affected pages per rule with share and cumulative share | **Pareto sheet** | **P1** | no `pareto` in `qc6/` or `web/src/` |
 | Root cause (10.3) | fixes already group findings with one shared subject (one broken address linked from many pages is one fix); fixes carry a template | no view that says "this rule is on most pages of one template / one folder" and no confirmed-versus-inferred label | **root-cause sheet**: confirmed (one shared subject, or a site-wide rule) versus inferred (template, folder) | **P1** | `qc6/domain/fixes.py` docstring, `fx.template` in `data_workbook.inputs` |
@@ -88,7 +93,10 @@ descriptions: `docs/implementation/SEO_DATA_WORKBOOK.md`.
 
 - 500K-URL benchmark: not run. Earlier benchmarks stop at 100K on this machine (4 cores, 15 GB).
 - New fix states (Blocked, Accepted risk): a change to the lifecycle; needs the owner's decision.
+fix/land-stranded-stacks
 - Extraction of link / image `title`, `target`, `decoding`: changes the crawl's stored record (extraction v6), and
   so gets its own PR with its own benchmark.
+
+main
 - Native Excel PivotTables: xlsxwriter, the workbook's writer, can't write them. The pivot tables are
   pre-aggregated and labelled so.

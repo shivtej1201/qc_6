@@ -189,8 +189,11 @@ section 4.
 
 ## Limits (what the workbook does not show)
 
-- Heading visibility is not checked (server HTML); nor are link `title` / `target` or image `srcset` / `sizes` /
-  `fetchpriority` / `decoding`. None of these are recorded at extraction time.
+- Heading visibility is not checked (server HTML).
+- Link `title` / `target` (sheet 06) and image `title` / `decoding` / `fetchpriority` / `sizes` (sheet 05) are kept
+  from checks made with this version on: the first non-empty value on the page's tags for that address, as Rel.
+  A check made before shows `NOT RECORDED` in those columns; a picture that isn't an `<img>` (og:image, CSS) shows
+  blank. `srcset` candidates are rows of their own (Placement `img.srcset`).
 - Microdata and RDFa are listed by type; their property values are not kept.
 - Values of meta tags other than the named ones are not kept (privacy), only their names and lengths.
 - Pages rendered only with JavaScript: the sheets read the server HTML; browser visits exist for a sample of pages per
