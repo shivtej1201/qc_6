@@ -28,7 +28,7 @@ from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from typing import Any, Dict, Iterable, Iterator, List, Optional, Sequence, Tuple
 
-VERSION = 4                                           # 2: sheets 08 and 09 (content quality); 3: links CSV; 4: 20-24
+VERSION = 5                                           # 2: sheets 08 and 09 (content quality); 3: links CSV; 4: 20-24; 5: Basis
 SHEET_MAX_ROWS = 1_048_576
 CELL_MAX = 32_000                                     # Excel keeps at most 32,767 characters in a cell
 
@@ -901,8 +901,8 @@ def schema_rows(d: _Data) -> Iterator[List[Any]]:
 
 
 ISSUE_HEADER = ["Page", "Rule ID", "Issue", "Category", "Severity", "Priority", "Actual value (evidence)", "Expected",
-                "Recommended fix", "Why it matters", "Counts in score", "Fix status"]
-ISSUE_WIDTHS = [60, 26, 50, 14, 10, 16, 60, 50, 60, 50, 14, 18]
+                "Recommended fix", "Why it matters", "Counts in score", "Fix status", "Basis"]
+ISSUE_WIDTHS = [60, 26, 50, 14, 10, 16, 60, 50, 60, 50, 14, 18, 12]
 
 
 def _score_dims() -> Dict[str, List[str]]:
@@ -916,6 +916,7 @@ def _score_dims() -> Dict[str, List[str]]:
 
 
 def issue_rows(d: _Data, which: str, counter: Dict[Tuple[str, str], int]) -> Iterator[List[Any]]:
+    from qc6 import rule_basis
     dims = _score_dims()
     pages_of: Dict[int, int] = dict(d.sp.execute("SELECT fix_id, count(DISTINCT page_url) FROM f GROUP BY fix_id").fetchall())
     for r in d.sp.execute("SELECT page_url, rule, subject, severity, fix_id, value FROM f ORDER BY rule, page_url"):
@@ -930,7 +931,7 @@ def issue_rows(d: _Data, which: str, counter: Dict[Tuple[str, str], int]) -> Ite
         yield [r["page_url"], r["rule"], fx.get("title") or (rr.title if rr else r["rule"]), cat, SEV_LABEL.get(sev, sev),
                PRIORITY_TEXT[pr], r["value"] or r["subject"] or "", d.expected(r["rule"], r["fix_id"]),
                d.recommendation(r["rule"], r["fix_id"]), fx.get("why") or "", ", ".join(dims.get(r["rule"], [])) or "no",
-               QC_FIX_STATE.get(fx.get("status") or "", fx.get("status") or "")]
+               QC_FIX_STATE.get(fx.get("status") or "", fx.get("status") or ""), rule_basis.basis(r["rule"])]
 
 
 FIX_HEADER = ["Priority rank", "Priority", "Example page", "Pages affected", "Rule ID", "Issue title", "Category",
@@ -1136,12 +1137,13 @@ def perf_rows(d: _Data) -> Iterator[List[Any]]:
 
 
 RULE_HEADER = ["Rule ID", "Title", "Severity", "Category", "Dimension", "Scope", "Scored in health score",
-               "Checker", "Level", "Why it matters", "Fix", "How it is verified", "Ruleset IDs (C covered, P partly, N new)"]
-RULE_WIDTHS = [28, 60, 10, 14, 12, 10, 9, 18, 14, 60, 60, 50, 40]
+               "Checker", "Level", "Why it matters", "Fix", "How it is verified", "Ruleset IDs (C covered, P partly, N new)",
+               "Basis"]
+RULE_WIDTHS = [28, 60, 10, 14, 12, 10, 9, 18, 14, 60, 60, 50, 40, 12]
 
 
 def rule_rows() -> Iterator[List[Any]]:
-    from qc6 import ruleset_refs
+    from qc6 import rule_basis, ruleset_refs
     from qc6.domain.rule_checkers import CHECKERS, RULE_CHECKER
     from qc6.domain.score_scope import scored
     for code, r in sorted(_rules().items()):
@@ -1150,7 +1152,7 @@ def rule_rows() -> Iterator[List[Any]]:
         yield [code, plain(r.title), SEV_LABEL.get(r.severity, r.severity), category(code, r.dimension), r.dimension,
                r.scope, "yes" if scored(code) else "no", chk,
                getattr(CHECKERS.get(chk), "level", "") if chk else "", plain(r.why), plain(r.fix), plain(r.verify),
-               ", ".join(f"{a} ({b})" for a, b in ruleset_refs.REFS.get(code, ()))]
+               ", ".join(f"{a} ({b})" for a, b in ruleset_refs.REFS.get(code, ())), rule_basis.basis(code)]
 
 
 DICTIONARY: Tuple[Tuple[str, str, str], ...] = (
@@ -1208,6 +1210,10 @@ DICTIONARY: Tuple[Tuple[str, str, str], ...] = (
      "(a finding), No answer or Not applicable (the page itself wasn't analysed), Passed (judged, no finding), Checker "
      "error, or Not checked (the rule didn't judge it). Not checked is never counted as passed."),
     ("23 Rule Coverage", "Coverage (%)", "Checked / (eligible − not applicable). Blank when nothing was eligible."),
+    ("10-12 Issues, 17, 20", "Basis", "How the rule reaches its verdict (qc6.rule_basis). Measured: a quantity measured in "
+     "this check against a stated threshold. Rule-based: a deterministic check of what the page contains. Heuristic: "
+     "an estimate or a similarity judgement, a signal to review, not a proof. Not measurable / not checked are per page, "
+     "in 23 Rule Coverage."),
     ("24 Reconciliation", "Database", "Counted in PostgreSQL when the workbook was made, independently of the sheets."),
 )
 
