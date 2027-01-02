@@ -260,9 +260,17 @@ def test_shared_is_not_judged_on_a_spot_check():
 # ------------------------------------------------------------------ score guard
 # visual image QC rules: shown, not scored until their severity is approved (owner decision D4)
 VISUAL_IMAGE_RULES = ("IMG_DECODE_FAILED", "IMG_BLANK", "IMG_ORIENTATION_INVALID", "IMG_DIMENSION_TOO_SMALL",
+ feature/seo-geo-aeo
+                      "IMG_DEFAULT_PLACEHOLDER", "IMG_REPEATED_PLACEHOLDER")
+# SEO / GEO / AEO ruleset (qc6.answer_checks, qc6.robots_check crawler access): new, so not scored (D4)
+SEO_GEO_AEO_RULES = ("SEARCH_ENGINE_BLOCKED", "AI_CRAWLER_BLOCKED", "QUESTION_HEADING_NO_ANSWER", "FAQ_SCHEMA_NOT_VISIBLE",
+                     "ARTICLE_AUTHOR_MISSING", "ARTICLE_DATE_MISSING", "SCHEMA_DATE_INVALID", "SCHEMA_SAMEAS_INVALID",
+                     "ENTITY_NAME_MISMATCH", "MAIN_LANDMARK_MISSING", "FORM_FIELD_NO_LABEL", "BUTTON_NO_NAME")
+
                       "IMG_DEFAULT_PLACEHOLDER", "IMG_REPEATED_PLACEHOLDER",
                       "IMG_DISTORTED", "IMG_EXCESSIVE_CROP", "IMG_UPSCALE_BLUR", "IMG_ASPECT_RATIO_MISMATCH",
                       "IMG_CONTEXT_MISMATCH", "IMG_WRONG_VARIANT")
+ main
 
 
 def test_new_rules_never_change_the_health_score():
@@ -275,7 +283,8 @@ def test_new_rules_never_change_the_health_score():
     assert SC.compute(100, norm(keep(base + extra))) == SC.compute(100, norm(keep(base)))
     assert SC.explain(100, norm(keep(base + extra))) == SC.explain(100, norm(keep(base)))
     assert set(R.RULES) | {"SITEMAP_FORMAT_INVALID", "HEAD_VALUE_UNFILLED", "IMAGE_ALT_IS_FILENAME", "OG_IMAGE_SHARED"} | \
-        set(VISUAL_IMAGE_RULES) == SCORE_EXCLUDED_RULES   # + the native sitemap rule, the first WI rules, visual image QC
+        set(VISUAL_IMAGE_RULES) | set(SEO_GEO_AEO_RULES) == SCORE_EXCLUDED_RULES   # + the native sitemap rule, the first
+    # WI rules, visual image QC, the SEO / GEO / AEO ruleset
     assert all(not scored(r) for r in R.RULES) and not scored("ENV_URL_ON_PRODUCTION") and scored("TITLE_MISSING")
 
 
@@ -300,7 +309,8 @@ def test_rules_are_registered_and_cross_page():
     assert RULES["MOBILE_PAIR_MISMATCH"].severity == RULES["HREFLANG_LANG_MISMATCH"].severity == "low"
     assert {"MOBILE_ALTERNATE_NOT_RECIPROCAL", "MOBILE_PAIR_MISMATCH", "HREFLANG_LANG_MISMATCH"} <= SITE_DEPENDENT_RULES
     assert len(R.RULES) == 6 and set(R.RULES) | {"SITEMAP_FORMAT_INVALID", "HEAD_VALUE_UNFILLED", "IMAGE_ALT_IS_FILENAME",
-                                                 "OG_IMAGE_SHARED"} | set(VISUAL_IMAGE_RULES) == SCORE_EXCLUDED_RULES
+                                                 "OG_IMAGE_SHARED"} | set(VISUAL_IMAGE_RULES) | set(SEO_GEO_AEO_RULES) \
+        == SCORE_EXCLUDED_RULES
 
 
 def test_a_check_from_before_seo1c_shows_the_new_rules_not_tested():
@@ -955,7 +965,8 @@ def test_extraction_v3_keeps_html_lang():
     assert X.extract(html("T", "T", "x", None, "", "pt-BR"), f"{H}/p")["html_lang"] == "pt-BR"
     assert X.extract(html("T", "T", "x", None, "", None), f"{H}/p")["html_lang"] is None
     assert X.extract(html("T", "T", "x", None, "", ""), f"{H}/p")["html_lang"] is None
-    assert X.VERSION == 4                         # 4 adds meta / social tags (Website Intelligence); html_lang kept
+    assert X.VERSION == 5                         # 4 adds meta / social tags (Website Intelligence), 5 head tags and
+                                                  # JSON-LD values (data workbook); html_lang kept
 
 
 def test_store_keeps_every_hreflang_target_and_replaces_an_older_table(tmp_path, monkeypatch):

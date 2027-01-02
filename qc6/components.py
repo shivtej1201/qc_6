@@ -26,6 +26,11 @@ RULE_PREFIX = [
     ("H1_", "Headings"), ("MULTIPLE_H1", "Headings"), ("DUPLICATE_H1", "Headings"), ("HEADING_", "Headings"),
     ("MISSING_CANONICAL", "Canonical"), ("MULTIPLE_CANONICALS", "Canonical"), ("CANONICAL", "Canonical"),
     ("HREFLANG", "Hreflang"), ("OPEN_GRAPH", "Open Graph / social meta"),
+    # SEO / GEO / AEO ruleset (qc6.answer_checks, qc6.robots_check)
+    ("QUESTION_HEADING", "Answers"), ("FAQ_SCHEMA", "Structured data (schema)"), ("ARTICLE_", "Article"),
+    ("SCHEMA_DATE", "Structured data (schema)"), ("SCHEMA_SAMEAS", "Structured data (schema)"),
+    ("ENTITY_NAME", "Structured data (schema)"), ("MAIN_LANDMARK", "Page markup"), ("FORM_FIELD", "Form"),
+    ("BUTTON_NO_NAME", "Page markup"), ("SEARCH_ENGINE_BLOCKED", "robots.txt"), ("AI_CRAWLER", "robots.txt"),
     ("STRUCTURED_DATA", "Structured data (schema)"), ("SCHEMA_", "Structured data (schema)"),
     ("PRODUCT_", "Product schema"), ("OFFER_", "Product schema"), ("EMI_", "EMI"),
     ("ENV_URL_", "Links"), ("BROKEN_LINK", "Links"), ("REDIRECTED_LINK", "Links"), ("BROKEN_IMAGE", "Images"),

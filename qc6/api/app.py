@@ -483,6 +483,7 @@ class SitePatch(BaseModel):
     wi_urls: Optional[List[str]] = Field(default=None, max_length=200)  # WI-2: addresses always in the browser sample
     wi_phone: Optional[bool] = None                                     # WI-8: the browser sample also on a phone screen
     wi_screenshots: Optional[bool] = None                               # WI-8: keep screenshots (500 MB per check)
+    content_quality: Optional[Dict[str, Any]] = None                    # qc6.content_quality: locale, allowlist, bands
 
 
 @app.patch("/api/v2/sites/{site_id}")
@@ -546,6 +547,12 @@ async def patch_site(site_id: int, body: SitePatch, me=Depends(current_member)):
         st["custom_js_scope"] = body.custom_js_scope
     if body.js_max_pages is not None:
         st["js_max_pages"] = body.js_max_pages
+    if body.content_quality is not None:
+        from qc6 import content_quality as CQ
+        err = CQ.validate_settings(body.content_quality)
+        if err:
+            raise problem(400, "Check the content quality settings", err)
+        st["content_quality"] = body.content_quality
     if body.wi_per_template is not None:
         st["wi_per_template"] = body.wi_per_template
     for k in ("wi_phone", "wi_screenshots"):
@@ -4362,6 +4369,20 @@ def _seo_workbook(site: Dict[str, Any], summ: Dict[str, Any], run_id: int) -> by
             os.unlink(tmp)
 
 
+_SCORECARD_VERSION = "scorecard-1"      # the SEO workbook's cache key: it carries the scorecard sheets
+
+
+async def _seo_scores(pool, run: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """The check's SEO / GEO / AEO scorecard for the SEO reports; None when it can't be counted (the reports go on)."""
+    from qc6 import search_scorecard as SC, seo_report as SR
+    try:
+        return await SC.scorecard(pool, int(run["id"]), SR.db_path(int(run["id"])))
+    except Exception:                                  # noqa: BLE001
+        logging.getLogger("qc6.api").warning("SEO / GEO / AEO scorecard of run %s not made: %s", run["id"],
+                                             traceback.format_exc())
+        return None
+
+
 def _seo_name(site: Dict[str, Any], run_id: int, what: str, ext: str) -> str:
     return f"qc-{what}-{re.sub(r'[^a-z0-9.-]+', '-', site['primary_host'].lower())}-check-{run_id}.{ext}"
 
@@ -4376,6 +4397,18 @@ async def seo_summary(run_id: int, pages: bool = False, issues: bool = False, me
     out = await _seo_summary(run, detail=pages or issues)
     drop = {k for k, keep in (("pages", pages), ("issues", issues)) if not keep}
     return {k: v for k, v in out.items() if k not in drop}
+
+
+@app.get("/api/v2/runs/{run_id}/seo/scorecard")
+async def seo_scorecard(run_id: int, me=Depends(current_member)):
+    """The check's SEO, GEO and AEO scores (qc6.search_scorecard): three separate, informational scores with each
+    rule's pass / partly / fail / not applicable / not tested, the critical and high problems to fix first and the AI
+    crawler registry. Read-only; the health score is unchanged."""
+    from qc6 import search_scorecard as SC, seo_report as SR
+    run, _ = await _seo_run(run_id, me)
+    if run["status"] in SR.NOT_FINISHED:
+        raise problem(409, "The check hasn't finished", "The scores are counted when the check ends.")
+    return await SC.scorecard(await get_pool(), run_id, SR.db_path(run_id))
 
 
 @app.get("/api/v2/runs/{run_id}/seo/report.{fmt}")
@@ -4395,9 +4428,10 @@ async def seo_report_file(run_id: int, fmt: str, audience: str = Query("executiv
 
         def make() -> bytes:                 # only on a cache miss: the summary's detail is read for the build alone
             full = asyncio.run_coroutine_threadsafe(SR.summary(pool, run, detail=True), loop).result()
+            full["scorecard"] = asyncio.run_coroutine_threadsafe(_seo_scores(pool, run), loop).result()
             return _seo_workbook(site, full, run_id)
         body = await report_cache.cached("seo_xlsx", [SR.db_path(run_id)],
-                                         [SR.VERSION, RR.XLSX_VERSION, run_id, run["status"], summ["inputs"], site["name"],
+                                         [SR.VERSION, RR.XLSX_VERSION, _SCORECARD_VERSION, run_id, run["status"], summ["inputs"], site["name"],
                                           site.get("base_url")],
                                          make)
         await services.log(pool, me["workspace_id"], me["id"], "seo_report.xlsx", f"run:{run_id}", {})
@@ -4407,6 +4441,7 @@ async def seo_report_file(run_id: int, fmt: str, audience: str = Query("executiv
     # check's own stored score, indexability and non-SEO problems; the summary JSON is unchanged
     full = await _seo_summary(run, detail=True)
     extra = await SR.report_extra(pool, run, full, technical=audience == "technical")
+    extra["scorecard"] = await _seo_scores(pool, run)
     doc = await asyncio.to_thread(RR.render_site_html, site, full, audience, extra)
     if fmt == "html":
         return HTMLResponse(doc, headers={"Content-Security-Policy": REPORT_CSP})
@@ -4418,6 +4453,264 @@ async def seo_report_file(run_id: int, fmt: str, audience: str = Query("executiv
     await services.log(pool, me["workspace_id"], me["id"], f"seo_report.{audience}.pdf", f"run:{run_id}", {})
     return Response(pdf, media_type="application/pdf",
                     headers={"Content-Disposition": f'attachment; filename="{_seo_name(site, run_id, "seo-" + audience, "pdf")}"'})
+
+
+@app.get("/api/v2/runs/{run_id}/seo/data-workbook.xlsx")
+async def seo_data_workbook(run_id: int, me=Depends(current_member)):
+    """The detailed SEO data workbook (qc6.data_workbook): what each page contains, element by element (metadata,
+    every heading, image, link and structured-data value), each with its status from the check's findings and what to
+    do; issues by SEO / GEO / AEO, duplicates, fix priority P0-P4, rule reference. Read-only, built from the check's
+    own records; cached with the check and rebuilt when its fixes change status."""
+    from qc6 import data_workbook as DW, report_cache, seo_extract, seo_report as SR
+    run, site = await _seo_run(run_id, me)
+    if run["status"] in SR.NOT_FINISHED:
+        raise problem(409, "The check hasn't finished", "The data workbook is made when the check ends.")
+    pool = await get_pool()
+    fixes_at = await pool.fetchval("""SELECT coalesce(max(f.updated_at)::text, '') || ':' || count(*) FROM fixes f
+                                      WHERE f.id IN (SELECT fix_id FROM findings WHERE run_id = $1)""", run_id)
+    loop = asyncio.get_running_loop()
+
+    def make() -> bytes:
+        inp = asyncio.run_coroutine_threadsafe(DW.inputs(pool, run, site, SR.db_path(run_id)), loop).result()
+        import tempfile
+        fd, tmp = tempfile.mkstemp(suffix=".xlsx")
+        os.close(fd)
+        try:
+            with _SEO_WORKBOOK_BUILDS:                 # one XlsxWriter build at a time (see _seo_workbook)
+                DW.write(tmp, inp)
+            with open(tmp, "rb") as f:
+                return f.read()
+        finally:
+            DW.cleanup(inp)
+            os.unlink(tmp)
+    body = await report_cache.cached("seo_data_xlsx", [SR.db_path(run_id)],
+                                     [DW.VERSION, seo_extract.VERSION, _SCORECARD_VERSION, run_id, run["status"], fixes_at,
+                                      site["name"], site.get("base_url")], make)
+    await services.log(pool, me["workspace_id"], me["id"], "seo_data_workbook.xlsx", f"run:{run_id}", {})
+    return Response(body, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": f'attachment; filename="{_seo_name(site, run_id, "seo-data-workbook", "xlsx")}"'})
+
+
+# ------------------------------------------------------------------ content quality (qc6.content_quality / content_report)
+class ContentReviewIn(BaseModel):
+    ids: List[str] = Field(min_length=1, max_length=5000)
+    state: str = Field(max_length=20)
+    approved_correction: Optional[str] = Field(default=None, max_length=600)
+    owner: Optional[str] = Field(default=None, max_length=120)
+    note: Optional[str] = Field(default=None, max_length=2000)
+    fix_date: Optional[str] = Field(default=None, max_length=10)
+
+
+async def _content_spill(run: Dict[str, Any]) -> str:
+    """The check's content spill (qc6.content_report.cached_spill), with page types and the previous check."""
+    from qc6 import content_quality as CQ, content_report as CR, report_package as RP
+    pool = await get_pool()
+    rd = RP.run_dir(run["id"])
+    if not os.path.exists(CQ.db_path(rd)):
+        raise problem(404, "No content analysis for this check",
+                      "Content quality is recorded by checks made since it was added (and not turned off in the site's "
+                      "settings). Run a new check.")
+    prev_db = None
+    for r in await pool.fetch("""SELECT id FROM runs WHERE site_id = $1 AND id < $2 AND status = 'completed'
+                                 ORDER BY id DESC LIMIT 10""", run["site_id"], run["id"]):
+        cand = CQ.db_path(RP.run_dir(r["id"]))
+        if os.path.exists(cand):
+            prev_db = cand
+            break
+    templates = {r["url"]: r["name"] for r in await pool.fetch(
+        """SELECT p.url, t.name FROM pages p JOIN templates t ON t.id = p.template_id WHERE p.run_id = $1""", run["id"])}
+    spill = await asyncio.to_thread(CR.cached_spill, rd, templates, prev_db)
+    if spill is None:
+        raise problem(404, "No content analysis for this check")
+    return spill
+
+
+def _content_filters(cat, sev, band, lang, tag, section, prio, rule, url, change) -> Dict[str, str]:
+    return {"cat": cat, "sev": sev, "band": band, "lang": lang, "tag": tag, "section": section, "prio": prio,
+            "rule": rule, "url": url, "change": change}
+
+
+@app.get("/api/v2/runs/{run_id}/content-quality")
+async def content_quality_summary(run_id: int, me=Depends(current_member)):
+    """Content quality of a check: pages and words analysed, spelling / grammar / punctuation / style / language /
+    duplicate findings by severity and confidence, languages, top repeated mistakes, most affected pages, duplicate
+    groups, spelling conventions, review states, and what changed since the previous check."""
+    from qc6 import content_quality as CQ, content_report as CR, content_review as CRV
+    run, site = await _seo_run(run_id, me)
+    spill = await _content_spill(run)
+    reviews = await CRV.for_site(await get_pool(), site["id"])
+    out = await asyncio.to_thread(CR.summary, spill, reviews)
+    cfg = CQ.config(site.get("settings"))
+    return {**out, "run_id": run_id, "site_id": site["id"], "bands": cfg["bands"], "locale": cfg["locale"],
+            "states": [{"key": k, "label": CR.STATE_LABEL[k]} for k in CR.STATES],
+            "categories": CR.CAT_LABEL, "languages_label": CQ.LANGS, "can_edit": me["role"] in ("owner", "editor")}
+
+
+@app.get("/api/v2/runs/{run_id}/content-quality/issues")
+async def content_quality_issues(run_id: int, cat: str = Query("", max_length=20), sev: str = Query("", max_length=10),
+                                 band: str = Query("", max_length=10), lang: str = Query("", max_length=10),
+                                 tag: str = Query("", max_length=60), section: str = Query("", max_length=30),
+                                 prio: str = Query("", max_length=4), rule: str = Query("", max_length=60),
+                                 url: str = Query("", max_length=4000), change: str = Query("", max_length=30),
+                                 state: str = Query("", max_length=20), q: str = Query("", max_length=200),
+                                 min_conf: int = Query(0, ge=0, le=100), sort: str = Query("prio", max_length=10),
+                                 offset: int = Query(0, ge=0), limit: int = Query(100, ge=1, le=1000),
+                                 me=Depends(current_member)):
+    """A page of findings (every occurrence), filtered by category, severity, confidence band, language, element,
+    section, priority, rule, page, change since the last check and review state; q searches the text."""
+    from qc6 import content_report as CR, content_review as CRV
+    run, site = await _seo_run(run_id, me)
+    if state and state not in CR.STATES:
+        raise problem(400, "Unknown review state")
+    spill = await _content_spill(run)
+    reviews = await CRV.for_site(await get_pool(), site["id"])
+    return await asyncio.to_thread(CR.issues, spill, _content_filters(cat, sev, band, lang, tag, section, prio, rule,
+                                                                      url, change), offset, limit, sort, q, (), reviews,
+                                   state, min_conf)
+
+
+@app.get("/api/v2/runs/{run_id}/content-quality/issues.csv")
+async def content_quality_issues_csv(run_id: int, cat: str = Query("", max_length=20), sev: str = Query("", max_length=10),
+                                     band: str = Query("", max_length=10), lang: str = Query("", max_length=10),
+                                     tag: str = Query("", max_length=60), section: str = Query("", max_length=30),
+                                     prio: str = Query("", max_length=4), rule: str = Query("", max_length=60),
+                                     url: str = Query("", max_length=4000), change: str = Query("", max_length=30),
+                                     state: str = Query("", max_length=20), q: str = Query("", max_length=200),
+                                     min_conf: int = Query(0, ge=0, le=100), ids: str = Query("", max_length=200_000),
+                                     me=Depends(current_member)):
+    """The filtered findings, or the selected ones (ids, comma separated), as CSV: every matching row, never cut."""
+    from qc6 import content_report as CR, content_review as CRV
+    run, site = await _seo_run(run_id, me)
+    spill = await _content_spill(run)
+    reviews = await CRV.for_site(await get_pool(), site["id"])
+    sel = [x for x in ids.split(",") if re.fullmatch(r"[0-9a-f]{20}", x)]
+    filters = _content_filters(cat, sev, band, lang, tag, section, prio, rule, url, change)
+    head = ["Issue ID", "URL", "Category", "Rule", "Original", "Suggestion", "Sentence", "Suggested sentence", "Element",
+            "DOM path", "Section", "Language", "Confidence", "Band", "Severity", "Priority", "Reason", "Recommendation",
+            "Occurrences on site", "Pages on site", "Since last check", "Review state", "Approved correction", "Owner"]
+
+    def gen():
+        buf = io.StringIO()
+        w = sheet_safe.writer(buf)                                # crawled text: never a formula
+        buf.write("\ufeff")
+        w.writerow(head)
+        off = 0
+        while True:
+            page = CR.issues(spill, filters, off, 1000, "prio", q, sel, reviews, state, min_conf)
+            for r in page["items"]:
+                rv = r["review"]
+                w.writerow([r["id"], r["url"], CR.CAT_LABEL.get(r["cat"], r["cat"]), r["rule"], r["orig"], r["sugg"],
+                            r["sentence"], r["sugg_sentence"], r["tag"], r["path"], r["section"], r["lang"], r["conf"],
+                            CR.BAND_LABEL.get(r["band"], r["band"]), CR.SEV_LABEL.get(r["sev"], r["sev"]),
+                            CR.PRIO_LABEL.get(r["prio"], r["prio"]), r["why"], r["rec"], r["site_occurrences"],
+                            r["site_pages"], r["change"], CR.STATE_LABEL.get(rv.get("state") or "detected"),
+                            rv.get("approved_correction") or "", rv.get("owner") or ""])
+            yield buf.getvalue().encode()
+            buf.seek(0)
+            buf.truncate()
+            off += len(page["items"])
+            if not page["items"] or off >= page["total"]:
+                break
+    await services.log(await get_pool(), me["workspace_id"], me["id"], "content_quality.csv", f"run:{run_id}",
+                       {"selected": len(sel)})
+    return StreamingResponse(gen(), media_type="text/csv; charset=utf-8",
+                             headers={"Content-Disposition": f'attachment; filename="content-quality-{run_id}.csv"'})
+
+
+@app.get("/api/v2/runs/{run_id}/content-quality.xlsx")
+async def content_quality_workbook(run_id: int, me=Depends(current_member)):
+    """Website_Content_Quality_Intelligence_Report.xlsx: 12 sheets (summary, pages, spelling, grammar, punctuation,
+    duplicates, languages, repeated mistakes, every extracted block, content quality, fix tracker, rules)."""
+    from qc6 import content_quality as CQ, content_report as CR, content_review as CRV, report_cache
+    run, site = await _seo_run(run_id, me)
+    spill = await _content_spill(run)
+    pool = await get_pool()
+    reviews = await CRV.for_site(pool, site["id"])
+    total = await pool.fetchval("SELECT count(*) FROM pages WHERE run_id = $1", run_id)
+    meta = {"site": site.get("name") or site.get("primary_host") or "", "run_id": run_id,
+            "started_at": run["started_at"].strftime("%Y-%m-%d %H:%M") if run.get("started_at") else "",
+            "finished_at": run["finished_at"].strftime("%Y-%m-%d %H:%M") if run.get("finished_at") else "",
+            "total_urls": int(total or 0)}
+    cfg = CQ.config(site.get("settings"))
+    rev_sig = json.dumps(sorted((k, v.get("state"), v.get("decided_at"), v.get("revalidation")) for k, v in reviews.items()))
+
+    def make() -> bytes:
+        import tempfile
+        fd, tmp = tempfile.mkstemp(suffix=".xlsx")
+        os.close(fd)
+        try:
+            with _SEO_WORKBOOK_BUILDS:                 # one XlsxWriter build at a time (see _seo_workbook)
+                CR.write(tmp, spill, meta, reviews, cfg)
+            with open(tmp, "rb") as f:
+                return f.read()
+        finally:
+            os.unlink(tmp)
+    body = await report_cache.cached("content_quality_xlsx", [spill],
+                                     [CR.VERSION, CQ.VERSION, run_id, rev_sig, json.dumps(cfg, sort_keys=True),
+                                      meta["site"], meta["total_urls"]], make)
+    await services.log(pool, me["workspace_id"], me["id"], "content_quality.xlsx", f"run:{run_id}", {})
+    return Response(body, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": f'attachment; filename="{CR.FILENAME}"'})
+
+
+@app.post("/api/v2/runs/{run_id}/content-reviews")
+async def content_review_decide(run_id: int, body: ContentReviewIn, me=Depends(current_member)):
+    """Move findings of this check through review: under review, approved (with the approved correction), fixed (with
+    the fix date), rejected, false positive, back to detected. Revalidation is a check's, not a person's. The website
+    is never changed."""
+    from qc6 import content_report as CR, content_review as CRV
+    can_edit(me)
+    run, site = await _seo_run(run_id, me)
+    spill = await _content_spill(run)
+    sel = list(dict.fromkeys(x for x in body.ids if re.fullmatch(r"[0-9a-f]{20}", x)))
+    found = await asyncio.to_thread(CR.issues, spill, {}, 0, len(sel) or 1, "prio", "", sel or ["-"])
+    items = {r["id"]: r for r in found["items"]}
+    if not items:
+        raise problem(404, "Those findings aren't in this check")
+    pool = await get_pool()
+    try:
+        out = await CRV.decide(pool, site["id"], me["id"], [items[k] for k in sel if k in items], body.state,
+                               body.approved_correction, body.owner, body.note, body.fix_date, run_id)
+    except CRV.ReviewError as e:
+        raise problem(400, "Check the review", str(e))
+    out["not_found"] = [k for k in sel if k not in items]
+    await services.log(pool, me["workspace_id"], me["id"], "site.content_review", f"site:{site['id']}",
+                       {"run_id": run_id, "state": body.state, "changed": len(out["changed"]), "refused": len(out["refused"])})
+    return out
+
+
+@app.post("/api/v2/runs/{run_id}/content-reviews/revalidate")
+async def content_review_revalidate(run_id: int, me=Depends(current_member)):
+    """Check the site's reviewed findings against this check's evidence: fixed -> revalidated only when the page was
+    analysed again, the finding and the original text are gone and the approved correction is there; found again ->
+    reopened. Every other reviewed finding gets the result as a note."""
+    from qc6 import content_report as CR, content_review as CRV
+    can_edit(me)
+    run, site = await _seo_run(run_id, me)
+    spill = await _content_spill(run)
+    pool = await get_pool()
+    reviews = await CRV.for_site(pool, site["id"])
+
+    def work():
+        c = CR._con(spill)
+        try:
+            return CR.revalidate(c, reviews)
+        finally:
+            c.close()
+    results = await asyncio.to_thread(work)
+    moved = await CRV.apply_revalidation(pool, site["id"], run_id, results)
+    await services.log(pool, me["workspace_id"], me["id"], "site.content_revalidate", f"site:{site['id']}",
+                       {"run_id": run_id, **moved})
+    return {"run_id": run_id, "checked": len(results), **moved}
+
+
+@app.get("/api/v2/sites/{site_id}/content-reviews/{issue_key}/history")
+async def content_review_history(site_id: int, issue_key: str, me=Depends(current_member)):
+    from qc6 import content_review as CRV
+    await site_for(site_id, me)
+    if not re.fullmatch(r"[0-9a-f]{20}", issue_key):
+        raise problem(404, "Not found")
+    return {"history": await CRV.history(await get_pool(), site_id, issue_key)}
 
 
 @app.get("/api/v2/runs/{run_id}/seo/page-report.{fmt}")

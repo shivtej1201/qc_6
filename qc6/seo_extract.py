@@ -22,6 +22,14 @@ Version 4 (Website Intelligence) adds `meta`: meta keywords, the Open Graph and 
 named meta tags (name, whether empty, length; not their values), tag manager container IDs and the script count, for the
 SEO tags sheet. Older rows have none: those cells read "not recorded".
 
+Version 5 (detailed data workbook) adds `head`: the charset, the named head meta values (author, copyright, referrer,
+theme-color, application-name, generator, format-detection), the http-equiv content-language, the favicon / manifest links
+and the preload / preconnect / dns-prefetch hints (the other meta tags stay names and lengths only: their values can be
+private-looking tokens); every JSON-LD
+property value with its path (`structured.jsonld_values`: block, path, type, value) and the original JSON-LD text
+(`structured.jsonld_src`), both capped and named in "truncated" when cut. Older rows have none: the workbook says "not
+recorded" for them, never an empty value.
+
 Not extracted: canonicals / hreflang sent in HTTP Link headers (the crawl doesn't keep that header).
 """
 from __future__ import annotations
@@ -32,15 +40,20 @@ import urllib.parse
 from html.parser import HTMLParser
 from typing import Any, Dict, List, Optional, Tuple
 
-VERSION = 4                                            # 2: rel=alternate links, Product identifier (SEO-1c)
+VERSION = 5                                            # 2: rel=alternate links, Product identifier (SEO-1c)
                                                        # 3: <html lang> (SEO-1c.2)
                                                        # 4: meta / Open Graph / Twitter tags, scripts (Website Intelligence)
+                                                       # 5: head tags, meta values, JSON-LD values and source (data workbook)
 LIMIT_BYTES = 3_000_000                                # same cap as page_checks.scan
 PRODUCT_KEYS = ("sku", "gtin", "gtin13", "gtin14", "gtin12", "gtin8", "mpn")
 CAPS = {"canonicals": 20, "headings": 200, "hreflang": 200, "jsonld": 50, "jsonld_props": 40, "microdata": 50,
         "rdfa": 50, "props": 100, "alt_examples": 5, "robots": 20, "alternates": 20, "meta_other": 50,
-        "tag_ids": 10}
-TEXT = {"title": 300, "description": 500, "heading": 200, "href": 500, "meta": 500}
+        "tag_ids": 10, "jsonld_values": 300, "hints": 30, "icons": 10}
+TEXT = {"title": 300, "description": 500, "heading": 200, "href": 500, "meta": 500, "value": 300}
+JSONLD_SRC_CHARS = 20_000                              # v5: original JSON-LD text kept per page (all blocks together)
+HEAD_NAMES = ("author", "copyright", "referrer", "theme-color", "application-name", "generator", "format-detection")
+HINT_RELS = ("preload", "preconnect", "dns-prefetch", "prefetch", "modulepreload")
+ICON_RELS = ("icon", "apple-touch-icon", "mask-icon")
 OG_KEYS = ("og:title", "og:description", "og:image", "og:url", "og:type", "og:locale", "og:site_name")
 TWITTER_KEYS = ("twitter:card", "twitter:title", "twitter:description", "twitter:image")
 # meta names read elsewhere or not page-specific: not listed among the page's other meta tags
@@ -155,6 +168,43 @@ def _jsonld_nodes(data: Any, out: List[Dict[str, Any]], truncated: set, depth: i
             _jsonld_nodes(v, out, truncated, depth + 1)
 
 
+def _scalar_kind(v: Any) -> str:
+    if v is None:
+        return "null"
+    if isinstance(v, bool):
+        return "boolean"
+    if isinstance(v, (int, float)):
+        return "number"
+    if isinstance(v, str) and re.match(r"^https?://", v.strip(), re.I):
+        return "url"
+    return "text"
+
+
+def _jsonld_values(data: Any, block: int, out: List[Dict[str, Any]], truncated: set, path: str = "",
+                   node_type: Optional[str] = None, depth: int = 0) -> None:
+    """v5: every scalar value of one JSON-LD block with its path (offers.price, author[0].name), the type of the node it
+    belongs to and its kind. Capped per page; a cut list is named in truncated."""
+    if depth > 12:
+        return
+    if isinstance(data, list):
+        for i, x in enumerate(data):
+            _jsonld_values(x, block, out, truncated, f"{path}[{i}]", node_type, depth + 1)
+        return
+    if isinstance(data, dict):
+        t = data.get("@type")
+        here = (", ".join(str(x)[:60] for x in t) if isinstance(t, list) else str(t)[:100]) if t is not None else node_type
+        for k, v in data.items():
+            if k == "@context" and not path:
+                continue
+            _jsonld_values(v, block, out, truncated, f"{path}.{k}" if path else str(k)[:100], here, depth + 1)
+        return
+    if len(out) >= CAPS["jsonld_values"]:
+        truncated.add("jsonld_values")
+        return
+    out.append({"block": block, "path": path[:200], "type": node_type, "kind": _scalar_kind(data),
+                "value": _clean(str(data), TEXT["value"]) if data is not None else None})
+
+
 class _Parser(HTMLParser):
     def __init__(self, base: str):
         super().__init__(convert_charrefs=True)
@@ -188,6 +238,8 @@ class _Parser(HTMLParser):
         self.meta_other: List[Dict[str, Any]] = []
         self.scripts = 0
         self.scripts_external = 0
+        self.head: Dict[str, Any] = {"charset": None, "content_language": None, "names": {}, "icons": [],
+                                     "manifest": None, "hints": []}      # v5
         self.truncated: set = set()
 
     def _add(self, lst: List, item: Any, cap: str) -> None:
@@ -211,6 +263,17 @@ class _Parser(HTMLParser):
                 self.title_parts = []
         elif tag == "meta":
             name = a.get("name", "").strip().lower()
+            if "charset" in a and self.head["charset"] is None:                 # v5: head tags for the data workbook
+                self.head["charset"] = a["charset"].strip()[:40]
+            equiv = a.get("http-equiv", "").strip().lower()
+            if equiv == "content-type" and self.head["charset"] is None:
+                m = re.search(r"charset=([\w.-]+)", a.get("content", ""), re.I)
+                if m:
+                    self.head["charset"] = m.group(1)[:40]
+            elif equiv == "content-language" and self.head["content_language"] is None:
+                self.head["content_language"] = a.get("content", "").strip()[:60]
+            if name in HEAD_NAMES and name not in self.head["names"]:
+                self.head["names"][name] = _clean(a.get("content", ""), TEXT["value"])
             if name == "description":
                 self.desc.append(a.get("content", ""))
             elif name in ROBOTS_NAMES:
@@ -230,6 +293,15 @@ class _Parser(HTMLParser):
                 self._add(self.meta_other, {"name": name[:80], "empty": not content, "chars": len(content)}, "meta_other")
         elif tag == "link":
             rels = a.get("rel", "").lower().split()
+            href_v5 = a.get("href", "").strip()[:TEXT["href"]]
+            if href_v5 and any(r in ICON_RELS for r in rels):                    # v5: favicon, manifest, resource hints
+                self._add(self.head["icons"], {"rel": " ".join(rels)[:40], "href": href_v5,
+                                               "sizes": a.get("sizes") or None}, "icons")
+            if href_v5 and "manifest" in rels and self.head["manifest"] is None:
+                self.head["manifest"] = href_v5
+            hint = next((r for r in rels if r in HINT_RELS), None)
+            if href_v5 and hint:
+                self._add(self.head["hints"], {"rel": hint, "href": href_v5, "as": a.get("as") or None}, "hints")
             if "canonical" in rels:
                 href = a.get("href", "")
                 resolved, host = _resolve(self.base, href)
@@ -357,12 +429,25 @@ def parser(page_url: str) -> "_Parser":
 def _elements(p: "_Parser", html: str) -> Dict[str, Any]:
     cut = len(html) > LIMIT_BYTES
     jsonld: List[Dict[str, Any]] = []
+    values: List[Dict[str, Any]] = []
+    src: List[Dict[str, Any]] = []
+    left = JSONLD_SRC_CHARS
     invalid = 0
-    for raw in p.jsonld_raw:
+    for i, raw in enumerate(p.jsonld_raw, 1):
+        text = raw.strip()
+        entry: Dict[str, Any] = {"block": i, "chars": len(text), "error": None}
         try:
-            _jsonld_nodes(json.loads(raw), jsonld, p.truncated)
-        except ValueError:
+            data = json.loads(raw)
+            _jsonld_nodes(data, jsonld, p.truncated)
+            _jsonld_values(data, i, values, p.truncated)
+        except ValueError as e:
             invalid += 1
+            entry["error"] = str(e)[:200]
+        entry["text"] = text[:max(left, 0)]
+        if len(text) > left:
+            p.truncated.add("jsonld_src")
+        left -= len(entry["text"])
+        src.append(entry)
     first_desc = p.desc[0] if p.desc else None
     out = {
         "v": VERSION,
@@ -378,7 +463,9 @@ def _elements(p: "_Parser", html: str) -> Dict[str, Any]:
         "alternates": p.alternates,
         "structured": {"jsonld": jsonld, "jsonld_blocks": len(p.jsonld_raw), "jsonld_invalid": invalid,
                        "microdata": p.md_items, "microdata_props": p.md_props,
-                       "rdfa": p.rdfa_items, "rdfa_props": p.rdfa_props},
+                       "rdfa": p.rdfa_items, "rdfa_props": p.rdfa_props,
+                       "jsonld_values": values, "jsonld_src": src},
+        "head": p.head,
         "images_alt": p.alt,
         "meta": {"keywords": p.keywords, "viewport": p.viewport, "og": p.og, "twitter": p.twitter,
                  "other": p.meta_other, "tag_manager_ids": _tag_ids(html, p.truncated),

@@ -86,6 +86,9 @@ def test_the_rules_without_a_v6_producer_stay_without_one():
     """SITEMAP_LASTMOD_* keep their catalogue entries (V5 imports) and no V6 code raises them."""
     import pathlib
     root = pathlib.Path(__file__).resolve().parents[1]
-    raised = [p for p in (root / "qc6").rglob("*.py") if p.name not in ("rules.py", "v5_map.py", "rule_checkers.py", "analysis.py")
+    # catalogues that name every rule without raising any: rules.py, v5_map.py, and ruleset_refs.py (the owner's
+    # ruleset IDs per rule, shown in the data workbook's rule reference)
+    tables = ("rules.py", "v5_map.py", "rule_checkers.py", "analysis.py", "ruleset_refs.py")
+    raised = [p for p in (root / "qc6").rglob("*.py") if p.name not in tables
               and "SITEMAP_LASTMOD_" in p.read_text(encoding="utf-8")]
     assert raised == []

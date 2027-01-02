@@ -1,0 +1,234 @@
+# SEO, GEO and AEO ruleset: what QC6 checks, what it adds, what remains
+
+This document maps the owner's two reference documents, *Complete SEO + GEO + AEO Tags & Data Requirements for All
+Websites* and *Universal SEO + GEO + AEO Ruleset*, against the rules QC6 already has. It then lists the rules this
+work adds and the rules still open.
+
+The ruleset's rule IDs (TECH-001 ... ACCESS-012) are used only as a cross-reference. QC6 keeps its own rule codes, so no
+rule is duplicated and no existing rule changes meaning, severity or score.
+
+## 1. Summary
+
+The ruleset has 348 rules in 19 groups.
+
+| Group | Rules | Covered | Partly covered | Newly covered (this work) | Missing, automatable | Needs a person or an outside service | Excluded by the ruleset |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Technical SEO (TECH) | 25 | 20 | 5 | 0 | 0 | 0 | 0 |
+| Metadata (META) | 25 | 14 | 7 | 0 | 1 | 1 | 2 |
+| Headings (HEAD) | 10 | 3 | 4 | 0 | 0 | 3 | 0 |
+| Content quality (CONT) | 20 | 4 | 5 | 1 | 1 | 9 | 0 |
+| Links (LINK) | 16 | 11 | 2 | 0 | 0 | 3 | 0 |
+| Images (IMG) | 15 | 6 | 3 | 0 | 3 | 3 | 0 |
+| Structured data (SCMA) | 20 | 4 | 3 | 5 | 5 | 3 | 0 |
+| GEO (GEO) | 30 | 1 | 4 | 9 | 3 | 13 | 0 |
+| AEO (AEO) | 25 | 0 | 5 | 3 | 0 | 17 | 0 |
+| Trust and expertise (TRST) | 20 | 0 | 1 | 2 | 5 | 12 | 0 |
+| International (INTL) | 15 | 6 | 3 | 0 | 1 | 5 | 0 |
+| Performance (PERF) | 20 | 9 | 6 | 0 | 4 | 1 | 0 |
+| Mobile (MOB) | 10 | 2 | 4 | 0 | 2 | 2 | 0 |
+| Security (SEC) | 10 | 5 | 1 | 0 | 3 | 1 | 0 |
+| Discovery and indexing (DISC) | 20 | 14 | 2 | 0 | 3 | 1 | 0 |
+| Local SEO (LOC) | 15 | 0 | 3 | 0 | 6 | 6 | 0 |
+| Ecommerce (ECO) | 28 | 11 | 6 | 0 | 3 | 8 | 0 |
+| Video and media (MEDIA) | 12 | 0 | 1 | 1 | 8 | 2 | 0 |
+| Accessibility (ACCESS) | 12 | 3 | 2 | 3 | 2 | 2 | 0 |
+| **All** | **348** | **113** | **67** | **24** | **50** | **92** | **2** |
+
+How to read the statuses:
+
+- **Covered**: an existing QC6 rule decides it on every page it applies to (or on the sample the rule documents).
+- **Partly covered**: a QC6 rule decides part of it. The note says which part.
+- **Newly covered**: one of the 12 rules added here decides it, fully or in the part the note names.
+- **Missing, automatable**: it could be decided from what a check already fetches, but no rule exists yet. Section 6
+  is the backlog.
+- **Needs a person or an outside service**: either it is a judgement (is this claim supported, is this the right
+  profile, is the answer complete), or it needs data QC6 doesn't have (server logs, another site's index, the
+  owner's business facts). QC6 doesn't guess these: it doesn't mark a page as failing, and it doesn't treat it as
+  passing either.
+- **Excluded by the ruleset**: the ruleset itself says not to require it (meta keywords, optional metadata).
+
+## 2. What this work adds: 12 rules, all unscored
+
+All 12 rules are new, so they are not part of the health score (owner decision D4). They appear in Problems, Tickets,
+both workbooks, the PDFs and the SEO page view like every other rule.
+
+Each page rule applies only when the page has something to check. A page with no question headings, no FAQ markup or
+no article is *not applicable* for those rules, never a pass. Each check records how many pages every rule applied to.
+
+**From the page's server HTML** (`qc6/answer_checks.py`, run in the crawl's parse step; no extra request)
+
+| QC6 rule | Severity | Ruleset | What it reports |
+|---|---|---|---|
+| `QUESTION_HEADING_NO_ANSWER` | low | AEO-002, AEO-016, AEO-023, GEO-009 | A heading ending in "?" with fewer than 3 words of answer before the next heading of the same or a higher level. Text under a sub-heading counts as part of the answer. |
+| `FAQ_SCHEMA_NOT_VISIBLE` | medium | AEO-020, SCMA-008 | An FAQPage question, or its answer, that the page's text doesn't show. The first 80 characters are compared, as lower-case words. |
+| `ARTICLE_AUTHOR_MISSING` | low | GEO-007, TRST-007, SCMA-012 | An article (Article, BlogPosting, NewsArticle and their kinds, or og:type article) with no author anywhere: structured data, meta author, rel=author or itemprop=author. |
+| `ARTICLE_DATE_MISSING` | low | GEO-016, TRST-016, CONT-019 | An article with no publication date anywhere: structured data, article:published_time, `<time datetime>` or itemprop=datePublished. |
+| `SCHEMA_DATE_INVALID` | medium | SCMA-013, GEO-016, MEDIA-006 | datePublished, dateModified, dateCreated or uploadDate that isn't ISO 8601, is more than 2 days in the future, or a dateModified earlier than datePublished. |
+| `SCHEMA_SAMEAS_INVALID` | low | SCMA-011, GEO-006 | A sameAs entry that isn't a full http(s) address. Whether a profile is the right one is a judgement, so it is not checked. |
+| `ENTITY_NAME_MISMATCH` | low | GEO-027, GEO-003, SCMA-009 | og:site_name, the WebSite name and the page's only Organization name disagree (neither name contains the other). A page with several Organizations makes no claim. |
+| `MAIN_LANDMARK_MISSING` | low | ACCESS-008 | No `<main>` element and no role="main". |
+| `FORM_FIELD_NO_LABEL` | low | ACCESS-003 | A form field with no label, aria-label, aria-labelledby, title or placeholder (the names the browser's accessibility check accepts). |
+| `BUTTON_NO_NAME` | low | ACCESS-002 | A `<button>` with no text, aria-label, aria-labelledby, title, image alt or SVG title. |
+
+**From the check's own robots.txt** (`qc6/robots_check.py`; already fetched by every check)
+
+| QC6 rule | Severity | Ruleset | What it reports |
+|---|---|---|---|
+| `SEARCH_ENGINE_BLOCKED` | high | GEO-022, TECH-010 | Googlebot's or Bingbot's own group keeps it out of the home page. A block under `User-agent: *` alone stays `ROBOTS_TXT_BLOCKS_SITE`, so the two never report the same thing. |
+| `AI_CRAWLER_BLOCKED` | low | GEO-021, GEO-023, the AI crawler registry | An AI crawler's own group keeps it out of the home page: one problem per crawler, so each can be marked won't fix on its own. |
+
+Server HTML only: content a script adds later isn't seen. `CONTENT_ONLY_AFTER_JS` already reports pages whose content
+needs scripts, and the ruleset's own exclusion ("JavaScript-only content: inspect rendered DOM") is why these rules
+name the server HTML in their text.
+
+## 3. AI crawler registry and policy
+
+The registry is the ruleset's list, with what each crawler's robots.txt group controls:
+
+| Crawler | What its group controls | QC6 |
+|---|---|---|
+| OAI-SearchBot | ChatGPT search results | `AI_CRAWLER_BLOCKED` |
+| GPTBot | OpenAI model training | `AI_CRAWLER_BLOCKED` |
+| PerplexityBot | Perplexity search results | `AI_CRAWLER_BLOCKED` |
+| ClaudeBot | Anthropic model training | `AI_CRAWLER_BLOCKED` |
+| Applebot | Apple search services | `AI_CRAWLER_BLOCKED` |
+| Googlebot | Google Search | `SEARCH_ENGINE_BLOCKED` |
+| Bingbot | Bing (and Copilot) | `SEARCH_ENGINE_BLOCKED` |
+
+The ruleset says: "Never automatically unblock every AI crawler. The owner should decide which crawlers can access the
+website." So:
+
+- `AI_CRAWLER_BLOCKED` is low, unscored, and its text says the block can be intended.
+- Its fix is "confirm the choice; if not wanted, mark the problem won't fix". A won't-fix decision stays across checks,
+  like every other problem.
+- QC6 never suggests opening the site to every crawler. Only a crawler's own group counts. `User-agent: *` decides for
+  every crawler alike and has its own rule.
+- The optional *AI access* integration (engine `integrations/ai_access.py`) is unchanged. It covers more agents and
+  reads llms.txt and Content-Signal when someone runs it.
+
+## 4. False-positive prevention (ruleset section 26)
+
+| The ruleset says | QC6 |
+|---|---|
+| Multiple H1: a structural recommendation | `H1_MULTIPLE` is low |
+| Missing meta keywords: ignore | no rule; the tag is only shown on the SEO tags sheet |
+| Missing FAQ schema: don't require it | no rule requires FAQ markup; `FAQ_SCHEMA_NOT_VISIBLE` applies only to pages that have it |
+| Missing llms.txt: optional | no rule; the optional AI access integration reports it |
+| Missing Open Graph or Twitter tags: low-priority social | `OPEN_GRAPH_INCOMPLETE` is low; Twitter tags are shown, not judged |
+| Long title: a pixel-width diagnostic | `TITLE_OVER_PIXELS` uses the pixel estimate |
+| Short content: judge usefulness | `THIN_CONTENT` is a candidate for a person to judge |
+| No author on every page: page-specific | `ARTICLE_AUTHOR_MISSING` applies to articles only |
+| No LocalBusiness or Product schema everywhere: only on suitable pages | product rules apply to product pages only; nothing requires LocalBusiness |
+| robots.txt disallow is not noindex | crawl (robots) and indexing (noindex) rules stay separate |
+| JavaScript-only content: inspect the rendered page | the real-browser visits check a sample per template |
+| Empty alt on a decorative image may be right | `IMAGE_ALT_MISSING` reports a missing alt attribute, never `alt=""` |
+| Missing sitemap is not deindexing | sitemap rules are discovery problems |
+| Mandatory AI crawler access | `AI_CRAWLER_BLOCKED` is told, never judged (section 3) |
+
+## 5. Scores: the SEO, GEO and AEO scorecard
+
+`qc6/search_scorecard.py` counts three separate scores for every finished check, as the ruleset asks. They are
+informational: the health score, its weights and its formula don't change, and the scorecard writes nothing back.
+
+**Where it shows.** The SEO report screen (a panel above the elements), `GET /api/v2/runs/{id}/seo/scorecard`, the
+SEO workbook (sheets SEO GEO AEO scores, Score rules, Fix first, AI crawlers, and three Summary rows), the full audit
+workbook (the same four sheets), the management workbook (SEO GEO AEO Scores, Fix First), the executive SEO PDF (the
+three scores and the problems to fix first) and the technical SEO PDF (also each area and the AI crawlers).
+
+**One rule in one check**, from what the check already recorded (no request, no re-scan):
+
+| Result | When | In the score |
+|---|---|---|
+| Pass | no judged page fails | 100 % |
+| Partly | some judged pages fail | 1 − failing pages ÷ judged pages |
+| Fail | every judged page fails; for a rule about the host (robots.txt, HTTP redirect) or the sitemap files, any failure | 0 % |
+| Not applicable | a ruleset rule had nothing to check on any page (no question heading, no FAQ markup, no article ...) | left out, counted |
+| Not tested | the checker didn't run or failed, gave no answer, or the check is older than the rule | left out, counted, with the reason |
+
+Judged pages are the pages the rule's checker gave an answer for (the judged record of fix verification); for the
+`answer_checks` rules, only the pages where the rule applied. A rule that found problems where its record says
+nothing counts those pages as judged, never as a pass.
+
+**Weights.** Rules weigh their severity points from the ruleset (critical 10, high 7, medium 4, low 2). An area's score
+is the weighted mean of its tested rules. A score is the weighted mean of its tested areas, with the ruleset's area
+weights:
+
+| SEO | | GEO | | AEO | |
+|---|---:|---|---:|---|---:|
+| Technical SEO | 30 | Entity clarity | 25 | Direct answer quality | 30 |
+| On-page SEO | 25 | Information quality and evidence | 25 | Question coverage | 20 |
+| Content quality | 20 | Crawl and AI accessibility | 20 | Content structure | 20 |
+| Internal links | 15 | Source attribution and trust | 15 | Supporting evidence | 15 |
+| Structured data | 10 | Content structure and freshness | 15 | Relevant structured data | 15 |
+
+An area with no tested rule is left out and the rest are re-weighted; the share of the weight that could be tested is
+shown beside each score (with confidence high at 80 % or more, medium at 50 %, low below). *Question coverage* has no
+automated rule: whether a page answers the questions people ask is a judgement (AEO-003, AEO-012), so that area always
+reads not tested, never pass.
+
+**Fix first.** Critical and high rules that fail or partly fail are listed apart, whatever the scores.
+
+**AI crawlers.** The registry (section 3) with each crawler's state in the check: blocked by its own group, allowed,
+or not known. Told, never scored.
+
+## 6. Missing but automatable: the backlog
+
+Each of these could be decided from what a check already fetches, or with one extra request per check (marked). None
+is built yet. The order is the ruleset's severity, then ID.
+
+| Rule | Severity | What the rule checks | Note |
+|---|---|---|---|
+| LOC-002 | High | Check business address | LocalBusiness address |
+| MEDIA-003 | High | Check thumbnail |  |
+| MEDIA-004 | High | Check VideoObject schema |  |
+| SCMA-003 | High | Validate schema type | types against the schema.org vocabulary |
+| SCMA-004 | High | Validate property names | property names against the schema.org vocabulary |
+| SCMA-014 | High | Check image URLs in schema | schema image addresses are not requested |
+| SEC-008 | High | Check exposed sensitive data | key patterns in HTML, reported without the value |
+| TRST-004 | High | Check privacy policy | a privacy link on pages with forms |
+| ACCESS-007 | Medium | Check navigation landmarks | navigation landmark |
+| ACCESS-009 | Medium | Check table header semantics | table header cells |
+| CONT-006 | Medium | Identify keyword stuffing | repeated-term ratio; never shown as keyword density |
+| DISC-015 | Medium | Check image sitemap |  |
+| DISC-016 | Medium | Check video sitemap |  |
+| DISC-017 | Medium | Check news sitemap |  |
+| ECO-016 | Medium | Check shipping details | shipping details in Offer |
+| ECO-017 | Medium | Check return policies | return policy in Offer |
+| ECO-028 | Medium | Check merchant return and shipping schema |  |
+| GEO-005 | Medium | Check official contact information | contact details compared across pages |
+| GEO-018 | Medium | Check brand consistency | descriptions compared across pages |
+| IMG-010 | Medium | Check lazy loading | below-the-fold images loaded eagerly: the visit records positions |
+| IMG-015 | Medium | Detect missing image sitemap where valuable | image sitemap on image-heavy sites |
+| INTL-015 | Medium | Check international sitemap annotations | hreflang in sitemaps |
+| LOC-003 | Medium | Check business telephone | LocalBusiness telephone |
+| LOC-004 | Medium | Check business opening hours | LocalBusiness opening hours |
+| LOC-006 | Medium | Compare address across pages |  |
+| LOC-011 | Medium | Check contact page accessibility |  |
+| LOC-013 | Medium | Check business opening-hours schema |  |
+| MEDIA-001 | Medium | Detect video content | VideoObject markup is not validated yet |
+| MEDIA-002 | Medium | Check video description |  |
+| MEDIA-005 | Medium | Check duration |  |
+| MEDIA-008 | Medium | Check video discoverability |  |
+| MEDIA-009 | Medium | Check video sitemap |  |
+| MEDIA-011 | Medium | Check audio metadata |  |
+| MOB-002 | Medium | Detect horizontal overflow | horizontal overflow on the phone visit |
+| MOB-010 | Medium | Check mobile structured data | structured data on the phone visit against the server HTML |
+| PERF-012 | Medium | Inspect caching headers | caching headers of static files |
+| PERF-015 | Medium | Inspect third-party scripts | third-party script count |
+| PERF-020 | Medium | Identify repeated network requests | the same file requested twice |
+| SCMA-010 | Medium | Validate entity identifiers | @id stable across pages |
+| SCMA-017 | Medium | Detect duplicate schema scripts | repeated conflicting JSON-LD blocks |
+| SEC-004 | Medium | Check external script integrity | integrity attribute on other sites' scripts |
+| SEC-009 | Medium | Check cookie security attributes | Secure / HttpOnly / SameSite on cookies |
+| TRST-002 | Medium | Check About page | a link to an About page |
+| TRST-003 | Medium | Check contact information | a contact route |
+| TRST-005 | Medium | Check terms and conditions | a terms link on pages that sell |
+| TRST-019 | Medium | Check contact consistency | addresses and phone numbers compared across pages |
+| GEO-026 | Low | Check llms.txt accuracy | llms.txt links checked (one extra request: needs approval) |
+| IMG-013 | Low | Check descriptive filenames | uninformative file names |
+| META-021 | Low | Check favicon | favicon: a link rel=icon check |
+| PERF-019 | Low | Detect unnecessary preloads | preloads never used |
+
+## 7. Full mapping
+
+

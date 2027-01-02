@@ -28,8 +28,12 @@ STATES = (FAIL, WARNING, NOT_TESTED, PASS, NOT_APPLICABLE)
 JUDGED_VERSION = 1
 # rules added after the judged record existed, with the record's "rules" number that first judged them: an older record
 # shows them NOT_TESTED (rule_newer), never PASS. SEO-1c rules have their own number (seo_relations.RULE_SINCE).
-RULES_SINCE = {"HEAD_VALUE_UNFILLED": 1, "IMAGE_ALT_IS_FILENAME": 1, "OG_IMAGE_SHARED": 1}
-RULES_VERSION = 1
+RULES_SINCE = {"HEAD_VALUE_UNFILLED": 1, "IMAGE_ALT_IS_FILENAME": 1, "OG_IMAGE_SHARED": 1,
+               # SEO / GEO / AEO ruleset (qc6.answer_checks)
+               "SCHEMA_DATE_INVALID": 2, "SCHEMA_SAMEAS_INVALID": 2, "FAQ_SCHEMA_NOT_VISIBLE": 2,
+               "ENTITY_NAME_MISMATCH": 2, "QUESTION_HEADING_NO_ANSWER": 2, "ARTICLE_AUTHOR_MISSING": 2,
+               "ARTICLE_DATE_MISSING": 2}
+RULES_VERSION = 2
 
 
 class Category(NamedTuple):
@@ -87,11 +91,14 @@ CATEGORIES: Tuple[Category, ...] = (
              ("EMI_INVALID", "EMI_MISSING", "PRODUCT_AVAILABILITY_MISSING", "PRODUCT_CURRENCY_MISSING", "PRODUCT_DATA_MISSING",
               "PRODUCT_IDENTIFIER_MISSING", "PRODUCT_IMAGE_MISSING", "PRODUCT_NAME_MISSING", "PRODUCT_PRICE_MISSING",
               "SCHEMA_FIELD_MISSING", "SCHEMA_JSON_INVALID", "SCHEMA_MISSING", "SCHEMA_RECOMMENDED_MISSING",
-              "SCHEMA_VALUE_INVALID")),
+              "SCHEMA_VALUE_INVALID",
+              "SCHEMA_DATE_INVALID", "SCHEMA_SAMEAS_INVALID", "FAQ_SCHEMA_NOT_VISIBLE",    # SEO / GEO / AEO ruleset
+              "ENTITY_NAME_MISMATCH")),
     Category("content", "Content", "Enough unique, readable text in the server HTML",
              ("CONTENT_DUPLICATE", "JS_SHELL_SUSPECTED", "LOW_RELEVANCE", "NEAR_DUPLICATE", "PAGE_EMPTY", "PLACEHOLDER_TEXT",
               "READABILITY_DIFFICULT", "SEMANTIC_SIMILAR", "THIN_CONTENT",
-              "HEAD_VALUE_UNFILLED")),                                             # Website Intelligence
+              "HEAD_VALUE_UNFILLED",                                               # Website Intelligence
+              "QUESTION_HEADING_NO_ANSWER", "ARTICLE_AUTHOR_MISSING", "ARTICLE_DATE_MISSING")),  # SEO / GEO / AEO
 )
 CATEGORY_OF: Dict[str, str] = {r: c.key for c in CATEGORIES for r in c.rules}
 CATEGORY_KEYS = tuple(c.key for c in CATEGORIES)
@@ -205,10 +212,11 @@ def outcome_of(reason: Optional[str]) -> str:
 
 def store_judged(db_path: str, *, pages: Iterable[str], rule_pages: Dict[str, set], outcomes: Dict[str, str],
                  whole: bool, spot: bool, cut: Optional[str], images: bool,
-                 checker_errors: Optional[Dict[str, str]] = None) -> None:
+                 checker_errors: Optional[Dict[str, str]] = None, applicable: Optional[Dict[str, Any]] = None) -> None:
     """Record, in the check's coverage.db, what verification knew about each page: the rule -> judged pages sets (each
     stored as the smaller of 'only these' / 'all except these'), the pages without a conclusive answer and why, and the
-    whole-site flags. Rewritten on every post-crawl run of the check (pause / resume)."""
+    whole-site flags, and for the qc6.answer_checks rules on how many pages each applied (the SEO / GEO / AEO report's
+    not-applicable count). Rewritten on every post-crawl run of the check (pause / resume)."""
     universe = set(pages)
     bad = sorted(u for u, o in outcomes.items() if o not in ("removed", "robots_blocked"))
     blocked = sum(1 for o in outcomes.values() if o == "robots_blocked")
@@ -216,7 +224,9 @@ def store_judged(db_path: str, *, pages: Iterable[str], rule_pages: Dict[str, se
             "pages_without_answer": len(bad), "robots_blocked_pages": blocked, "images": bool(images),
             "checker_errors": dict(checker_errors or {}),
             "relations": _record_version(),            # which SEO-1c rules this record judged (seo_relations.RULE_SINCE)
-            "rules": RULES_VERSION}                    # which later rules it judged (RULES_SINCE)
+            "rules": RULES_VERSION,                    # which later rules it judged (RULES_SINCE)
+            "applicable": applicable or {},            # qc6.answer_checks rules: on how many pages each applied
+            "pages": len(universe)}                    # the judged universe (the scorecard's "all" mode)
     rows: List[Tuple[str, str, str]] = []
     for rule, judged in rule_pages.items():
         inside = set(judged) & universe

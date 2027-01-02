@@ -17,6 +17,7 @@ import os
 import re
 import shutil
 import time
+import traceback
 from typing import Any, Callable, Dict, Optional
 
 from qc6.settings import settings
@@ -41,6 +42,8 @@ KINDS: Dict[str, Dict[str, Any]] = {
                    "name": "qc-non-domain-urls-{host}-check{run}.xlsx"},
     "seo_workbook": {"label": "SEO workbook (Excel)", "type": XLSX, "ext": "xlsx", "needs": "seo",
                      "name": "qc-seo-workbook-{host}-check-{run}.xlsx"},
+    "seo_data": {"label": "Detailed SEO data workbook (Excel)", "type": XLSX, "ext": "xlsx", "needs": "seo",
+                 "name": "qc-seo-data-workbook-{host}-check-{run}.xlsx"},
     "components": {"label": "Component intelligence (Excel)", "type": XLSX, "ext": "xlsx", "needs": "components",
                    "name": "qc-components-{host}-check-{run}.xlsx"},
     "summary_pdf": {"label": "Summary for people (PDF)", "type": PDF, "ext": "pdf", "needs": "summary",
@@ -140,9 +143,25 @@ async def _non_domain(pool, site, run_id, path) -> None:
 
 async def _seo_workbook(pool, site, run_id, path) -> None:
     from qc6 import seo_report as SR, seo_report_render as RR
+    from qc6 import search_scorecard as SC
     run = dict(await pool.fetchrow("SELECT * FROM runs WHERE id = $1", run_id))
     full = await SR.summary(pool, run, detail=True)
+    try:                                   # the same SEO / GEO / AEO sheets as the endpoint; the workbook goes on without
+        full["scorecard"] = await SC.scorecard(pool, run_id, SR.db_path(run_id))
+    except Exception:                      # noqa: BLE001
+        logging.getLogger("qc6.report_centre").warning("SEO / GEO / AEO scorecard of run %s not made: %s", run_id,
+                                                       traceback.format_exc())
     await asyncio.to_thread(RR.write_xlsx, path, site, full, SR.db_path(run_id))
+
+
+async def _seo_data(pool, site, run_id, path) -> None:
+    from qc6 import data_workbook as DW, seo_report as SR
+    run = dict(await pool.fetchrow("SELECT * FROM runs WHERE id = $1", run_id))
+    inp = await DW.inputs(pool, run, site, SR.db_path(run_id))
+    try:
+        await asyncio.to_thread(DW.write, path, inp)
+    finally:
+        DW.cleanup(inp)
 
 
 async def _components(pool, site, run_id, path) -> None:
@@ -168,7 +187,7 @@ def _write(path: str, body: bytes) -> None:
 
 
 BUILDERS: Dict[str, Callable] = {"management": _management, "full_audit": _full_audit, "one_sheet": _one_sheet,
-                                 "non_domain": _non_domain, "seo_workbook": _seo_workbook, "summary_pdf": _summary_pdf,
+                                 "non_domain": _non_domain, "seo_workbook": _seo_workbook, "seo_data": _seo_data, "summary_pdf": _summary_pdf,
                                  "components": _components}
 
 

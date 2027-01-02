@@ -257,8 +257,13 @@ def build(run: Dict[str, Any], site: Dict[str, Any], d: Dict[str, Any], tickets:
             _images(wb.add_worksheet("Images Not OK"), F, d["images"])
         if d["pages_bad"]:
             _pages(wb.add_worksheet("Pages Not OK"), F, d["pages_bad"])
+ feature/seo-geo-aeo
+        if d.get("scorecard"):                           # added last: the report's existing sheets keep their order
+            _scorecard(wb, F, d["scorecard"])
+
         if image_qc is not None and image_qc["rules"]:
             _image_qc(wb, F, image_qc)
+ main
         _dashboard(wb, dash, F, d, run, site, tickets, prev, prev_run, score, pos, source, history)
         dash.activate()
         wb.close()
@@ -627,12 +632,22 @@ def _images(ws, F, images) -> None:
                  [7, 70, 11, 11, 12, 10, 60], rows, link_cols=(1, 6))
 
 
+ feature/seo-geo-aeo
+def _scorecard(wb, F, sc) -> None:
+    """SEO, GEO and AEO scores (qc6.search_scorecard): informational, beside the health score, with the critical and
+    high problems to fix first."""
+    from qc6 import search_scorecard as SC
+    _table_sheet(wb.add_worksheet("SEO GEO AEO Scores"), F, SC.SUMMARY_HEADER, SC.SUMMARY_WIDTHS, SC.summary_rows(sc))
+    _table_sheet(wb.add_worksheet("Fix First"), F, SC.BLOCKER_HEADER, SC.BLOCKER_WIDTHS, SC.blocker_rows(sc),
+                 note_empty="No critical or high problem fails in this check.")
+
 def _image_qc(wb, F, q) -> None:
     """Image QC (qc6.image_review): per rule, confirmed by QC and needs manual review apart, then every image problem."""
     from qc6 import image_review as IRV
     _table_sheet(wb.add_worksheet("Image QC"), F, IRV.SUMMARY_HEADER, IRV.SUMMARY_WIDTHS, IRV.summary_rows(q))
     _table_sheet(wb.add_worksheet("Image QC Problems"), F, IRV.ITEMS_HEADER, IRV.ITEMS_WIDTHS, IRV.item_rows(q),
                  link_cols=(1, 5))
+ main
 
 
 def _pages(ws, F, pages) -> None:
@@ -657,6 +672,8 @@ async def report_file(pool, site: Dict[str, Any], run_id: int, cache: bool = Fal
         d = await asyncio.to_thread(collect, run_id, templates)
     if d is None:
         return None
+    from qc6 import search_scorecard
+    d = {**d, "scorecard": await search_scorecard.scorecard(pool, run_id, db_path(run_id))}
     tickets = (await internal_tickets.list_for_site(pool, site, "all", "", "", run_id=run_id))["tickets"]
     texts = await _ticket_texts(pool, site["id"], [t["group_key"] for t in tickets], run_id)
     for t in tickets:

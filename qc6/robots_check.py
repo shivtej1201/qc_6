@@ -6,19 +6,55 @@ ROBOTS_TXT_TOO_BIG        over 500 KiB: Google ignores everything after the firs
 ROBOTS_TXT_BLOCKS_SITE    'Disallow: /' for every crawler (User-agent: *) with no Allow to open it again
 ROBOTS_TXT_BLOCKS_ASSETS  CSS or JavaScript the pages use is disallowed: Google can't render the pages as visitors see them
 ROBOTS_TXT_SITEMAP        a Sitemap line that isn't an absolute http(s) URL, or none at all (recommended)
+SEARCH_ENGINE_BLOCKED     Googlebot's or Bingbot's own group keeps it out of the home page (User-agent: * alone is
+                          ROBOTS_TXT_BLOCKS_SITE)
+AI_CRAWLER_BLOCKED        an AI search or AI crawler (AI_CRAWLERS) has its own group that keeps it out of the home
+                          page. Told, never judged: the owner decides which of these may read the site, and QC never
+                          suggests opening the site to every crawler
 A 404 robots.txt is fine (everything allowed) and is not reported.
 """
 from __future__ import annotations
 
 import re
 import urllib.parse
-from typing import Any, Dict, Iterable, List, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from qcv5.crawler.robots_rules import Robots
 
 KNOWN = {"user-agent", "allow", "disallow", "sitemap", "crawl-delay", "host", "clean-param", "request-rate",
          "visit-time", "noindex", "content-signal"}
 MAX_BYTES = 500 * 1024
+SEARCH_ENGINES = ("Googlebot", "Bingbot")
+# the AI crawler registry of the SEO / GEO / AEO ruleset (docs/implementation/SEO_GEO_AEO_GAP_ANALYSIS.md): what each
+# one's robots.txt group controls, in the words of its operator's documentation
+AI_CRAWLERS = {"OAI-SearchBot": "ChatGPT search results", "GPTBot": "OpenAI model training",
+               "PerplexityBot": "Perplexity search results", "ClaudeBot": "Anthropic model training",
+               "Applebot": "Apple search services (Siri, Spotlight)"}
+
+
+def own_group(rb: Robots, agent: str) -> bool:
+    """Whether robots.txt has a group for this agent itself (not only User-agent: *), as the parser matches it."""
+    token = agent.lower()
+    return any(name != "*" and (name == token or token.startswith(name)) for name in rb.groups)
+
+
+def crawler_access(rb: Robots, origin: str) -> List[Tuple[str, str, Dict[str, Any]]]:
+    """SEARCH_ENGINE_BLOCKED / AI_CRAWLER_BLOCKED: the agents whose own group disallows the home page."""
+    out: List[Tuple[str, str, Dict[str, Any]]] = []
+
+    def home_blocked(agent: str) -> Optional[str]:
+        ok, rule = rb.check(origin + "/", agent)
+        return None if ok or rb.check(origin + "/index.html", agent)[0] else rule
+
+    for agent in SEARCH_ENGINES:
+        rule = home_blocked(agent) if own_group(rb, agent) else None
+        if rule:
+            out.append(("SEARCH_ENGINE_BLOCKED", agent, {"value": f"{rule} under User-agent: {agent}"}))
+    for agent, purpose in AI_CRAWLERS.items():
+        rule = home_blocked(agent) if own_group(rb, agent) else None
+        if rule:
+            out.append(("AI_CRAWLER_BLOCKED", agent, {"value": f"{rule} under User-agent: {agent} ({purpose})"}))
+    return out
 
 
 def lint(raw: Dict[str, Any], asset_urls: Iterable[str] = ()) -> List[Tuple[str, str, Dict[str, Any]]]:
@@ -89,4 +125,5 @@ def lint(raw: Dict[str, Any], asset_urls: Iterable[str] = ()) -> List[Tuple[str,
         out.append(("ROBOTS_TXT_BLOCKS_ASSETS", "", {"value": f"{blocked[0][0]} ({blocked[0][1]})" +
                                                      (f" and {len(blocked) - 1} more" if len(blocked) > 1 else ""),
                                                      "url": url, "examples": [b[0] for b in blocked[:10]]}))
+    out.extend((rule, subject, {**fields, "url": url}) for rule, subject, fields in crawler_access(rb, origin))
     return out
