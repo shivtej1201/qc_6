@@ -70,8 +70,8 @@ def _category(d: Any, rule: str) -> str:
 # ------------------------------------------------------------------------------------------------ 20 Pareto
 PARETO_HEADER = ["Rank", "Rule ID", "Issue", "Category", "Worst severity", "Findings", "Share of findings (%)",
                  "Cumulative share (%)", "Addresses affected", "Share of pages in the check (%)", "Root causes (fixes)",
-                 "In the first 80 %"]
-PARETO_WIDTHS = [6, 30, 50, 14, 10, 9, 10, 10, 9, 10, 9, 10]
+                 "In the first 80 %", "Basis"]
+PARETO_WIDTHS = [6, 30, 50, 14, 10, 9, 10, 10, 9, 10, 9, 10, 12]
 
 
 def pareto(d: Any) -> List[Dict[str, Any]]:
@@ -91,9 +91,11 @@ def pareto(d: Any) -> List[Dict[str, Any]]:
 
 
 def pareto_rows(d: Any, rows: List[Dict[str, Any]]) -> Iterator[List[Any]]:
+    from qc6.rule_basis import basis
     for r in rows:
         yield [r["rank"], r["rule"], _title(d, r["rule"]), _category(d, r["rule"]), r["severity"], r["findings"],
-               r["share"], r["cum"], r["pages"], pct(r["in_check"], d.universe), r["fixes"], "yes" if r["vital"] else "no"]
+               r["share"], r["cum"], r["pages"], pct(r["in_check"], d.universe), r["fixes"], "yes" if r["vital"] else "no",
+               basis(r["rule"])]
 
 
 # ------------------------------------------------------------------------------------------------ 21 Root cause
