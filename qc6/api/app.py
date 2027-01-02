@@ -808,6 +808,10 @@ class ImageReviewIn(BaseModel):
     note: Optional[str] = Field(default="", max_length=2000)
 
 
+class ImageReviewManyIn(ImageReviewIn):
+    fix_ids: List[int] = Field(min_length=1, max_length=200)
+
+
 async def _image_qc_run(pool, site_id: int, run: Optional[int]) -> Optional[int]:
     if run is not None:
         ok = await pool.fetchval("SELECT 1 FROM runs WHERE id = $1 AND site_id = $2", run, site_id)
@@ -856,6 +860,24 @@ async def image_qc_review(site_id: int, fix_id: int, body: ImageReviewIn, me=Dep
         raise problem(404, "Image problem not found")
     await services.log(pool, me["workspace_id"], me["id"], "site.image_review", f"site:{site_id}",
                        {"fix_id": fix_id, "rule": out["rule"], "decision": out["decision"], "moved": len(out["fixes_moved"])})
+    return out
+
+
+@app.post("/api/v2/sites/{site_id}/image-qc/reviews")
+async def image_qc_review_many(site_id: int, body: ImageReviewManyIn, me=Depends(current_member)):
+    """The same decision for many image problems at once (at most 200), in one transaction. Each picture is decided
+    once; an id that isn't an image problem of this site is refused and listed, the rest go ahead."""
+    can_edit(me)
+    await site_for(site_id, me)
+    from qc6 import image_review as IRV
+    pool = await get_pool()
+    try:
+        out = await IRV.decide_many(pool, site_id, me["id"], body.fix_ids, body.decision, body.note or "")
+    except IRV.ReviewError as e:
+        raise problem(400, "Check the review", str(e))
+    await services.log(pool, me["workspace_id"], me["id"], "site.image_review", f"site:{site_id}",
+                       {"fix_ids": len(body.fix_ids), "images": len(out["images"]), "refused": len(out["refused"]),
+                        "decision": out["decision"], "moved": len(out["fixes_moved"])})
     return out
 
 

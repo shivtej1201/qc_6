@@ -686,3 +686,37 @@ banner findings and their 40 suggestions are gone.
 - 100K was not run.
 - The vision step was not benchmarked against a real model; none was available here.
 - CI runners don't install Tesseract, so the real-OCR tests run only where it is installed (here).
+
+## 13. After PR 6: bulk review
+
+Section 10 left out bulk review. It is built now, on the same decision as one image at a time (`qc6/image_review.py`).
+
+- `POST /api/v2/sites/{id}/image-qc/reviews` takes `{fix_ids, decision, note}`, 1 to 200 ids. Editor or owner only;
+  the site must belong to the caller's workspace (viewer: 403, another workspace: 403 / 404), and it is written to the
+  audit log like a single decision.
+- One transaction: every picked picture gets the decision, or none does. Each picture (rule and image key) is decided
+  once, whichever of its problems were picked, so two addresses of one picture known by its content are one decision.
+  An id that isn't an image problem of this site is refused and listed (`refused`), and the rest go ahead.
+- The fixes move exactly as for one decision (the lifecycle's allowed moves only, with a fix event), and the decision
+  is kept for later checks in the same way. QC's verdict is never changed: a needs-review problem a person confirmed
+  in bulk still counts as needs manual review.
+- The Images screen: editors and owners get a checkbox per problem, "Select all shown" (the first 200 when more are
+  shown), Clear, the five decisions and an optional note. A new filter clears the pick. Viewers see no checkboxes.
+
+## 14. After PR 6: the cropped preview
+
+The drawer of a problem with a screenshot now shows the image itself, cut from the visit's screenshot and outlined,
+with 24 px of the page around it (`web/src/views/imageCrop.ts`, `ImagePreview` in `ImageQc.tsx`).
+
+- It is drawn in the browser from the screenshot the visit already saved: no new file, so the 500 MB evidence cap is
+  not touched, and nothing changes on the server.
+- The place comes from the browser check's evidence: `position` (the image's place on the page, the same whatever
+  the scroll) and `box` (its drawn size). The visit's screenshot is the top of the page, the device's screen width
+  (desktop 1366, mobile 412 CSS px) and up to two screens tall, so the scale is the screenshot's width over the
+  screen width (the device's pixel ratio).
+- When the image is further down than the screenshot shows, or the check didn't record where it is or on which
+  screen, the drawer says so and shows the whole screenshot as before. An image cut by the screenshot's edge is
+  shown as far as it goes, and the caption says it goes on. A rule that records no place (the placeholder rules)
+  shows the whole screenshot with no note.
+- The outline is a drawing over the screenshot, not evidence: the caption says what it is and links the whole
+  screenshot.

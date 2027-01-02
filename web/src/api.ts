@@ -574,6 +574,10 @@ export const api = {
   imageReview: (sid: number, fixId: number, decision: ImageDecision, note = "") =>
     req<{ rule: string; image_key: string; decision: ImageDecision; fixes_moved: { fix_id: number; from: string; to: string }[] }>(
       "POST", `/api/v2/sites/${sid}/image-qc/${fixId}/review`, { decision, note }),
+  imageReviewMany: (sid: number, fixIds: number[], decision: ImageDecision, note = "") =>
+    req<{ decision: ImageDecision; images: { rule: string; image_key: string; fix_ids: number[] }[];
+      refused: { fix_id: number; why: string }[]; fixes_moved: { fix_id: number; from: string; to: string }[] }>(
+      "POST", `/api/v2/sites/${sid}/image-qc/reviews`, { fix_ids: fixIds, decision, note }),
   imagePlaceholders: (sid: number) => req<{ entries: ImagePlaceholder[]; categories: string[]; statuses: string[]; can_edit: boolean }>(
     "GET", `/api/v2/sites/${sid}/image-placeholders`),
   addImagePlaceholder: (sid: number, b: Partial<ImagePlaceholder>) => req<ImagePlaceholder>("POST", `/api/v2/sites/${sid}/image-placeholders`, b),

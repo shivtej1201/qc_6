@@ -145,6 +145,56 @@ def test_decisions_move_fixes_never_change_qc_verdicts_and_hold_across_checks(pg
     _go(pg_pool, body)
 
 
+def test_bulk_decision_decides_each_picture_once_in_one_transaction(pg_pool):
+    async def body(pool):
+        sid, member, rid = await _story(pool, "ImgBulk")
+        crop = await _fix(pool, sid, "IMG_EXCESSIVE_CROP", f"{BASE}/c.jpg")
+        ph1 = await _fix(pool, sid, "IMG_DEFAULT_PLACEHOLDER", f"{BASE}/none-1.jpg")
+        ph2 = await _fix(pool, sid, "IMG_DEFAULT_PLACEHOLDER", f"{BASE}/none-2.jpg")
+        other = await pool.fetchval("SELECT id FROM fixes WHERE site_id = $1 AND rule = 'TITLE_OVER_PIXELS'", sid)
+        out = await IRV.decide_many(pool, sid, member, [crop["id"], ph1["id"], ph2["id"], ph1["id"], other, 999999],
+                                    "intentional", "  shop design  ")
+        # the two addresses of one picture (same content) are one decision; the non-image and unknown ids are refused
+        assert sorted((i["rule"], tuple(i["fix_ids"])) for i in out["images"]) == sorted(
+            [("IMG_EXCESSIVE_CROP", (crop["id"],)), ("IMG_DEFAULT_PLACEHOLDER", (ph1["id"], ph2["id"]))])
+        assert [r["fix_id"] for r in out["refused"]] == [other, 999999] and out["note"] == "shop design"
+        assert sorted(m["fix_id"] for m in out["fixes_moved"]) == sorted([crop["id"], ph1["id"], ph2["id"]])
+        assert {(await _fix(pool, sid, r, u))["status"] for r, u in (("IMG_EXCESSIVE_CROP", f"{BASE}/c.jpg"),
+                ("IMG_DEFAULT_PLACEHOLDER", f"{BASE}/none-1.jpg"), ("IMG_DEFAULT_PLACEHOLDER", f"{BASE}/none-2.jpg"))} == {"wont_fix"}
+        assert await pool.fetchval("SELECT count(*) FROM image_reviews WHERE site_id = $1", sid) == 2
+        s = await IRV.summary(pool, sid, rid, items=True)
+        # counted per image problem: the one placeholder picture is two problems (two addresses), so 3 problems
+        assert s["totals"]["decisions"]["intentional"] == 3 and (s["totals"]["confirmed"], s["totals"]["needs_review"]) == (3, 1)
+        assert (await _fix(pool, sid, "IMG_DISTORTED", f"{BASE}/a.jpg"))["status"] == "open"        # not picked
+        # the same as one decision at a time: reopening in bulk moves them back
+        out = await IRV.decide_many(pool, sid, member, [crop["id"], ph1["id"]], "needs_review")
+        assert len(out["fixes_moved"]) == 3 and all(m["to"] == "open" for m in out["fixes_moved"])
+        for bad in ([], list(range(1, IRV.BULK_MAX + 2))):
+            with pytest.raises(IRV.ReviewError):
+                await IRV.decide_many(pool, sid, member, bad, "confirmed")
+        with pytest.raises(IRV.ReviewError):
+            await IRV.decide_many(pool, sid, member, [crop["id"]], "verified")
+        # all or nothing: a failure part way leaves no decision and no moved fix
+        real = IRV._record
+        calls = []
+
+        async def boom(conn, *a, **k):
+            calls.append(1)
+            if len(calls) == 2:
+                raise RuntimeError("stop")
+            return await real(conn, *a, **k)
+        IRV._record = boom
+        try:
+            with pytest.raises(RuntimeError):
+                await IRV.decide_many(pool, sid, member, [crop["id"], ph1["id"]], "false_positive")
+        finally:
+            IRV._record = real
+        rows = await pool.fetch("SELECT decision FROM image_reviews WHERE site_id = $1", sid)
+        assert {r["decision"] for r in rows} == {"needs_review"}
+        assert (await _fix(pool, sid, "IMG_EXCESSIVE_CROP", f"{BASE}/c.jpg"))["status"] == "open"
+    _go(pg_pool, body)
+
+
 def test_workbooks_and_pdf_show_the_same_figures(pg_pool, tmp_path):
     """A real crawl of the fixture site, with image problems of that check added: the full audit workbook, the
     management workbook and the technical PDF section give the same figures as the summary."""
@@ -266,3 +316,14 @@ def test_image_qc_api(env):
     stranger = {**H, "X-QC-User": "owner@other-review.test"}
     assert c.get(base, headers=stranger).status_code in (403, 404)
     assert c.post(f"{base}/{fid}/review", json={"decision": "confirmed"}, headers=stranger).status_code in (403, 404)
+    # many at once
+    dist = next(i["fix_id"] for i in c.get(base, headers=H).json()["items"] if i["rule"] == "IMG_DISTORTED")
+    r = c.post(f"{base}/reviews", json={"fix_ids": [fid, dist, 999999], "decision": "confirmed"}, headers=H)
+    assert r.status_code == 200, r.text
+    assert len(r.json()["images"]) == 2 and r.json()["refused"] == [{"fix_id": 999999, "why": "not an image problem of this site"}]
+    assert [m["fix_id"] for m in r.json()["fixes_moved"]] == [fid]                 # the won't-fix crop reopens
+    assert c.post(f"{base}/reviews", json={"fix_ids": [], "decision": "confirmed"}, headers=H).status_code == 422
+    assert c.post(f"{base}/reviews", json={"fix_ids": list(range(1, 202)), "decision": "confirmed"}, headers=H).status_code == 422
+    assert c.post(f"{base}/reviews", json={"fix_ids": [fid], "decision": "done"}, headers=H).status_code == 400
+    assert c.post(f"{base}/reviews", json={"fix_ids": [fid], "decision": "confirmed"}, headers=viewer).status_code == 403
+    assert c.post(f"{base}/reviews", json={"fix_ids": [fid], "decision": "confirmed"}, headers=stranger).status_code in (403, 404)

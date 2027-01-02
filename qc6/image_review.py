@@ -171,37 +171,87 @@ def _target(decision: str, status: str) -> Optional[str]:
     return None
 
 
-async def decide(pool, site_id: int, member_id: Optional[int], fix_id: int, decision: str, note: str = "") -> Dict[str, Any]:
-    """Record a person's decision for the image of fix `fix_id` and move the fixes of the same rule and image."""
-    from qc6 import services
+BULK_MAX = 200
+
+
+def _checked(decision: str, note: str) -> str:
     if decision not in DECISIONS:
         raise ReviewError(f"decision must be one of {', '.join(DECISIONS)}")
     note = (note or "").strip()
     if len(note) > 2000:
         raise ReviewError("note is longer than 2000 characters")
-    f = await pool.fetchrow("SELECT id, rule, subject, last_seen_run FROM fixes WHERE id = $1 AND site_id = $2", fix_id, site_id)
+    return note
+
+
+async def _image_of(conn, site_id: int, fix_id: int) -> Optional[Dict[str, Any]]:
+    """(rule, image key, address) of an image problem of this site, or None."""
+    f = await conn.fetchrow("SELECT id, rule, subject, last_seen_run FROM fixes WHERE id = $1 AND site_id = $2", fix_id, site_id)
     if f is None or f["rule"] not in RULES:
-        raise KeyError(fix_id)
-    ev = await pool.fetchval("SELECT evidence FROM findings WHERE fix_id = $1 AND run_id = $2 ORDER BY id LIMIT 1",
+        return None
+    ev = await conn.fetchval("SELECT evidence FROM findings WHERE fix_id = $1 AND run_id = $2 ORDER BY id LIMIT 1",
                              fix_id, f["last_seen_run"])
-    key = image_key(f["subject"], ev)
-    image = (f["subject"] or "").split("|")[-1]
+    return {"rule": f["rule"], "image_key": image_key(f["subject"], ev), "image": (f["subject"] or "").split("|")[-1]}
+
+
+async def _record(conn, site_id: int, member_id: Optional[int], img: Dict[str, Any], decision: str, note: str) -> List[Dict[str, Any]]:
+    """Keep the decision for this rule and image, and move the fixes of the same rule and image (inside `conn`'s
+    transaction)."""
+    from qc6 import services
+    await conn.execute(
+        """INSERT INTO image_reviews (site_id, rule, image_key, decision, note, image_url, decided_by)
+           VALUES ($1,$2,$3,$4,$5,$6,$7)
+           ON CONFLICT (site_id, rule, image_key) DO UPDATE SET decision = EXCLUDED.decision, note = EXCLUDED.note,
+             image_url = EXCLUDED.image_url, decided_by = EXCLUDED.decided_by, decided_at = now()""",
+        site_id, img["rule"], img["image_key"], decision, note, img["image"][:2000], member_id)
     moved = []
+    for g in await _same_image(conn, site_id, img["rule"], img["image_key"]):
+        to = _target(decision, g["status"])
+        if to:
+            await services.update_fix_in(conn, g["id"], member_id, status=to,
+                                         comment=f"Image review: {DECISION_TEXT[decision]}" + (f" - {note}" if note else ""))
+            moved.append({"fix_id": g["id"], "from": g["status"], "to": to})
+    return moved
+
+
+async def decide(pool, site_id: int, member_id: Optional[int], fix_id: int, decision: str, note: str = "") -> Dict[str, Any]:
+    """Record a person's decision for the image of fix `fix_id` and move the fixes of the same rule and image."""
+    note = _checked(decision, note)
+    async with pool.acquire() as conn:
+        img = await _image_of(conn, site_id, fix_id)
+        if img is None:
+            raise KeyError(fix_id)
+        async with conn.transaction():
+            moved = await _record(conn, site_id, member_id, img, decision, note)
+    return {"rule": img["rule"], "image_key": img["image_key"], "decision": decision, "note": note, "fixes_moved": moved}
+
+
+async def decide_many(pool, site_id: int, member_id: Optional[int], fix_ids: Iterable[int], decision: str,
+                      note: str = "") -> Dict[str, Any]:
+    """The same decision (and note) for the images of many problems at once, in one transaction: all of them or none.
+    Each picture (rule and image key) is decided once, whichever of its problems were picked; an id that isn't an
+    image problem of this site is refused and the rest go ahead. At most BULK_MAX ids."""
+    note = _checked(decision, note)
+    ids = list(dict.fromkeys(int(i) for i in fix_ids))
+    if not ids:
+        raise ReviewError("pick at least one image problem")
+    if len(ids) > BULK_MAX:
+        raise ReviewError(f"at most {BULK_MAX} image problems at once")
+    decided: List[Dict[str, Any]] = []
+    refused: List[Dict[str, Any]] = []
+    moved: List[Dict[str, Any]] = []
     async with pool.acquire() as conn:
         async with conn.transaction():
-            await conn.execute(
-                """INSERT INTO image_reviews (site_id, rule, image_key, decision, note, image_url, decided_by)
-                   VALUES ($1,$2,$3,$4,$5,$6,$7)
-                   ON CONFLICT (site_id, rule, image_key) DO UPDATE SET decision = EXCLUDED.decision, note = EXCLUDED.note,
-                     image_url = EXCLUDED.image_url, decided_by = EXCLUDED.decided_by, decided_at = now()""",
-                site_id, f["rule"], key, decision, note, image[:2000], member_id)
-            for g in await _same_image(conn, site_id, f["rule"], key):
-                to = _target(decision, g["status"])
-                if to:
-                    await services.update_fix_in(conn, g["id"], member_id, status=to,
-                                                 comment=f"Image review: {DECISION_TEXT[decision]}" + (f" - {note}" if note else ""))
-                    moved.append({"fix_id": g["id"], "from": g["status"], "to": to})
-    return {"rule": f["rule"], "image_key": key, "decision": decision, "note": note, "fixes_moved": moved}
+            images: Dict[tuple, Dict[str, Any]] = {}
+            for fid in ids:
+                img = await _image_of(conn, site_id, fid)
+                if img is None:
+                    refused.append({"fix_id": fid, "why": "not an image problem of this site"})
+                    continue
+                images.setdefault((img["rule"], img["image_key"]), {**img, "fix_ids": []})["fix_ids"].append(fid)
+            for img in images.values():
+                moved.extend(await _record(conn, site_id, member_id, img, decision, note))
+                decided.append({"rule": img["rule"], "image_key": img["image_key"], "fix_ids": img["fix_ids"]})
+    return {"decision": decision, "note": note, "images": decided, "refused": refused, "fixes_moved": moved}
 
 
 async def _same_image(conn, site_id: int, rule: str, key: str) -> List[Dict[str, Any]]:
