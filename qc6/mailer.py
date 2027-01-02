@@ -25,6 +25,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from qc6.sqlite_ro import ro_uri
 from qc6.settings import settings
+from qc6 import timezones
 
 log = logging.getLogger("qc6.mailer")
 
@@ -324,8 +325,8 @@ def compose(run: Dict[str, Any], site: Dict[str, Any], source: str, nums: Option
 
     rows: List[Tuple[str, List[Tuple[str, Any]]]] = [("Check", [
         ("Crawl job ID", f"Check {run['id']} (job RUN{run['id']})"), ("Sitemap / source", source or site.get("base_url", "")),
-        ("Status", verdict), ("Started", run["started_at"].strftime("%d %b %Y %H:%M:%S %Z") if run.get("started_at") else "-"),
-        ("Finished", run["finished_at"].strftime("%d %b %Y %H:%M:%S %Z") if run.get("finished_at") else "-"),
+        ("Status", verdict), ("Started", timezones.stamp(run["started_at"], "%d %b %Y %H:%M:%S") if run.get("started_at") else "-"),
+        ("Finished", timezones.stamp(run["finished_at"], "%d %b %Y %H:%M:%S") if run.get("finished_at") else "-"),
         ("Total processing time", _dur(run.get("started_at"), run.get("finished_at")))])]
     if nums:
         pg, ln, im = nums["pages"], nums["links"], nums["images"]
@@ -413,7 +414,13 @@ def verify_zip(path: str) -> bool:
 
 async def summary_for_run(pool, run_id: int, site: Dict[str, Any], attach: bool = True, alerts: Optional[List[str]] = None,
                           schedule: Optional[str] = None) -> Dict[str, Any]:
-    """Everything the e-mail needs: numbers, the verified report (path), the ticket status."""
+    """Everything the e-mail needs: numbers, the verified report (path), the ticket status. Times in the site's zone."""
+    with timezones.reporting(site):
+        return await _summary_for_run(pool, run_id, site, attach, alerts, schedule)
+
+
+async def _summary_for_run(pool, run_id: int, site: Dict[str, Any], attach: bool = True, alerts: Optional[List[str]] = None,
+                           schedule: Optional[str] = None) -> Dict[str, Any]:
     run = dict(await pool.fetchrow("SELECT * FROM runs WHERE id = $1", run_id))
     lst = await pool.fetchrow("SELECT label, progress FROM url_lists WHERE run_id = $1 ORDER BY id DESC LIMIT 1", run_id)
     source = (lst["label"] if lst else "") or ""

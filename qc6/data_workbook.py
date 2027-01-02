@@ -25,8 +25,9 @@ import sqlite3
 import tempfile
 import urllib.parse
 from collections import Counter, defaultdict
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import Any, Dict, Iterable, Iterator, List, Optional, Sequence, Tuple
+from qc6 import timezones
 
 VERSION = 6                                           # 2: sheets 08 and 09 (content quality); 3: links CSV; 4: 20-24; 5: Basis; 6: link / image attributes
 SHEET_MAX_ROWS = 1_048_576
@@ -1133,6 +1134,11 @@ def tech_rows(d: _Data) -> Iterator[List[Any]]:
 
 PERF_HEADER = ["Page", "Device", "Visit status", "Metric", "Value", "Unit", "Rating", "Good up to", "Poor from",
                "Measurement source", "Measured at (UTC)", "Status"]
+
+
+def perf_header() -> List[str]:
+    """PERF_HEADER with the report's time zone in the 'Measured at' title."""
+    return [f"Measured at ({timezones.label()})" if h == "Measured at (UTC)" else h for h in PERF_HEADER]
 PERF_WIDTHS = [60, 9, 10, 8, 10, 6, 18, 10, 10, 30, 20, 10]
 
 
@@ -1259,7 +1265,7 @@ def method_rows(inp: Dict[str, Any], counts: Dict[str, int]) -> List[List[Any]]:
            "CSV (Download: all links, CSV), with the same columns."] if inp.get("links_in_csv") else []),
         "Spelling, grammar and language checks are a separate part (Content quality); this version lists page data, "
         "metadata, headings, images, links, structured data, issues, duplicates and fix priority.",
-        f"Made {datetime.now(timezone.utc).strftime('%d %b %Y %H:%M')} UTC from check {inp['run']['id']}; "
+        f"Made {timezones.now_stamp()} from check {inp['run']['id']}; "
         f"workbook version {VERSION}.",
     )]
 
@@ -1314,8 +1320,8 @@ def _write_summary(b: _Book, ws: Any, d: _Data, inp: Dict[str, Any], fixes: List
         ("Website", site.get("base_url") or site.get("primary_host") or "", None),
         ("Project (site in QC)", site.get("name") or "", None),
         ("Check (crawl ID)", int(run["id"]), None),
-        ("Check started (UTC)", sheet_dates.to_excel(started), None),
-        ("Check ended (UTC)", sheet_dates.to_excel(finished), None),
+        (f"Check started ({timezones.label()})", sheet_dates.to_excel(started), None),
+        (f"Check ended ({timezones.label()})", sheet_dates.to_excel(finished), None),
         ("Pages in the check", len(src_rows) or d.universe, None),
         ("Pages listed in 02 Page Inventory", b.counts.get("pages", 0),
          "=" + "+".join(f"COUNTA('{n}'!$A:$A)-1" for n, _ in pages_parts) if pages_parts else None),
@@ -1590,7 +1596,7 @@ def write(path: str, inp: Dict[str, Any]) -> Dict[str, int]:
             b.table(which, ISSUE_HEADER, issue_rows(d, which, counter), ISSUE_WIDTHS, severity=["Severity"],
                     prio=["Priority"], empty="No findings in this group.")
         b.table("tech", TECH_HEADER, tech_rows(d), TECH_WIDTHS)
-        b.table("perf", PERF_HEADER, perf_rows(d), PERF_WIDTHS, status=["Status"],
+        b.table("perf", perf_header(), perf_rows(d), PERF_WIDTHS, status=["Status"],
                 empty="No browser visits in this check: Core Web Vitals weren't measured.")
         b.table("dups", ["Duplicate group ID", "Kind", "Duplicate value", "Occurrence count", "Affected URLs", "Rule",
                          "Status", "Recommended action"], dups, [12, 30, 60, 10, 80, 22, 10, 60], status=["Status"],

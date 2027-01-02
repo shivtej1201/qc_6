@@ -17,6 +17,7 @@ read fresh on every request, so a cached report is the same report the uncached 
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import hashlib
 import json
 import os
@@ -25,6 +26,8 @@ import threading
 from collections import OrderedDict
 from concurrent.futures import Future, ThreadPoolExecutor
 from typing import Any, Callable, Dict, Iterable, Optional, Tuple
+
+from qc6 import timezones
 
 MAX_ENTRIES = 8                     # a few checks' report inputs and Excel files; each a few MB at 10K pages
 MAX_BYTES = 200 * 1024 * 1024       # and never more than this in total
@@ -87,7 +90,7 @@ async def cached(kind: str, files: Iterable[str], args: Any, compute: Callable[[
     if ident is None:                                   # nothing to key on: behave exactly as without the cache
         stats["uncached"] += 1
         return await asyncio.to_thread(compute)
-    key = (kind, ident, _digest(args))
+    key = (kind, ident, _digest(args), timezones.report_zone())   # the same report in another zone shows other times
     joined = False
     with _mu:
         blob = _store.get(key)
@@ -101,7 +104,7 @@ async def cached(kind: str, files: Iterable[str], args: Any, compute: Callable[[
                 stats["joined"] += 1
             else:
                 stats["misses"] += 1
-                fut = _pool.submit(_work, key, files, ident, compute)
+                fut = _pool.submit(contextvars.copy_context().run, _work, key, files, ident, compute)   # keeps the zone
                 _inflight[key] = fut
     if blob is not None or joined:
         if discard is not None:

@@ -8,12 +8,13 @@ from __future__ import annotations
 
 from datetime import datetime
 from typing import Any, Dict, Iterable, List, Optional, Tuple
+from qc6 import timezones
 
 MAX_DATES = 6                 # dates spelled out in a remark; the count says how many in all
 
 
 def _d(ts: Optional[datetime]) -> str:
-    return ts.strftime("%d %b %Y") if ts else "?"
+    return timezones.local(ts).strftime("%d %b %Y") if ts else "?"
 
 
 async def for_run(pool, run_id: int, fix_ids: Optional[Iterable[int]] = None,
