@@ -18,28 +18,28 @@ The ruleset has 348 rules in 19 groups.
 | Headings (HEAD) | 10 | 3 | 4 | 0 | 0 | 3 | 0 |
 | Content quality (CONT) | 20 | 4 | 5 | 2 | 0 | 9 | 0 |
 | Links (LINK) | 16 | 11 | 2 | 0 | 0 | 3 | 0 |
-| Images (IMG) | 15 | 6 | 3 | 1 | 2 | 3 | 0 |
+| Images (IMG) | 15 | 6 | 3 | 2 | 1 | 3 | 0 |
 | Structured data (SCMA) | 20 | 4 | 3 | 10 | 0 | 3 | 0 |
-| GEO (GEO) | 30 | 1 | 5 | 10 | 1 | 13 | 0 |
+| GEO (GEO) | 30 | 1 | 5 | 11 | 0 | 13 | 0 |
 | AEO (AEO) | 25 | 0 | 5 | 3 | 0 | 17 | 0 |
 | Trust and expertise (TRST) | 20 | 0 | 1 | 7 | 0 | 12 | 0 |
-| International (INTL) | 15 | 6 | 3 | 0 | 1 | 5 | 0 |
+| International (INTL) | 15 | 6 | 3 | 1 | 0 | 5 | 0 |
 | Performance (PERF) | 20 | 9 | 7 | 0 | 3 | 1 | 0 |
 | Mobile (MOB) | 10 | 2 | 4 | 0 | 2 | 2 | 0 |
 | Security (SEC) | 10 | 5 | 1 | 3 | 0 | 1 | 0 |
-| Discovery and indexing (DISC) | 20 | 14 | 2 | 0 | 3 | 1 | 0 |
+| Discovery and indexing (DISC) | 20 | 14 | 2 | 3 | 0 | 1 | 0 |
 | Local SEO (LOC) | 15 | 0 | 4 | 5 | 0 | 6 | 0 |
 | Ecommerce (ECO) | 28 | 11 | 6 | 3 | 0 | 8 | 0 |
-| Video and media (MEDIA) | 12 | 0 | 1 | 8 | 1 | 2 | 0 |
+| Video and media (MEDIA) | 12 | 0 | 1 | 9 | 0 | 2 | 0 |
 | Accessibility (ACCESS) | 12 | 3 | 2 | 5 | 0 | 2 | 0 |
-| **All** | **348** | **113** | **70** | **58** | **13** | **92** | **2** |
+| **All** | **348** | **113** | **70** | **65** | **6** | **92** | **2** |
 
 How to read the statuses:
 
 - **Covered**: an existing QC6 rule decides it on every page it applies to (or on the sample the rule documents).
 - **Partly covered**: a QC6 rule decides part of it. The note says which part.
 - **Newly covered**: one of the rules added by this work (the 12 of section 2, then the backlog rules of sections
-  2.1 to 2.5) decides it, fully or in the part the note names.
+  2.1 to 2.7) decides it, fully or in the part the note names.
 - **Missing, automatable**: it could be decided from what a check already fetches, but no rule exists yet. Section 6
   is the backlog.
 - **Needs a person or an outside service**: either it is a judgement (is this claim supported, is this the right
@@ -184,6 +184,43 @@ Path, Domain or Expires), and for each image its `Cache-Control` and `Expires` h
 | `COOKIE_FLAGS_MISSING` | low | SEC-009 | A cookie the page sets without the flags it needs: on an https page, no `Secure`; `SameSite=None` without `Secure` (browsers refuse it); a cookie whose name says it holds a session or sign-in (session, sid, auth, token, jwt, login, remember) without `HttpOnly`. A missing `SameSite` isn't reported: browsers then use Lax. Only the final response is read, not the redirects before it. | Pages whose response was recorded with the cookie summary (checks made before it: not judged) |
 | `STATIC_FILES_NOT_CACHED` | low | PERF-012 in part | Images served with `Cache-Control: no-store`, `no-cache` or `max-age=0`, or with neither a `max-age` nor an `Expires` date. One finding for the site, with how many of the images and examples. PERF-012 also covers scripts and stylesheets, which the crawl doesn't fetch: that part isn't judged. | A whole-site check with 5 or more images whose headers are known |
 
+### 2.6 From the backlog: the sitemaps' extensions (5 rules, unscored)
+
+In `qc6/ruleset_sitemap_checks.py`, from the sitemap files a whole-site check already reads; nothing is fetched
+again. The sitemap reader now also checks each `<url>` entry's extensions (Google's image, video and news sitemap
+namespaces, and `xhtml:link` hreflang alternates) and keeps, per file, how many entries use each, how many break it
+and up to 5 examples (`runs/<id>/sitemap_files.json.gz`). These are reported apart from the sitemaps.org format:
+`SITEMAP_FORMAT_INVALID` is unchanged.
+
+| QC6 rule | Severity | Ruleset | What it reports | Judged |
+|---|---|---|---|---|
+| `SITEMAP_IMAGE_ENTRY_INVALID` | low | DISC-015 | Image entries (`<image:image>`) without an absolute http(s) `<image:loc>`. One finding per sitemap file. | A whole-site check that read the sitemap: every sitemap when the reader saw the whole tree and every file answered, else the files it read |
+| `SITEMAP_VIDEO_ENTRY_INVALID` | low | DISC-016, MEDIA-009 | Video entries without `<video:thumbnail_loc>`, `<video:title>`, `<video:description>`, or a `<video:content_loc>` or `<video:player_loc>`. | As above |
+| `SITEMAP_NEWS_ENTRY_INVALID` | low | DISC-017 | News entries without `<news:publication>` (`<news:name>`, `<news:language>`), a W3C `<news:publication_date>` or `<news:title>`. It doesn't judge whether the articles are recent: that needs the publishing date each article really has. | As above |
+| `SITEMAP_HREFLANG_INVALID` | low | INTL-015 | hreflang alternates with a code that isn't a language code (ISO 639, optional script and region, or `x-default`), one code given two addresses, or without the entry's own address. Whether the other pages list the entry back is not checked here. | As above |
+| `IMAGE_SITEMAP_MISSING` | low | IMG-015 | A site with 200 or more different images on its pages whose sitemaps list none. Image sitemaps are optional: it says they could help, nothing more. | A whole-site check in which the reader saw the whole sitemap tree and image QC ran |
+
+A sitemap read before this change has no extensions record: it isn't judged, and its fixes stay as they are.
+
+### 2.7 From the backlog: llms.txt (2 rules, unscored)
+
+In `qc6/ruleset_llms_checks.py`. The one extra request that was approved: each whole-site check asks for `/llms.txt`
+once, after the crawl, as one more request of the check. robots.txt decides first (the check's own robots policy),
+the request takes a slot on the check's pacing (so Crawl-delay and a host cooldown apply), it goes through the
+SSRF-safe client (every address checked and pinned), redirects are followed only on the same site (at most 3), and at
+most 512 KB is read. A spot check, a URL list or a paused check makes none.
+
+llms.txt is an optional proposal (llmstxt.org): a site without one gets no finding, and an address that answers with
+an HTML page is taken as no llms.txt.
+
+| QC6 rule | Severity | Ruleset | What it reports | Judged |
+|---|---|---|---|---|
+| `LLMS_TXT_LINK_BROKEN` | low | GEO-026 in part | Links in llms.txt to this site's pages that the check found broken (4xx / 5xx), redirected or noindex. The links are not fetched again: a link to a page the check didn't fetch is listed as not checked. Whether the descriptions in the file are accurate needs a person: not judged. | A whole-site check in which llms.txt answered, when every link to the site's pages was fetched by the check or one is broken |
+| `LLMS_TXT_INVALID` | low | GEO-026 in part | The file has no H1 title, the only part the proposal requires. | A whole-site check in which llms.txt answered |
+
+robots.txt disallowing `/llms.txt`, an error, a 5xx or 429, or a redirect to another site: nothing is judged, and
+fixes stay as they are.
+
 ## 3. AI crawler registry and policy
 
 The registry is the ruleset's list, with what each crawler's robots.txt group controls:
@@ -279,22 +316,16 @@ or not known. Told, never scored.
 Each of these could be decided from what a check already fetches, or with one extra request per check (marked). The
 High ones are built (section 2.1), and so are the commerce, local business, video and audio ones (section 2.2) and
 the page-level trust, accessibility, security and content ones (section 2.3) and the organisation compared across
-pages (section 2.4) and two from response headers (section 2.5); these 13 are not yet. The order is the ruleset's severity, then ID.
+pages (section 2.4), two from response headers (section 2.5), the sitemaps' extensions (section 2.6) and llms.txt
+(section 2.7); these 6 are not yet. The order is the ruleset's severity, then ID.
 
 | Rule | Severity | What the rule checks | Note |
 |---|---|---|---|
-| DISC-015 | Medium | Check image sitemap |  |
-| DISC-016 | Medium | Check video sitemap |  |
-| DISC-017 | Medium | Check news sitemap |  |
 | IMG-010 | Medium | Check lazy loading | below-the-fold images loaded eagerly: the visit records positions |
-| IMG-015 | Medium | Detect missing image sitemap where valuable | image sitemap on image-heavy sites |
-| INTL-015 | Medium | Check international sitemap annotations | hreflang in sitemaps |
-| MEDIA-009 | Medium | Check video sitemap |  |
 | MOB-002 | Medium | Detect horizontal overflow | horizontal overflow on the phone visit |
 | MOB-010 | Medium | Check mobile structured data | structured data on the phone visit against the server HTML |
 | PERF-015 | Medium | Inspect third-party scripts | third-party script count |
 | PERF-020 | Medium | Identify repeated network requests | the same file requested twice |
-| GEO-026 | Low | Check llms.txt accuracy | llms.txt links checked (one extra request: needs approval) |
 | PERF-019 | Low | Detect unnecessary preloads | preloads never used |
 
 ## 7. Full mapping

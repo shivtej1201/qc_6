@@ -37,6 +37,8 @@ from qc6 import seo_checks
 from qc6 import answer_checks
 from qc6 import ruleset_cross_checks
 from qc6 import ruleset_header_checks
+from qc6 import ruleset_sitemap_checks
+from qc6 import ruleset_llms_checks
 from qc6 import content_quality
 from qc6 import seo_extract
 from qc6.components import component as component_of
@@ -677,6 +679,12 @@ async def run_coverage(pool, run_id: int, site: Dict[str, Any], urls: List[str],
             control["engine"] = None
     if eng._stop_requested:                           # paused: every parsed page is already saved; build nothing yet
         return {"paused": True, "pages_done": int(stats.get("source_pages_processed") or 0)}
+    llms = None
+    if not opts.get("spot"):                          # GEO-026: the one approved extra request (qc6.ruleset_llms_checks)
+        try:
+            llms = await ruleset_llms_checks.fetch(eng, site)
+        except Exception:                             # noqa: BLE001  never stops the check: nothing judged
+            log.warning("llms.txt not read (the check goes on): %s", traceback.format_exc(limit=2))
     total = int(stats.get("source_pages_total") or len(urls))
     async with pool.acquire() as conn:                # every page is read; grouping problems and building the report next
         prog = {"stage": "analysing", "pages_done": int(stats.get("source_pages_processed") or total), "pages_total": total,
@@ -727,7 +735,7 @@ async def run_coverage(pool, run_id: int, site: Dict[str, Any], urls: List[str],
         raise
     out = await import_coverage(pool, run_id, site, db_path, job, eng.fingerprints, stats, pkg, text_fps=eng.text_fps,
                                 products=eng.products, steps=steps, schema=eng.schema, page_scans=eng.page_checks,
-                                robots_raw=_primary_robots(eng, site), weight=weight)
+                                robots_raw=_primary_robots(eng, site), weight=weight, llms=llms)
     out["facts"] = fact_counts
     if stats.get("spider"):
         out["spider"] = dict(stats["spider"])
@@ -856,7 +864,8 @@ async def _sitemap_reach(pool, site_id: int, rec: Optional[Dict[str, Any]]) -> s
         out |= {r["page_url"] for r in await pool.fetch(
             """SELECT DISTINCT fd.page_url FROM fixes f JOIN findings fd ON fd.fix_id = f.id AND fd.run_id = f.last_seen_run
                WHERE f.site_id = $1 AND f.source = 'coverage' AND f.rule = ANY($2::text[]) AND f.status = ANY($3::text[])""",
-            site_id, list(sitemap_audit.FILE_RULES), list(VERIFIABLE_STATES))}
+            site_id, list(sitemap_audit.FILE_RULES) + list(ruleset_sitemap_checks.ENTRY_RULES.values()),
+            list(VERIFIABLE_STATES))}
     return out
 
 
@@ -1221,7 +1230,8 @@ async def import_coverage(pool, run_id: int, site: Dict[str, Any], db_path: str,
                           steps: Optional["_Steps"] = None, schema: Optional[Dict[str, Any]] = None,
                           page_scans: Optional[Dict[str, Any]] = None,
                           robots_raw: Optional[Dict[str, Any]] = None,
-                          weight: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+                          weight: Optional[Dict[str, Any]] = None,
+                          llms: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     steps = steps or _Steps()
     spot = await spot_pages(pool, run_id)
     c = sqlite3.connect(db_path)
@@ -1426,6 +1436,26 @@ async def import_coverage(pool, run_id: int, site: Dict[str, Any], db_path: str,
     from qc6 import sitemap_audit
     sm_rec = None if spot is not None else sitemap_audit.load_records(run_opts.get("_sitemap_files_file"))
     sm_items, sm_judged = _sitemap_file_items(sm_rec)             # native sitemap findings (qc6.sitemap_audit)
+    for rule, url, value, ev in ruleset_sitemap_checks.findings(sm_rec):   # their extensions (image, video, news ...)
+        sm_items.append(Item(rule, url, "coverage", None, url, {"value": value}, ev))
+    sm_judged.update(ruleset_sitemap_checks.judged(sm_rec))
+    llms_judged: Dict[str, set] = {r: set() for r in ruleset_llms_checks.RULES}
+    if spot is None and llms:                          # GEO-026: llms.txt and its links to this site's pages
+        try:
+            keys = {k for u in (llms.get("links") or []) for k in ruleset_llms_checks._variants(u)}
+            known = {r["url"]: {"http_status": r["http_status"], "final_url": r["final_url"], "noindex": bool(r["noindex"])}
+                     for r in pages if r["url"] in keys}          # the pages this check fetched (its crawl records)
+            h = (urllib.parse.urlsplit(site.get("base_url") or "").hostname
+                 or (site.get("primary_host") or "").split(":", 1)[0]).lower()
+            hosts = {h, h[4:] if h.startswith("www.") else f"www.{h}"}
+            llms_judged, got = ruleset_llms_checks.judge(llms, known, hosts)
+            for rule, value, ev in got:
+                sm_items.append(Item(rule, llms["url"], "coverage", None, llms["url"], {"value": value}, ev))
+        except Exception:                              # noqa: BLE001
+            checker_errors["llms_txt"] = "exception"
+            log.warning("llms.txt checks failed (the check goes on): %s", traceback.format_exc())
+            llms_judged = {r: set() for r in ruleset_llms_checks.RULES}
+    sm_judged.update(llms_judged)
     items.extend(sm_items)
     rule_pages.update(sm_judged)
     rule_pages.update(sitemap_membership_unjudged(run_opts, bool((stats.get("spider") or {}).get("enabled"))))
@@ -1437,7 +1467,7 @@ async def import_coverage(pool, run_id: int, site: Dict[str, Any], db_path: str,
     img_qc: Optional[Dict[str, Any]] = None
     img_rows: Optional[List[Dict[str, Any]]] = None
     rule_pages.update({r: set() for r in image_qc.RULES + ("IMG_DEFAULT_PLACEHOLDER", "IMG_REPEATED_PLACEHOLDER",
-                                                          "STATIC_FILES_NOT_CACHED")})
+                                                          "STATIC_FILES_NOT_CACHED", "IMAGE_SITEMAP_MISSING")})
     if images_on:                                      # visual image QC: the decoded facts of each image (qc6.image_qc)
         try:
             img_rows = await asyncio.to_thread(image_qc.load, db_path, job)
@@ -1449,6 +1479,14 @@ async def import_coverage(pool, run_id: int, site: Dict[str, Any], db_path: str,
             rule_pages.update({r: {u for u, st in ok_status.items() if st and 200 <= st < 300} for r in image_qc.RULES})
             img_qc = {"conclusive": image_qc.conclusive_images(img_rows), "referenced": {r["image"] for r in img_rows},
                       "summary": image_qc.summary(img_rows, img_found)}
+            judged, missing = ruleset_sitemap_checks.image_sitemap_missing(sm_rec, (r["image"] for r in img_rows))
+            if judged and spot is None:                                      # IMG-015: many images, none in a sitemap
+                home = site.get("base_url") or f"https://{site['primary_host']}/"
+                rule_pages["IMAGE_SITEMAP_MISSING"] = {home}
+                if missing:
+                    items.append(Item("IMAGE_SITEMAP_MISSING", home, "coverage", None, site["primary_host"],
+                                      {"value": missing}, {"component": component_of("IMAGE_SITEMAP_MISSING"),
+                                                           "detail": missing}))
             judged, cache = ruleset_header_checks.site_finding(img_rows)      # PERF-012: the images' cache lifetime
             if judged and spot is None:
                 home = site.get("base_url") or f"https://{site['primary_host']}/"
@@ -1625,6 +1663,7 @@ async def import_coverage(pool, run_id: int, site: Dict[str, Any], db_path: str,
         cut = truncation(run_opts, stats, deepest)
         reach = await inspected_pages(pool, run_id, robots_raw, run_opts)
         reach |= await _sitemap_reach(pool, site["id"], sm_rec)
+        reach |= {u for v in llms_judged.values() for u in v}          # llms.txt, when it answered
     outcomes = await page_outcomes(pool, run_id)      # failed pages verify nothing (Phase 3.1)
     for u, why in scan_failed.items():                 # the page answered, but its own checks didn't all run
         outcomes.setdefault(u, why)

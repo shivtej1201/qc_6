@@ -21,6 +21,9 @@ A fix that a check did not see is verified only when the checker that produces i
 | `product` | template | parse-hook product extraction of the page and, for PRODUCT_DATA_MISSING, its template | each page's product extraction (scan record); PRODUCT_DATA_MISSING also compares the template's other pages | field rules: the page has product data now; PRODUCT_DATA_MISSING: the page has product data now, or a whole-site check in which every page answered and none was robots-blocked | no scan record, or no product data for a field rule -> unchanged; peers unknown -> held | `PRODUCT_DATA_MISSING`, `PRODUCT_NAME_MISSING`, `PRODUCT_PRICE_MISSING`, `PRODUCT_CURRENCY_MISSING`, `PRODUCT_AVAILABILITY_MISSING`, `PRODUCT_IDENTIFIER_MISSING`, `PRODUCT_IMAGE_MISSING` |
 | `og_shared` | whole site | each product page's og:image from its scan record, compared across the site's product pages | each 2xx product page's og:image (qc6.seo_checks.og_image, same scan record) compared across the site's product pages | a whole-site check, not cut by limits, in which every page answered and every HTML page has a scan record | spot / cut check -> unchanged; a page failed -> held (site_incomplete); pages robots-blocked -> held (robots_blocked_pages); a page without a scan record -> unchanged | `OG_IMAGE_SHARED` |
 | `entity_compare` | whole site | each page's organisations from its scan record, compared across the site's pages | each 2xx page's organisations (qc6.ruleset_cross_checks.entities, same scan record) compared across the site's pages | a whole-site check, not cut by limits, in which every page answered and every HTML page has a scan record | spot / cut check -> unchanged; a page failed -> held (site_incomplete); pages robots-blocked -> held (robots_blocked_pages); a page without a scan record -> unchanged | `CONTACT_DETAILS_INCONSISTENT`, `BRAND_DETAILS_INCONSISTENT`, `ENTITY_ID_UNSTABLE` |
+| `llms_txt` | whole site | the /llms.txt answer (status, H1, links) and the pages this check fetched | the site's /llms.txt: one request per whole-site check, after the crawl (robots.txt, the check's pacing, the SSRF-safe client); its links are matched to the pages the check fetched, never fetched again | a whole-site check in which llms.txt answered (or is absent: 404 / 410 / an HTML page); the links rule only when every link to the site's pages was fetched, or one is broken | spot check, URL list, robots.txt disallows it, an error, 5xx or 429 -> unchanged | `LLMS_TXT_LINK_BROKEN`, `LLMS_TXT_INVALID` |
+| `sitemap_extensions` | whole site | runs/<id>/sitemap_files.json.gz: each file's image / video / news / hreflang entries | each sitemap file's image, video, news and hreflang entries (the reader's extensions record, kept in runs/<id>/sitemap_files.json.gz) | a whole-site check that read the sitemap: every sitemap when the reader saw the whole tree and every file answered, else the files it read | spot check, URL list, or a file read before the extensions record -> unchanged | `SITEMAP_IMAGE_ENTRY_INVALID`, `SITEMAP_VIDEO_ENTRY_INVALID`, `SITEMAP_NEWS_ENTRY_INVALID`, `SITEMAP_HREFLANG_INVALID` |
+| `image_sitemap` | whole site | the images of the site's pages and the sitemaps' image entries | the distinct images on the site's pages (image QC) and the image entries of the sitemaps read | a whole-site check in which the reader saw the whole sitemap tree and image QC ran | spot check, image QC off or failed, or the sitemap tree not read whole -> unchanged | `IMAGE_SITEMAP_MISSING` |
 | `cookie_flags` | page | the Set-Cookie headers of the page's fetch: names and flags | the names and flags of the cookies the page's response set (qcv5 cookie_flags, never their values) | the page's response was recorded with its cookie summary | a page recorded before the cookie summary, or without a scan record -> unchanged | `COOKIE_FLAGS_MISSING` |
 | `image_cache` | whole site | the caching headers of the images' fetches | the Cache-Control and Expires headers of each image the check fetched (kept with its image facts) | a whole-site check with 5 or more images whose headers are known | spot check, image QC off or failed, or fewer than 5 images known -> unchanged | `STATIC_FILES_NOT_CACHED` |
 | `security_headers` | page | response headers of the page's fetch | the response headers recorded for each fetched page | the page's headers were recorded | headers not recorded -> unchanged | `PAGE_NOT_HTTPS`, `SECURITY_NO_HSTS`, `SECURITY_NO_CSP`, `SECURITY_NO_NOSNIFF`, `SECURITY_NO_FRAME_PROTECTION`, `SECURITY_NO_REFERRER_POLICY` |
@@ -48,7 +51,7 @@ A fix that a check did not see is verified only when the checker that produces i
 | `pagespeed` | template | PageSpeed Insights page-level field data (CrUX) for the template's sampled page | one page per template, top 10 templates by size | page-level (not origin) real-user data with LCP, INP and CLS each having p75 and a rating | local Lighthouse (no field data) or another page -> unchanged; origin-only / missing metric -> held (tool_incomplete) | `FIELD_EXPERIENCE_POOR` |
 | `journeys` | whole site | the configured journey's scripted run | the journeys run in this check | the journey ran and passed | journey not run or errored -> unchanged | `JOURNEY_FAILED` |
 
-## Rules (265)
+## Rules (272)
 
 | Rule | Checker | Inspection scope | Fix scope | Dimension |
 |---|---|---|---|---|
@@ -147,6 +150,7 @@ A fix that a check did not see is verified only when the checker that produces i
 | `IMAGE_DIMENSIONS_MISSING` | `page_checks` | page | template | performance |
 | `IMAGE_FILENAME_UNINFORMATIVE` | `answer_scan` | page | template | content |
 | `IMAGE_NOT_RESPONSIVE` | `page_checks` | page | template | performance |
+| `IMAGE_SITEMAP_MISSING` | `image_sitemap` | whole site | subject | content |
 | `IMG_ASPECT_RATIO_MISMATCH` | `image_rendered` | page + device | subject | experience |
 | `IMG_BLANK` | `image_qc` | page | subject | content |
 | `IMG_CONTEXT_MISMATCH` | `image_vision` | page | subject | content |
@@ -180,6 +184,8 @@ A fix that a check did not see is verified only when the checker that produces i
 | `LINK_TO_NOINDEX` | `link_graph` | whole site | subject | links |
 | `LINK_TO_NON_CANONICAL` | `link_graph` | whole site | subject | links |
 | `LINK_TO_PRIVATE_ADDRESS` | `v5_links` | page | subject | security |
+| `LLMS_TXT_INVALID` | `llms_txt` | whole site | subject | content |
+| `LLMS_TXT_LINK_BROKEN` | `llms_txt` | whole site | subject | content |
 | `LOCAL_BUSINESS_ADDRESS_MISSING` | `answer_scan` | page | template | content |
 | `LOCAL_BUSINESS_HOURS_MISSING` | `answer_scan` | page | template | content |
 | `LOCAL_BUSINESS_PHONE_MISSING` | `answer_scan` | page | template | content |
@@ -265,9 +271,12 @@ A fix that a check did not see is verified only when the checker that produces i
 | `SIGNAL_URL_INSECURE_HTTP` | `v5_links` | page | subject | technical |
 | `SITEMAP_DUPLICATE_URLS` | `sitemap_files` | whole site | subject | technical |
 | `SITEMAP_FORMAT_INVALID` | `sitemap_files` | whole site | subject | technical |
+| `SITEMAP_HREFLANG_INVALID` | `sitemap_extensions` | whole site | subject | technical |
+| `SITEMAP_IMAGE_ENTRY_INVALID` | `sitemap_extensions` | whole site | subject | technical |
 | `SITEMAP_LASTMOD_FUTURE` | `v5_sitemap_files` | whole site | subject | technical |
 | `SITEMAP_LASTMOD_INVALID` | `v5_sitemap_files` | whole site | subject | technical |
 | `SITEMAP_LASTMOD_MISSING` | `v5_sitemap_files` | whole site | subject | technical |
+| `SITEMAP_NEWS_ENTRY_INVALID` | `sitemap_extensions` | whole site | subject | technical |
 | `SITEMAP_PAGE_NO_IMPRESSIONS` | `search_console` | whole site | template | content |
 | `SITEMAP_SLASH_DUPLICATE` | `v5_cross_page` | whole site | template | technical |
 | `SITEMAP_TOO_LARGE` | `sitemap_files` | whole site | subject | technical |
@@ -277,6 +286,7 @@ A fix that a check did not see is verified only when the checker that produces i
 | `SITEMAP_URL_PARAMETERS` | `v5_page` | page | page | technical |
 | `SITEMAP_URL_PRIVATE` | `v5_page` | page | page | security |
 | `SITEMAP_URL_REDIRECTS` | `v5_page` | page | page | technical |
+| `SITEMAP_VIDEO_ENTRY_INVALID` | `sitemap_extensions` | whole site | subject | technical |
 | `SLOW_MAIN_CONTENT` | `visits` | page + device | template | performance |
 | `SLOW_RESPONSE_TO_TAP` | `visits` | page + device | template | experience |
 | `SLOW_SERVER` | `v5_page` | page | template | performance |

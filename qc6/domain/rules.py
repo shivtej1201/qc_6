@@ -1376,6 +1376,47 @@ _r("STATIC_FILES_NOT_CACHED", "subject", "low", "performance",
    "Serve images (and other static files) with Cache-Control: public, max-age=31536000 when their address changes with "
    "the file, or a shorter max-age when it doesn't.",
    "The next whole-site check finds a cache lifetime on the images.")
+# the sitemaps' extensions (qc6.ruleset_sitemap_checks; subject and page: the sitemap's address)
+_r("SITEMAP_IMAGE_ENTRY_INVALID", "subject", "low", "technical",
+   "The sitemap {subject} has image entries without an image address",
+   "Search engines can't use an image entry without its <image:loc>: {value}.",
+   "Give every <image:image> an absolute http(s) <image:loc> (the image's own address).",
+   "The next whole-site check finds every image entry complete.")
+_r("SITEMAP_VIDEO_ENTRY_INVALID", "subject", "low", "technical",
+   "The sitemap {subject} has incomplete video entries",
+   "Search engines ignore a video entry without its thumbnail, title, description and video address: {value}.",
+   "Give every <video:video> a <video:thumbnail_loc>, <video:title>, <video:description> and a <video:content_loc> "
+   "or <video:player_loc>.",
+   "The next whole-site check finds every video entry complete.")
+_r("SITEMAP_NEWS_ENTRY_INVALID", "subject", "low", "technical",
+   "The sitemap {subject} has incomplete news entries",
+   "A news entry needs its publication, date and title to be used: {value}.",
+   "Give every <news:news> a <news:publication> with <news:name> and <news:language>, a W3C <news:publication_date> "
+   "and a <news:title>.",
+   "The next whole-site check finds every news entry complete.")
+_r("SITEMAP_HREFLANG_INVALID", "subject", "low", "technical",
+   "The sitemap {subject} has invalid hreflang alternates",
+   "Search engines ignore alternates with an invalid language code, two addresses for one code, or without the "
+   "entry's own address: {value}.",
+   "Use ISO language codes (en, en-GB, x-default), one address per code, and list each entry's own address among its "
+   "alternates.",
+   "The next whole-site check finds every entry's alternates valid.")
+_r("IMAGE_SITEMAP_MISSING", "subject", "low", "content",
+   "The sitemaps of {subject} could list its images",
+   "Image entries in a sitemap help search engines find images, above all ones loaded by scripts: {value}.",
+   "Add <image:image> entries (the image sitemap extension) to the sitemap entries of the pages that show the images.",
+   "The next whole-site check finds images listed in a sitemap.")
+# the site's /llms.txt (qc6.ruleset_llms_checks; subject and page: the llms.txt address)
+_r("LLMS_TXT_LINK_BROKEN", "subject", "low", "content",
+   "The llms.txt of {subject} links to pages that don't work",
+   "AI tools that read llms.txt are sent to pages that are broken, moved or kept out of search: {value}.",
+   "Point each link in llms.txt at the page's current, indexable address, or remove the link.",
+   "The next whole-site check finds every llms.txt link to the site's pages answering.")
+_r("LLMS_TXT_INVALID", "subject", "low", "content",
+   "The llms.txt of {subject} has no title",
+   "An llms.txt needs at least an H1 title naming the site or project: {value}.",
+   "Start llms.txt with a line '# <site or project name>', then a short summary and the links.",
+   "The next whole-site check finds an H1 title in llms.txt.")
 _r("HTTP_NOT_REDIRECTED", "subject", "high", "security",
    "The http:// address of {subject} doesn't move visitors to https://",
    "People who type the address or follow old links stay on an insecure copy of the site ({value}).",

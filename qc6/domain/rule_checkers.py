@@ -149,6 +149,26 @@ CHECKERS: Dict[str, Checker] = {
         "a whole-site check, not cut by limits, in which every page answered and every HTML page has a scan record",
         "spot / cut check -> unchanged; a page failed -> held (site_incomplete); pages robots-blocked -> held "
         "(robots_blocked_pages); a page without a scan record -> unchanged"),
+    "llms_txt": Checker(
+        ("LLMS_TXT_LINK_BROKEN", "LLMS_TXT_INVALID"),
+        "the site's /llms.txt: one request per whole-site check, after the crawl (robots.txt, the check's pacing, the "
+        "SSRF-safe client); its links are matched to the pages the check fetched, never fetched again",
+        "a whole-site check in which llms.txt answered (or is absent: 404 / 410 / an HTML page); the links rule only "
+        "when every link to the site's pages was fetched, or one is broken",
+        "spot check, URL list, robots.txt disallows it, an error, 5xx or 429 -> unchanged"),
+    "sitemap_extensions": Checker(
+        ("SITEMAP_IMAGE_ENTRY_INVALID", "SITEMAP_VIDEO_ENTRY_INVALID", "SITEMAP_NEWS_ENTRY_INVALID",
+         "SITEMAP_HREFLANG_INVALID"),
+        "each sitemap file's image, video, news and hreflang entries (the reader's extensions record, kept in "
+        "runs/<id>/sitemap_files.json.gz)",
+        "a whole-site check that read the sitemap: every sitemap when the reader saw the whole tree and every file "
+        "answered, else the files it read",
+        "spot check, URL list, or a file read before the extensions record -> unchanged"),
+    "image_sitemap": Checker(
+        ("IMAGE_SITEMAP_MISSING",),
+        "the distinct images on the site's pages (image QC) and the image entries of the sitemaps read",
+        "a whole-site check in which the reader saw the whole sitemap tree and image QC ran",
+        "spot check, image QC off or failed, or the sitemap tree not read whole -> unchanged"),
     "cookie_flags": Checker(
         ("COOKIE_FLAGS_MISSING",),
         "the names and flags of the cookies the page's response set (qcv5 cookie_flags, never their values)",
@@ -325,6 +345,9 @@ _PROFILE: Dict[str, Tuple[str, str]] = {
     "product": ("template", "parse-hook product extraction of the page and, for PRODUCT_DATA_MISSING, its template"),
     "og_shared": ("whole site", "each product page's og:image from its scan record, compared across the site's product pages"),
     "entity_compare": ("whole site", "each page's organisations from its scan record, compared across the site's pages"),
+    "llms_txt": ("whole site", "the /llms.txt answer (status, H1, links) and the pages this check fetched"),
+    "sitemap_extensions": ("whole site", "runs/<id>/sitemap_files.json.gz: each file's image / video / news / hreflang entries"),
+    "image_sitemap": ("whole site", "the images of the site's pages and the sitemaps' image entries"),
     "cookie_flags": ("page", "the Set-Cookie headers of the page's fetch: names and flags"),
     "image_cache": ("whole site", "the caching headers of the images' fetches"),
     "security_headers": ("page", "response headers of the page's fetch"),
