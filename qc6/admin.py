@@ -7,10 +7,14 @@
     python -m qc6.admin set-password priya@acme.com          # QC6_AUTH=local: asks for the new password
     python -m qc6.admin reset-2fa priya@acme.com             # turns two-factor off when someone lost their phone
     python -m qc6.admin import-v5-config 1 path/to/qc_v5/.env      # V5 settings (page limit, timeouts, retries) -> site 1
+    python -m qc6.admin backup [folder] [--no-files]       # database + data folder -> a new backup folder
+    python -m qc6.admin verify-backup folder               # every file there, with its checksum
+    python -m qc6.admin restore folder [--no-files]        # into an empty database (and data folder) only
 """
 from __future__ import annotations
 
 import asyncio
+import os
 import sys
 
 from qc6 import services
@@ -18,7 +22,39 @@ from qc6.db.migrate import migrate
 from qc6.db.pool import close_pool, get_pool
 
 
+async def backup_commands(argv) -> int:
+    """backup / verify-backup / restore: before main()'s migrate, which would change the database they read or
+    fill. Messages never show the database address (it can hold a password)."""
+    from qc6 import backup as B
+    from qc6.settings import settings
+    no_files = "--no-files" in argv
+    args = [a for a in argv[1:] if a != "--no-files"]
+    try:
+        if argv[0] == "backup" and len(args) <= 1:
+            dest = args[0] if args else B.default_folder(os.path.join(os.path.dirname(os.path.abspath(settings.data_dir)),
+                                                                      "backups"))
+            await B.backup(settings.database_url, None if no_files else settings.data_dir, dest)
+            print("Keep it like the data itself: it holds secret.key and every saved setting. Never send it by "
+                  "e-mail or chat." if not no_files else "The data folder (and secret.key) isn't in it: back that "
+                  "up too, or saved passwords can't be read after a restore.")
+        elif argv[0] == "verify-backup" and len(args) == 1:
+            m = B.verify(args[0])
+            print(f"OK: {len(m['tables'])} tables, {sum(t['rows'] for t in m['tables'].values()):,} rows, "
+                  f"{'with' if 'files.zip' in m['files'] else 'without'} the data folder; made {m['created_at']}.")
+        elif argv[0] == "restore" and len(args) == 1:
+            await B.restore(settings.database_url, None if no_files else settings.data_dir, args[0])
+        else:
+            print(__doc__)
+            return 2
+    except B.BackupError as e:
+        print(str(e))
+        return 2
+    return 0
+
+
 async def main(argv) -> int:
+    if argv[:1] in (["backup"], ["verify-backup"], ["restore"]):
+        return await backup_commands(argv)
     await migrate()
     pool = await get_pool()
     try:
