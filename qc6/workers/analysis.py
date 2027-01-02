@@ -356,7 +356,8 @@ CROSS_PAGE_RULES = {"NEAR_DUPLICATE", "DEEP_PAGE", "NOT_REACHABLE_FROM_HOME", "T
                     "OG_IMAGE_SHARED",                        # Website Intelligence (qc6.seo_checks.og_shared)
                     "CONTACT_DETAILS_INCONSISTENT", "BRAND_DETAILS_INCONSISTENT", "ENTITY_ID_UNSTABLE",  # ruleset_cross_checks
                     "SITEMAP_IMAGE_ENTRY_INVALID", "SITEMAP_VIDEO_ENTRY_INVALID", "SITEMAP_NEWS_ENTRY_INVALID",
-                    "SITEMAP_HREFLANG_INVALID", "IMAGE_SITEMAP_MISSING"}      # ruleset_sitemap_checks
+                    "SITEMAP_HREFLANG_INVALID", "IMAGE_SITEMAP_MISSING",      # ruleset_sitemap_checks
+                    "LLMS_TXT_LINK_BROKEN", "LLMS_TXT_INVALID"}               # ruleset_llms_checks
 CROSS_PAGE_SUBJECTS = {"ORPHAN_PAGE", "NOT_IN_SITEMAP", "DUPLICATE_TITLE", "DUPLICATE_META_DESCRIPTION", "DUPLICATE_H1",
                        "DUPLICATE_CONTENT", "TRAILING_SLASH_DUPLICATE", "NOINDEX_IN_SITEMAP", "SITEMAP_URL_NOT_CANONICAL"}
 
