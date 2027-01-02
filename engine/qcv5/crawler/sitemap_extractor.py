@@ -109,15 +109,30 @@ def _ext_note(ext: Dict[str, Any], kind: str, loc: str, why: str) -> None:
         ext["examples"][kind].append(f"{loc[:200]}: {why}")
 
 
-def _children(el) -> Dict[str, Any]:
-    out: Dict[str, Any] = {}
-    for c in el:
-        out.setdefault(_strip_tag_ns(c.tag).lower(), c)
-    return out
+_GOOGLE_NS = "{http://www.google.com/schemas/sitemap-"
+_T_IMAGE, _T_VIDEO, _T_NEWS = f"{{{NS_IMAGE}}}image", f"{{{NS_VIDEO}}}video", f"{{{NS_NEWS}}}news"
+_I_LOC = f"{{{NS_IMAGE}}}loc"
+_V = {k: f"{{{NS_VIDEO}}}{k}" for k in ("thumbnail_loc", "title", "description", "content_loc", "player_loc")}
+_N = {k: f"{{{NS_NEWS}}}{k}" for k in ("publication", "name", "language", "publication_date", "title")}
+_CODE_OK: Dict[str, bool] = {}
 
 
-def _http(v: Optional[str]) -> bool:
-    return bool(v) and urllib.parse.urlsplit(v.strip()).scheme.lower() in ("http", "https")
+def _text(el, tag: str) -> str:
+    c = el.find(tag) if el is not None else None
+    return (c.text or "").strip() if c is not None else ""
+
+
+def _http(v: str) -> bool:
+    return v[:8].lower().startswith(("http://", "https://"))
+
+
+def _code_ok(code: str) -> bool:
+    ok = _CODE_OK.get(code)
+    if ok is None:
+        ok = bool(_HREFLANG.match(code))
+        if len(_CODE_OK) < 1000:
+            _CODE_OK[code] = ok
+    return ok
 
 
 def ext_entry(ext: Dict[str, Any], loc: str, el, alternates: List[Dict[str, str]]) -> None:
@@ -128,31 +143,28 @@ def ext_entry(ext: Dict[str, Any], loc: str, el, alternates: List[Dict[str, str]
     one address per code, and the entry's own address among them."""
     seen = set()
     for sub in el:
-        tag = sub.tag if isinstance(sub.tag, str) else ""
-        ns = tag[1:].split("}", 1)[0] if tag.startswith("{") else ""
-        name = _strip_tag_ns(tag).lower()
-        if ns == NS_IMAGE and name == "image":
-            kind, kids = "image", _children(sub)
-            loc_el = kids.get("loc")
-            why = "" if loc_el is not None and _http(loc_el.text) else "an <image:image> without an http(s) <image:loc>"
-        elif ns == NS_VIDEO and name == "video":
-            kind, kids = "video", _children(sub)
-            lacks = [f"<video:{k}>" for k in ("thumbnail_loc", "title", "description")
-                     if kids.get(k) is None or not (kids[k].text or "").strip()]
-            if not any(kids.get(k) is not None and _http(kids[k].text) for k in ("content_loc", "player_loc")):
+        tag = sub.tag
+        if not isinstance(tag, str) or not tag.startswith(_GOOGLE_NS):
+            continue
+        if tag == _T_IMAGE:
+            kind = "image"
+            why = "" if _http(_text(sub, _I_LOC)) else "an <image:image> without an http(s) <image:loc>"
+        elif tag == _T_VIDEO:
+            kind = "video"
+            lacks = [f"<video:{k}>" for k in ("thumbnail_loc", "title", "description") if not _text(sub, _V[k])]
+            if not (_http(_text(sub, _V["content_loc"])) or _http(_text(sub, _V["player_loc"]))):
                 lacks.append("<video:content_loc> or <video:player_loc>")
             why = f"a <video:video> without {', '.join(lacks)}" if lacks else ""
-        elif ns == NS_NEWS and name == "news":
-            kind, kids = "news", _children(sub)
-            pub = kids.get("publication")
-            pk = _children(pub) if pub is not None else {}
-            lacks = [f"<news:{k}>" for k, node in (("name", pk.get("name")), ("language", pk.get("language")),
-                                                   ("title", kids.get("title")))
-                     if node is None or not (node.text or "").strip()]
-            date = kids.get("publication_date")
-            if date is None or not (date.text or "").strip():
+        elif tag == _T_NEWS:
+            kind = "news"
+            pub = sub.find(_N["publication"])
+            lacks = [f"<news:{k}>" for k, v in (("name", _text(pub, _N["name"])),
+                                                ("language", _text(pub, _N["language"])),
+                                                ("title", _text(sub, _N["title"]))) if not v]
+            date = _text(sub, _N["publication_date"])
+            if not date:
                 lacks.append("<news:publication_date>")
-            elif not lastmod_ok(date.text.strip()):
+            elif not lastmod_ok(date):
                 lacks.append("a W3C <news:publication_date>")
             why = f"a <news:news> without {', '.join(lacks)}" if lacks else ""
         else:
@@ -166,16 +178,18 @@ def ext_entry(ext: Dict[str, Any], loc: str, el, alternates: List[Dict[str, str]
         ext["hreflang"] += 1
         codes: Dict[str, str] = {}
         why = ""
+        own = False
         for a in alternates:
-            code, href = (a.get("hreflang") or "").strip(), (a.get("href") or "").strip()
-            if not _HREFLANG.match(code):
+            code, href = a.get("hreflang") or "", a.get("href") or ""
+            if not _code_ok(code):
                 why = f"hreflang {code[:20]!r} isn't a language code"
                 break
-            if codes.get(code.lower(), href) != href:
+            key = code.lower()
+            if codes.setdefault(key, href) != href:
                 why = f"hreflang {code[:20]!r} given two addresses"
                 break
-            codes[code.lower()] = href
-        if not why and loc not in {a.get("href") for a in alternates}:
+            own = own or href == loc
+        if not why and not own:
             why = "its own address isn't among its hreflang alternates"
         if why:
             _ext_note(ext, "hreflang", loc, why)
