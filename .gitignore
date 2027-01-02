@@ -2,6 +2,8 @@ __pycache__/
 *.pyc
 .venv/
 var/
+# the encryption key the launcher makes in the data folder, wherever QC6_DATA_DIR points inside the checkout
+secret.key
 web/node_modules/
 *.zip
 .env
