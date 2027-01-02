@@ -843,6 +843,71 @@ _r("PRIVACY_LINK_MISSING", "template", "medium", "content",
    "People are asked for their details without being told how they will be used: {value}.",
    "Link to the privacy policy from the page, next to the form or in the footer.",
    "The next check finds a privacy policy link on every page with such a form.")
+# commerce, local business, video and audio (qc6.ruleset_schema_checks, the page's server HTML)
+_r("OFFER_SHIPPING_MISSING", "template", "low", "content",
+   "{n_pages} {template} could add shipping details to their product offers",
+   "Shipping details are recommended (not required): with them shopping results can show delivery cost and time. "
+   "{value}.",
+   "Add shippingDetails (an OfferShippingDetails with shippingRate and shippingDestination) to each offer, or "
+   "hasShippingService on the Organization.",
+   "The next check finds shipping details for every priced offer.")
+_r("OFFER_RETURN_POLICY_MISSING", "template", "low", "content",
+   "{n_pages} {template} could add a return policy to their product offers",
+   "A return policy is recommended (not required): with it shopping results can show the returns terms. {value}.",
+   "Add hasMerchantReturnPolicy (a MerchantReturnPolicy) to each offer, or once on the Organization.",
+   "The next check finds a return policy for every priced offer.")
+_r("MERCHANT_POLICY_INCOMPLETE", "template", "medium", "content",
+   "{n_pages} {template} have a return policy or shipping details missing a required field",
+   "Search engines ignore a return policy or shipping details without their required fields: {value}.",
+   "Give MerchantReturnPolicy applicableCountry and a returnPolicyCategory (with merchantReturnDays for a finite "
+   "window), and OfferShippingDetails shippingDestination and shippingRate.",
+   "The next check finds the required fields.")
+_r("LOCAL_BUSINESS_PHONE_MISSING", "template", "low", "content",
+   "{n_pages} {template} describe a local business without a telephone number",
+   "Local results and maps show a number to call when the business gives one: {value}.",
+   "Add telephone, in international form (+91 20 1234 5678), matching the number shown on the page.",
+   "The next check finds a telephone for every local business.")
+_r("LOCAL_BUSINESS_HOURS_MISSING", "template", "low", "content",
+   "{n_pages} {template} describe a local business without opening hours",
+   "Local results show whether the business is open when it gives its hours: {value}.",
+   "Add openingHoursSpecification (dayOfWeek, opens, closes) matching the hours shown on the page.",
+   "The next check finds opening hours for every local business.")
+_r("OPENING_HOURS_INVALID", "template", "medium", "content",
+   "{n_pages} {template} give opening hours search engines can't read",
+   "Opening hours in the wrong form are ignored, so the business may show as closed or without hours: {value}.",
+   "Write openingHours as \"Mo-Fr 09:00-17:00\", or use openingHoursSpecification with dayOfWeek (Monday ...) and "
+   "opens / closes as hh:mm.",
+   "The next check finds readable opening hours.")
+_r("SCHEMA_DUPLICATE_CONFLICT", "template", "medium", "content",
+   "{n_pages} {template} describe the same thing twice with different values",
+   "Search engines can't tell which description is right, and may use neither: {value}.",
+   "Describe each entity once, or give every description of it the same values (one @id, one price).",
+   "The next check finds one set of values for each entity.")
+_r("VIDEO_NOT_MARKED_UP", "template", "low", "content",
+   "{n_pages} {template} have a video with no video structured data",
+   "Search engines find and show videos more readily with VideoObject markup: {value}.",
+   "Add a VideoObject for each video: name, description, thumbnailUrl, uploadDate, and contentUrl or embedUrl.",
+   "The next check finds a VideoObject on every page with a video.")
+_r("VIDEO_DESCRIPTION_MISSING", "template", "low", "content",
+   "{n_pages} {template} have video structured data without a description",
+   "The description helps search engines understand and show the video: {value}.",
+   "Add description: a sentence or two on what the video shows.",
+   "The next check finds a description for every VideoObject.")
+_r("VIDEO_DURATION_INVALID", "template", "low", "content",
+   "{n_pages} {template} give a video duration search engines can't read",
+   "A duration in the wrong form is ignored: {value}.",
+   "Write duration as an ISO 8601 duration: PT1M30S for 1 minute 30 seconds.",
+   "The next check finds readable durations.")
+_r("VIDEO_CONTENT_URL_MISSING", "template", "low", "content",
+   "{n_pages} {template} have video structured data that doesn't say where the video is",
+   "Without contentUrl or embedUrl, search engines can't fetch the video itself: {value}.",
+   "Add contentUrl (the video file) or embedUrl (the player) to each VideoObject.",
+   "The next check finds contentUrl or embedUrl for every VideoObject.")
+_r("AUDIO_METADATA_MISSING", "template", "low", "content",
+   "{n_pages} {template} have audio with no audio structured data",
+   "Search engines and assistants find audio more readily when it is described: {value}.",
+   "Add an AudioObject (or PodcastEpisode) for each audio player, with name, description and contentUrl.",
+   "The next check finds a named AudioObject for the page's audio.")
 
 # ---- Phase 2: checks the V5 engine makes that used to arrive as generic page / link checks ------------------------
 # Severity, scope and dimension: docs/implementation/PHASE_2_RULE_COVERAGE_AUDIT.md section 5. {value} is the detail

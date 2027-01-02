@@ -24,6 +24,9 @@ Security
 Trust
   PRIVACY_LINK_MISSING            a form that asks for personal details (e-mail, phone, password, name or address
                                   fields) on a page with no link to a privacy policy (TRST-004)
+
+The commerce, local business, video and audio checks are in qc6.ruleset_schema_checks, called from scan() with the
+same structured data.
 """
 from __future__ import annotations
 
@@ -427,3 +430,5 @@ def scan(raw: str, body: str, facts: Dict[str, int], add: Callable[..., None]) -
     if forms and not has_privacy_link(body):
         add("PRIVACY_LINK_MISSING", f"A form asks for personal details ({forms[0]}) and the page has no link to a "
             "privacy policy", forms)
+    from qc6 import ruleset_schema_checks          # commerce, local business, video and audio (imports this module)
+    ruleset_schema_checks.scan(raw, body, roots, facts, add)

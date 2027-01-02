@@ -103,7 +103,12 @@ CHECKERS: Dict[str, Checker] = {
          "SCHEMA_DATE_INVALID", "SCHEMA_SAMEAS_INVALID",
          # qc6.ruleset_page_checks, run by qc6.answer_checks.scan
          "LOCAL_BUSINESS_ADDRESS_MISSING", "PRIVACY_LINK_MISSING", "SCHEMA_IMAGE_URL_INVALID", "SCHEMA_PROPERTY_UNKNOWN",
-         "SCHEMA_TYPE_UNKNOWN", "SECRET_IN_PAGE", "VIDEO_SCHEMA_INCOMPLETE", "VIDEO_THUMBNAIL_MISSING"),
+         "SCHEMA_TYPE_UNKNOWN", "SECRET_IN_PAGE", "VIDEO_SCHEMA_INCOMPLETE", "VIDEO_THUMBNAIL_MISSING",
+         # qc6.ruleset_schema_checks, run by qc6.ruleset_page_checks.scan
+         "AUDIO_METADATA_MISSING", "LOCAL_BUSINESS_HOURS_MISSING", "LOCAL_BUSINESS_PHONE_MISSING",
+         "MERCHANT_POLICY_INCOMPLETE", "OFFER_RETURN_POLICY_MISSING", "OFFER_SHIPPING_MISSING",
+         "OPENING_HOURS_INVALID", "SCHEMA_DUPLICATE_CONFLICT", "VIDEO_CONTENT_URL_MISSING",
+         "VIDEO_DESCRIPTION_MISSING", "VIDEO_DURATION_INVALID", "VIDEO_NOT_MARKED_UP",),
         "each HTML page's scan record (qc6.answer_checks and qc6.ruleset_page_checks in the parse hook, same record "
         "as qc6.seo_checks)",
         "the page has a scan record without an 'answer' scan error",

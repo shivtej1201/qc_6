@@ -19,7 +19,7 @@ The ruleset has 348 rules in 19 groups.
 | Content quality (CONT) | 20 | 4 | 5 | 1 | 1 | 9 | 0 |
 | Links (LINK) | 16 | 11 | 2 | 0 | 0 | 3 | 0 |
 | Images (IMG) | 15 | 6 | 3 | 0 | 3 | 3 | 0 |
-| Structured data (SCMA) | 20 | 4 | 3 | 8 | 2 | 3 | 0 |
+| Structured data (SCMA) | 20 | 4 | 3 | 9 | 1 | 3 | 0 |
 | GEO (GEO) | 30 | 1 | 4 | 9 | 3 | 13 | 0 |
 | AEO (AEO) | 25 | 0 | 5 | 3 | 0 | 17 | 0 |
 | Trust and expertise (TRST) | 20 | 0 | 1 | 3 | 4 | 12 | 0 |
@@ -28,18 +28,18 @@ The ruleset has 348 rules in 19 groups.
 | Mobile (MOB) | 10 | 2 | 4 | 0 | 2 | 2 | 0 |
 | Security (SEC) | 10 | 5 | 1 | 1 | 2 | 1 | 0 |
 | Discovery and indexing (DISC) | 20 | 14 | 2 | 0 | 3 | 1 | 0 |
-| Local SEO (LOC) | 15 | 0 | 3 | 1 | 5 | 6 | 0 |
-| Ecommerce (ECO) | 28 | 11 | 6 | 0 | 3 | 8 | 0 |
-| Video and media (MEDIA) | 12 | 0 | 1 | 3 | 6 | 2 | 0 |
+| Local SEO (LOC) | 15 | 0 | 3 | 4 | 2 | 6 | 0 |
+| Ecommerce (ECO) | 28 | 11 | 6 | 3 | 0 | 8 | 0 |
+| Video and media (MEDIA) | 12 | 0 | 1 | 8 | 1 | 2 | 0 |
 | Accessibility (ACCESS) | 12 | 3 | 2 | 3 | 2 | 2 | 0 |
-| **All** | **348** | **113** | **67** | **32** | **42** | **92** | **2** |
+| **All** | **348** | **113** | **67** | **44** | **30** | **92** | **2** |
 
 How to read the statuses:
 
 - **Covered**: an existing QC6 rule decides it on every page it applies to (or on the sample the rule documents).
 - **Partly covered**: a QC6 rule decides part of it. The note says which part.
-- **Newly covered**: one of the rules added by this work (the 12 of section 2, then the backlog rules of section
-  2.1) decides it, fully or in the part the note names.
+- **Newly covered**: one of the rules added by this work (the 12 of section 2, then the backlog rules of sections
+  2.1 and 2.2) decides it, fully or in the part the note names.
 - **Missing, automatable**: it could be decided from what a check already fetches, but no rule exists yet. Section 6
   is the backlog.
 - **Needs a person or an outside service**: either it is a judgement (is this claim supported, is this the right
@@ -113,6 +113,29 @@ How they avoid false reports:
   the value is never stored, not even in part (the end-to-end test checks the findings and fixes tables for it).
 - **Privacy link.** Search forms, hidden fields, checkboxes and forms with no personal field don't make the rule
   apply. Any link on the page counts, the footer's included.
+
+### 2.2 From the backlog: commerce, local business, video and audio (12 rules, unscored)
+
+In `qc6/ruleset_schema_checks.py`, called by `qc6.ruleset_page_checks.scan` with the same structured data, so they
+are judged, held and counted as applicable like the rules above. Nothing is requested.
+
+| QC6 rule | Severity | Ruleset | What it reports | Applies to |
+|---|---|---|---|---|
+| `OFFER_SHIPPING_MISSING` | low | ECO-016 | A priced offer of a product with no `shippingDetails`, when no organisation on the page gives `hasShippingService`. Worded as "could add": the property is recommended, not required. | Pages with a priced offer |
+| `OFFER_RETURN_POLICY_MISSING` | low | ECO-017 | A priced offer with no `hasMerchantReturnPolicy`, on the offer or on an organisation on the page. Also "could add". | The same |
+| `MERCHANT_POLICY_INCOMPLETE` | medium | ECO-028 | A MerchantReturnPolicy without `applicableCountry` or a valid `returnPolicyCategory` (or a finite window without `merchantReturnDays`); an OfferShippingDetails without `shippingDestination`, or without `shippingRate` when it ships. | Pages with either |
+| `LOCAL_BUSINESS_PHONE_MISSING` | low | LOC-003 | A local business with no `telephone`, on itself or its `contactPoint`. | Pages with a local business |
+| `LOCAL_BUSINESS_HOURS_MISSING` | low | LOC-004 | A local business with neither `openingHours` nor `openingHoursSpecification`. | The same |
+| `OPENING_HOURS_INVALID` | medium | LOC-013 | `openingHours` text not in the "Mo-Fr 09:00-17:00" form (several parts may be separated by ";"); an `openingHoursSpecification` day that isn't a day, or `opens` / `closes` that aren't hh:mm(:ss). | Pages that give opening hours |
+| `SCHEMA_DUPLICATE_CONFLICT` | medium | SCMA-017 | The same entity described twice with different values: the same `@id`, or two products with the same `sku`, disagreeing on name, price, url, sku or telephone. Repeating an identical block, or referring to an entity by `@id` alone, is fine. | Pages with an `@id` or a product sku |
+| `VIDEO_NOT_MARKED_UP` | low | MEDIA-001 | A video people watch (a `<video>`, or a player embedded from a video host) and no VideoObject, in JSON-LD or microdata. Background videos (autoplay and muted, or looping, without controls) don't count. | Pages with a video |
+| `VIDEO_DESCRIPTION_MISSING` | low | MEDIA-002 | A VideoObject with no `description`. | Pages with a VideoObject |
+| `VIDEO_DURATION_INVALID` | low | MEDIA-005 | A `duration` that isn't an ISO 8601 duration (PT1M30S), or is zero. A missing duration is allowed. | VideoObjects that give a duration |
+| `VIDEO_CONTENT_URL_MISSING` | low | MEDIA-008 | A VideoObject with neither `contentUrl` nor `embedUrl`, so the video itself can't be found from the markup. | Pages with a VideoObject |
+| `AUDIO_METADATA_MISSING` | low | MEDIA-011 | An `<audio>` player (with controls) and no AudioObject, PodcastEpisode or MusicRecording; or an AudioObject with no `name`. An `<audio>` without controls is a sound effect and doesn't count. | Pages with audio |
+
+Product kinds (Product and its 12 sub-types: ProductGroup, Car, Drug ...) come from the same schema.org release
+(`qc6/schemaorg_vocab.py`, `PRODUCT_TYPES`).
 
 ## 3. AI crawler registry and policy
 
@@ -207,7 +230,8 @@ or not known. Told, never scored.
 ## 6. Missing but automatable: the backlog
 
 Each of these could be decided from what a check already fetches, or with one extra request per check (marked). The
-High ones are built (section 2.1); these 42 are not yet. The order is the ruleset's severity, then ID.
+High ones are built (section 2.1), and so are the commerce, local business, video and audio ones (section 2.2);
+these 30 are not yet. The order is the ruleset's severity, then ID.
 
 | Rule | Severity | What the rule checks | Note |
 |---|---|---|---|
@@ -217,32 +241,20 @@ High ones are built (section 2.1); these 42 are not yet. The order is the rulese
 | DISC-015 | Medium | Check image sitemap |  |
 | DISC-016 | Medium | Check video sitemap |  |
 | DISC-017 | Medium | Check news sitemap |  |
-| ECO-016 | Medium | Check shipping details | shipping details in Offer |
-| ECO-017 | Medium | Check return policies | return policy in Offer |
-| ECO-028 | Medium | Check merchant return and shipping schema |  |
 | GEO-005 | Medium | Check official contact information | contact details compared across pages |
 | GEO-018 | Medium | Check brand consistency | descriptions compared across pages |
 | IMG-010 | Medium | Check lazy loading | below-the-fold images loaded eagerly: the visit records positions |
 | IMG-015 | Medium | Detect missing image sitemap where valuable | image sitemap on image-heavy sites |
 | INTL-015 | Medium | Check international sitemap annotations | hreflang in sitemaps |
-| LOC-003 | Medium | Check business telephone | LocalBusiness telephone |
-| LOC-004 | Medium | Check business opening hours | LocalBusiness opening hours |
 | LOC-006 | Medium | Compare address across pages |  |
 | LOC-011 | Medium | Check contact page accessibility |  |
-| LOC-013 | Medium | Check business opening-hours schema |  |
-| MEDIA-001 | Medium | Detect video content | VideoObject markup is not validated yet |
-| MEDIA-002 | Medium | Check video description |  |
-| MEDIA-005 | Medium | Check duration |  |
-| MEDIA-008 | Medium | Check video discoverability |  |
 | MEDIA-009 | Medium | Check video sitemap |  |
-| MEDIA-011 | Medium | Check audio metadata |  |
 | MOB-002 | Medium | Detect horizontal overflow | horizontal overflow on the phone visit |
 | MOB-010 | Medium | Check mobile structured data | structured data on the phone visit against the server HTML |
 | PERF-012 | Medium | Inspect caching headers | caching headers of static files |
 | PERF-015 | Medium | Inspect third-party scripts | third-party script count |
 | PERF-020 | Medium | Identify repeated network requests | the same file requested twice |
 | SCMA-010 | Medium | Validate entity identifiers | @id stable across pages |
-| SCMA-017 | Medium | Detect duplicate schema scripts | repeated conflicting JSON-LD blocks |
 | SEC-004 | Medium | Check external script integrity | integrity attribute on other sites' scripts |
 | SEC-009 | Medium | Check cookie security attributes | Secure / HttpOnly / SameSite on cookies |
 | TRST-002 | Medium | Check About page | a link to an About page |

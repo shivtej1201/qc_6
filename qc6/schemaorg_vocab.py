@@ -356,3 +356,8 @@ LOCAL_BUSINESS_TYPES = frozenset("""
     SportsActivityLocation SportsClub StadiumOrArena Store TattooParlor TelevisionStation TennisComplex TireShop
     TouristInformationCenter ToyStore TravelAgency VacationRental WholesaleStore Winery
 """.split())
+# Product and every type below it (13)
+PRODUCT_TYPES = frozenset("""
+    BusOrCoach Car DietarySupplement Drug IndividualProduct Motorcycle MotorizedBicycle Product ProductCollection
+    ProductGroup ProductModel SomeProducts Vehicle
+""".split())
