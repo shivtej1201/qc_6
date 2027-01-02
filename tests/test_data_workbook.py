@@ -475,8 +475,6 @@ def test_missing_and_file_name_alt_on_img_tags(checked):
 
 
 # ------------------------------------------------------------------ 20-24, the analyst sheets (qc6.workbook_analysis)
- fix/land-stranded-stacks
-
 def test_link_and_image_attributes_are_kept_with_their_actual_values(checked):
     wb = book(checked["body"])
     ln = rows(wb, "06 Link Details")
@@ -523,7 +521,6 @@ def test_a_check_made_before_the_attributes_were_kept_says_not_recorded(tmp_path
     assert len(got) == 1 and got[0][-2:] == [DW.NOT_RECORDED, DW.NOT_RECORDED]
 
 
- main
 def test_basis_column_on_issue_rule_and_pareto_sheets(checked):
     from qc6 import rule_basis as RB
     wb = book(checked["body"])
