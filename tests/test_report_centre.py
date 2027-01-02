@@ -1,6 +1,7 @@
 """Phase 3.5 Report Centre: the Excel and PDF reports of a check built in the worker's report loop, recorded in the
 existing `reports` table and kept beside the report ZIP. The package and every download endpoint keep working."""
 import asyncio
+import re
 import io
 import os
 import time
@@ -118,7 +119,9 @@ def test_every_excel_report_is_built_in_the_background_and_kept(env):
         (job,) = _jobs(c, rid, k)
         assert job["status"] == "ready", job
         assert job["size_bytes"] > 0 and job["files"] == 1 and job["seconds"] is not None and job["error"] is None
-        assert job["file_name"].endswith(f"-check-{rid}.xlsx") or job["file_name"].endswith(f"-check{rid}.xlsx")
+        # the report, the site, the check and when it ran, in the site's time zone (qc6.report_centre.file_name)
+        assert re.fullmatch(rf"qc-[a-z-]+-127\.0\.0\.1-check-{rid}-\d{{4}}-\d\d-\d\d-\d{{4}}-[A-Z]{{2,5}}\.xlsx",
+                            job["file_name"]), job["file_name"]
         d = c.get(job["download"])
         assert d.status_code == 200
         assert d.headers["content-type"].startswith("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")

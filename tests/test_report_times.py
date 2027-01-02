@@ -223,3 +223,30 @@ def test_the_summary_email_shows_times_in_the_sites_zone(tokyo):
     want = timezones.local(tokyo["run"]["started_at"], ZONE).strftime("%d %b %Y %H:%M:%S") + " JST"
     assert want in s["text"] and want in s["html"]
     assert timezones.report_zone() == "UTC"
+
+
+def test_report_file_names_carry_the_site_the_check_and_when_it_ran(tokyo):
+    """The Report Centre's file: report, site, check number, and the check's date and time in the site's zone."""
+    import asyncpg
+
+    from qc6 import report_centre
+    from qc6.db.pool import _init
+    c = tokyo["client"]
+    r = c.post(f"/api/v2/runs/{tokyo['rid']}/reports", json={"kind": "seo_data"}, headers=H)
+    assert r.status_code == 202, r.text
+
+    async def name():
+        pool = await asyncpg.create_pool(tokyo["dsn"], min_size=1, max_size=2, init=_init)
+        try:
+            return await pool.fetchval("SELECT file_name FROM reports WHERE run_id = $1 AND kind = 'seo_data' "
+                                       "ORDER BY id DESC LIMIT 1", tokyo["rid"])
+        finally:
+            await pool.close()
+    got = asyncio.run(name())
+    at = timezones.local(tokyo["run"]["finished_at"], ZONE)
+    assert got.startswith(f"qc-seo-data-workbook-127.0.0.1-check-{tokyo['rid']}-")
+    assert got.endswith(f"-{at:%Y-%m-%d-%H%M}-JST.xlsx"), got
+    site = {"primary_host": "Shop.Example.TEST", "settings": {"timezone": "Asia/Kolkata"}}
+    assert report_centre.file_name("one_sheet", site, 7, datetime(2027, 1, 2, 16, 15, tzinfo=UTC)) == \
+        "qc-report-shop.example.test-check-7-2027-01-02-2145-IST.xlsx"
+    assert report_centre.file_name("one_sheet", site, 7) == "qc-report-shop.example.test-check-7.xlsx"
