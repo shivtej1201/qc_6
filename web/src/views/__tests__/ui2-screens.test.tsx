@@ -85,14 +85,14 @@ describe("Health & trends", () => {
 });
 
 describe("SEO report", () => {
-  it("puts the five downloads in one menu with the same addresses", async () => {
+  it("puts the six downloads in one menu with the same addresses", async () => {
     wrap(<SeoReportView site={site} params={new URLSearchParams()} />);
     const btn = await screen.findByRole("button", { name: "Download" });
     expect(document.querySelectorAll(".seo-files a")).toHaveLength(0);
     await userEvent.click(btn);
     const links = [...document.querySelectorAll(".seo-files a")].map((a) => a.getAttribute("href"));
     expect(links).toEqual(["/api/v2/runs/7/seo/report.pdf", "/api/v2/runs/7/seo/report.pdf?audience=technical", "/api/v2/runs/7/seo/report.xlsx",
-      "/api/v2/runs/7/seo/data-workbook.xlsx", "/api/v2/runs/7/content-quality.xlsx"]);
+      "/api/v2/runs/7/seo/data-workbook.xlsx", "/api/v2/runs/7/seo/data-links.csv", "/api/v2/runs/7/content-quality.xlsx"]);
   });
   it("draws each element as a stacked bar in the fixed state order, with a legend and the numbers beside it", async () => {
     wrap(<SeoReportView site={site} params={new URLSearchParams()} />);

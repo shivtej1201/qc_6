@@ -28,7 +28,7 @@ from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from typing import Any, Dict, Iterable, Iterator, List, Optional, Sequence, Tuple
 
-VERSION = 2                                           # 2: sheets 08 and 09 (content quality)
+VERSION = 3                                           # 2: sheets 08 and 09 (content quality); 3: links CSV
 SHEET_MAX_ROWS = 1_048_576
 CELL_MAX = 32_000                                     # Excel keeps at most 32,767 characters in a cell
 
@@ -355,9 +355,9 @@ class _Book:
 
 
 # ------------------------------------------------------------------------------------------------ helpers over the data
-def _con(db_path: str) -> sqlite3.Connection:
+def _con(db_path: str, any_thread: bool = False) -> sqlite3.Connection:
     from qc6.sqlite_ro import ro_uri
-    c = sqlite3.connect(ro_uri(db_path), uri=True, timeout=30)
+    c = sqlite3.connect(ro_uri(db_path), uri=True, timeout=30, check_same_thread=not any_thread)
     c.row_factory = sqlite3.Row
     return c
 
@@ -369,12 +369,14 @@ def _has(c: sqlite3.Connection, table: str) -> bool:
 class _Data:
     """The check's data, read lazily and streamed per sheet."""
 
-    def __init__(self, inp: Dict[str, Any]) -> None:
+    def __init__(self, inp: Dict[str, Any], any_thread: bool = False) -> None:
+        """any_thread: the connections may be used from one thread after another, never at once (a streamed
+        response's generator, whose steps the server runs on its worker threads)."""
         self.inp = inp
         self.run_id = int(inp["run"]["id"])
         self.job = f"RUN{self.run_id}"
-        self.cov = _con(inp["db"]) if inp.get("db") and os.path.exists(inp["db"]) else None
-        self.sp = sqlite3.connect(inp["spill"])
+        self.cov = _con(inp["db"], any_thread) if inp.get("db") and os.path.exists(inp["db"]) else None
+        self.sp = sqlite3.connect(inp["spill"], check_same_thread=not any_thread)
         self.sp.row_factory = sqlite3.Row
         self.rules = _rules()
         self.el_rules = element_rules()
@@ -735,18 +737,24 @@ LINK_HEADER = ["Source page", "Destination", "Resolved URL", "Internal / externa
                "Rel", "Follow", "Sponsored", "UGC", "Link type", "Occurrences on the page", "Location", "HTTP status",
                "Status bucket", "Final URL", "Redirects", "Redirect chain", "Status", "Issue", "Recommendation"]
 LINK_WIDTHS = [60, 60, 60, 10, 40, 8, 16, 8, 8, 8, 12, 9, 24, 8, 12, 60, 8, 60, 12, 30, 60]
+# More links than one sheet holds (owner decision): the sheet lists only the links with a problem, and every link is
+# in the links CSV (links_csv; the API's seo/data-links.csv). Checks whose links fit keep every link in the sheet.
+LINKS_IN_SHEET = SHEET_MAX_ROWS - 1
+LINK_PROBLEM_STATES = frozenset({FAIL, WARNING, REVIEW})
+_LINK_STATUS = LINK_HEADER.index("Status")
+_LINK_WHERE = "r.job_id = ? AND r.found_url_scope IN ('INTERNAL', 'EXTERNAL')"
 
 
 def link_rows(d: _Data) -> Iterator[List[Any]]:
     if not (d.cov_has("on_page_link_relationships") and d.cov_has("on_page_validation_cache")):
         return
     from qc6.seo_checks import _VAGUE
-    for r in d.cov.execute("""SELECT r.source_page_url, r.found_url, r.normalized_found_url, r.found_url_scope,
+    for r in d.cov.execute(f"""SELECT r.source_page_url, r.found_url, r.normalized_found_url, r.found_url_scope,
                                      r.anchor_text, r.rel, r.link_types, r.occurrence_count, r.representative_location,
                                      c.http_status, c.status_bucket, c.final_url, c.redirect_count, c.redirect_chain
                               FROM on_page_link_relationships r LEFT JOIN on_page_validation_cache c
                                 ON c.job_id = r.job_id AND c.normalized_url = r.normalized_found_url
-                              WHERE r.job_id = ? AND r.found_url_scope IN ('INTERNAL', 'EXTERNAL')
+                              WHERE {_LINK_WHERE}
                               ORDER BY r.source_page_url, r.id""", (d.job,)):
         rel = (r["rel"] or "").lower().split()
         anchor = (r["anchor_text"] or "").strip()
@@ -768,6 +776,39 @@ def link_rows(d: _Data) -> Iterator[List[Any]]:
                r["rel"] or "", "nofollow" if "nofollow" in rel else "follow", "yes" if "sponsored" in rel else "no",
                "yes" if "ugc" in rel else "no", r["link_types"] or "", _num(r["occurrence_count"]), r["representative_location"],
                _num(status), r["status_bucket"], r["final_url"], _num(r["redirect_count"]), r["redirect_chain"], st, issue, rec]
+
+
+def link_count(d: _Data) -> int:
+    """How many rows link_rows gives (0 when the check didn't record links)."""
+    if not (d.cov_has("on_page_link_relationships") and d.cov_has("on_page_validation_cache")):
+        return 0
+    return d.cov.execute(f"SELECT count(*) FROM on_page_link_relationships r WHERE {_LINK_WHERE}", (d.job,)).fetchone()[0]
+
+
+def problem_links(rows: Iterable[List[Any]]) -> Iterator[List[Any]]:
+    return (r for r in rows if r[_LINK_STATUS] in LINK_PROBLEM_STATES)
+
+
+def links_csv(inp: Dict[str, Any]) -> Iterator[bytes]:
+    """Every link row (the 06 Link Details columns) as UTF-8 CSV with a byte-order mark, in chunks; cells are written
+    with qc6.sheet_safe so a crawled value never starts a formula."""
+    import io
+    from qc6 import sheet_safe
+    d = _Data(inp, any_thread=True)
+    try:
+        buf = io.StringIO()
+        w = sheet_safe.writer(buf)
+        buf.write("\ufeff")
+        w.writerow(LINK_HEADER)
+        for i, row in enumerate(link_rows(d), 1):
+            w.writerow(["" if v is None else v for v in row])
+            if i % 5000 == 0:
+                yield buf.getvalue().encode("utf-8")
+                buf.seek(0)
+                buf.truncate()
+        yield buf.getvalue().encode("utf-8")
+    finally:
+        d.close()
 
 
 SCHEMA_HEADER = ["Page", "Block", "Format", "Schema type", "Property", "Actual property value", "Data type",
@@ -1166,6 +1207,9 @@ def method_rows(inp: Dict[str, Any], counts: Dict[str, int]) -> List[List[Any]]:
         "The SEO, GEO and AEO scores are informational (QC's health score is unchanged): see the SEO report's scorecard "
         "for the method, weights, coverage and what was not tested.",
         "Lists longer than Excel's 1,048,576 rows go on over a second sheet with the same name and _2; nothing is cut.",
+        *([f"06 Link Details: this check has {inp['links_in_csv']:,} links, more than one sheet holds, so the sheet lists "
+           f"only the {counts.get('links', 0):,} with a problem (FAIL, WARNING or REVIEW). Every link is in the links "
+           "CSV (Download: all links, CSV), with the same columns."] if inp.get("links_in_csv") else []),
         "Spelling, grammar and language checks are a separate part (Content quality); this version lists page data, "
         "metadata, headings, images, links, structured data, issues, duplicates and fix priority.",
         f"Made {datetime.now(timezone.utc).strftime('%d %b %Y %H:%M')} UTC from check {inp['run']['id']}; "
@@ -1456,8 +1500,15 @@ def write(path: str, inp: Dict[str, Any]) -> Dict[str, int]:
                 missing=["Actual heading value"])
         b.table("images", IMG_HEADER, image_rows(d), IMG_WIDTHS, status=["Status"], missing=["Alt text"],
                 empty="No image records: the check didn't inspect images (Image Audit off), or the pages have none.")
-        b.table("links", LINK_HEADER, link_rows(d), LINK_WIDTHS, status=["Status"], missing=["Anchor text"],
-                empty="No link records: the check didn't record links.")
+        n_links = link_count(d)
+        if n_links > LINKS_IN_SHEET:                   # too many for one sheet: the problems here, every link in the CSV
+            inp["links_in_csv"] = n_links
+            b.table("links", LINK_HEADER, problem_links(link_rows(d)), LINK_WIDTHS, status=["Status"],
+                    missing=["Anchor text"], empty=f"None of the {n_links:,} links has a problem. Every link is in the "
+                                                   "links CSV (Download: all links, CSV).")
+        else:
+            b.table("links", LINK_HEADER, link_rows(d), LINK_WIDTHS, status=["Status"], missing=["Anchor text"],
+                    empty="No link records: the check didn't record links.")
         b.table("schema", SCHEMA_HEADER, _tally(schema_rows(d), SCHEMA_HEADER.index("Validation status"), d.schema_status),
                 SCHEMA_WIDTHS, status=["Validation status"],
                 severity=["Severity"], missing=["Actual property value"], empty="No structured data on the pages.")

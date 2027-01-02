@@ -77,6 +77,19 @@ turned off for the site) has a note on both sheets instead of rows.
 A list longer than Excel's 1,048,576 rows continues on `<sheet>_2`, `<sheet>_3` and so on. Nothing is cut, and the
 summary formulas count every part.
 
+### Very large checks: the links sheet and the links CSV
+
+A check of 500,000 pages can have around 21 million links, far more than Excel's 1,048,576 rows a sheet. By the
+owner's decision:
+
+- When the links fit in one sheet (up to 1,048,575 rows), **06 Link Details lists every link**, exactly as before.
+- When they don't, **06 Link Details lists only the links with a problem** (FAIL, WARNING or REVIEW; a problem list
+  longer than a sheet still goes on to `06 Link Details_2`). The Method sheet says how many links the check has and
+  how many are listed.
+- **Every link of any check** is in the links CSV, `GET /api/v2/runs/{id}/seo/data-links.csv` (*All links (CSV)* in
+  the SEO report's Download menu), with the same columns as 06 Link Details. It is UTF-8 with a byte-order mark, and
+  its cells are written with `qc6.sheet_safe`, so a crawled value never starts a formula.
+
 ## Fix priority (P0–P4), kept apart from severity
 
 | Priority | Rule |
