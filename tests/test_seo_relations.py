@@ -959,7 +959,8 @@ def test_extraction_v3_keeps_html_lang():
     assert X.extract(html("T", "T", "x", None, "", "pt-BR"), f"{H}/p")["html_lang"] == "pt-BR"
     assert X.extract(html("T", "T", "x", None, "", None), f"{H}/p")["html_lang"] is None
     assert X.extract(html("T", "T", "x", None, "", ""), f"{H}/p")["html_lang"] is None
-    assert X.VERSION == 4                         # 4 adds meta / social tags (Website Intelligence); html_lang kept
+    assert X.VERSION == 5                         # 4 adds meta / social tags (Website Intelligence), 5 head tags and
+                                                  # JSON-LD values (data workbook); html_lang kept
 
 
 def test_store_keeps_every_hreflang_target_and_replaces_an_older_table(tmp_path, monkeypatch):

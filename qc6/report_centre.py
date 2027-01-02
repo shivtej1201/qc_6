@@ -42,6 +42,8 @@ KINDS: Dict[str, Dict[str, Any]] = {
                    "name": "qc-non-domain-urls-{host}-check{run}.xlsx"},
     "seo_workbook": {"label": "SEO workbook (Excel)", "type": XLSX, "ext": "xlsx", "needs": "seo",
                      "name": "qc-seo-workbook-{host}-check-{run}.xlsx"},
+    "seo_data": {"label": "Detailed SEO data workbook (Excel)", "type": XLSX, "ext": "xlsx", "needs": "seo",
+                 "name": "qc-seo-data-workbook-{host}-check-{run}.xlsx"},
     "components": {"label": "Component intelligence (Excel)", "type": XLSX, "ext": "xlsx", "needs": "components",
                    "name": "qc-components-{host}-check-{run}.xlsx"},
     "summary_pdf": {"label": "Summary for people (PDF)", "type": PDF, "ext": "pdf", "needs": "summary",
@@ -152,6 +154,16 @@ async def _seo_workbook(pool, site, run_id, path) -> None:
     await asyncio.to_thread(RR.write_xlsx, path, site, full, SR.db_path(run_id))
 
 
+async def _seo_data(pool, site, run_id, path) -> None:
+    from qc6 import data_workbook as DW, seo_report as SR
+    run = dict(await pool.fetchrow("SELECT * FROM runs WHERE id = $1", run_id))
+    inp = await DW.inputs(pool, run, site, SR.db_path(run_id))
+    try:
+        await asyncio.to_thread(DW.write, path, inp)
+    finally:
+        DW.cleanup(inp)
+
+
 async def _components(pool, site, run_id, path) -> None:
     from qc6.wi import workbook
     await workbook.write(pool, site, run_id, path)
@@ -175,7 +187,7 @@ def _write(path: str, body: bytes) -> None:
 
 
 BUILDERS: Dict[str, Callable] = {"management": _management, "full_audit": _full_audit, "one_sheet": _one_sheet,
-                                 "non_domain": _non_domain, "seo_workbook": _seo_workbook, "summary_pdf": _summary_pdf,
+                                 "non_domain": _non_domain, "seo_workbook": _seo_workbook, "seo_data": _seo_data, "summary_pdf": _summary_pdf,
                                  "components": _components}
 
 

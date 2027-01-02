@@ -81,6 +81,7 @@ const CENTRE: { kind: ReportKind; label: string; need: "summary" | "page_reports
   { kind: "one_sheet", label: "Excel, one sheet", need: "page_reports" },
   { kind: "non_domain", label: "Non-domain URL audit (Excel)", need: "page_reports" },
   { kind: "seo_workbook", label: "SEO workbook (Excel)", need: "page_reports" },
+  { kind: "seo_data", label: "Detailed SEO data workbook (Excel)", need: "page_reports" },
   { kind: "summary_pdf", label: "Summary for people (PDF)", need: "summary" },
   { kind: "components", label: "Component intelligence (Excel)", need: "components" },
 ];

@@ -56,7 +56,7 @@ describe("Report Centre", () => {
     await within(panel).findByText("Management report (Excel)");
     const row = (kind: string) => panel.querySelector(`li[data-kind="${kind}"]`) as HTMLElement;
     expect([...panel.querySelectorAll(":scope li[data-kind]")].map((e) => e.getAttribute("data-kind")))
-      .toEqual(["management", "full_audit", "one_sheet", "non_domain", "seo_workbook", "summary_pdf"]);
+      .toEqual(["management", "full_audit", "one_sheet", "non_domain", "seo_workbook", "seo_data", "summary_pdf"]);
     expect(panel.textContent).not.toContain("QC-report.zip");
 
     expect(within(row("management")).getByText("Ready")).toBeTruthy();

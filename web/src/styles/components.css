@@ -231,6 +231,7 @@ th[aria-sort="none"] .th-arrow { opacity: 0.35; }
 .meter { display: inline-flex; align-items: center; gap: var(--sp-2); justify-content: flex-end; }
 .meter-bar { width: 56px; height: 4px; border-radius: 2px; background: var(--surface-3); overflow: hidden; flex: none; }
 .meter-bar i { display: block; height: 100%; background: var(--signal); border-radius: 2px; }
+.meter-bar.cq-bar { width: 100%; height: 8px; }     /* content quality: full-width bars */
 .tablist { scroll-snap-type: x proximity; }
 .tablist [role="tab"] { flex: none; white-space: nowrap; scroll-snap-align: start; }
 @media (max-width: 480px) { .tablist [role="tab"] { padding: 8px 10px; } }
