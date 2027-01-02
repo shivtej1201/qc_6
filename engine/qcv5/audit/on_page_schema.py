@@ -170,6 +170,14 @@ ON_PAGE_IMAGE_ALTERS = (
     "ALTER TABLE on_page_seo_pages ADD COLUMN canonical_href TEXT DEFAULT ''",
     "ALTER TABLE on_page_seo_pages ADD COLUMN header_charset INTEGER DEFAULT 0",
     "ALTER TABLE on_page_link_relationships ADD COLUMN validation_detail TEXT DEFAULT ''",
+    # the first non-empty title / target attribute of the link on the page ('' = none, or a file made before)
+    "ALTER TABLE on_page_link_relationships ADD COLUMN link_title TEXT DEFAULT ''",
+    "ALTER TABLE on_page_link_relationships ADD COLUMN link_target TEXT DEFAULT ''",
+    # the first non-empty title / decoding / fetchpriority / sizes attribute of the image's <img> on the page
+    "ALTER TABLE on_page_image_relationships ADD COLUMN title_attr TEXT DEFAULT ''",
+    "ALTER TABLE on_page_image_relationships ADD COLUMN decoding TEXT DEFAULT ''",
+    "ALTER TABLE on_page_image_relationships ADD COLUMN fetchpriority TEXT DEFAULT ''",
+    "ALTER TABLE on_page_image_relationships ADD COLUMN sizes TEXT DEFAULT ''",
     "ALTER TABLE on_page_validation_cache ADD COLUMN seeded_by TEXT DEFAULT ''",
     "ALTER TABLE on_page_source_pages ADD COLUMN raw_image_occurrences_count INTEGER DEFAULT 0",
     "ALTER TABLE on_page_source_pages ADD COLUMN image_relationships_count INTEGER DEFAULT 0",

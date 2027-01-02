@@ -28,7 +28,7 @@ from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from typing import Any, Dict, Iterable, Iterator, List, Optional, Sequence, Tuple
 
-VERSION = 5                                           # 2: sheets 08 and 09 (content quality); 3: links CSV; 4: 20-24; 5: Basis
+VERSION = 6                                           # 2: sheets 08 and 09 (content quality); 3: links CSV; 4: 20-24; 5: Basis; 6: link / image attributes
 SHEET_MAX_ROWS = 1_048_576
 CELL_MAX = 32_000                                     # Excel keeps at most 32,767 characters in a cell
 
@@ -663,8 +663,10 @@ def heading_rows(d: _Data) -> Iterator[List[Any]]:
 IMG_HEADER = ["Page", "Image URL", "Resolved URL", "Placement", "Internal / external", "Alt text", "Alt-text quality",
               "Width (attribute)", "Height (attribute)", "Loading", "Occurrences on the page", "Location", "HTTP status",
               "Status bucket", "Content type", "File size (bytes)", "Format", "Pixel width", "Pixel height",
-              "Fingerprint (SHA-256)", "Image issue", "Status", "Recommendation"]
-IMG_WIDTHS = [60, 60, 60, 12, 10, 40, 22, 9, 9, 9, 9, 24, 8, 12, 16, 12, 8, 9, 9, 20, 30, 12, 60]
+              "Fingerprint (SHA-256)", "Image issue", "Status", "Recommendation", "Title attribute", "Decoding",
+              "Fetch priority", "Sizes"]
+IMG_WIDTHS = [60, 60, 60, 12, 10, 40, 22, 9, 9, 9, 9, 24, 8, 12, 16, 12, 8, 9, 9, 20, 30, 12, 60, 40, 9, 9, 30]
+IMG_ATTRS = ("title_attr", "decoding", "fetchpriority", "sizes")   # kept since extraction of link / image attributes
 _GENERIC_ALT = {"image", "img", "photo", "picture", "pic", "banner", "logo", "icon", "untitled", "placeholder", "default"}
 
 
@@ -692,6 +694,14 @@ def alt_quality(present: Any, alt: str) -> Tuple[str, str]:
     return "descriptive", PASS
 
 
+def _img_attrs(r: Any, kept: bool, tag: bool) -> List[Any]:
+    """title / decoding / fetchpriority / sizes of the image's <img>: NOT RECORDED in a crawl file made before they
+    were kept; blank for a picture that isn't an <img> (og:image, CSS, JSON-LD), which has no such attributes."""
+    if not kept:
+        return [NOT_RECORDED] * len(IMG_ATTRS)
+    return [r[a] or "" for a in IMG_ATTRS] if tag else [None] * len(IMG_ATTRS)
+
+
 def image_rows(d: _Data) -> Iterator[List[Any]]:
     if not (d.cov_has("on_page_image_relationships") and d.cov_has("on_page_image_validation_cache")):
         return
@@ -699,8 +709,11 @@ def image_rows(d: _Data) -> Iterator[List[Any]]:
     facts = "c.image_facts" if "image_facts" in cols else "NULL"
     issue = "c.image_issue" if "image_issue" in cols else "NULL"
     length = "c.content_length" if "content_length" in cols else "NULL"
+    rcols = {r[1] for r in d.cov.execute("PRAGMA table_info(on_page_image_relationships)")}
+    kept = all(a in rcols for a in IMG_ATTRS)          # an older crawl file: the attributes weren't recorded
+    attrs = ", ".join(f"r.{a}" if kept else f"NULL AS {a}" for a in IMG_ATTRS)
     for r in d.cov.execute(f"""SELECT r.source_page_url, r.image_url, r.normalized_image_url, r.attribute_source,
-                                      r.internal_external, r.alt_present, r.alt_text, r.width, r.height, r.loading,
+                                      r.internal_external, r.alt_present, r.alt_text, r.width, r.height, r.loading, {attrs},
                                       r.occurrence_count, r.representative_location, c.http_status, c.status_bucket,
                                       c.content_type, {length} AS content_length, {facts} AS facts, {issue} AS issue
                                FROM on_page_image_relationships r LEFT JOIN on_page_image_validation_cache c
@@ -734,13 +747,14 @@ def image_rows(d: _Data) -> Iterator[List[Any]]:
                (r["alt_text"] if r["alt_present"] not in (0, None) else "MISSING") if tag else NA, q, _num(r["width"]),
                _num(r["height"]), r["loading"], _num(r["occurrence_count"]), r["representative_location"],
                _num(r["http_status"]), r["status_bucket"], r["content_type"], _num(f.get("file_bytes") or r["content_length"]), f.get("format"), f.get("width"), f.get("height"),
-               (f.get("sha256") or "")[:64] or None, r["issue"] or "", st, rec]
+               (f.get("sha256") or "")[:64] or None, r["issue"] or "", st, rec, *_img_attrs(r, kept, tag)]
 
 
 LINK_HEADER = ["Source page", "Destination", "Resolved URL", "Internal / external", "Anchor text", "Anchor length",
                "Rel", "Follow", "Sponsored", "UGC", "Link type", "Occurrences on the page", "Location", "HTTP status",
-               "Status bucket", "Final URL", "Redirects", "Redirect chain", "Status", "Issue", "Recommendation"]
-LINK_WIDTHS = [60, 60, 60, 10, 40, 8, 16, 8, 8, 8, 12, 9, 24, 8, 12, 60, 8, 60, 12, 30, 60]
+               "Status bucket", "Final URL", "Redirects", "Redirect chain", "Status", "Issue", "Recommendation",
+               "Title attribute", "Target"]
+LINK_WIDTHS = [60, 60, 60, 10, 40, 8, 16, 8, 8, 8, 12, 9, 24, 8, 12, 60, 8, 60, 12, 30, 60, 40, 10]
 # More links than one sheet holds (owner decision): the sheet lists only the links with a problem, and every link is
 # in the links CSV (links_csv; the API's seo/data-links.csv). Checks whose links fit keep every link in the sheet.
 LINKS_IN_SHEET = SHEET_MAX_ROWS - 1
@@ -753,8 +767,11 @@ def link_rows(d: _Data) -> Iterator[List[Any]]:
     if not (d.cov_has("on_page_link_relationships") and d.cov_has("on_page_validation_cache")):
         return
     from qc6.seo_checks import _VAGUE
+    rcols = {r[1] for r in d.cov.execute("PRAGMA table_info(on_page_link_relationships)")}
+    kept = "link_title" in rcols and "link_target" in rcols   # an older crawl file: the attributes weren't recorded
+    attrs = "r.link_title, r.link_target" if kept else "NULL AS link_title, NULL AS link_target"
     for r in d.cov.execute(f"""SELECT r.source_page_url, r.found_url, r.normalized_found_url, r.found_url_scope,
-                                     r.anchor_text, r.rel, r.link_types, r.occurrence_count, r.representative_location,
+                                     r.anchor_text, r.rel, r.link_types, r.occurrence_count, r.representative_location, {attrs},
                                      c.http_status, c.status_bucket, c.final_url, c.redirect_count, c.redirect_chain
                               FROM on_page_link_relationships r LEFT JOIN on_page_validation_cache c
                                 ON c.job_id = r.job_id AND c.normalized_url = r.normalized_found_url
@@ -779,7 +796,8 @@ def link_rows(d: _Data) -> Iterator[List[Any]]:
         yield [r["source_page_url"], r["found_url"], r["normalized_found_url"], scope, anchor or "EMPTY", len(anchor),
                r["rel"] or "", "nofollow" if "nofollow" in rel else "follow", "yes" if "sponsored" in rel else "no",
                "yes" if "ugc" in rel else "no", r["link_types"] or "", _num(r["occurrence_count"]), r["representative_location"],
-               _num(status), r["status_bucket"], r["final_url"], _num(r["redirect_count"]), r["redirect_chain"], st, issue, rec]
+               _num(status), r["status_bucket"], r["final_url"], _num(r["redirect_count"]), r["redirect_chain"], st, issue, rec,
+               *((r["link_title"] or "", r["link_target"] or "") if kept else (NOT_RECORDED, NOT_RECORDED))]
 
 
 def link_count(d: _Data) -> int:
@@ -1178,11 +1196,13 @@ DICTIONARY: Tuple[Tuple[str, str, str], ...] = (
      "generic word, descriptive."),
     ("05 Image Details", "Pixel width / height, format, fingerprint", "From the image's own bytes when the image check "
      "read them (Image QC); blank otherwise."),
-    ("05 Image Details", "Not recorded", "srcset, sizes, fetchpriority, decoding and title attributes aren't kept per "
-     "image."),
+    ("05 Image Details", "Title attribute / Decoding / Fetch priority / Sizes", "The first non-empty value of the "
+     "attribute on the image's <img> tags on the page; blank when none has it or the picture isn't an <img>; NOT "
+     "RECORDED in a check made before these were kept. srcset candidates are rows of their own (Placement img.srcset)."),
     ("06 Link Details", "Status", "FAIL broken (4xx / 5xx), WARNING redirected, REVIEW internal link with no or generic "
      "anchor text, N/A destination not requested in this check."),
-    ("06 Link Details", "Not recorded", "The link's title and target attributes aren't kept."),
+    ("06 Link Details", "Title attribute / Target", "The first non-empty title / target attribute of the link's tags on "
+     "the page (as Rel); blank when none has it; NOT RECORDED in a check made before these were kept."),
     ("07 Structured Data", "Property", "The path inside the JSON-LD block (offers.price, author[0].name)."),
     ("07 Structured Data", "Original JSON-LD", "The block's original text, on its first row; up to 20,000 characters per "
      "page."),

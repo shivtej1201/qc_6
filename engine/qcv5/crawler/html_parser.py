@@ -279,6 +279,8 @@ class Parser(HTMLParser):
                     'rel': rel,
                     'hreflang': hreflang,
                     'component': comp,
+                    'title': ' '.join(str(attr_dict.get('title') or '').split())[:250],
+                    'target': str(attr_dict.get('target') or '').strip()[:50],
                 }
         elif tag == 'area':
             href = attr_dict.get('href', '').strip()
@@ -414,6 +416,10 @@ class Parser(HTMLParser):
             'width': str(attrs.get('width', '') or '').strip()[:20],
             'height': str(attrs.get('height', '') or '').strip()[:20],
             'loading': str(attrs.get('loading', '') or '').strip()[:20],
+            'title': ' '.join(str(attrs.get('title') or '').split())[:250],
+            'decoding': str(attrs.get('decoding', '') or '').strip()[:20],
+            'fetchpriority': str(attrs.get('fetchpriority', '') or '').strip()[:20],
+            'sizes': str(attrs.get('sizes', '') or '').strip()[:250],
             'component': component,
         })
 

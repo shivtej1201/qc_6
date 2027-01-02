@@ -89,14 +89,16 @@ def test_element_rules_are_real_rules():
 PAGES = [
     {"name": "Steel kettle"},
     {"name": "Copper kettle", "title": "Same title | Fixture Shop", "description": "",
-     "body": '<h1>Second main heading</h1><a href="/missing-page">Missing page</a> <a href="/p/0">click here</a>'},
+     "body": '<h1>Second main heading</h1><a href="/missing-page">Missing page</a> '
+             '<a href="/p/0" title="The steel kettle" target="_blank">click here</a>'},
     {"name": "Glass kettle", "title": "Same title | Fixture Shop", "sku": None,
      "extra_head": '<script type="application/ld+json">{"@type": "Product", bad}</script>'},
     {"name": "", "body": "<h4>Deep detail</h4>"},
     {"name": "Hidden kettle", "title": None, "description": "One sentence shared by two pages.",
      "extra_head": '<meta name="robots" content="noindex"><link rel="canonical" href="/no-such-page">'},
     {"name": "Camp kettle", "description": "One sentence shared by two pages.", "alt": "IMG_2041.jpg",
-     "body": '<img src="/img/plain.png" width="10" height="10">'},
+     "body": '<img src="/img/plain.png" width="10" height="10" title="A plain picture" decoding="async" '
+             'fetchpriority="high" sizes="(max-width: 600px) 100vw, 50vw">'},
 ]
 
 
@@ -473,6 +475,52 @@ def test_missing_and_file_name_alt_on_img_tags(checked):
 
 
 # ------------------------------------------------------------------ 20-24, the analyst sheets (qc6.workbook_analysis)
+def test_link_and_image_attributes_are_kept_with_their_actual_values(checked):
+    wb = book(checked["body"])
+    ln = rows(wb, "06 Link Details")
+    titled = [r for r in ln if r["Destination"] == "/p/0" and r["Anchor text"] == "click here"]
+    assert titled and titled[0]["Title attribute"] == "The steel kettle" and titled[0]["Target"] == "_blank"
+    plain = next(r for r in ln if r["Destination"] == "/missing-page")
+    assert plain["Title attribute"] is None and plain["Target"] is None          # none on the tag: blank, not MISSING
+    im = rows(wb, "05 Image Details")
+    pic = next(r for r in im if r["Image URL"].endswith("plain.png"))
+    assert (pic["Title attribute"], pic["Decoding"], pic["Fetch priority"], pic["Sizes"]) == (
+        "A plain picture", "async", "high", "(max-width: 600px) 100vw, 50vw")
+    other = [r for r in im if r["Placement"] and not r["Placement"].startswith("img.")]
+    assert all(r["Decoding"] is None for r in other)                          # og:image and the like: no <img> attributes
+
+
+def test_a_check_made_before_the_attributes_were_kept_says_not_recorded(tmp_path):
+    import sqlite3
+    db = tmp_path / "coverage.db"
+    c = sqlite3.connect(db)
+    c.executescript("""CREATE TABLE on_page_link_relationships (job_id TEXT, source_page_url TEXT, found_url TEXT,
+                           normalized_found_url TEXT, found_url_scope TEXT, anchor_text TEXT, rel TEXT, link_types TEXT,
+                           occurrence_count INTEGER, representative_location TEXT, id INTEGER PRIMARY KEY,
+                           validation_source TEXT DEFAULT 'NEW_CHECK');
+                       CREATE TABLE on_page_validation_cache (job_id TEXT, normalized_url TEXT, http_status INTEGER,
+                           status_bucket TEXT, final_url TEXT, redirect_count INTEGER, redirect_chain TEXT);""")
+    c.execute("INSERT INTO on_page_link_relationships (job_id, source_page_url, found_url, normalized_found_url, "
+              "found_url_scope, anchor_text, rel, link_types, occurrence_count, representative_location) "
+              "VALUES ('RUN1', 'https://shop.example.test/', '/a', 'https://shop.example.test/a', 'INTERNAL', 'A page', '', "
+              "'[]', 1, 'Content Section')")
+    c.commit()
+    c.close()
+
+    class D:
+        job = "RUN1"
+        cov = sqlite3.connect(db)
+        cov.row_factory = sqlite3.Row
+
+        def cov_has(self, t):
+            return True
+
+        def recommendation(self, rule, fid=None):
+            return ""
+    got = list(DW.link_rows(D()))
+    assert len(got) == 1 and got[0][-2:] == [DW.NOT_RECORDED, DW.NOT_RECORDED]
+
+
 def test_basis_column_on_issue_rule_and_pareto_sheets(checked):
     from qc6 import rule_basis as RB
     wb = book(checked["body"])
