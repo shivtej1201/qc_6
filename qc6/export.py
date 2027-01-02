@@ -64,7 +64,7 @@ async def severity_totals(pool, run_id: int, recs: Dict[int, Any]) -> Dict[str, 
 def cell(v: Any) -> Any:
     if isinstance(v, str) and v[:1] in ("=", "+", "-", "@", "\t", "\r"):
         return "'" + v
-    if isinstance(v, datetime):
+    if isinstance(v, datetime):                  # CSV text dates stay as they were (UTC); workbooks use sheet_dates
         return v.strftime("%d %b %Y %H:%M")
     return "" if v is None else v
 
@@ -375,8 +375,8 @@ def _fill_xlsx(wb, source: Iterable[List[Any]], site: Dict[str, Any], run_id: in
     f_row = F(bottom=1, bottom_color=LINE)
     f_wrap = F(bottom=1, bottom_color=LINE, text_wrap=True)
     f_num = F(bottom=1, bottom_color=LINE, align="right", num_format="#,##0")
-    f_val_date = F(bottom=1, bottom_color=LINE, align="left", num_format=sheet_dates.DATE_FORMAT)   # D4: date cells
-    f_row_date = F(bottom=1, bottom_color=LINE, num_format=sheet_dates.DATE_FORMAT)
+    f_val_date = F(bottom=1, bottom_color=LINE, align="left", num_format=sheet_dates.date_format())   # D4: date cells
+    f_row_date = F(bottom=1, bottom_color=LINE, num_format=sheet_dates.date_format())
     f_more = F(italic=True, font_color="#55626C")
     f_sev_key = {k: F(bold=True, font_color=fg, bg_color=bg, bottom=1, bottom_color=LINE, indent=1) for k, (bg, fg) in SEV_COLOURS.items()}
     f_sev_cf = {k: wb.add_format({"bold": True, "font_color": fg, "bg_color": bg}) for k, (bg, fg) in SEV_COLOURS.items()}

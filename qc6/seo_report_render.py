@@ -16,6 +16,7 @@ from typing import Any, Dict, Iterable, List, Optional
 from qc6 import pdf_style as ST
 from qc6 import seo_status as S
 from qc6 import sheet_dates
+from qc6 import timezones
 
 # The workbook is written by XlsxWriter, pure Python, in a worker thread of the API process. Its many small file writes
 # keep re-taking the interpreter lock, so the event loop can wait hundreds of ms for it (measured at 10K pages). Every
@@ -656,8 +657,8 @@ def write_xlsx(path: str, site: Dict[str, Any], summ: Dict[str, Any], db_path: s
 
     ch, cv = summ["check"], summ["coverage"]
     info = [("Site", site["name"]), ("Address", site.get("base_url")), ("Check", ch["id"]), ("Kind", ch["kind"]), ("Status", ch["status"]),
-            ("Started (UTC)", ch.get("started_at")), ("Finished (UTC)", ch.get("finished_at")),
-            ("Report made (UTC)", datetime.now(timezone.utc)),
+            (f"Started ({timezones.label()})", ch.get("started_at")), (f"Finished ({timezones.label()})", ch.get("finished_at")),
+            (f"Report made ({timezones.label()})", datetime.now(timezone.utc)),
             ("Health score of the check", ch.get("score")), ("Spot check", ch.get("spot")),
             ("SEO record", "yes" if cv["recorded"] else "no: rules without a finding read Not tested"),
             ("Whole site", (ch.get("record") or {}).get("whole")), ("Pages", cv["pages"]),

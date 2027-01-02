@@ -10,6 +10,7 @@ import asyncio
 import json
 import os
 from typing import Any, Dict, Optional
+from qc6 import timezones
 
 NO_ANALYSIS = ("This check has no content analysis. Content quality is recorded by checks made since it was added "
                "(and not turned off in the site's settings); run a new check.")
@@ -45,8 +46,8 @@ async def inputs(pool, run: Dict[str, Any], site: Dict[str, Any]) -> Dict[str, A
     reviews = await CRV.for_site(pool, site["id"])
     total = await pool.fetchval("SELECT count(*) FROM pages WHERE run_id = $1", run["id"])
     meta = {"site": site.get("name") or site.get("primary_host") or "", "run_id": run["id"],
-            "started_at": run["started_at"].strftime("%Y-%m-%d %H:%M") if run.get("started_at") else "",
-            "finished_at": run["finished_at"].strftime("%Y-%m-%d %H:%M") if run.get("finished_at") else "",
+            "started_at": timezones.local(run["started_at"]).strftime("%Y-%m-%d %H:%M") if run.get("started_at") else "",
+            "finished_at": timezones.local(run["finished_at"]).strftime("%Y-%m-%d %H:%M") if run.get("finished_at") else "",
             "total_urls": int(total or 0)}
     cfg = CQ.config(site.get("settings"))
     rev_sig = json.dumps(sorted((k, v.get("state"), v.get("decided_at"), v.get("revalidation")) for k, v in reviews.items()))

@@ -60,7 +60,7 @@ SEO_STATE = {"Fail": ERROR, "Warning": WARNING, "Pass": SUCCESS, "Not tested": N
 COUNT = "#,##0"                 # integers that count something
 PLAIN = "General"               # codes and identifiers, decimals
 PERCENT = "0.0%"                # only for fractions (0.25 -> 25.0%); QC's "%" columns hold 0-100 and stay as written
-DATE = sheet_dates.DATE_FORMAT  # dd mmm yyyy hh:mm "UTC" (Phase 3.1)
+DATE = sheet_dates.DATE_FORMAT  # dd mmm yyyy hh:mm "UTC" (Phase 3.1); a workbook uses sheet_dates.date_format(): its zone
 
 WIDTH = {"url": 60, "prose": 50, "text": 30, "short": 14, "number": 12, "date": 20}
 
@@ -225,7 +225,7 @@ class XwStyle:
         self.key = f({"bold": True, "font_name": FONT, "font_size": SIZE, "font_color": INK})
         self.note = f({"italic": True, "font_color": MUTED})
         self.count = f({"num_format": COUNT})
-        self.date = f({"num_format": DATE, "align": "left"})
+        self.date = f({"num_format": sheet_dates.date_format(), "align": "left"})
         self.link = f({"font_color": LINK_INK, "underline": 1})
         self.wrap = f({"text_wrap": True, "valign": "top"})
         self._cf: Dict[Tuple[str, str], Any] = {}

@@ -6,7 +6,7 @@ The reports stay HTML printed by local Chromium (qc6.report.to_pdf); this module
 - type scale, colours (the app's tokens), tables and pagination rules: table headers repeat on every page, rows and
   small blocks don't split, headings stay with what follows, and long URLs or tokens wrap instead of widening the page
   (a too-wide page makes Chromium shrink the whole document and clip its right edge);
-- one date format (``22 Dec 2026, 16:15 UTC``) and one number format;
+- one date format (``22 Dec 2026, 21:45 IST``, in the site's time zone; qc6.timezones) and one number format;
 - the running header and footer (site, report, check, made, "Page N of M") printed by Chromium on every page.
 """
 from __future__ import annotations
@@ -17,6 +17,8 @@ import os
 from datetime import datetime, timezone
 from functools import lru_cache
 from typing import Any, Optional
+
+from qc6 import timezones
 
 FONT_DIR = os.path.join(os.path.dirname(__file__), "assets", "fonts")
 LATIN = ("U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, "
@@ -86,7 +88,8 @@ def n(v: Any) -> str:
 
 
 def when(v: Any) -> str:
-    """One date style in every report: '22 Dec 2026, 16:15 UTC'. Accepts a datetime or ISO text; '—' for nothing."""
+    """One date style in every report: '22 Dec 2026, 21:45 IST', in the report's time zone (qc6.timezones: the
+    site's; UTC where none was set). Accepts a datetime or ISO text; '—' for nothing."""
     if v in (None, ""):
         return "—"
     if isinstance(v, str):
@@ -95,8 +98,7 @@ def when(v: Any) -> str:
         except ValueError:
             return e(v)
     if isinstance(v, datetime):
-        v = v if v.tzinfo else v.replace(tzinfo=timezone.utc)
-        return v.astimezone(timezone.utc).strftime("%d %b %Y, %H:%M UTC")
+        return timezones.stamp(v, "%d %b %Y, %H:%M")
     return e(v)
 
 
