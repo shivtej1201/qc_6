@@ -221,6 +221,7 @@ Every screen is built from one set of design tokens (`web/src/styles/tokens.css`
 |---|---|
 | `QC6_DATABASE_URL` | Postgres connection |
 | `QC6_DATA_DIR` | screenshots, facts (Parquet), V5 report ZIPs |
+| `QC6_TIMEZONE` | the time zone new sites and schedules start with, and the one used when theirs is missing or unknown (default `Asia/Kolkata`; e.g. `Europe/London`, `UTC`). An unknown name is logged and the default is used |
 | `QC6_AUTH` | `proxy` (behind oauth2-proxy + Keycloak/Google; `QC6_TRUSTED_PROXIES`, `QC6_AUTH_HEADER`), `oidc` (Bearer JWT: `QC6_OIDC_JWKS_URL`, `QC6_OIDC_ISSUER`, `QC6_OIDC_AUDIENCE`) `local` (QC's own sign-in: e-mail + password, optional two-factor; needs `QC6_SECRET_KEY`) or `dev` (no sign-in: answers only callers on this machine, plus addresses in `QC6_DEV_CLIENTS`; refused when `QC6_ENV=production`) |
 | `QC6_ALLOWED_HOSTS` | names this server answers to besides `localhost` and IP addresses, comma-separated (e.g. your reverse proxy's domain). Requests for any other name are refused (DNS rebinding); so are changes sent from another website (`Origin`) |
 | `QC6_COOKIE_SECURE` | `local` sign-in only: set `false` when you open QC over plain `http://` (e.g. `http://localhost:8000`); keep the default (`true`) behind HTTPS |

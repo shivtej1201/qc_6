@@ -31,7 +31,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from qc6 import scheduler
+from qc6 import scheduler, timezones
 
 log = logging.getLogger("qc6.schedules")
 
@@ -76,7 +76,7 @@ def next_at(row: Dict[str, Any]) -> Optional[datetime]:
         spec = scheduler.parse(row["schedule"])
     except scheduler.ScheduleError:
         return None
-    return scheduler.next_due(spec, _base(row), row.get("timezone") or "Asia/Kolkata") if spec else None
+    return scheduler.next_due(spec, _base(row), timezones.pick(row.get("timezone"))) if spec else None
 
 
 # ------------------------------------------------------------------ create / change
@@ -124,7 +124,7 @@ def validate(body: Dict[str, Any]) -> Dict[str, Any]:
             raise ScheduleError(str(e))
         out["schedule"] = text
     if "timezone" in body:
-        tz = str(body["timezone"] or "Asia/Kolkata").strip()
+        tz = str(body["timezone"] or timezones.install_default()).strip()
         try:
             ZoneInfo(tz)
         except (ZoneInfoNotFoundError, ValueError):
@@ -156,7 +156,7 @@ async def create(pool, me: Dict[str, Any], body: Dict[str, Any]) -> int:
     n = await pool.fetchval("SELECT count(*) FROM check_schedules WHERE workspace_id = $1", me["workspace_id"])
     if n >= MAX_SCHEDULES:
         raise ScheduleError(f"Up to {MAX_SCHEDULES} schedules. Delete one you no longer need.")
-    clean = validate({"timezone": "Asia/Kolkata", "email": "alerts", "alerts": {}, **body})
+    clean = validate({"timezone": timezones.install_default(), "email": "alerts", "alerts": {}, **body})
     if "schedule" not in clean:
         raise ScheduleError("Pick when the check runs.")
     if body.get("list_id"):

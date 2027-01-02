@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import secrets
 from typing import Any, Dict, List, Optional
+from qc6 import timezones
 
 from qc6.domain import fixes as fx
 from qc6.workers.journey import parse as parse_journey
@@ -90,7 +91,7 @@ async def create_site(pool, workspace_id: int, name: str, base_url: str, setting
     except ident.AddressError as e:
         raise NotAllowed(str(e))
     defaults = {"preset": "target", "rate_rps": 12, "visitors": 6, "mobile_share": 0.6, "consent": "accept", "locale": "en-IN",
-                "timezone": "Asia/Kolkata"}
+                "timezone": timezones.install_default()}
     async with pool.acquire() as conn:
         async with conn.transaction():
             await ident.lock(conn, workspace_id)

@@ -10,6 +10,7 @@ import os
 import sqlite3
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
+from qc6 import timezones
 
 from qc6.sqlite_ro import ro_uri
 from qc6.workbook import BROKEN_SQL, _meaning, db_path
@@ -149,7 +150,7 @@ def _when(ts: Optional[datetime], tz: str) -> str:
 def ticket(q: Dict[str, Any], run: Dict[str, Any], site: Dict[str, Any], source: str = "") -> Dict[str, str]:
     """A ticket an Ops engineer can act on without opening QC: title, priority, what, where, how to see it, what to do."""
     host = site["primary_host"]
-    tz = (site.get("settings") or {}).get("timezone") or "Asia/Kolkata"
+    tz = timezones.of_site(site)
     p, bl, rd, bi = q["pages"], q["broken_links"], q["redirects"], q["broken_images"]
     bits = [f"{bl['unique']:,} broken link{'s' if bl['unique'] != 1 else ''}" if bl["unique"] else "",
             f"{bi['unique']:,} broken image{'s' if bi['unique'] != 1 else ''}" if bi["unique"] else "",

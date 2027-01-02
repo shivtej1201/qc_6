@@ -15,6 +15,7 @@ import re
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 from zoneinfo import ZoneInfo
+from qc6 import timezones
 
 DAYS = ["mondays", "tuesdays", "wednesdays", "thursdays", "fridays", "saturdays", "sundays"]
 _AT = re.compile(r"^(daily|weekdays|weekends|mondays|tuesdays|wednesdays|thursdays|fridays|saturdays|sundays)\s+(\d{1,2}):(\d{2})$")
@@ -47,11 +48,11 @@ def parse(text: Optional[str]) -> Optional[Dict[str, Any]]:
     raise ScheduleError('Write the schedule like "daily 06:30", "weekdays 07:15", "mondays 09:00" or "every 6 hours".')
 
 
-def next_due(spec: Dict[str, Any], last: datetime, tz: str = "Asia/Kolkata") -> datetime:
+def next_due(spec: Dict[str, Any], last: datetime, tz: Optional[str] = None) -> datetime:
     """The first scheduled time strictly after `last` (UTC)."""
     if spec["type"] == "every":
         return last + timedelta(minutes=spec["minutes"])
-    zone = ZoneInfo(tz)
+    zone = ZoneInfo(timezones.pick(tz))
     local_last = last.astimezone(zone)
     d = local_last.replace(hour=spec["hour"], minute=spec["minute"], second=0, microsecond=0)
     if d <= local_last:
@@ -69,7 +70,7 @@ async def tick(pool, now: Optional[datetime] = None) -> List[Dict[str, Any]]:
     sites = await pool.fetch("SELECT id, settings FROM sites")
     for s in sites:
         st = s["settings"] or {}
-        tz = st.get("timezone", "Asia/Kolkata")
+        tz = timezones.of_site(s)
         jobs = []
         try:
             spec = parse(st.get("check_schedule"))
