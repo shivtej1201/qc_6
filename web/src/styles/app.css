@@ -127,6 +127,7 @@ td .sub { display: block; font-weight: 400; font-size: 12.5px; color: var(--text
 .timeline li { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 10px; }
 .thumbs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 8px; }
 .shot { width: 100%; border: 1px solid var(--line); border-radius: 8px; display: block; background: var(--surface-2); aspect-ratio: 4/3; object-fit: cover; object-position: top; }
+.shot-crop { display: block; max-width: 100%; height: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-2); }
 
 .kv { display: grid; grid-template-columns: 140px minmax(0, 1fr); gap: 8px 14px; font-size: 14px; margin: 0; }
 .kv dt { color: var(--text-3); } .kv dd { margin: 0; overflow-wrap: anywhere; }
