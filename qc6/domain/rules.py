@@ -576,6 +576,13 @@ _r("IMG_ASPECT_RATIO_MISMATCH", "subject", "low", "experience",
    "space and the page moves when the picture arrives, or the picture is drawn at the wrong shape.",
    "Set width and height to the picture's real size (or any pair with the same ratio).",
    "The next check visits these pages on the same device and finds attributes with the picture's shape.")
+_r("IMG_REPLACED_BY_PLACEHOLDER", "subject", "medium", "content",
+   "A script replaces an image with a placeholder on {n_pages} pages: {subject}",
+   "The page gives this image, but a script on the page swaps it for a default picture in the browser ({value}), "
+   "usually because the image didn't load. Visitors see the placeholder; the page's HTML doesn't show it.",
+   "Make the image load (check the address, the file and its access), or give these pages their own image. If the "
+   "swap is intended, mark it as intended in Image QC.",
+   "The next check visits these pages on the same device and finds the image drawn without the swap.")
 
 # ---- Image QC part 5: an optional vision model (qc6.image_vision; off by default, always needs review; not scored, D4)
 _r("IMG_CONTEXT_MISMATCH", "subject", "medium", "content",

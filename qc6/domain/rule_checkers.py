@@ -297,6 +297,14 @@ CHECKERS: Dict[str, Checker] = {
         "visible, not SVG, not tiny) without the problem, or the page's complete image list no longer has it",
         "page not visited on that device -> unchanged; visited but the image not measured (not drawn, hidden, too "
         "small, image list cut at 100, older visit record) -> held (image_not_measured)"),
+    "image_swap": Checker(
+        ("IMG_REPLACED_BY_PLACEHOLDER",),
+        "each <img> of the sampled visits whose src a page script changed (the address the HTML gave is kept before the "
+        "page's scripts run, qc6.image_render.FIRST_SRC_JS): the address shown and its file name (qc6.image_rendered)",
+        "every page and device the fix was last found on had an ok 2xx visit in which an element with the address was "
+        "drawn and visible without being replaced by a placeholder, or the page's complete image list no longer has it",
+        "page not visited on that device -> unchanged; visited but the image not drawn or hidden, image list cut at "
+        "100, older visit record -> held (image_not_measured)"),
     "visit_challenge": Checker(
         ("ACCESS_CHALLENGED",),
         "every request of a check: coverage pages (V5 SOURCE_WAF_BLOCKED) and real-browser visits",
@@ -384,6 +392,8 @@ _PROFILE: Dict[str, Tuple[str, str]] = {
                              "title, H1 and alt text, judged by the configured vision model"),
     "image_rendered": ("page + device", "the visit's per-image record: natural size, layout box less border and "
                                         "padding, object-fit / object-position, visibility, attributes, pixel density"),
+    "image_swap": ("page + device", "the visit's per-image record: the src the HTML gave, the address the browser drew, "
+                                    "whether it was drawn and visible"),
     "visit_challenge": ("host", "coverage fetch outcomes (V5 SOURCE_WAF_BLOCKED) and every real-browser visit"),
     "custom_js": ("page + device", "the site's custom JavaScript result for the page (and device)"),
     "wi_components": ("page", "wi_observations of the check: each component's status, views and evidence per page"),

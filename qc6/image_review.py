@@ -24,7 +24,7 @@ from typing import Any, Dict, Iterable, List, Optional
 
 from qc6 import image_placeholders, image_qc, image_rendered, image_vision
 
-RULES = image_qc.RULES + image_placeholders.RULES + image_rendered.RULES + image_vision.RULES
+RULES = image_qc.RULES + image_placeholders.RULES + image_rendered.ALL_RULES + image_vision.RULES
 DECISIONS = ("confirmed", "false_positive", "intentional", "needs_review", "resolved")
 DISMISS = ("false_positive", "intentional")
 DECISION_TEXT = {"confirmed": "Confirmed by a person", "false_positive": "False positive", "intentional": "Intentional",
