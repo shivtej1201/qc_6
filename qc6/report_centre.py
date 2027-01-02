@@ -48,6 +48,8 @@ KINDS: Dict[str, Dict[str, Any]] = {
                    "name": "qc-components-{host}-check-{run}.xlsx"},
     "summary_pdf": {"label": "Summary for people (PDF)", "type": PDF, "ext": "pdf", "needs": "summary",
                     "name": "qc-report-{host}-check-{run}.pdf"},
+    "content_quality": {"label": "Content quality report (Excel)", "type": XLSX, "ext": "xlsx", "needs": "content",
+                        "name": "qc-content-quality-{host}-check-{run}.xlsx"},
 }
 BUILT_HERE = tuple(k for k in KINDS if k != "package")       # the package keeps its own builder (report_package)
 FINISHED = ("completed", "cancelled", "paused", "failed")
@@ -93,6 +95,11 @@ async def why_not(pool, run_id: int, kind: str) -> Optional[str]:
             return "The component workbook is made when the check ends."
         has = await pool.fetchval("SELECT EXISTS (SELECT 1 FROM wi_observations WHERE run_id = $1)", run_id)
         return None if has else "This check has no component results: define components in the site's settings."
+    if needs == "content":
+        if r["status"] not in FINISHED:
+            return "The content quality report is made when the check ends."
+        from qc6 import content_workbook as CW
+        return None if CW.has_analysis(run_id) else CW.NO_ANALYSIS
     if r["status"] != "completed":
         return "This report is made for completed checks only."
     if needs == "summary" and r["is_spot"]:
@@ -169,6 +176,12 @@ async def _components(pool, site, run_id, path) -> None:
     await workbook.write(pool, site, run_id, path)
 
 
+async def _content_quality(pool, site, run_id, path) -> None:
+    from qc6 import content_workbook as CW
+    run = dict(await pool.fetchrow("SELECT * FROM runs WHERE id = $1", run_id))
+    await CW.write(pool, run, site, path)
+
+
 async def _summary_pdf(pool, site, run_id, path) -> None:
     from qc6 import report as rep
     data = await rep.gather(pool, site, run_id=run_id)
@@ -188,7 +201,7 @@ def _write(path: str, body: bytes) -> None:
 
 BUILDERS: Dict[str, Callable] = {"management": _management, "full_audit": _full_audit, "one_sheet": _one_sheet,
                                  "non_domain": _non_domain, "seo_workbook": _seo_workbook, "seo_data": _seo_data, "summary_pdf": _summary_pdf,
-                                 "components": _components}
+                                 "components": _components, "content_quality": _content_quality}
 
 
 def _unlink(path: Optional[str], run_id: int) -> None:

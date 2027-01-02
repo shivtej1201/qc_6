@@ -680,14 +680,14 @@ export interface MailSettings extends Partial<MailForm> { enabled: boolean; can_
   last_result: { ok?: boolean; error?: string; at?: string; run_id?: number; to?: number; report?: string } }
 
 /* Phase 3.5 Report Centre: the reports the worker can build and keep (package = the complete report ZIP). */
-export type ReportKind = "package" | "management" | "full_audit" | "one_sheet" | "non_domain" | "seo_workbook" | "seo_data" | "summary_pdf" | "components";
+export type ReportKind = "package" | "management" | "full_audit" | "one_sheet" | "non_domain" | "seo_workbook" | "seo_data" | "summary_pdf" | "components" | "content_quality";
 export interface RunReport { id: number; run_id: number; kind: ReportKind; label: string; file_name: string;
   status: "queued" | "building" | "ready" | "failed" | "replaced";
   size_bytes: number | null; files: number | null; rows: Record<string, number>; seconds: number | null; error: string | null;
   downloads: number; created_at: string | null; finished_at: string | null; download: string | null }
 
 export interface ReportCheck { id: number; kind: string; status: string; spot: string | null; pages: number | null; score: number | null;
-  created_at: string | null; finished_at: string | null; can: { summary: boolean; page_reports: boolean; package: boolean; components?: boolean };
+  created_at: string | null; finished_at: string | null; can: { summary: boolean; page_reports: boolean; package: boolean; components?: boolean; content?: boolean };
   package: RunReport | null; package_pending: "queued" | "building" | null }
 
 /* A whole-site check's sitemap files (GET /api/v2/sites/{id}/sitemap-files, qc6.sitemap_inventory). Fields a check made

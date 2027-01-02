@@ -512,6 +512,137 @@ def test_the_workbook_has_the_12_sheets_and_its_summary_matches_the_details(chec
     assert dv and "Revalidated" in dv[0].formula1
 
 
+def _site_of(dsn, rid):
+    import asyncpg
+
+    async def go():
+        conn = await asyncpg.connect(dsn)
+        try:
+            return await conn.fetchval("SELECT site_id FROM runs WHERE id = $1", rid)
+        finally:
+            await conn.close()
+    return asyncio.run(go())
+
+
+def test_the_spill_is_built_in_the_check_folder_not_the_system_temp_folder(tmp_path, monkeypatch):
+    """A data folder on another drive than the temporary folder (Windows D: and C:, a Docker volume): moving a file
+    between them fails, so the spill is never made in the temporary folder."""
+    import tempfile
+    d = tmp_path / "run"
+    _store(tmp_path, {"https://shop.test/a": page("<p>We recieve orders daily and ship them.</p>")}, name="run")
+    real_replace = os.replace
+
+    def same_folder_only(a, b):                           # what a move across drives does
+        if os.path.dirname(os.path.abspath(a)) != os.path.dirname(os.path.abspath(b)):
+            raise OSError(18, "Invalid cross-device link")
+        return real_replace(a, b)
+    monkeypatch.setattr(os, "replace", same_folder_only)
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path / "elsewhere"))
+    (tmp_path / "elsewhere").mkdir()
+    sp = CR.cached_spill(str(d))
+    assert sp and os.path.dirname(sp) == str(d) and os.path.exists(sp)
+    assert os.listdir(tmp_path / "elsewhere") == []
+    assert CR.summary(sp, {})["pages"] == 1
+
+
+def test_a_rebuild_never_replaces_a_spill_that_is_open(tmp_path, monkeypatch):
+    """Windows refuses to replace a file another request has open: each set of inputs gets its own spill, and a
+    spill of older inputs that can't be removed yet stays until a later rebuild."""
+    import sqlite3
+    d = tmp_path / "run"
+    _store(tmp_path, {"https://shop.test/a": page("<p>We recieve orders daily and ship them.</p>")}, name="run")
+    first = CR.cached_spill(str(d))
+    assert CR.cached_spill(str(d)) == first                  # the same inputs: the same file, not rebuilt
+    held = sqlite3.connect(first)                            # a request still reading it
+    real_replace, real_unlink = os.replace, os.unlink
+
+    def windows_replace(a, b):
+        if os.path.abspath(b) == os.path.abspath(first):
+            raise PermissionError(13, "The process cannot access the file because it is being used by another process")
+        return real_replace(a, b)
+
+    def windows_unlink(p):
+        if os.path.abspath(p) == os.path.abspath(first):
+            raise PermissionError(13, "in use")
+        return real_unlink(p)
+    monkeypatch.setattr(os, "replace", windows_replace)
+    monkeypatch.setattr(os, "unlink", windows_unlink)
+    other = CR.cached_spill(str(d), templates={"https://example.test/a": "Home"})   # other inputs (the data workbook's)
+    assert other != first and os.path.exists(other) and os.path.exists(first)
+    held.close()
+    monkeypatch.setattr(os, "unlink", real_unlink)
+    (d / CR.SPILL_NAME).write_bytes(b"")                     # an earlier version's single spill
+    third = CR.cached_spill(str(d), templates={"https://example.test/a": "Product"})
+    assert sorted(n for n in os.listdir(d) if n.startswith("content_report")) == [os.path.basename(third)]
+
+
+def test_the_report_centre_builds_the_same_workbook_in_the_background(checked, migrated):
+    """The Reports screen lists the content quality report for a check with a content analysis; the worker's report
+    loop builds it and keeps it with the check, cell for cell the workbook of the download button."""
+    import asyncpg
+    import openpyxl
+    from qc6 import report_centre, report_package
+    from qc6.db.pool import _init
+    c, rid = checked["client"], checked["rid"]
+    row = next(x for x in c.get(f"/api/v2/sites/{_site_of(migrated, rid)}/reports").json()["checks"] if x["id"] == rid)
+    assert row["can"]["content"] is True
+    r = c.post(f"/api/v2/runs/{rid}/reports", json={"kind": "content_quality"}, headers=H)
+    assert r.status_code == 202, r.text
+    job = r.json()["id"]
+
+    async def work():
+        pool = await asyncpg.create_pool(migrated, min_size=1, max_size=3, init=_init)
+        try:
+            return await report_package.process_queue(pool)
+        finally:
+            await pool.close()
+    asyncio.run(work())
+    kept = next(x for x in c.get(f"/api/v2/runs/{rid}/reports").json()["reports"] if x["id"] == job)
+    assert kept["status"] == "ready", kept
+    assert kept["file_name"].startswith("qc-content-quality-") and kept["file_name"].endswith(f"-check-{rid}.xlsx")
+    got = c.get(kept["download"])
+    assert got.status_code == 200 and got.headers["content-type"].startswith(report_centre.XLSX)
+    direct = c.get(f"/api/v2/runs/{rid}/content-quality.xlsx")
+    a, b = openpyxl.load_workbook(io.BytesIO(got.content)), openpyxl.load_workbook(io.BytesIO(direct.content))
+    assert a.sheetnames == b.sheetnames == list(CR.SHEETS.values())
+    for name in a.sheetnames:
+        assert [list(x) for x in a[name].iter_rows(values_only=True)] == [list(x) for x in b[name].iter_rows(values_only=True)], name
+
+
+def test_the_report_centre_says_why_a_check_without_content_analysis_has_no_content_report(checked, migrated):
+    import asyncpg
+    from qc6 import content_quality as CQ, report_package as RP
+    c, rid = checked["client"], checked["rid"]
+    src = CQ.db_path(RP.run_dir(rid))
+    os.replace(src, src + ".away")                       # as a check made before content quality existed
+    try:
+        row = next(x for x in c.get(f"/api/v2/sites/{_site_of(migrated, rid)}/reports").json()["checks"] if x["id"] == rid)
+        assert row["can"]["content"] is False
+        r = c.post(f"/api/v2/runs/{rid}/reports", json={"kind": "content_quality"}, headers=H)
+        assert r.status_code == 409 and "no content analysis" in r.json()["detail"]
+    finally:
+        os.replace(src + ".away", src)
+
+    async def running():                                  # a check still running: made when it ends
+        conn = await asyncpg.connect(migrated)
+        try:
+            await conn.execute("UPDATE runs SET status = 'running' WHERE id = $1", rid)
+        finally:
+            await conn.close()
+    asyncio.run(running())
+    try:
+        r = c.post(f"/api/v2/runs/{rid}/reports", json={"kind": "content_quality"}, headers=H)
+        assert r.status_code == 409 and "when the check ends" in r.json()["detail"]
+    finally:
+        async def back():
+            conn = await asyncpg.connect(migrated)
+            try:
+                await conn.execute("UPDATE runs SET status = 'completed' WHERE id = $1", rid)
+            finally:
+                await conn.close()
+        asyncio.run(back())
+
+
 def test_reviews_follow_the_lifecycle_and_revalidation_needs_the_corrected_text(checked):
     c, rid, shop = checked["client"], checked["rid"], checked["shop"]
     items = {(i["orig"], i["url"].rsplit("/", 1)[-1]): i for i in _issues(c, rid, cat="spelling")["items"]}

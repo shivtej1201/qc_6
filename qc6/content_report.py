@@ -103,9 +103,11 @@ CREATE TABLE var (word TEXT, n INTEGER);
 """
 
 
-def build_spill(content_db: str, templates: Optional[Dict[str, str]] = None, prev_db: Optional[str] = None) -> str:
-    """content.db -> a temporary SQLite file with pages, issues and blocks (the caller removes it)."""
-    fd, spill = tempfile.mkstemp(suffix=".qc6-content.sqlite")
+def build_spill(content_db: str, templates: Optional[Dict[str, str]] = None, prev_db: Optional[str] = None,
+                dir: Optional[str] = None) -> str:
+    """content.db -> a temporary SQLite file with pages, issues and blocks (the caller removes it), in dir (default:
+    the system's temporary folder)."""
+    fd, spill = tempfile.mkstemp(suffix=".qc6-content.sqlite", dir=dir)
     os.close(fd)
     c = sqlite3.connect(spill)
     try:
@@ -910,30 +912,43 @@ def _summary(b: _Book, ws: Any, c: sqlite3.Connection, meta: Dict[str, Any], gro
 
 
 # ------------------------------------------------------------------------------------------------ the spill, kept
-SPILL_NAME = f"content_report.v{VERSION}.sqlite"
+SPILL_NAME = f"content_report.v{VERSION}.sqlite"       # the single spill of earlier versions (removed when seen)
+SPILL_STEM = f"content_report.v{VERSION}"
 
 
 def cached_spill(run_dir: str, templates: Optional[Dict[str, str]] = None, prev_db: Optional[str] = None) -> Optional[str]:
     """The check's spill, kept in its folder beside content.db and rebuilt when content.db (or the previous check's)
-    changes. None when the check has no content.db. Blocking; one build at a time per process."""
+    changes. None when the check has no content.db. Blocking; one build at a time per process.
+
+    It is built in the check's folder itself, never in the system's temporary folder: moving a file there from
+    another drive (a data folder on D: with Windows' temporary folder on C:, or a Docker volume) fails. Each set of
+    inputs has its own file name, so a rebuild never replaces a spill another request still has open (which Windows
+    refuses); spills of older inputs are removed when nothing has them open."""
     src = CQ.db_path(run_dir)
     if not os.path.exists(src):
         return None
     sig = json.dumps([os.path.getmtime(src), os.path.getsize(src), prev_db,
-                      os.path.getmtime(prev_db) if prev_db and os.path.exists(prev_db) else None, VERSION, CQ.VERSION])
-    path = os.path.join(run_dir, SPILL_NAME)
+                      os.path.getmtime(prev_db) if prev_db and os.path.exists(prev_db) else None, VERSION, CQ.VERSION,
+                      sorted((templates or {}).items())])
+    path = os.path.join(run_dir, f"{SPILL_STEM}.{hashlib.sha256(sig.encode()).hexdigest()[:16]}.sqlite")
     with _SPILL_LOCK:
-        try:
-            with open(path + ".sig") as f:
-                if f.read() == sig and os.path.exists(path):
-                    return path
-        except OSError:
-            pass
-        tmp = build_spill(src, templates, prev_db)
-        os.replace(tmp, path)
-        with open(path + ".sig", "w") as f:
-            f.write(sig)
+        if os.path.exists(path):
+            return path
+        tmp = build_spill(src, templates, prev_db, dir=run_dir)
+        os.replace(tmp, path)                      # same folder, a name nothing has open
+        _drop_old_spills(run_dir, keep=path)
     return path
+
+
+def _drop_old_spills(run_dir: str, keep: str) -> None:
+    for name in os.listdir(run_dir):
+        full = os.path.join(run_dir, name)
+        if full == keep or not (name.startswith(SPILL_STEM + ".") or name in (SPILL_NAME, SPILL_NAME + ".sig")):
+            continue
+        try:
+            os.unlink(full)
+        except OSError:                            # open elsewhere (Windows): removed by a later rebuild
+            pass
 
 
 import threading as _threading  # noqa: E402
