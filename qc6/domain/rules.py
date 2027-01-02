@@ -449,6 +449,23 @@ _r("OG_IMAGE_SHARED", "subject", "low", "content",
    "different products use it.",
    "Set og:image on each product page to that product's main photo.",
    "The next whole-site check finds fewer than 10 products sharing it.")
+# the site's organisation compared across its pages (qc6.ruleset_cross_checks, whole-site checks)
+_r("CONTACT_DETAILS_INCONSISTENT", "subject", "low", "content",
+   "{n_pages} pages give different contact details for {subject}",
+   "Visitors, search engines and AI answers can't tell which telephone, e-mail or address is right: {value}.",
+   "Give the same contact details on every page: one shared block of structured data, filled from one place.",
+   "The next whole-site check finds the same contact details on every page.")
+_r("BRAND_DETAILS_INCONSISTENT", "subject", "low", "content",
+   "{n_pages} pages describe {subject} differently",
+   "A brand described one way here and another way there is harder to recognise as one: {value}.",
+   "Use the same name, logo, web address and description for the organisation on every page.",
+   "The next whole-site check finds the organisation described the same way on every page.")
+_r("ENTITY_ID_UNSTABLE", "subject", "low", "technical",
+   "{n_pages} pages give {subject} different @id values",
+   "An @id names one thing across the whole site; with a different one on each page, search engines see several "
+   "organisations: {value}.",
+   "Give the organisation one absolute @id (https://www.example.test/#organization) and use it on every page.",
+   "The next whole-site check finds one @id for the organisation.")
 _r("READABILITY_DIFFICULT", "page", "low", "content",
    "{n_pages} {template} are very hard to read",
    "Long sentences and long words make the text hard for most readers: {value}.",

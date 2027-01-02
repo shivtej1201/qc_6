@@ -35,6 +35,7 @@ from qc6 import schema_check
 from qc6 import page_checks
 from qc6 import seo_checks
 from qc6 import answer_checks
+from qc6 import ruleset_cross_checks
 from qc6 import content_quality
 from qc6 import seo_extract
 from qc6.components import component as component_of
@@ -172,8 +173,11 @@ class FingerprintEngine(OnPageAuditEngine):
                 pchk.setdefault("scan_errors", []).append("seo")    # its checks didn't run: holds its fixes
             try:                                       # GEO / AEO checks (qc6.answer_checks), same scan record
                 ans: Dict[str, int] = {}
-                pchk["seo"].extend(answer_checks.scan(html, final_url or src_url, facts=ans))
+                ents: List[Any] = []
+                pchk["seo"].extend(answer_checks.scan(html, final_url or src_url, facts=ans, entities=ents))
                 pchk["ans"] = ans                      # what the page had to check: the rules' applicability
+                if ents:
+                    pchk["ent"] = ents                 # its organisations, compared across pages after the crawl
             except Exception:                          # noqa: BLE001  an odd page never stops the crawl
                 pchk.setdefault("scan_errors", []).append("answer")    # its checks didn't run: holds the page's fixes
             try:                                       # hreflang targets, viewport (qc6.site_checks)
@@ -1363,9 +1367,23 @@ async def import_coverage(pool, run_id: int, site: Dict[str, Any], db_path: str,
                                    "emi": res.get("emi") if rule.startswith("EMI_") else None}))
         await asyncio.to_thread(_store_schema, db_path, job, schema)
     ok_status = {r["url"]: r["http_status"] for r in pages}
+    cross_failed = ""
+    if page_scans:                                     # the organisation across pages (qc6.ruleset_cross_checks)
+        try:
+            ents = {u: ruleset_cross_checks.record_of(r) for u, r in page_scans.items()
+                    if isinstance(r, dict) and r.get("ent") and 200 <= (ok_status.get(u) or 0) < 300}
+            for rule, url, subject, value, fld in ruleset_cross_checks.compare(ents):
+                items.append(Item(rule, url, "coverage", db_tpl.get(page_tpl.get(url, -1)), subject[:200],
+                                  {"value": value, "subject": subject},
+                                  {"field": fld, "component": component_of(rule)}))
+        except Exception:                              # noqa: BLE001  never stops the import
+            log.warning("organisation comparison failed for run %s", run_id, exc_info=True)
+            cross_failed = "exception"
     rule_pages: Dict[str, set] = {}                    # Phase 3.1: rule -> pages its checker ran on in this check
     scan_failed: Dict[str, str] = {}                   # page -> why its own checks are incomplete (holds its fixes)
     checker_errors: Dict[str, str] = {}                # SEO-1a record: checker -> it raised in this check (never ran out)
+    if cross_failed:
+        checker_errors["entity_compare"] = cross_failed
     for u, res in (page_scans or {}).items():
         if isinstance(res, dict) and res.get("scan_errors"):
             scan_failed[u] = "checks_incomplete"
@@ -1397,6 +1415,10 @@ async def import_coverage(pool, run_id: int, site: Dict[str, Any], db_path: str,
     # 'seo' scan error (whole-site, uncut and every page answered are added by the cross-page rule handling)
     seo_failed = {u for u, r in (page_scans or {}).items() if isinstance(r, dict) and "seo" in (r.get("scan_errors") or ())}
     rule_pages["OG_IMAGE_SHARED"] = set() if unscanned or seo_failed else set(scanned)
+    # the organisation compared across pages: the same, with the GEO / AEO scan ('answer' errors)
+    ans_failed = {u for u, r in (page_scans or {}).items() if isinstance(r, dict) and "answer" in (r.get("scan_errors") or ())}
+    rule_pages.update({r: set() if unscanned or ans_failed or cross_failed else set(scanned)
+                       for r in ruleset_cross_checks.RULES})
     applicable = answer_applicable(page_scans or {}, ok_status)   # SEO / GEO / AEO report: N/A vs pass
     rule_pages.update({r: set() for r in NO_V6_PRODUCER})
     run_opts = await pool.fetchval("SELECT options FROM runs WHERE id = $1", run_id) or {}

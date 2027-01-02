@@ -20,6 +20,7 @@ A fix that a check did not see is verified only when the checker that produces i
 | `schema` | page | parse-hook schema record (JSON-LD / microdata) | each 2xx HTML page's schema record (qc6.schema_check, same scan record) | the page has a scan record | no scan record -> unchanged | `EMI_INVALID`, `EMI_MISSING`, `SCHEMA_FIELD_MISSING`, `SCHEMA_RECOMMENDED_MISSING`, `SCHEMA_VALUE_INVALID` |
 | `product` | template | parse-hook product extraction of the page and, for PRODUCT_DATA_MISSING, its template | each page's product extraction (scan record); PRODUCT_DATA_MISSING also compares the template's other pages | field rules: the page has product data now; PRODUCT_DATA_MISSING: the page has product data now, or a whole-site check in which every page answered and none was robots-blocked | no scan record, or no product data for a field rule -> unchanged; peers unknown -> held | `PRODUCT_DATA_MISSING`, `PRODUCT_NAME_MISSING`, `PRODUCT_PRICE_MISSING`, `PRODUCT_CURRENCY_MISSING`, `PRODUCT_AVAILABILITY_MISSING`, `PRODUCT_IDENTIFIER_MISSING`, `PRODUCT_IMAGE_MISSING` |
 | `og_shared` | whole site | each product page's og:image from its scan record, compared across the site's product pages | each 2xx product page's og:image (qc6.seo_checks.og_image, same scan record) compared across the site's product pages | a whole-site check, not cut by limits, in which every page answered and every HTML page has a scan record | spot / cut check -> unchanged; a page failed -> held (site_incomplete); pages robots-blocked -> held (robots_blocked_pages); a page without a scan record -> unchanged | `OG_IMAGE_SHARED` |
+| `entity_compare` | whole site | each page's organisations from its scan record, compared across the site's pages | each 2xx page's organisations (qc6.ruleset_cross_checks.entities, same scan record) compared across the site's pages | a whole-site check, not cut by limits, in which every page answered and every HTML page has a scan record | spot / cut check -> unchanged; a page failed -> held (site_incomplete); pages robots-blocked -> held (robots_blocked_pages); a page without a scan record -> unchanged | `CONTACT_DETAILS_INCONSISTENT`, `BRAND_DETAILS_INCONSISTENT`, `ENTITY_ID_UNSTABLE` |
 | `security_headers` | page | response headers of the page's fetch | the response headers recorded for each fetched page | the page's headers were recorded | headers not recorded -> unchanged | `PAGE_NOT_HTTPS`, `SECURITY_NO_HSTS`, `SECURITY_NO_CSP`, `SECURITY_NO_NOSNIFF`, `SECURITY_NO_FRAME_PROTECTION`, `SECURITY_NO_REFERRER_POLICY` |
 | `http_redirect` | host | one plain-HTTP request to the home page | one request to http:// of the home page (whole-site checks only) | the request completed, or the connection was refused (nothing listens on http) | spot check, timeout or other error -> unchanged | `HTTP_NOT_REDIRECTED` |
 | `robots_lint` | host | robots.txt as fetched by this check (BLOCKS_ASSETS: plus the pages' CSS / JS URLs) | the site's robots.txt as fetched by this check; BLOCKS_ASSETS also the CSS / JS the fetched pages load | robots.txt answered (2xx, or 404 / 410: none) and the lint ran; BLOCKS_ASSETS also: the asset list wasn't capped, and a whole-site check in which every page answered and none was robots-blocked | lint failed or robots.txt not conclusive -> unchanged; asset list capped -> unchanged; a page failed -> held (site_incomplete); pages robots-blocked -> held (robots_blocked_pages) | `ROBOTS_TXT_UNAVAILABLE`, `ROBOTS_TXT_TOO_BIG`, `ROBOTS_TXT_SYNTAX`, `ROBOTS_TXT_SITEMAP`, `ROBOTS_TXT_BLOCKS_SITE`, `ROBOTS_TXT_BLOCKS_ASSETS`, `SEARCH_ENGINE_BLOCKED`, `AI_CRAWLER_BLOCKED` |
@@ -45,7 +46,7 @@ A fix that a check did not see is verified only when the checker that produces i
 | `pagespeed` | template | PageSpeed Insights page-level field data (CrUX) for the template's sampled page | one page per template, top 10 templates by size | page-level (not origin) real-user data with LCP, INP and CLS each having p75 and a rating | local Lighthouse (no field data) or another page -> unchanged; origin-only / missing metric -> held (tool_incomplete) | `FIELD_EXPERIENCE_POOR` |
 | `journeys` | whole site | the configured journey's scripted run | the journeys run in this check | the journey ran and passed | journey not run or errored -> unchanged | `JOURNEY_FAILED` |
 
-## Rules (260)
+## Rules (263)
 
 | Rule | Checker | Inspection scope | Fix scope | Dimension |
 |---|---|---|---|---|
@@ -58,6 +59,7 @@ A fix that a check did not see is verified only when the checker that produces i
 | `ARTICLE_DATE_MISSING` | `answer_scan` | page | template | content |
 | `ASSET_NOT_COMPRESSED` | `page_weight` | page | subject | performance |
 | `AUDIO_METADATA_MISSING` | `answer_scan` | page | template | content |
+| `BRAND_DETAILS_INCONSISTENT` | `entity_compare` | whole site | subject | content |
 | `BROKEN_BOOKMARK` | `seo_scan` | page | page | links |
 | `BROKEN_IMAGE` | `v5_links` | page | subject | content |
 | `BROKEN_LINK` | `v5_links` | page | subject | links |
@@ -80,6 +82,7 @@ A fix that a check did not see is verified only when the checker that produces i
 | `CHARSET_MISSING` | `v5_page` | page | template | technical |
 | `CONSENT_SHIFTS_PAGE` | `visits` | page + device | template | experience |
 | `CONSOLE_ERRORS` | `visits` | page + device | template | experience |
+| `CONTACT_DETAILS_INCONSISTENT` | `entity_compare` | whole site | subject | content |
 | `CONTACT_ROUTE_MISSING` | `answer_scan` | page | page | content |
 | `CONTENT_DUPLICATE` | `v5_cross_page` | whole site | template | content |
 | `CONTENT_ONLY_AFTER_JS` | `visits` | page + device | template | experience |
@@ -95,6 +98,7 @@ A fix that a check did not see is verified only when the checker that produces i
 | `DESCRIPTION_TOO_SHORT` | `v5_page` | page | template | content |
 | `EMI_INVALID` | `schema` | page | template | content |
 | `EMI_MISSING` | `schema` | page | template | content |
+| `ENTITY_ID_UNSTABLE` | `entity_compare` | whole site | subject | technical |
 | `ENTITY_NAME_MISMATCH` | `answer_scan` | page | template | content |
 | `ENV_URL_DEV` | `env_audit` | page | subject | technical |
 | `ENV_URL_OTHER_SUBDOMAIN` | `env_audit` | page | subject | technical |

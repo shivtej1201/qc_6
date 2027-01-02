@@ -353,7 +353,8 @@ CROSS_PAGE_RULES = {"NEAR_DUPLICATE", "DEEP_PAGE", "NOT_REACHABLE_FROM_HOME", "T
                     "SITEMAP_LASTMOD_MISSING", "SITEMAP_UNAVAILABLE", "SITEMAP_TOO_LARGE", "SITEMAP_DUPLICATE_URLS",
                     "SITEMAP_FORMAT_INVALID",
                     "CANONICAL_LOOP", "CANONICAL_SHARED",     # SEO-1c (qc6.seo_relations)
-                    "OG_IMAGE_SHARED"}                        # Website Intelligence (qc6.seo_checks.og_shared)
+                    "OG_IMAGE_SHARED",                        # Website Intelligence (qc6.seo_checks.og_shared)
+                    "CONTACT_DETAILS_INCONSISTENT", "BRAND_DETAILS_INCONSISTENT", "ENTITY_ID_UNSTABLE"}  # ruleset_cross_checks
 CROSS_PAGE_SUBJECTS = {"ORPHAN_PAGE", "NOT_IN_SITEMAP", "DUPLICATE_TITLE", "DUPLICATE_META_DESCRIPTION", "DUPLICATE_H1",
                        "DUPLICATE_CONTENT", "TRAILING_SLASH_DUPLICATE", "NOINDEX_IN_SITEMAP", "SITEMAP_URL_NOT_CANONICAL"}
 
