@@ -33,7 +33,9 @@ async def ensure_database(dsn: str) -> bool:
     return True
 
 
-async def migrate(dsn: Optional[str] = None) -> list[str]:
+async def migrate(dsn: Optional[str] = None, only: Optional[set] = None) -> list[str]:
+    """Apply the migrations not applied yet, in order; with `only`, just those of them (a restore rebuilds the
+    schema a backup was taken with, then applies the rest)."""
     from qc6.settings import settings
     if await ensure_database(dsn or settings.database_url):
         print(f"Created database {(dsn or settings.database_url).rsplit('/', 1)[-1]}")
@@ -44,7 +46,7 @@ async def migrate(dsn: Optional[str] = None) -> list[str]:
                            "applied_at TIMESTAMPTZ NOT NULL DEFAULT now())")
         done = {r["version"] for r in await conn.fetch("SELECT version FROM schema_migrations")}
         for name in sorted(f for f in os.listdir(HERE) if f.endswith(".sql")):
-            if name in done:
+            if name in done or (only is not None and name not in only):
                 continue
             sql = open(os.path.join(HERE, name), encoding="utf-8").read()
             async with conn.transaction():

@@ -2,6 +2,9 @@ __pycache__/
 *.pyc
 .venv/
 var/
+# backups made by `python -m qc6.admin backup` (they hold secret.key and every saved setting)
+backups/
+qc6-backup-*/
 # the encryption key the launcher makes in the data folder, wherever QC6_DATA_DIR points inside the checkout
 secret.key
 web/node_modules/
