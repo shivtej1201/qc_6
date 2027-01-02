@@ -33,7 +33,7 @@ const { ToastProvider } = await import("../../ui");
 const { QueryClient, QueryClientProvider } = await import("@tanstack/react-query");
 const wrap = (n: ReactNode) => render(
   <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><ToastProvider>{n}</ToastProvider></QueryClientProvider>);
-const check = (can: { summary: boolean; page_reports: boolean; package: boolean }) => ({
+const check = (can: { summary: boolean; page_reports: boolean; package: boolean; content?: boolean }) => ({
   id: 7, kind: "full", status: "completed", spot: null, pages: 90, score: 81, created_at: null, finished_at: null, can,
   package: null, package_pending: null }) as any;
 
@@ -84,6 +84,22 @@ describe("Report Centre", () => {
     const btn = await screen.findByRole("button", { name: "Build Summary for people (PDF) in the background" });
     await userEvent.click(btn);
     expect(built).toEqual([{ run: 7, kind: "summary_pdf" }]);
+  });
+
+  it("lists the content quality report for a check with a content analysis, and builds it in the background", async () => {
+    reports = [job(21, "content_quality", "failed", { error: "This check has no content analysis." })];
+    wrap(<ReportCentre c={check({ summary: false, page_reports: false, package: true, content: true })} toast={() => {}} />);
+    const panel = await screen.findByRole("region", { name: "Report Centre" });
+    await within(panel).findByText("Content quality report (Excel)");
+    expect([...panel.querySelectorAll(":scope li[data-kind]")].map((e) => e.getAttribute("data-kind"))).toEqual(["content_quality"]);
+    const row = panel.querySelector('li[data-kind="content_quality"]') as HTMLElement;
+    expect(within(row).getByRole("alert").textContent).toBe("This check has no content analysis.");
+    await userEvent.click(within(row).getByRole("button", { name: "Try again: Content quality report (Excel) in the background" }));
+    expect(built).toEqual([{ run: 7, kind: "content_quality" }]);
+    cleanup();
+    const { container } = wrap(<ReportCentre c={check({ summary: false, page_reports: true, package: true, content: false })} toast={() => {}} />);
+    await within(await screen.findByRole("region", { name: "Report Centre" })).findByText("SEO workbook (Excel)");
+    expect(container.querySelector('li[data-kind="content_quality"]')).toBeNull();
   });
 
   it("offers only what the check can give", async () => {

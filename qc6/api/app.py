@@ -3632,6 +3632,7 @@ async def build_run_report(run_id: int, body: Optional[BuildReportBody] = None, 
 async def site_reports(site_id: int, me=Depends(current_member)):
     """The Reports screen: the site's checks, newest first (50), each with which reports it can give and the state of
     its stored report package. Read-only: nothing is built here."""
+    from qc6 import content_workbook as CW
     await site_for(site_id, me)
     pool = await get_pool()
     runs = [dict(r) for r in await repo.list_runs_for_site_reports(pool, site_id)]
@@ -3657,7 +3658,9 @@ async def site_reports(site_id: int, me=Depends(current_member)):
                     "page_reports": done and r["has_pages"],        # export.* / non-domain / crawl file: a finished page list
                     "package": r["status"] in ("completed", "cancelled", "paused", "failed"),
                     # the component workbook (WI-6): a finished check with component results
-                    "components": r["status"] in ("completed", "cancelled", "paused", "failed") and r["has_components"]},
+                    "components": r["status"] in ("completed", "cancelled", "paused", "failed") and r["has_components"],
+                    # the content quality workbook: a finished check with a content analysis (content.db)
+                    "content": r["status"] in ("completed", "cancelled", "paused", "failed") and CW.has_analysis(r["id"])},
             "package": None if pkg is None else _report_out({**pkg, "detail": {}}),
             "package_pending": pending.get(r["id"]),
         })
@@ -4545,26 +4548,13 @@ class ContentReviewIn(BaseModel):
 
 
 async def _content_spill(run: Dict[str, Any]) -> str:
-    """The check's content spill (qc6.content_report.cached_spill), with page types and the previous check."""
-    from qc6 import content_quality as CQ, content_report as CR, report_package as RP
-    pool = await get_pool()
-    rd = RP.run_dir(run["id"])
-    if not os.path.exists(CQ.db_path(rd)):
+    """The check's content spill (qc6.content_workbook.spill: page types and the previous check)."""
+    from qc6 import content_workbook as CW
+    spill = await CW.spill(await get_pool(), run)
+    if spill is None:
         raise problem(404, "No content analysis for this check",
                       "Content quality is recorded by checks made since it was added (and not turned off in the site's "
                       "settings). Run a new check.")
-    prev_db = None
-    for r in await pool.fetch("""SELECT id FROM runs WHERE site_id = $1 AND id < $2 AND status = 'completed'
-                                 ORDER BY id DESC LIMIT 10""", run["site_id"], run["id"]):
-        cand = CQ.db_path(RP.run_dir(r["id"]))
-        if os.path.exists(cand):
-            prev_db = cand
-            break
-    templates = {r["url"]: r["name"] for r in await pool.fetch(
-        """SELECT p.url, t.name FROM pages p JOIN templates t ON t.id = p.template_id WHERE p.run_id = $1""", run["id"])}
-    spill = await asyncio.to_thread(CR.cached_spill, rd, templates, prev_db)
-    if spill is None:
-        raise problem(404, "No content analysis for this check")
     return spill
 
 
@@ -4664,18 +4654,11 @@ async def content_quality_issues_csv(run_id: int, cat: str = Query("", max_lengt
 async def content_quality_workbook(run_id: int, me=Depends(current_member)):
     """Website_Content_Quality_Intelligence_Report.xlsx: 12 sheets (summary, pages, spelling, grammar, punctuation,
     duplicates, languages, repeated mistakes, every extracted block, content quality, fix tracker, rules)."""
-    from qc6 import content_quality as CQ, content_report as CR, content_review as CRV, report_cache
+    from qc6 import content_report as CR, content_workbook as CW, report_cache
     run, site = await _seo_run(run_id, me)
     spill = await _content_spill(run)
     pool = await get_pool()
-    reviews = await CRV.for_site(pool, site["id"])
-    total = await pool.fetchval("SELECT count(*) FROM pages WHERE run_id = $1", run_id)
-    meta = {"site": site.get("name") or site.get("primary_host") or "", "run_id": run_id,
-            "started_at": run["started_at"].strftime("%Y-%m-%d %H:%M") if run.get("started_at") else "",
-            "finished_at": run["finished_at"].strftime("%Y-%m-%d %H:%M") if run.get("finished_at") else "",
-            "total_urls": int(total or 0)}
-    cfg = CQ.config(site.get("settings"))
-    rev_sig = json.dumps(sorted((k, v.get("state"), v.get("decided_at"), v.get("revalidation")) for k, v in reviews.items()))
+    inp = await CW.inputs(pool, run, site)                   # the same inputs the Report Centre's builder uses
 
     def make() -> bytes:
         import tempfile
@@ -4683,14 +4666,12 @@ async def content_quality_workbook(run_id: int, me=Depends(current_member)):
         os.close(fd)
         try:
             with _SEO_WORKBOOK_BUILDS:                 # one XlsxWriter build at a time (see _seo_workbook)
-                CR.write(tmp, spill, meta, reviews, cfg)
+                CR.write(tmp, spill, inp["meta"], inp["reviews"], inp["cfg"])
             with open(tmp, "rb") as f:
                 return f.read()
         finally:
             os.unlink(tmp)
-    body = await report_cache.cached("content_quality_xlsx", [spill],
-                                     [CR.VERSION, CQ.VERSION, run_id, rev_sig, json.dumps(cfg, sort_keys=True),
-                                      meta["site"], meta["total_urls"]], make)
+    body = await report_cache.cached("content_quality_xlsx", [spill], inp["key"], make)
     await services.log(pool, me["workspace_id"], me["id"], "content_quality.xlsx", f"run:{run_id}", {})
     return Response(body, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                     headers={"Content-Disposition": f'attachment; filename="{CR.FILENAME}"'})
