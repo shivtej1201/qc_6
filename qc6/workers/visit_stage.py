@@ -179,7 +179,7 @@ async def visual_changes(pool, run_id: int, site_id: int, threshold: float = 0.1
 
 VISIT_RULES = ("LAYOUT_SHIFT", "SLOW_MAIN_CONTENT", "SLOW_RESPONSE_TO_TAP", "LCP_IMAGE_LAZY", "CONTENT_ONLY_AFTER_JS",
                "LINKS_ONLY_AFTER_JS", "CONSOLE_ERRORS", "CONSENT_SHIFTS_PAGE", "A11Y_SERIOUS", "CUSTOM_JS_FLAG",
-               "ACCESS_CHALLENGED") + image_rendered.RULES      # every rule findings_from can raise (all source 'visit')
+               "ACCESS_CHALLENGED") + image_rendered.ALL_RULES  # every rule findings_from can raise (all source 'visit')
 LCP_KEY = "_lcp_element"           # the LCP element, kept inside render_diff (the visits table has no column for it)
 
 
@@ -362,7 +362,7 @@ async def close_visits(pool, run_id: int, site: Dict[str, Any], results: List[Vi
     ok = [r for r in results if r.status == "ok" and r.http_status is not None and 200 <= r.http_status < 300]
     seen_tpl = {r.template_id for r in ok} | ({None} if ok else set())
     outcomes = visit_outcomes(results)
-    tpl_rules = [r for r in VISIT_RULES if r not in ("CUSTOM_JS_FLAG", "ACCESS_CHALLENGED") + image_rendered.RULES]
+    tpl_rules = [r for r in VISIT_RULES if r not in ("CUSTOM_JS_FLAG", "ACCESS_CHALLENGED") + image_rendered.ALL_RULES]
     affected = await _affected(pool, site["id"], tpl_rules)
     keep = _uninspected(affected, {(r.url, r.device) for r in ok})
     hold = await _lcp_holds(pool, site["id"], lcp_unknown)
@@ -396,6 +396,15 @@ async def close_visits(pool, run_id: int, site: Dict[str, Any], results: List[Vi
     for k, v in (await close_run(pool, run_id, site["id"], ["visit"], complete=complete, pages=spot,
                                  rules=list(image_rendered.RULES), outcomes=outcomes, keep=img_keep,
                                  hold=img_hold)).items():
+        moved[k] = moved.get(k, 0) + v
+    # ... and the image a script replaced with a placeholder: answered when an element with the address was drawn
+    swp = await _affected(pool, site["id"], list(image_rendered.SWAP_RULES))
+    swp_keep = _uninspected(swp, {(r.url, r.device) for r in ok})
+    swp_hold = image_rendered.holds({k: v for k, v in swp.items() if k not in swp_keep}, found,
+                                    {(r.url, r.device) for r in ok}, answered="seen")
+    for k, v in (await close_run(pool, run_id, site["id"], ["visit"], complete=complete, pages=spot,
+                                 rules=list(image_rendered.SWAP_RULES), outcomes=outcomes, keep=swp_keep,
+                                 hold=swp_hold)).items():
         moved[k] = moved.get(k, 0) + v
     if (site.get("settings") or {}).get("custom_js_scope") != "all":       # else the JavaScript stage judges them
         ran = [r for r in ok if "custom_js" in r.render_diff]

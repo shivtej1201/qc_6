@@ -250,7 +250,7 @@ Three checks of a local demo shop through `execute_run`:
 **Limits of PR 2**
 
 - No OCR in this part. Part 5 reads the text inside plain pictures when Tesseract is installed (section 11).
-- The browser's `TEMPLATE_MISMATCH` evidence is not combined with these rules yet. PR 3 did not add it either (section 9); it is left for a later PR.
+- The browser's `TEMPLATE_MISMATCH` evidence is not combined with these rules yet. PR 3 did not add it either (section 9); it is left for a later PR. (Built after PR 6 as its own rule, section 15.)
 - The placeholder list had an API but no screen in this part. Part 4 added the screen (section 10).
 - The keyword lists and thresholds (5 pages, 3 templates, 90 %, 64 px) are constants in `qc6/image_placeholders.py`.
   They are not per-site settings.
@@ -709,3 +709,32 @@ with 24 px of the page around it (`web/src/views/imageCrop.ts`, `ImagePreview` i
   shows the whole screenshot with no note.
 - The outline is a drawing over the screenshot, not evidence: the caption says what it is and links the whole
   screenshot.
+
+## 15. After PR 6: an image a script replaces with a placeholder
+
+Section 4 planned to combine the browser's `TEMPLATE_MISMATCH` with a placeholder file name or alt text. It is built
+as its own rule, **`IMG_REPLACED_BY_PLACEHOLDER`**, in `qc6/image_rendered.py` (source `visit`), not as a second way
+to raise `IMG_DEFAULT_PLACEHOLDER`.
+
+- Why a separate rule: `IMG_DEFAULT_PLACEHOLDER` is raised and closed by the crawler (source `coverage`), which only
+  sees the picture the HTML gives. The picture a script swaps in is never in the HTML, so on the next check the
+  crawler's lifecycle would verify a problem it can't see. The new rule is raised and judged by the browser visits,
+  on the pages and devices it was found on, like the other rendered-image rules.
+- What it reports: the HTML gave the element address X; a script on the page then set its src to Y (the init script
+  `FIRST_SRC_JS` keeps X, which is what makes the browser check's `TEMPLATE_MISMATCH`); the browser drew Y, visible;
+  and Y's file name says it is a placeholder (the same words as part 2: "no-image", "placeholder", "coming soon" ...).
+  Typically an `onerror` fallback. One fix per address X, one finding per page and device.
+- Always **needs manual review** (confidence 0.6), never confirmed by itself: a swap can be intended.
+- Not reported: Y an inline `data:` picture or without a placeholder name (a lazy loader's or a responsive swap), X
+  itself a placeholder name (the crawler's rule reports that one), the element not drawn or hidden, a visit record
+  from before schema 2. The alt text is not a signal here: it comes from the HTML, where the crawler's rule already
+  reads it.
+- Verification: verified when an element with address X was drawn and visible on that page and device without the
+  swap (any size: a thumbnail counts), or the page's complete image list no longer has X; held (`image_not_measured`)
+  when it is on the page but wasn't drawn, or the list was cut; unchanged where that page and device weren't visited.
+  The four rendered-image rules keep their own rule of when an image is measured.
+- Registered like the other image rules: severity medium, dimension content (those of `IMG_DEFAULT_PLACEHOLDER`),
+  **not scored** (D4), on the Images screen, in the Image QC sheets and in bulk review, with its own checker
+  (`image_swap`) in `RULE_CHECKER_MAP.md`.
+- Evidence: `first_src` (X), `current_src` (Y), `browser_verdict: TEMPLATE_MISMATCH`, `signals`, the device, the
+  element's place and box, and the visit's screenshot.
