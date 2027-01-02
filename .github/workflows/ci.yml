@@ -30,10 +30,10 @@ jobs:
     env:
       QC6_TEST_DATABASE_URL: postgresql://postgres:qc6@127.0.0.1:5432/qc6_test
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with: { python-version: "${{ matrix.python }}", cache: pip }
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         if: matrix.python == '3.12'
         with: { node-version: "22", cache: npm, cache-dependency-path: web/package-lock.json }
       - run: pip install -r requirements.txt && python -m playwright install --with-deps chromium
@@ -63,8 +63,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with: { python-version: "3.11" }
       - run: pip install -r requirements-lint.txt
       - run: ruff check --output-format github .
@@ -75,8 +75,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with: { python-version: "3.12" }
       - run: pip install packaging && python scripts/check_wheels.py requirements.txt
 
@@ -88,8 +88,8 @@ jobs:
     env:
       QC6_TEST_DATABASE_URL: postgresql://runner@127.0.0.1:5432/qc6_test
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with: { python-version: "3.12", cache: pip }
       - name: More loopback addresses (tests serve stand-in sites on 127.0.0.2-9; Linux has the whole 127/8, macOS only 127.0.0.1)
         run: for i in 2 3 4 5 6 7 8 9; do sudo ifconfig lo0 alias 127.0.0.$i up; done
@@ -122,8 +122,8 @@ jobs:
     env:
       QC6_TEST_DATABASE_URL: postgresql://postgres:root@127.0.0.1:5432/qc6_test
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with: { python-version: "3.12", cache: pip }
       - name: PostgreSQL (preinstalled on the runner image; its service is off by default)
         shell: pwsh
