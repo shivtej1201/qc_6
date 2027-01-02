@@ -28,7 +28,7 @@ from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from typing import Any, Dict, Iterable, Iterator, List, Optional, Sequence, Tuple
 
-VERSION = 3                                           # 2: sheets 08 and 09 (content quality); 3: links CSV
+VERSION = 6                                           # 2: sheets 08 and 09 (content quality); 3: links CSV; 4: 20-24; 5: Basis; 6: link / image attributes
 SHEET_MAX_ROWS = 1_048_576
 CELL_MAX = 32_000                                     # Excel keeps at most 32,767 characters in a cell
 
@@ -44,6 +44,8 @@ FIX_STATES = ("Open", "In progress", "Fixed - waiting for next check", "Verified
 QC_FIX_STATE = {"open": "Open", "in_progress": "In progress", "fixed_pending_check": "Fixed - waiting for next check",
                 "verified": "Verified fixed", "wont_fix": "Won't fix"}
 
+from qc6 import workbook_analysis as WA  # noqa: E402  (20-24: Pareto, root cause, pivot, coverage, reconciliation)
+
 SHEETS = {
     "summary": "01 Executive Summary", "pages": "02 Page Inventory", "meta": "03 Metadata Details",
     "headings": "04 Heading Details", "images": "05 Image Details", "links": "06 Link Details",
@@ -51,6 +53,7 @@ SHEETS = {
     "seo": "10 SEO Issues", "geo": "11 GEO Issues", "aeo": "12 AEO Issues",
     "tech": "13 Technical Details", "perf": "14 Performance", "dups": "15 Duplicate Analysis",
     "fixes": "16 Fix Priority", "rules": "17 Rule Reference", "dict": "18 Data Dictionary", "method": "19 Method",
+    **WA.SHEETS,
 }
 
 AEO_RULES = {"QUESTION_HEADING_NO_ANSWER", "FAQ_SCHEMA_NOT_VISIBLE"}
@@ -268,7 +271,8 @@ async def inputs(pool, run: Dict[str, Any], site: Dict[str, Any], db_path: str) 
         sc = await SC.scorecard(pool, run_id, db_path)
     except Exception:                                  # noqa: BLE001  the workbook goes on without the scores
         sc = None
-    return {"spill": spill, "run": dict(run), "site": dict(site), "db": db_path, "scorecard": sc}
+    return {"spill": spill, "run": dict(run), "site": dict(site), "db": db_path, "scorecard": sc,
+            "db_counts": await WA.db_counts(pool, run_id)}
 
 
 def cleanup(inp: Dict[str, Any]) -> None:
@@ -659,8 +663,10 @@ def heading_rows(d: _Data) -> Iterator[List[Any]]:
 IMG_HEADER = ["Page", "Image URL", "Resolved URL", "Placement", "Internal / external", "Alt text", "Alt-text quality",
               "Width (attribute)", "Height (attribute)", "Loading", "Occurrences on the page", "Location", "HTTP status",
               "Status bucket", "Content type", "File size (bytes)", "Format", "Pixel width", "Pixel height",
-              "Fingerprint (SHA-256)", "Image issue", "Status", "Recommendation"]
-IMG_WIDTHS = [60, 60, 60, 12, 10, 40, 22, 9, 9, 9, 9, 24, 8, 12, 16, 12, 8, 9, 9, 20, 30, 12, 60]
+              "Fingerprint (SHA-256)", "Image issue", "Status", "Recommendation", "Title attribute", "Decoding",
+              "Fetch priority", "Sizes"]
+IMG_WIDTHS = [60, 60, 60, 12, 10, 40, 22, 9, 9, 9, 9, 24, 8, 12, 16, 12, 8, 9, 9, 20, 30, 12, 60, 40, 9, 9, 30]
+IMG_ATTRS = ("title_attr", "decoding", "fetchpriority", "sizes")   # kept since extraction of link / image attributes
 _GENERIC_ALT = {"image", "img", "photo", "picture", "pic", "banner", "logo", "icon", "untitled", "placeholder", "default"}
 
 
@@ -688,6 +694,14 @@ def alt_quality(present: Any, alt: str) -> Tuple[str, str]:
     return "descriptive", PASS
 
 
+def _img_attrs(r: Any, kept: bool, tag: bool) -> List[Any]:
+    """title / decoding / fetchpriority / sizes of the image's <img>: NOT RECORDED in a crawl file made before they
+    were kept; blank for a picture that isn't an <img> (og:image, CSS, JSON-LD), which has no such attributes."""
+    if not kept:
+        return [NOT_RECORDED] * len(IMG_ATTRS)
+    return [r[a] or "" for a in IMG_ATTRS] if tag else [None] * len(IMG_ATTRS)
+
+
 def image_rows(d: _Data) -> Iterator[List[Any]]:
     if not (d.cov_has("on_page_image_relationships") and d.cov_has("on_page_image_validation_cache")):
         return
@@ -695,8 +709,11 @@ def image_rows(d: _Data) -> Iterator[List[Any]]:
     facts = "c.image_facts" if "image_facts" in cols else "NULL"
     issue = "c.image_issue" if "image_issue" in cols else "NULL"
     length = "c.content_length" if "content_length" in cols else "NULL"
+    rcols = {r[1] for r in d.cov.execute("PRAGMA table_info(on_page_image_relationships)")}
+    kept = all(a in rcols for a in IMG_ATTRS)          # an older crawl file: the attributes weren't recorded
+    attrs = ", ".join(f"r.{a}" if kept else f"NULL AS {a}" for a in IMG_ATTRS)
     for r in d.cov.execute(f"""SELECT r.source_page_url, r.image_url, r.normalized_image_url, r.attribute_source,
-                                      r.internal_external, r.alt_present, r.alt_text, r.width, r.height, r.loading,
+                                      r.internal_external, r.alt_present, r.alt_text, r.width, r.height, r.loading, {attrs},
                                       r.occurrence_count, r.representative_location, c.http_status, c.status_bucket,
                                       c.content_type, {length} AS content_length, {facts} AS facts, {issue} AS issue
                                FROM on_page_image_relationships r LEFT JOIN on_page_image_validation_cache c
@@ -730,13 +747,14 @@ def image_rows(d: _Data) -> Iterator[List[Any]]:
                (r["alt_text"] if r["alt_present"] not in (0, None) else "MISSING") if tag else NA, q, _num(r["width"]),
                _num(r["height"]), r["loading"], _num(r["occurrence_count"]), r["representative_location"],
                _num(r["http_status"]), r["status_bucket"], r["content_type"], _num(f.get("file_bytes") or r["content_length"]), f.get("format"), f.get("width"), f.get("height"),
-               (f.get("sha256") or "")[:64] or None, r["issue"] or "", st, rec]
+               (f.get("sha256") or "")[:64] or None, r["issue"] or "", st, rec, *_img_attrs(r, kept, tag)]
 
 
 LINK_HEADER = ["Source page", "Destination", "Resolved URL", "Internal / external", "Anchor text", "Anchor length",
                "Rel", "Follow", "Sponsored", "UGC", "Link type", "Occurrences on the page", "Location", "HTTP status",
-               "Status bucket", "Final URL", "Redirects", "Redirect chain", "Status", "Issue", "Recommendation"]
-LINK_WIDTHS = [60, 60, 60, 10, 40, 8, 16, 8, 8, 8, 12, 9, 24, 8, 12, 60, 8, 60, 12, 30, 60]
+               "Status bucket", "Final URL", "Redirects", "Redirect chain", "Status", "Issue", "Recommendation",
+               "Title attribute", "Target"]
+LINK_WIDTHS = [60, 60, 60, 10, 40, 8, 16, 8, 8, 8, 12, 9, 24, 8, 12, 60, 8, 60, 12, 30, 60, 40, 10]
 # More links than one sheet holds (owner decision): the sheet lists only the links with a problem, and every link is
 # in the links CSV (links_csv; the API's seo/data-links.csv). Checks whose links fit keep every link in the sheet.
 LINKS_IN_SHEET = SHEET_MAX_ROWS - 1
@@ -749,8 +767,11 @@ def link_rows(d: _Data) -> Iterator[List[Any]]:
     if not (d.cov_has("on_page_link_relationships") and d.cov_has("on_page_validation_cache")):
         return
     from qc6.seo_checks import _VAGUE
+    rcols = {r[1] for r in d.cov.execute("PRAGMA table_info(on_page_link_relationships)")}
+    kept = "link_title" in rcols and "link_target" in rcols   # an older crawl file: the attributes weren't recorded
+    attrs = "r.link_title, r.link_target" if kept else "NULL AS link_title, NULL AS link_target"
     for r in d.cov.execute(f"""SELECT r.source_page_url, r.found_url, r.normalized_found_url, r.found_url_scope,
-                                     r.anchor_text, r.rel, r.link_types, r.occurrence_count, r.representative_location,
+                                     r.anchor_text, r.rel, r.link_types, r.occurrence_count, r.representative_location, {attrs},
                                      c.http_status, c.status_bucket, c.final_url, c.redirect_count, c.redirect_chain
                               FROM on_page_link_relationships r LEFT JOIN on_page_validation_cache c
                                 ON c.job_id = r.job_id AND c.normalized_url = r.normalized_found_url
@@ -775,7 +796,8 @@ def link_rows(d: _Data) -> Iterator[List[Any]]:
         yield [r["source_page_url"], r["found_url"], r["normalized_found_url"], scope, anchor or "EMPTY", len(anchor),
                r["rel"] or "", "nofollow" if "nofollow" in rel else "follow", "yes" if "sponsored" in rel else "no",
                "yes" if "ugc" in rel else "no", r["link_types"] or "", _num(r["occurrence_count"]), r["representative_location"],
-               _num(status), r["status_bucket"], r["final_url"], _num(r["redirect_count"]), r["redirect_chain"], st, issue, rec]
+               _num(status), r["status_bucket"], r["final_url"], _num(r["redirect_count"]), r["redirect_chain"], st, issue, rec,
+               *((r["link_title"] or "", r["link_target"] or "") if kept else (NOT_RECORDED, NOT_RECORDED))]
 
 
 def link_count(d: _Data) -> int:
@@ -897,8 +919,8 @@ def schema_rows(d: _Data) -> Iterator[List[Any]]:
 
 
 ISSUE_HEADER = ["Page", "Rule ID", "Issue", "Category", "Severity", "Priority", "Actual value (evidence)", "Expected",
-                "Recommended fix", "Why it matters", "Counts in score", "Fix status"]
-ISSUE_WIDTHS = [60, 26, 50, 14, 10, 16, 60, 50, 60, 50, 14, 18]
+                "Recommended fix", "Why it matters", "Counts in score", "Fix status", "Basis"]
+ISSUE_WIDTHS = [60, 26, 50, 14, 10, 16, 60, 50, 60, 50, 14, 18, 12]
 
 
 def _score_dims() -> Dict[str, List[str]]:
@@ -912,6 +934,7 @@ def _score_dims() -> Dict[str, List[str]]:
 
 
 def issue_rows(d: _Data, which: str, counter: Dict[Tuple[str, str], int]) -> Iterator[List[Any]]:
+    from qc6 import rule_basis
     dims = _score_dims()
     pages_of: Dict[int, int] = dict(d.sp.execute("SELECT fix_id, count(DISTINCT page_url) FROM f GROUP BY fix_id").fetchall())
     for r in d.sp.execute("SELECT page_url, rule, subject, severity, fix_id, value FROM f ORDER BY rule, page_url"):
@@ -926,7 +949,7 @@ def issue_rows(d: _Data, which: str, counter: Dict[Tuple[str, str], int]) -> Ite
         yield [r["page_url"], r["rule"], fx.get("title") or (rr.title if rr else r["rule"]), cat, SEV_LABEL.get(sev, sev),
                PRIORITY_TEXT[pr], r["value"] or r["subject"] or "", d.expected(r["rule"], r["fix_id"]),
                d.recommendation(r["rule"], r["fix_id"]), fx.get("why") or "", ", ".join(dims.get(r["rule"], [])) or "no",
-               QC_FIX_STATE.get(fx.get("status") or "", fx.get("status") or "")]
+               QC_FIX_STATE.get(fx.get("status") or "", fx.get("status") or ""), rule_basis.basis(r["rule"])]
 
 
 FIX_HEADER = ["Priority rank", "Priority", "Example page", "Pages affected", "Rule ID", "Issue title", "Category",
@@ -1132,12 +1155,13 @@ def perf_rows(d: _Data) -> Iterator[List[Any]]:
 
 
 RULE_HEADER = ["Rule ID", "Title", "Severity", "Category", "Dimension", "Scope", "Scored in health score",
-               "Checker", "Level", "Why it matters", "Fix", "How it is verified", "Ruleset IDs (C covered, P partly, N new)"]
-RULE_WIDTHS = [28, 60, 10, 14, 12, 10, 9, 18, 14, 60, 60, 50, 40]
+               "Checker", "Level", "Why it matters", "Fix", "How it is verified", "Ruleset IDs (C covered, P partly, N new)",
+               "Basis"]
+RULE_WIDTHS = [28, 60, 10, 14, 12, 10, 9, 18, 14, 60, 60, 50, 40, 12]
 
 
 def rule_rows() -> Iterator[List[Any]]:
-    from qc6 import ruleset_refs
+    from qc6 import rule_basis, ruleset_refs
     from qc6.domain.rule_checkers import CHECKERS, RULE_CHECKER
     from qc6.domain.score_scope import scored
     for code, r in sorted(_rules().items()):
@@ -1146,7 +1170,7 @@ def rule_rows() -> Iterator[List[Any]]:
         yield [code, plain(r.title), SEV_LABEL.get(r.severity, r.severity), category(code, r.dimension), r.dimension,
                r.scope, "yes" if scored(code) else "no", chk,
                getattr(CHECKERS.get(chk), "level", "") if chk else "", plain(r.why), plain(r.fix), plain(r.verify),
-               ", ".join(f"{a} ({b})" for a, b in ruleset_refs.REFS.get(code, ()))]
+               ", ".join(f"{a} ({b})" for a, b in ruleset_refs.REFS.get(code, ())), rule_basis.basis(code)]
 
 
 DICTIONARY: Tuple[Tuple[str, str, str], ...] = (
@@ -1172,11 +1196,13 @@ DICTIONARY: Tuple[Tuple[str, str, str], ...] = (
      "generic word, descriptive."),
     ("05 Image Details", "Pixel width / height, format, fingerprint", "From the image's own bytes when the image check "
      "read them (Image QC); blank otherwise."),
-    ("05 Image Details", "Not recorded", "srcset, sizes, fetchpriority, decoding and title attributes aren't kept per "
-     "image."),
+    ("05 Image Details", "Title attribute / Decoding / Fetch priority / Sizes", "The first non-empty value of the "
+     "attribute on the image's <img> tags on the page; blank when none has it or the picture isn't an <img>; NOT "
+     "RECORDED in a check made before these were kept. srcset candidates are rows of their own (Placement img.srcset)."),
     ("06 Link Details", "Status", "FAIL broken (4xx / 5xx), WARNING redirected, REVIEW internal link with no or generic "
      "anchor text, N/A destination not requested in this check."),
-    ("06 Link Details", "Not recorded", "The link's title and target attributes aren't kept."),
+    ("06 Link Details", "Title attribute / Target", "The first non-empty title / target attribute of the link's tags on "
+     "the page (as Rel); blank when none has it; NOT RECORDED in a check made before these were kept."),
     ("07 Structured Data", "Property", "The path inside the JSON-LD block (offers.price, author[0].name)."),
     ("07 Structured Data", "Original JSON-LD", "The block's original text, on its first row; up to 20,000 characters per "
      "page."),
@@ -1190,6 +1216,25 @@ DICTIONARY: Tuple[Tuple[str, str, str], ...] = (
     ("16 Fix Priority", "Status", "QC's own fix status when the workbook was made; a dropdown for your tracking."),
     ("16 Fix Priority", "Revalidation status", "From QC's fix history: new, still found, marked fixed (the next check "
      "confirms), fixed (a later check confirmed), came back."),
+    ("20 Pareto Analysis", "Findings / Pages affected", "Separate counts: one page with two findings of a rule is 2 "
+     "findings and 1 page. Ranked by findings, ties by rule ID."),
+    ("20 Pareto Analysis", "In the first 80 %", "Yes for the rules needed to reach 80 % of all findings (the cumulative "
+     "share before the rule is under 80 %)."),
+    ("21 Root Cause Analysis", "Basis", "Confirmed: QC grouped the findings by one shared value (the same broken address, "
+     "the same duplicate text), so one change answers every page. Inferred: the rule is on at least 80 % (and 5) of a "
+     "template's, folder's or the whole check's pages; a likely cause, not proven."),
+    ("21 Root Cause Analysis", "Folder", "The address's first path segment (/blog/post is /blog/; /about is /)."),
+    ("22 Pivot Summary", "Table", "Pre-aggregated counts, not Excel PivotTables: each row names the sheet and columns it "
+     "counts, so it can be checked with a filter there."),
+    ("23 Rule Coverage", "Eligible / Checked / Passed / Failed", "Every page of the check is in one state per rule: Failed "
+     "(a finding), No answer or Not applicable (the page itself wasn't analysed), Passed (judged, no finding), Checker "
+     "error, or Not checked (the rule didn't judge it). Not checked is never counted as passed."),
+    ("23 Rule Coverage", "Coverage (%)", "Checked / (eligible − not applicable). Blank when nothing was eligible."),
+    ("10-12 Issues, 17, 20", "Basis", "How the rule reaches its verdict (qc6.rule_basis). Measured: a quantity measured in "
+     "this check against a stated threshold. Rule-based: a deterministic check of what the page contains. Heuristic: "
+     "an estimate or a similarity judgement, a signal to review, not a proof. Not measurable / not checked are per page, "
+     "in 23 Rule Coverage."),
+    ("24 Reconciliation", "Database", "Counted in PostgreSQL when the workbook was made, independently of the sheets."),
 )
 
 
@@ -1207,6 +1252,8 @@ def method_rows(inp: Dict[str, Any], counts: Dict[str, int]) -> List[List[Any]]:
         "The SEO, GEO and AEO scores are informational (QC's health score is unchanged): see the SEO report's scorecard "
         "for the method, weights, coverage and what was not tested.",
         "Lists longer than Excel's 1,048,576 rows go on over a second sheet with the same name and _2; nothing is cut.",
+        "20-24 analyse the rows of the other sheets (Pareto, shared causes, pre-aggregated tables, rule coverage, "
+        "reconciliation with the database): no new threshold, score or rule. Inferred causes are labelled Inferred.",
         *([f"06 Link Details: this check has {inp['links_in_csv']:,} links, more than one sheet holds, so the sheet lists "
            f"only the {counts.get('links', 0):,} with a problem (FAIL, WARNING or REVIEW). Every link is in the links "
            "CSV (Download: all links, CSV), with the same columns."] if inp.get("links_in_csv") else []),
@@ -1484,6 +1531,24 @@ def _content_sheets(b: "_Book", inp: Dict[str, Any]) -> None:
 
 
 # ------------------------------------------------------------------------------------------------ write
+def _analysis_sheets(b: "_Book", d: "_Data", inp: Dict[str, Any], tallies: Dict[str, Dict[Tuple[Any, ...], int]]) -> None:
+    """20-24 (qc6.workbook_analysis), after the detail sheets: they read what those sheets wrote."""
+    par = WA.pareto(d)
+    b.table("pareto", WA.PARETO_HEADER, WA.pareto_rows(d, par), WA.PARETO_WIDTHS, severity=["Worst severity"],
+            empty="No findings in this check.")
+    b.table("roots", WA.ROOT_HEADER, WA.root_rows(d), WA.ROOT_WIDTHS,
+            empty="No shared cause: no fix spans several pages with one shared value, and no rule is on most pages of "
+                  f"a template, folder or the whole check (at least {WA.GROUP_MIN} pages and "
+                  f"{int(WA.GROUP_SHARE * 100)} % of the group).")
+    b.table("pivot", WA.PIVOT_HEADER, WA.pivot_rows(d, tallies), WA.PIVOT_WIDTHS)
+    record = WA._record(inp.get("db"))
+    b.table("coverage", WA.COVER_HEADER, WA.coverage_rows(d, WA.coverage(d, record)), WA.COVER_WIDTHS,
+            empty=WA.NO_RECORD)
+    with_issues = sum(n for (total,), n in tallies["pages"].items() if total)
+    b.table("recon", WA.RECON_HEADER, WA.recon_rows(d, inp.get("db_counts"), b.counts, with_issues, par, record),
+            WA.RECON_WIDTHS)
+
+
 def write(path: str, inp: Dict[str, Any]) -> Dict[str, int]:
     """Write the workbook (blocking). Returns the rows written per list."""
     d = _Data(inp)
@@ -1492,22 +1557,29 @@ def write(path: str, inp: Dict[str, Any]) -> Dict[str, int]:
     try:
         summary = b.wb.add_worksheet(SHEETS["summary"])
         dups = duplicate_groups(d)                    # first: the metadata rows name their duplicate group
-        b.table("pages", PAGE_HEADER, page_rows(d), PAGE_WIDTHS, severity=["Highest severity"], prio=["Top priority"],
+        tallies: Dict[str, Dict[Tuple[Any, ...], int]] = {k: {} for k in ("pages", "meta", "headings", "images", "links")}
+        b.table("pages", PAGE_HEADER, WA.tally_by(page_rows(d), [PAGE_HEADER.index("Total issues")], tallies["pages"]),
+                PAGE_WIDTHS, severity=["Highest severity"], prio=["Top priority"],
                 missing=["Meta description", "H1", "Canonical"])
-        b.table("meta", META_HEADER, meta_rows(d), META_WIDTHS, status=["Validation status"], severity=["Severity"],
+        b.table("meta", META_HEADER, WA.tally_by(meta_rows(d), [META_HEADER.index("Element type"),
+                                                              META_HEADER.index("Validation status")], tallies["meta"]),
+                META_WIDTHS, status=["Validation status"], severity=["Severity"],
                 missing=["Actual value"])
-        b.table("headings", HEAD_HEADER, heading_rows(d), HEAD_WIDTHS, status=["Status"], severity=["Severity"],
+        b.table("headings", HEAD_HEADER, WA.tally_by(heading_rows(d), [HEAD_HEADER.index("Heading tag"),
+                                                                       HEAD_HEADER.index("Status")], tallies["headings"]),
+                HEAD_WIDTHS, status=["Status"], severity=["Severity"],
                 missing=["Actual heading value"])
-        b.table("images", IMG_HEADER, image_rows(d), IMG_WIDTHS, status=["Status"], missing=["Alt text"],
+        b.table("images", IMG_HEADER, WA.tally_by(image_rows(d), [IMG_HEADER.index("Status")], tallies["images"]),
+                IMG_WIDTHS, status=["Status"], missing=["Alt text"],
                 empty="No image records: the check didn't inspect images (Image Audit off), or the pages have none.")
         n_links = link_count(d)
         if n_links > LINKS_IN_SHEET:                   # too many for one sheet: the problems here, every link in the CSV
             inp["links_in_csv"] = n_links
-            b.table("links", LINK_HEADER, problem_links(link_rows(d)), LINK_WIDTHS, status=["Status"],
+            b.table("links", LINK_HEADER, WA.tally_by(problem_links(link_rows(d)), [LINK_HEADER.index("Status")], tallies["links"]), LINK_WIDTHS, status=["Status"],
                     missing=["Anchor text"], empty=f"None of the {n_links:,} links has a problem. Every link is in the "
                                                    "links CSV (Download: all links, CSV).")
         else:
-            b.table("links", LINK_HEADER, link_rows(d), LINK_WIDTHS, status=["Status"], missing=["Anchor text"],
+            b.table("links", LINK_HEADER, WA.tally_by(link_rows(d), [LINK_HEADER.index("Status")], tallies["links"]), LINK_WIDTHS, status=["Status"], missing=["Anchor text"],
                     empty="No link records: the check didn't record links.")
         b.table("schema", SCHEMA_HEADER, _tally(schema_rows(d), SCHEMA_HEADER.index("Validation status"), d.schema_status),
                 SCHEMA_WIDTHS, status=["Validation status"],
@@ -1529,6 +1601,7 @@ def write(path: str, inp: Dict[str, Any]) -> Dict[str, int]:
         b.table("rules", RULE_HEADER, rule_rows(), RULE_WIDTHS, severity=["Severity"])
         b.table("dict", ["Sheet", "Column", "Meaning"], [list(x) for x in DICTIONARY], [22, 34, 120])
         b.table("method", ["Method"], method_rows(inp, b.counts), [160])
+        _analysis_sheets(b, d, inp, tallies)
         _write_summary(b, summary, d, inp, fixes, counter, dups)
         summary.activate()
         counts = dict(b.counts)
