@@ -34,7 +34,7 @@ import asyncpg
 FORMAT = "qc6-backup"
 FORMAT_VERSION = 1
 SKIP_TABLES = ("schema_migrations",)            # rebuilt by the migrations themselves
-SKIP_DIRS = ("logs",)                            # each process's own log files
+SKIP_DIRS = ("logs", "backups")                  # each process's own log files; backups kept in the data folder
 STORED = (".gz", ".zip", ".xlsx", ".docx", ".pdf", ".png", ".jpg", ".jpeg", ".webp", ".gif", ".avif", ".parquet")
 CHUNK = 1 << 20
 
@@ -145,7 +145,7 @@ async def backup(dsn: str, data_dir: Optional[str], dest: str, say=print) -> Dic
             for root, dirs, files in os.walk(data_dir):
                 top = os.path.relpath(root, data_dir) == "."
                 dirs[:] = [d for d in sorted(dirs)
-                           if not (top and d in SKIP_DIRS)                      # logs/
+                           if not (top and d in SKIP_DIRS)                      # logs/, backups/
                            and not _is_inside(os.path.join(root, d), dest)      # the backup itself, if inside
                            and not os.path.islink(os.path.join(root, d))]
                 for name in sorted(files):
@@ -167,8 +167,8 @@ async def backup(dsn: str, data_dir: Optional[str], dest: str, say=print) -> Dic
     say(f"Backed up {len(manifest['tables'])} tables ({rows:,} rows)" + (f" and {n_files:,} files" if data_dir else "")
         + f" to {dest}")
     if running:
-        say(f"Note: {running} check(s) were running. Their finished pages are in the backup; a restored check resumes "
-            "from there.")
+        say(f"Note: {running} check(s) were running. The backup holds them as they stood at that moment; for a "
+            "backup to restore from, make it when no check is running.")
     return manifest
 
 

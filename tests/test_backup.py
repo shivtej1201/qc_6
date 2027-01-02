@@ -109,6 +109,8 @@ def dbs(migrated, tmp_path):
     (data / "runs" / "1" / "content.db").write_bytes(b"sqlite bytes")
     (data / "logs").mkdir()
     (data / "logs" / "api.log").write_text("not part of a backup")
+    (data / "backups" / "older").mkdir(parents=True)                  # an earlier backup kept in the data folder
+    (data / "backups" / "older" / "manifest.json").write_text("{}")
     (data / "secret.key").write_bytes(b"k" * 44)
     yield {"base": migrated, "src": _dsn(migrated, src), "dst": [_dsn(migrated, t) for t in targets],
            "dst_names": targets, "data": str(data), "tmp": tmp_path}
@@ -125,7 +127,7 @@ def test_a_restore_gives_back_every_row_every_sequence_and_every_file(dbs):
     assert manifest["tables"]["runs"]["rows"] == 3 and "secret.key" not in json.dumps(manifest["tables"])
     with zipfile.ZipFile(os.path.join(dest, "files.zip")) as z:
         names = set(z.namelist())
-    assert names == {"runs/1/package/report.xlsx", "runs/1/content.db", "secret.key"}      # logs/ left out
+    assert names == {"runs/1/package/report.xlsx", "runs/1/content.db", "secret.key"}  # logs/, backups/ left out
     out_dir = str(dbs["tmp"] / "restored")
     res = _run(B.restore(dbs["dst"][0], out_dir, dest, say=lambda *_: None))
     assert res["upgraded"] == [] and res["files"] == 3

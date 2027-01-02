@@ -76,12 +76,68 @@ environment only.**
 
 ## 5. Backups
 
-Back up together, on the same schedule:
-1. the PostgreSQL database `qc6` (`pg_dump`);
-2. the data folder (`var`), which includes **`var/secret.key`**.
+QC has its own backup command, so you don't need PostgreSQL's tools (`pg_dump`) on the computer. It saves the
+database and the data folder (`var`, including **`var/secret.key`**) together, as they must be.
 
-Without the same `secret.key` (or `QC6_SECRET_KEY`), saved passwords can't be read and must be entered again.
-Never send `secret.key`, `.env` or database dumps by e-mail or chat, and never commit them.
+### Make a backup
+
+From the QC folder, with the same settings QC runs with (`.env`):
+
+```
+python -m qc6.admin backup
+```
+
+This writes a new folder under `backups/` beside the data folder, named with the date and time. To choose the
+folder, give it: `python -m qc6.admin backup D:\QC-backups\2027-01-02`. The folder must be new or empty.
+
+- It can run while QC is running: the database is read as one consistent moment. A check that is running is saved
+  as it stood at that moment (the command says so); for a backup you mean to restore from, make it when no check is
+  running.
+- `--no-files` saves the database only. Back up the data folder some other way then, or saved passwords can't be
+  read after a restore.
+- Log files (`var/logs`) and earlier backups kept in the data folder (`var/backups`) are not included.
+- With Docker, run it in the `api` container and give a folder on a mounted volume, for example
+  `docker compose exec api python -m qc6.admin backup /data/backups/today`, then copy it off the machine with
+  `docker compose cp api:/data/backups/today ./today`. A folder outside `/data` is lost with the container.
+
+What is in the folder: `manifest.json` (when, which QC version, each table's row count, and a checksum of every
+file), `db/` (each table, compressed) and `files.zip` (the data folder).
+
+**Keep it like the data itself.** It holds `secret.key` and every saved setting. Never send a backup, `secret.key`
+or `.env` by e-mail or chat, and never commit them.
+
+### Check a backup
+
+```
+python -m qc6.admin verify-backup <folder>
+```
+
+Every file is compared with its checksum; a damaged or changed backup is reported, with the file.
+
+### Restore
+
+1. Stop QC (the server and its workers).
+2. Point QC at a **new, empty** database and an **empty** data folder: in `.env`, give `QC6_DATABASE_URL` a new
+   database name (QC creates it) and `QC6_DATA_DIR` a new folder.
+3. Run `python -m qc6.admin restore <folder>`.
+4. Start QC.
+
+Restore never replaces anything:
+
+- It refuses a database that already has tables, and a data folder that already has any of the backup's files or a
+  different `secret.key`.
+- The backup is checked first (every checksum, and that no file in it would land outside the data folder). Nothing
+  is written if a check fails.
+- If the restore fails part-way, what it made is removed (the database, if restore created it), so the same restore
+  can simply be run again.
+
+A backup made by an older QC can be restored by a newer one: the database is rebuilt as it was, then brought up to
+date. A backup made by a newer QC is refused; update QC first.
+
+### Without QC's command
+
+PostgreSQL's own `pg_dump` / `pg_restore` work too. Back up the data folder at the same time, and keep
+`secret.key`: without the same key (or `QC6_SECRET_KEY`), saved passwords can't be read and must be entered again.
 
 ## 6. Updates
 
