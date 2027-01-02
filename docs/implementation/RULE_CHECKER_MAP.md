@@ -45,11 +45,7 @@ A fix that a check did not see is verified only when the checker that produces i
 | `pagespeed` | template | PageSpeed Insights page-level field data (CrUX) for the template's sampled page | one page per template, top 10 templates by size | page-level (not origin) real-user data with LCP, INP and CLS each having p75 and a rating | local Lighthouse (no field data) or another page -> unchanged; origin-only / missing metric -> held (tool_incomplete) | `FIELD_EXPERIENCE_POOR` |
 | `journeys` | whole site | the configured journey's scripted run | the journeys run in this check | the journey ran and passed | journey not run or errored -> unchanged | `JOURNEY_FAILED` |
 
- feature/seo-geo-aeo
-## Rules (225)
-
-## Rules (219)
- main
+## Rules (231)
 
 | Rule | Checker | Inspection scope | Fix scope | Dimension |
 |---|---|---|---|---|
