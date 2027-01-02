@@ -180,8 +180,8 @@ class FingerprintEngine(OnPageAuditEngine):
             except Exception:                          # noqa: BLE001
                 pchk.setdefault("scan_errors", []).append("semantic")
             try:                                       # SEO-1b: the page's SEO elements as evidence (qc6.seo_extract)
-                pchk["el"] = seo_extract.extract(html, final_url or src_url, fed=sx,
-                                                 error=getattr(sx, "tee_error", None) if sx is not None else None)
+                pchk["el"] = _compact_el(seo_extract.extract(html, final_url or src_url, fed=sx,
+                                                             error=getattr(sx, "tee_error", None) if sx is not None else None))
             except Exception:                          # noqa: BLE001  extraction only: never holds fixes or the crawl
                 pchk["el_error"] = True
             if self.extractor:
@@ -852,6 +852,54 @@ def _robots_items(db_path: str, job: str, raw: Dict[str, Any]) -> Tuple[List[Ite
             for rule, subject, fields in robots_check.lint(raw, assets)], not capped
 
 
+def _compact_el(el: Any) -> Optional[str]:
+    """Issue #77: a page's SEO elements are held for the whole check as one compact JSON string, not as a dict
+    (about 1 KB a page instead of about 3.7 KB). qc_seo_elements stores this string as it is."""
+    return None if el is None else json.dumps(el, separators=(",", ":"))
+
+
+def el_of(v: Any) -> Optional[Dict[str, Any]]:
+    """A page record's SEO elements as a dict: the compact string (current), or a dict (a checkpoint written before
+    issue #77 and restored after an upgrade)."""
+    return json.loads(v) if isinstance(v, str) else v
+
+
+class _Elements:
+    """Read-only url -> SEO elements view over the page records, decoding one page when it is asked for, so the
+    relationship step never holds every page's elements as dicts at once. Supports what seo_relations uses:
+    get, in, [], iteration and len."""
+    __slots__ = ("_scans",)
+
+    def __init__(self, scans: Optional[Dict[str, Any]]) -> None:
+        self._scans = scans or {}
+
+    def _raw(self, url: str) -> Any:
+        r = self._scans.get(url)
+        return r.get("el") if isinstance(r, dict) else None
+
+    def get(self, url: str, default: Any = None) -> Any:
+        v = self._raw(url)
+        return default if v is None else el_of(v)
+
+    def __contains__(self, url: object) -> bool:
+        return isinstance(url, str) and self._raw(url) is not None
+
+    def __getitem__(self, url: str) -> Dict[str, Any]:
+        v = self._raw(url)
+        if v is None:
+            raise KeyError(url)
+        return el_of(v)
+
+    def __iter__(self):
+        return (u for u in self._scans if self._raw(u) is not None)
+
+    def __len__(self) -> int:
+        return sum(1 for _ in self)
+
+    def __bool__(self) -> bool:
+        return any(True for _ in self)
+
+
 def _store_seo_elements(run_id: int, db_path: str, job: str, scans: Dict[str, Any]) -> None:
     """SEO-1b: each page's extracted SEO elements (qc6.seo_extract) into the check's own coverage.db, table
     qc_seo_elements (data: the JSON, or NULL where extraction failed on that page). Evidence only: nothing here feeds
@@ -860,7 +908,7 @@ def _store_seo_elements(run_id: int, db_path: str, job: str, scans: Dict[str, An
     own = os.path.join(settings.data_dir, "runs", str(run_id), "coverage.db")
     if os.path.realpath(db_path) != os.path.realpath(own):
         return
-    rows = [(job, u, json.dumps(r["el"]) if r.get("el") is not None else None)
+    rows = [(job, u, (r["el"] if isinstance(r["el"], str) else json.dumps(r["el"])) if r.get("el") is not None else None)
             for u, r in (scans or {}).items() if isinstance(r, dict) and ("el" in r or r.get("el_error"))]
     if not rows:
         return
@@ -1228,7 +1276,7 @@ async def import_coverage(pool, run_id: int, site: Dict[str, Any], db_path: str,
         if ogs:                                        # one og:image on many products' pages (qc6.seo_checks.og_shared)
             orows = [{"url": r["url"], "http_status": r["http_status"], "product": products.get(r["url"]),
                       "og_image": ogs.get(r["url"]),
-                      "product_key": seo_checks.product_key_of((page_scans.get(r["url"]) or {}).get("el"))} for r in pages]
+                      "product_key": seo_checks.product_key_of(el_of((page_scans.get(r["url"]) or {}).get("el")))} for r in pages]
             for url, img, n in seo_checks.og_shared(orows):
                 items.append(Item("OG_IMAGE_SHARED", url, "coverage", db_tpl.get(page_tpl.get(url, -1)), img,
                                   {"value": str(n), "subject": img}, {"og_image": img, "products": n,
@@ -1439,7 +1487,7 @@ async def import_coverage(pool, run_id: int, site: Dict[str, Any], db_path: str,
                                      signals={u: r["sig"] for u, r in (page_scans or {}).items() if isinstance(r, dict) and r.get("sig")},
                                      sem={u: r["sem"] for u, r in (page_scans or {}).items() if isinstance(r, dict) and r.get("sem")},
                                      texts={u: r["text"] for u, r in (page_scans or {}).items() if isinstance(r, dict) and r.get("text")},
-                                     els={u: r["el"] for u, r in (page_scans or {}).items() if isinstance(r, dict) and r.get("el") is not None})
+                                     els=_Elements(page_scans))
     steps.done("link_intelligence")
     relations = graph.pop("_relations", None)
     if relations is not None:                          # SEO-1c: the relationship record (own coverage.db only)

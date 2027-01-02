@@ -220,6 +220,76 @@ def test_repeated_processing_keeps_one_row_per_page(tmp_path, monkeypatch):
     assert [(u, json.loads(d) if d else None) for u, d in rows] == [(URL, b), (URL + "/2", None)]
 
 
+def test_elements_are_held_as_one_compact_string_and_stored_as_they_are(tmp_path, monkeypatch):
+    """Issue #77: during the check a page's elements are one compact JSON string (not a dict), and qc_seo_elements
+    gets that string unchanged: the same meaning as before, in fewer bytes."""
+    from qc6.workers import coverage
+    db = _own_db(tmp_path, monkeypatch)
+    el = ex(page("<title>A – ü</title><meta name=description content='d'>", "<h1>H</h1>"))
+    held = coverage._compact_el(el)
+    assert isinstance(held, str) and json.loads(held) == el and len(held) < len(json.dumps(el))
+    assert coverage._compact_el(None) is None
+    coverage._store_seo_elements(1, db, "job", {URL: {"el": held}, URL + "/2": {"el_error": True}})
+    rows = dict(sqlite3.connect(db).execute("SELECT page_url, data FROM qc_seo_elements").fetchall())
+    assert rows[URL] == held and rows[URL + "/2"] is None
+    assert S._read_local(db, URL)["elements"] == el
+
+
+def test_elements_view_reads_strings_and_dicts_from_older_checkpoints():
+    """The relationship step reads the elements through a view that decodes one page at a time. A page record
+    restored from a checkpoint written before issue #77 holds a dict, and reads the same."""
+    from qc6.workers import coverage
+    a, b = ex(page("<title>A</title>")), ex(page("<title>B</title>"), URL + "/b")
+    scans = {URL: {"el": coverage._compact_el(a)}, URL + "/b": {"el": b}, URL + "/f": {"el_error": True},
+             URL + "/i": {"images": 1}, URL + "/n": None}
+    v = coverage._Elements(scans)
+    assert v.get(URL) == a and v[URL + "/b"] == b and v.get(URL + "/f") is None and v.get("x", 1) == 1
+    assert URL in v and URL + "/b" in v and URL + "/f" not in v and URL + "/i" not in v and URL + "/n" not in v
+    assert 5 not in v and sorted(v) == [URL, URL + "/b"] and len(v) == 2 and bool(v)
+    with pytest.raises(KeyError):
+        v[URL + "/f"]
+    assert not coverage._Elements({}) and not coverage._Elements(None)
+    assert coverage.el_of(coverage._compact_el(a)) == a and coverage.el_of(b) is b and coverage.el_of(None) is None
+
+
+def test_relationship_results_are_the_same_through_the_view():
+    """seo_relations.analyse gives the same result from the compact records as from dicts (all its relation kinds:
+    canonical target, hreflang return, mobile pair, shared canonical)."""
+    from qc6 import seo_relations as R
+    from qc6.linkgraph import text_simhash
+    from qc6.workers import coverage
+    h = "https://www.example.com"
+    shoe = "Leather running shoe with a cushioned sole and a breathable upper for long road runs. " * 4
+    loan = "A personal loan with a fixed rate, paid back in monthly amounts over one to five years. " * 4
+    pages = {
+        f"{h}/shoe": ("Leather running shoe", shoe, f"{h}/loan", f'<link rel="alternate" hreflang="de" href="{h}/de/shoe">'),
+        f"{h}/loan": ("Personal loan", loan, None, ""),
+        f"{h}/de/shoe": ("Laufschuh", shoe, f"{h}/de/shoe", ""),
+        f"{h}/shoe?c=red": ("Leather running shoe – red", shoe, f"{h}/shoe", ""),
+        f"{h}/a": ("A", loan, f"{h}/loan", ""), f"{h}/b": ("B", loan, f"{h}/loan", ""),
+        "https://m.example.com/shoe": ("Shoe", shoe, f"{h}/shoe", ""),
+    }
+    rows, els, fps, tpl = [], {}, {}, {}
+    for u, (title, text, can, extra) in pages.items():
+        can_tag = f'<link rel="canonical" href="{can}">' if can else ""
+        doc = f"<html><head><title>{title}</title>{can_tag}{extra}</head><body><h1>{title}</h1><p>{text}</p></body></html>"
+        rows.append({"url": u, "final_url": u, "http_status": 200, "canonical_url": can or "", "noindex": False})
+        els[u] = X.extract(doc, u)
+        fps[u] = text_simhash(f"<html><body><p>{text}</p></body></html>")
+        tpl[u] = 1
+    want = R.analyse(rows, els, fps, tpl)
+    got = R.analyse(rows, coverage._Elements({u: {"el": coverage._compact_el(e)} for u, e in els.items()}), fps, tpl)
+    assert want["problems"] and want["relations"]          # the fixture does produce both
+    assert json.dumps(got, sort_keys=True, default=str) == json.dumps(want, sort_keys=True, default=str)
+
+
+def test_product_key_reads_the_compact_record():
+    from qc6 import seo_checks
+    from qc6.workers import coverage
+    el = ex(page('<script type="application/ld+json">{"@type":"Product","sku":"S-1","name":"Shoe"}</script>'))
+    assert seo_checks.product_key_of(coverage.el_of(coverage._compact_el(el))) == seo_checks.product_key_of(el)
+
+
 def test_extraction_failure_is_not_a_scan_error():
     """el_error never marks the page's checks incomplete (that would hold its fixes)."""
     import inspect
