@@ -20,9 +20,9 @@ CI results are on each PR's checks tab; they are not restated here.
 | #224 | Report Centre file names carry the site, check, date and time | yes, with #226 |
 | #225 | repairs `main`: the reports screen tests expect #218's content flag | yes |
 | #226 | lands #223 and #224 in `main` | yes |
-| #227 | a check's seed list lives in its run folder, not in the database row (B8) | **open** |
-| #228 | tests for the Danger zone, site login and crawl queue screens (B7) | **open** |
-| #229 | `qc6/api/app.py` split: four route groups in their own modules, no behaviour change (B6) | **open** |
+| #227 | a check's seed list lives in its run folder, not in the database row (B8) | yes |
+| #228 | tests for the Danger zone, site login and crawl queue screens (B7) | yes |
+| #229 | `qc6/api/app.py` split: four route groups in their own modules, no behaviour change (B6) | yes |
 
 **Why #223 and #224 needed #226:** both were stacked on the PR before them and were merged into those base branches
 after the base branches had gone into `main`. #226 merged the same two commits into `main`.
