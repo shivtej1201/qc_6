@@ -210,12 +210,16 @@ def findings(rows: List[Dict[str, Any]], registry: Sequence[Dict[str, Any]],
             signals.append("alt text")
         if f.get("flat") and _content_img(row) and _big_enough(f) and not _layout(row):
             signals.append("one flat colour")
+        ocr = f.get("ocr") or {}
+        if ocr.get("phrase") and not _layout(row):             # PR 5: the picture itself reads "no image" / "coming soon"
+            signals.append(f"text in the picture: \"{ocr['phrase']}\"")
         if signals:
+            extra = {"ocr_text": ocr.get("text"), "ocr_phrase": ocr["phrase"]} if ocr.get("phrase") else {}
             put(row["page"], "IMG_DEFAULT_PLACEHOLDER", row["image"],
                 {"value": "looks like a placeholder: " + ", ".join(signals)},
                 _ev(row, NEEDS_REVIEW, round(min(0.75, 0.45 + 0.15 * len(signals)), 2),
                     "no confirmed placeholder matches; the image itself suggests one (" + ", ".join(signals) + ")",
-                    signals=signals))
+                    signals=signals, **extra))
 
     # repeated: near-identical pictures as the main-content image of many different pages of one template
     # (low-detail pictures are grouped by their exact bytes, detailed ones by near-identical pixels)

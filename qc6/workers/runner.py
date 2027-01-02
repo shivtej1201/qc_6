@@ -545,6 +545,14 @@ async def _execute_once(pool, run_id: int, browser=None, fast_journeys: bool = F
                 return await paused()
             part = await journey_stage(pool, browser, run_id, site, fast=fast_journeys or opts.get("fast_journeys", False), opts=opts)
             await stage_done("journeys", part)
+        try:                                         # Image QC part 4: a person's "false positive / intentional" holds
+            from qc6 import image_review
+            kept = await image_review.sync(pool, run_id=run_id, site_id=site["id"])
+            if kept:
+                summary["image_reviews_kept"] = kept
+        except Exception:                            # noqa: BLE001 - never fails the check; the fixes stay as found
+            log.warning("image review sync failed for run %s", run_id, exc_info=True)
+            summary["image_reviews_error"] = True
         pages_total = await pool.fetchval("SELECT COUNT(*) FROM pages WHERE run_id = $1", run_id) or \
             await pool.fetchval("SELECT COUNT(*) FROM pages WHERE run_id = (SELECT MAX(id) FROM runs WHERE site_id = $1 "
                                 "AND kind IN ('coverage','full') AND status = 'completed' AND NOT (options ? 'spot'))", site["id"]) or 0

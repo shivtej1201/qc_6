@@ -216,6 +216,13 @@ CHECKERS: Dict[str, Checker] = {
         "every page (and device) the fix was last found on had an ok 2xx visit and the problem is gone from it",
         "page not sampled -> unchanged; visit failed / challenged / skipped -> held; still showing below the "
         "template threshold -> held (still_seen); LCP element unknown -> held (lcp_evidence_missing)"),
+    "image_vision": Checker(
+        ("IMG_CONTEXT_MISMATCH", "IMG_WRONG_VARIANT"),
+        "an optional vision model through the AI provider setting (qc6.image_vision): the first content picture of up "
+        "to QC6_IMAGE_VISION_MAX pages, spread over the templates, with the page's title, H1 and alt text",
+        "the model gave a clear yes or no for that rule on the page's picture in this check",
+        "vision off, provider unavailable, cap or time budget reached, picture not fetched or not decoded, model unsure "
+        "-> unchanged"),
     "image_rendered": Checker(
         ("IMG_DISTORTED", "IMG_EXCESSIVE_CROP", "IMG_UPSCALE_BLUR", "IMG_ASPECT_RATIO_MISMATCH"),
         "each <img> of the sampled visits (up to 25 pages per template, random device, up to 100 images per page) as "
@@ -299,6 +306,8 @@ _PROFILE: Dict[str, Tuple[str, str]] = {
     "hreflang_targets": ("page", "the page's hreflang annotations and the fetch / link status of each target"),
     "semantic": ("whole site", "topic terms / embeddings of every scanned page"),
     "visits": ("page + device", "real-browser visit of the page on the device (template threshold for still_seen)"),
+    "image_vision": ("page", "the page's first content picture (fetched again, SSRF-guarded, size and pixel caps) and its "
+                             "title, H1 and alt text, judged by the configured vision model"),
     "image_rendered": ("page + device", "the visit's per-image record: natural size, layout box less border and "
                                         "padding, object-fit / object-position, visibility, attributes, pixel density"),
     "visit_challenge": ("host", "coverage fetch outcomes (V5 SOURCE_WAF_BLOCKED) and every real-browser visit"),

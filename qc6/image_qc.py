@@ -79,9 +79,14 @@ def load(db_path: str, job: str) -> List[Dict[str, Any]]:
                               WHERE r.job_id = ? AND r.image_type IN ('HTTP_IMAGE', 'HTTPS_IMAGE')""", (job,)).fetchall()
     finally:
         c.close()
-    return [{"page": p, "image": u, "sources": [a for a in str(src or "").split("|") if a],
-             "alt_present": alt_p, "alt": str(alt or ""), "facts": _facts(f), "status": st, "location": str(loc or "")}
-            for p, u, src, alt_p, alt, f, st, loc in rows]
+    parsed: Dict[Any, Optional[Dict[str, Any]]] = {}    # an image's facts are parsed once, shared by its placements
+    out = []                                             # (read-only downstream; at 50K pages 150K rows -> 50K dicts)
+    for p, u, src, alt_p, alt, f, st, loc in rows:
+        if f not in parsed:
+            parsed[f] = _facts(f)
+        out.append({"page": p, "image": u, "sources": [a for a in str(src or "").split("|") if a],
+                    "alt_present": alt_p, "alt": str(alt or ""), "facts": parsed[f], "status": st, "location": str(loc or "")})
+    return out
 
 
 def _social_kind(sources: Iterable[str]) -> Optional[str]:
@@ -181,7 +186,13 @@ def summary(rows: List[Dict[str, Any]], found: List[Tuple[str, str, str, Dict[st
     per_rule: Dict[str, Dict[str, int]] = {r: {CONFIRMED: 0, NEEDS_REVIEW: 0} for r in RULES}
     for _p, rule, _u, _f, ev in found:
         per_rule[rule][ev["qc_verdict"]] += 1
+    ocr: Dict[str, str] = {}                        # PR 5: text read inside plain pictures (Tesseract, optional)
+    for row in rows:
+        o = (row["facts"] or {}).get("ocr")
+        if o and row["image"] not in ocr:
+            ocr[row["image"]] = "PHRASE" if o.get("phrase") else str(o.get("state") or "")
     return {"images": len(state), "decoded": by_state.get("OK", 0) + by_state.get("DECODE_FAILED", 0),
             "by_state": dict(sorted(by_state.items())), "findings": per_rule,
+            "ocr": dict(sorted(Counter(ocr.values()).items())),
             "confirmed": sum(v[CONFIRMED] for v in per_rule.values()),
             "needs_review": sum(v[NEEDS_REVIEW] for v in per_rule.values())}

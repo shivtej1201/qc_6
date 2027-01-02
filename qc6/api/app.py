@@ -795,6 +795,63 @@ async def image_placeholder_delete(site_id: int, entry_id: int, me=Depends(curre
     return {"deleted": entry_id}
 
 
+# ------------------------------------------------------------------ Image QC: one summary, and a person's review per image
+class ImageReviewIn(BaseModel):
+    decision: str = Field(max_length=20)
+    note: Optional[str] = Field(default="", max_length=2000)
+
+
+async def _image_qc_run(pool, site_id: int, run: Optional[int]) -> Optional[int]:
+    if run is not None:
+        ok = await pool.fetchval("SELECT 1 FROM runs WHERE id = $1 AND site_id = $2", run, site_id)
+        if not ok:
+            raise problem(404, "Check not found")
+        return run
+    return await pool.fetchval("""SELECT r.id FROM runs r WHERE r.site_id = $1 AND r.status = 'completed'
+                                  AND r.kind IN ('coverage', 'full', 'visit') ORDER BY r.id DESC LIMIT 1""", site_id)
+
+
+@app.get("/api/v2/sites/{site_id}/image-qc")
+async def image_qc_summary(site_id: int, run: Optional[int] = None, rule: str = Query("", max_length=40),
+                           verdict: str = Query("", pattern="^(|confirmed|needs_review)$"),
+                           decision: str = Query("", pattern="^(|none|confirmed|false_positive|intentional|needs_review|resolved)$"),
+                           me=Depends(current_member)):
+    """A check's image problems (latest completed check by default): per rule, confirmed by QC and needs manual review
+    counted separately, a person's decisions beside them, and each image problem (filtered by rule, verdict, decision)."""
+    await site_for(site_id, me)
+    from qc6 import image_review as IRV
+    pool = await get_pool()
+    run_id = await _image_qc_run(pool, site_id, run)
+    if run_id is None:
+        return {"run_id": None, "rules": [], "totals": None, "items": [], "items_total": 0, "decisions": list(IRV.DECISIONS),
+                "can_edit": me["role"] in ("owner", "editor")}
+    s = await IRV.summary(pool, site_id, run_id, items=True)
+    items = IRV.filter_items(s["items"], rule, verdict, decision)
+    rs = await pool.fetchval("SELECT summary FROM runs WHERE id = $1", run_id)
+    notes = IRV.check_notes(json.loads(rs) if isinstance(rs, str) else rs)
+    return {**s, "items": items, "items_shown": len(items), "headline": IRV.headline(s), "decisions": list(IRV.DECISIONS),
+            "can_edit": me["role"] in ("owner", "editor"), "notes": notes}
+
+
+@app.post("/api/v2/sites/{site_id}/image-qc/{fix_id}/review")
+async def image_qc_review(site_id: int, fix_id: int, body: ImageReviewIn, me=Depends(current_member)):
+    """A person's decision on an image problem: confirmed, false positive, intentional, needs review or resolved. It is
+    kept for the picture (by content where known) across checks; the fix moves as qc6.image_review describes."""
+    can_edit(me)
+    await site_for(site_id, me)
+    from qc6 import image_review as IRV
+    pool = await get_pool()
+    try:
+        out = await IRV.decide(pool, site_id, me["id"], fix_id, body.decision, body.note or "")
+    except IRV.ReviewError as e:
+        raise problem(400, "Check the review", str(e))
+    except KeyError:
+        raise problem(404, "Image problem not found")
+    await services.log(pool, me["workspace_id"], me["id"], "site.image_review", f"site:{site_id}",
+                       {"fix_id": fix_id, "rule": out["rule"], "decision": out["decision"], "moved": len(out["fixes_moved"])})
+    return out
+
+
 async def _wi_run(pool, site_id: int, run: Optional[int]) -> Optional[int]:
     if run is not None:
         ok = await pool.fetchval("SELECT 1 FROM wi_observations WHERE run_id = $1 AND site_id = $2 LIMIT 1", run, site_id)

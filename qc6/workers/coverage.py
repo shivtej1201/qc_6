@@ -506,6 +506,8 @@ async def run_coverage(pool, run_id: int, site: Dict[str, Any], urls: List[str],
     # The whole agreed rate: a check's real-browser visits run after this stage (one check per site at a time), so
     # holding back their share here only left it unused (a Full check crawled at 9.6 of 12 requests a second).
     coverage_rate, coverage_max = max(0.5, eo["target_rps"]), max(0.5, eo["max_rps"])
+    from qcv5.audit import image_ocr
+    image_ocr.new_budget()                          # QC6_IMAGE_OCR_MAX counts per check, not per worker process
     eng = FingerprintEngine(
         db_path=db_path, job_id=job, job_name=f"Run {run_id}", allow_local=settings.allow_private_targets,
         primary_domain=host, target_rps=coverage_rate, min_rps=max(0.5, coverage_rate / 3), max_rps=coverage_max,
@@ -1421,6 +1423,32 @@ async def import_coverage(pool, run_id: int, site: Dict[str, Any], db_path: str,
                 log.exception("image placeholder check failed for run %s", run_id)
                 checker_errors["image_placeholders"] = "exception"
                 rule_pages.update({r: set() for r in IP.RULES})
+    from qc6 import image_vision as IV
+    rule_pages.update({r: set() for r in IV.RULES})   # judged only where the model gave a clear answer this check
+    if img_qc is not None and img_rows is not None:   # Image QC part 5: optional vision model, off by default
+        vcfg = IV.config(site.get("settings"))
+        if not vcfg["enabled"]:
+            img_qc["summary"]["vision"] = {"enabled": False, "reason": vcfg["reason"]}
+        else:
+            try:
+                ok_pages = {u for u, st in ok_status.items() if st and 200 <= st < 300}
+                vpages = await asyncio.to_thread(IV.load_pages, db_path, job)
+                cands = IV.candidates(img_rows, vpages, ok_pages, {u: page_tpl.get(u) for u in ok_pages}, vcfg["max"])
+                v_found, v_judged, v_stats = await IV.judge(cands, site, vcfg)
+                for url, rule, subject, fields, ev in v_found:
+                    items.append(Item(rule, url, "coverage", db_tpl.get(page_tpl.get(url, -1)), subject, fields, ev))
+                rule_pages.update(v_judged)
+                judged_images = {c["image"] for c in cands if any(c["page"] in v_judged[r] for r in IV.RULES)}
+                for r in IV.RULES:
+                    img_qc["conclusive"][r] = {c["image"] for c in cands if c["page"] in v_judged[r]} & judged_images
+                img_qc["summary"]["findings"].update({r: {"confirmed": 0, "needs_review": v_stats["findings"][r]}
+                                                      for r in IV.RULES})
+                img_qc["summary"]["needs_review"] += sum(v_stats["findings"].values())
+                img_qc["summary"]["vision"] = v_stats
+            except Exception:                          # noqa: BLE001 - a failed checker judges nothing
+                log.exception("image vision check failed for run %s", run_id)
+                checker_errors["image_vision"] = "exception"
+                rule_pages.update({r: set() for r in IV.RULES})
     if weight:                                         # page weight (qc6.page_weight)
         from qc6 import page_weight
         ok = {u for u, st in ok_status.items() if st and 200 <= st < 300}
