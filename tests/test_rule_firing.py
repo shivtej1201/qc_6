@@ -1,7 +1,7 @@
 """Each rule fires on the smallest page (or record) that has the problem, through the code that produces it in a real
 check, and stays quiet on the same page without the problem.
 
-Written for the 37 rules that no test named (full audit, 2 January 2027, T-1). Most come from the V5 page engine: HTML
+Written for the 38 rules that no test named (full audit, 2 January 2027, T-1). Most come from the V5 page engine: HTML
 -> V5 issue code -> qc6.workers.coverage.map_issue (the production mapping) -> V6 rule, so a test fails if either the
 detection or the mapping breaks. The others come from V6 checkers (head placement, EMI, product data, host policy,
 browser visits) and are called the same way a check calls them. Neutral test domains only.
@@ -66,6 +66,8 @@ HREFLANG_OK = ('<link rel="alternate" hreflang="en" href="https://shop.example.t
 
 PAGE_CASES = [
     # (V5 code, the same page with the problem, V6 rule)
+    ("META_DESCRIPTION_MISSING", good().replace('<meta name="description" content="' + DESC + '">', ""),
+     "DESCRIPTION_MISSING"),
     ("MULTIPLE_TITLE_TAGS", good(head="<title>A second title on the same page</title>"), "TITLE_MULTIPLE"),
     ("META_DESCRIPTION_TOO_LONG", good().replace(DESC, "A description that runs on. " * 8), "DESCRIPTION_TOO_LONG"),
     ("MULTIPLE_META_DESCRIPTIONS",
@@ -306,4 +308,4 @@ COVERED = ({r for _, _, r in PAGE_CASES} | {"URL_UPPERCASE", "URL_UNDERSCORES", 
 
 def test_every_covered_code_is_a_real_rule():
     assert COVERED <= set(RULES), COVERED - set(RULES)
-    assert len(COVERED) == 37
+    assert len(COVERED) == 38
