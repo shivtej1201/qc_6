@@ -100,8 +100,12 @@ CHECKERS: Dict[str, Checker] = {
     "answer_scan": Checker(
         ("ARTICLE_AUTHOR_MISSING", "ARTICLE_DATE_MISSING", "BUTTON_NO_NAME", "ENTITY_NAME_MISMATCH",
          "FAQ_SCHEMA_NOT_VISIBLE", "FORM_FIELD_NO_LABEL", "MAIN_LANDMARK_MISSING", "QUESTION_HEADING_NO_ANSWER",
-         "SCHEMA_DATE_INVALID", "SCHEMA_SAMEAS_INVALID"),
-        "each HTML page's scan record (qc6.answer_checks in the parse hook, same record as qc6.seo_checks)",
+         "SCHEMA_DATE_INVALID", "SCHEMA_SAMEAS_INVALID",
+         # qc6.ruleset_page_checks, run by qc6.answer_checks.scan
+         "LOCAL_BUSINESS_ADDRESS_MISSING", "PRIVACY_LINK_MISSING", "SCHEMA_IMAGE_URL_INVALID", "SCHEMA_PROPERTY_UNKNOWN",
+         "SCHEMA_TYPE_UNKNOWN", "SECRET_IN_PAGE", "VIDEO_SCHEMA_INCOMPLETE", "VIDEO_THUMBNAIL_MISSING"),
+        "each HTML page's scan record (qc6.answer_checks and qc6.ruleset_page_checks in the parse hook, same record "
+        "as qc6.seo_checks)",
         "the page has a scan record without an 'answer' scan error",
         "scan raised -> held (checks_incomplete); no scan record -> unchanged"),
     "page_checks": Checker(

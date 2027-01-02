@@ -798,6 +798,51 @@ _r("BUTTON_NO_NAME", "template", "low", "experience",
    "Screen readers announce these only as \"button\": {value}.",
    "Give each icon-only button an aria-label (or visible text) that says what it does.",
    "The next check finds a name for every button.")
+# more of the ruleset's backlog (qc6.ruleset_page_checks, the page's server HTML; nothing is requested)
+_r("SCHEMA_TYPE_UNKNOWN", "template", "medium", "content",
+   "{n_pages} {template} use a structured data type that isn't in schema.org ({subject})",
+   "Search engines ignore structured data of a type they don't know: {value}.",
+   "Use the schema.org type's exact name (names are case-sensitive: Product, not product), or an extension type "
+   "written as a full address.",
+   "The next check finds only schema.org types.")
+_r("SCHEMA_PROPERTY_UNKNOWN", "template", "low", "content",
+   "{n_pages} {template} use structured data property names that aren't in schema.org",
+   "Search engines skip properties they don't know, so the value is lost: {value}.",
+   "Use the schema.org property's exact name (names are case-sensitive: priceCurrency, not pricecurrency).",
+   "The next check finds only schema.org property names.")
+_r("SCHEMA_IMAGE_URL_INVALID", "template", "medium", "content",
+   "{n_pages} {template} give an image address in their structured data that can't be fetched",
+   "Rich results need an image search engines can fetch; this one can't be: {value}. (The address itself wasn't "
+   "requested.)",
+   "Give the full web address (https://...) of a real image in image, logo and thumbnailUrl.",
+   "The next check finds a web address in every image property.")
+_r("LOCAL_BUSINESS_ADDRESS_MISSING", "template", "medium", "content",
+   "{n_pages} {template} describe a local business without a full address",
+   "Local results and maps need the business's street address and town: {value}.",
+   "Add address as a PostalAddress with streetAddress, addressLocality, postalCode and addressCountry, matching "
+   "the address shown on the page.",
+   "The next check finds a street address and town for every local business.")
+_r("VIDEO_THUMBNAIL_MISSING", "template", "medium", "content",
+   "{n_pages} {template} have video structured data with no thumbnail",
+   "A video can't be shown as a video result without a thumbnail image: {value}.",
+   "Add thumbnailUrl with the full address of an image of the video.",
+   "The next check finds a thumbnailUrl for every VideoObject.")
+_r("VIDEO_SCHEMA_INCOMPLETE", "template", "medium", "content",
+   "{n_pages} {template} have video structured data without a name or upload date",
+   "Search engines need the video's name and upload date to show it as a video result: {value}.",
+   "Add name (the video's title) and uploadDate (ISO 8601, e.g. 2026-05-01) to each VideoObject.",
+   "The next check finds a name and uploadDate for every VideoObject.")
+_r("SECRET_IN_PAGE", "page", "high", "security",
+   "A page's HTML contains a credential",
+   "Anyone who opens the page's source can copy it and use it: {value}.",
+   "Remove the credential from the page and its scripts, revoke it and issue a new one, and keep secrets on the "
+   "server only.",
+   "The next check finds no credential in the page's HTML.")
+_r("PRIVACY_LINK_MISSING", "template", "medium", "content",
+   "{n_pages} {template} ask for personal details without a link to a privacy policy",
+   "People are asked for their details without being told how they will be used: {value}.",
+   "Link to the privacy policy from the page, next to the form or in the footer.",
+   "The next check finds a privacy policy link on every page with such a form.")
 
 # ---- Phase 2: checks the V5 engine makes that used to arrive as generic page / link checks ------------------------
 # Severity, scope and dimension: docs/implementation/PHASE_2_RULE_COVERAGE_AUDIT.md section 5. {value} is the detail
