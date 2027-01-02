@@ -473,6 +473,15 @@ def test_missing_and_file_name_alt_on_img_tags(checked):
 
 
 # ------------------------------------------------------------------ 20-24, the analyst sheets (qc6.workbook_analysis)
+def test_basis_column_on_issue_rule_and_pareto_sheets(checked):
+    from qc6 import rule_basis as RB
+    wb = book(checked["body"])
+    for name in ("10 SEO Issues", "11 GEO Issues", "12 AEO Issues", "17 Rule Reference", WA.SHEETS["pareto"]):
+        for r in rows(wb, name):
+            assert r["Basis"] == RB.basis(r["Rule ID"]), (name, r["Rule ID"])
+    assert len(rows(wb, "17 Rule Reference")) == len(RULES)
+
+
 def test_analyst_sheets_follow_the_method(checked):
     names = book(checked["body"]).sheetnames
     assert names[19:24] == [WA.SHEETS[k] for k in ("pareto", "roots", "pivot", "coverage", "recon")]

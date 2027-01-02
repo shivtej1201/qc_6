@@ -157,6 +157,20 @@ duplicated:
   total equals the number of findings.
 - **No duplicates:** the three issue sheets together hold exactly the check's findings, each once.
 
+## Basis: Measured, Rule-based, Heuristic
+
+10–12 Issues, 17 Rule Reference and 20 Pareto Analysis have a "Basis" column (`qc6/rule_basis.py`). It says how
+the rule reaches its verdict. It is a label only: no rule, threshold, score or priority changes.
+
+- **Measured:** a quantity measured in this check (time, bytes, layout shift, rendered pixels, a lab or field score,
+  a status Google reports), compared with a stated threshold.
+- **Rule-based:** a deterministic check of what the page or file contains.
+- **Heuristic:** an estimate or a similarity judgement (topic similarity, readability, spelling suggestions, image
+  content, a carbon estimate). It is a signal to review, not a proof.
+
+The label follows the rule's checker, with named exceptions. Of the 231 rules, 199 are Rule-based, 19 Measured and 13
+Heuristic. "Not measurable" and "not checked" are per page, in 23 Rule Coverage.
+
 ## The analyst sheets (20–24)
 
 `qc6/workbook_analysis.py`. They read the same rows as the other sheets and add no threshold, score or rule of their
