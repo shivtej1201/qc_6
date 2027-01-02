@@ -1,4 +1,62 @@
-# Release Notes: PRs #193–#213 (2 January 2027)
+# Release Notes: PRs #214–#229 (2 January 2027)
+
+Test numbers are from real local runs (Linux, test PostgreSQL) on the exact commit named, unless marked otherwise.
+CI results are on each PR's checks tab; they are not restated here.
+
+## Status at a glance
+
+| PR | What | In `main`? |
+|---|---|---|
+| #214 | this handbook (Markdown, Word, PDF) | yes |
+| #215 | CI actions at v7 (Node.js 24) | yes |
+| #216 | tests: the 38 rules no test named each fire on their smallest case | yes |
+| #217 | tests: the real-visit page-loading test reaches its third-party host on Windows | yes |
+| #218 | content report: Windows crash (WinError 17) fixed; in the Report Centre | yes |
+| #219 | health endpoint (`/api/v2/health`) and log files on disk (B3) | yes |
+| #220 | tests: the real-visit test says why it fails on Windows | yes |
+| #221 | backup and restore: `python -m qc6.admin backup / verify-backup / restore` (B4) | yes |
+| #222 | one time zone setting, `QC6_TIMEZONE`, for sites, schedules, visits and Ops tickets (B5) | yes |
+| #223 | reports show times in the site's time zone, named beside them | yes, with #226 |
+| #224 | Report Centre file names carry the site, check, date and time | yes, with #226 |
+| #225 | repairs `main`: the reports screen tests expect #218's content flag | yes |
+| #226 | lands #223 and #224 in `main` | yes |
+| #227 | a check's seed list lives in its run folder, not in the database row (B8) | **open** |
+| #228 | tests for the Danger zone, site login and crawl queue screens (B7) | **open** |
+| #229 | `qc6/api/app.py` split: four route groups in their own modules, no behaviour change (B6) | **open** |
+
+**Why #223 and #224 needed #226:** both were stacked on the PR before them and were merged into those base branches
+after the base branches had gone into `main`. #226 merged the same two commits into `main`.
+
+## What changed for people using QC
+
+- **Report times** (PDF, Excel, e-mail) are in the site's time zone, with the zone named: `21:45 IST`;
+  *Check started (Asia/Kolkata)* in Excel. CSV files keep UTC text. A site with no zone reports in the server's zone.
+- **Report file names** give the report, the site, the check number, and the check's date and time in that zone.
+- **Content report** builds on Windows again and can be made in the Report Centre.
+
+## What changed for whoever runs the server
+
+- `GET /api/v2/health`: database, migrations, disk space and the worker, for a monitor or a container health check.
+  Log files go in the data folder's `logs` folder (`api.log`, `worker-<id>.log`), 10 MB each with 5 kept; secrets masked.
+- Backup and restore without `pg_dump`: see Admin guide §5. A backup made while a check runs holds that check as it
+  stood; make one to restore from when nothing runs.
+- `QC6_TIMEZONE` (default `Asia/Kolkata`): see the Admin guide's settings table.
+
+## Tests added (local results on the PR's commit)
+
+| PR | New tests | Deliberate breaks caught |
+|---|---|---|
+| #221 backup | 12 | 11 of 11 |
+| #222 time zone | 8 | 10 of 10 |
+| #223 report times | 12 (a real check on a Tokyo site) | 14 of 14 |
+| #224 file names | 1, plus the Report Centre test checks the full name | — |
+| #227 seed list | 6 (a real check) | 6 of 6 |
+| #228 screens | 9 | 4 of 4 |
+| #229 split | 3 (route table equals main's snapshot) | — |
+
+---
+
+# Earlier: PRs #193–#213
 
 Test numbers are from real local runs (Linux, Python 3.13, test PostgreSQL) on the exact commit named, unless marked
 otherwise. CI results are on each PR's checks tab; they are not restated here.
