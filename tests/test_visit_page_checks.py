@@ -169,10 +169,17 @@ class _H(http.server.BaseHTTPRequestHandler):
         self.wfile.write(body)
 
 
+class _Server(socketserver.ThreadingTCPServer):
+    # The bad page asks for 20 scripts from another host name at once, each on its own HTTP/1.0 connection, and two
+    # visitors load pages side by side. Python's default queue of 5 waiting connections can overflow; Linux then
+    # drops the extra SYN (the browser retries), Windows may refuse the connection (the request fails).
+    request_queue_size = 128
+    daemon_threads = True
+
+
 @pytest.fixture(scope="module")
 def loading_site():
-    srv = socketserver.ThreadingTCPServer(("127.0.0.1", 0), _H)
-    srv.daemon_threads = True
+    srv = _Server(("127.0.0.1", 0), _H)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     yield f"http://127.0.0.1:{srv.server_address[1]}"
     srv.shutdown()
@@ -190,6 +197,13 @@ def test_a_real_visit_finds_the_six_problems_on_one_template_only(loading_site, 
     async def go():
         async with async_playwright() as p:
             b = await p.chromium.launch(args=[f"--host-resolver-rules=MAP {THIRD_HOST} 127.0.0.1"])
+            orig_ctx = b.new_context
+
+            async def watched_context(*a, **k):          # every request the browser gave up on, for the message
+                ctx = await orig_ctx(*a, **k)
+                ctx.on("requestfailed", lambda r: failed.append((r.url, r.failure)))
+                return ctx
+            b.new_context = watched_context
             orig = V.Visitor.__init__
 
             def fast_init(self, *a, **k):
@@ -203,14 +217,19 @@ def test_a_real_visit_finds_the_six_problems_on_one_template_only(loading_site, 
             finally:
                 V.Visitor.__init__ = orig
                 await b.close()
+    failed: list = []
     results = asyncio.run(go())
     assert all(r.status == "ok" for r in results), [(r.url, r.status, r.error) for r in results]
+    third = {(r.url.rsplit("/", 2)[-2], r.device): (r.render_diff.get(vpc.KEY) or {}).get("third_party_scripts")
+             for r in results}
+    why = f"third-party scripts counted {third}; failed requests ({len(failed)}): {failed[:12]}"
     assert all(isinstance(r.render_diff.get(vpc.KEY), dict) for r in results)
     f = findings_from(results, "127.0.0.1")
     got = {(it.rule, it.template_id, it.evidence["device"]) for it in f["items"] if it.rule in vpc.RULES}
     want = {(r, 0, d) for r in vpc.RULES for d in ("mobile", "desktop") if r not in vpc.MOBILE_ONLY or d == "mobile"}
     seen = {(r.url, r.device): r.render_diff.get(vpc.KEY) for r in results if "/bad/" in r.url}
-    assert got == want, (sorted(got ^ want), seen)
+    if got != want:                                   # pytest.fail: the whole message, never cut
+        pytest.fail(f"findings differ: {sorted(got ^ want)}\n{why}\nvisits: {seen}")
     bad = next(r for r in results if "/bad/" in r.url and r.device == "mobile").render_diff[vpc.KEY]
     assert bad["eager_count"] == vpc.EAGER_MIN and bad["third_party_scripts"] == vpc.THIRD_PARTY_MIN
     assert bad["requested_twice"][0][0].endswith("/nostore.js") and bad["requested_twice"][0][1] == 2
