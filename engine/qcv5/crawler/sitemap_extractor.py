@@ -89,6 +89,98 @@ def format_issues(fmt: Dict[str, Any], kind: str, entries: int) -> List[str]:
     return out
 
 
+# sitemap extensions (Google's image, video and news sitemaps; hreflang alternates): checked per entry, reported apart
+# from the sitemaps.org format (format_issues), in each file's "extensions" record
+NS_IMAGE = "http://www.google.com/schemas/sitemap-image/1.1"
+NS_VIDEO = "http://www.google.com/schemas/sitemap-video/1.1"
+NS_NEWS = "http://www.google.com/schemas/sitemap-news/0.9"
+EXT_KINDS = ("image", "video", "news", "hreflang")
+EXT_EXAMPLES = 5
+_HREFLANG = re.compile(r"^(?:x-default|[a-z]{2,3}(?:-[a-z]{4})?(?:-(?:[a-z]{2}|\d{3}))?)$", re.I)
+
+
+def _ext_new() -> Dict[str, Any]:
+    return {k: 0 for k in EXT_KINDS} | {f"{k}_bad": 0 for k in EXT_KINDS} | {"examples": {k: [] for k in EXT_KINDS}}
+
+
+def _ext_note(ext: Dict[str, Any], kind: str, loc: str, why: str) -> None:
+    ext[f"{kind}_bad"] += 1
+    if len(ext["examples"][kind]) < EXT_EXAMPLES:
+        ext["examples"][kind].append(f"{loc[:200]}: {why}")
+
+
+def _children(el) -> Dict[str, Any]:
+    out: Dict[str, Any] = {}
+    for c in el:
+        out.setdefault(_strip_tag_ns(c.tag).lower(), c)
+    return out
+
+
+def _http(v: Optional[str]) -> bool:
+    return bool(v) and urllib.parse.urlsplit(v.strip()).scheme.lower() in ("http", "https")
+
+
+def ext_entry(ext: Dict[str, Any], loc: str, el, alternates: List[Dict[str, str]]) -> None:
+    """Check one <url> entry's extensions into ext (_ext_new): the counts of entries that use each and of those that
+    break it, with a few examples. Image: each <image:image> needs an http(s) <image:loc>. Video: <video:thumbnail_loc>,
+    <video:title>, <video:description> and <video:content_loc> or <video:player_loc>. News: <news:publication> with
+    <news:name> and <news:language>, a W3C <news:publication_date> and <news:title>. Hreflang: valid language codes,
+    one address per code, and the entry's own address among them."""
+    seen = set()
+    for sub in el:
+        tag = sub.tag if isinstance(sub.tag, str) else ""
+        ns = tag[1:].split("}", 1)[0] if tag.startswith("{") else ""
+        name = _strip_tag_ns(tag).lower()
+        if ns == NS_IMAGE and name == "image":
+            kind, kids = "image", _children(sub)
+            loc_el = kids.get("loc")
+            why = "" if loc_el is not None and _http(loc_el.text) else "an <image:image> without an http(s) <image:loc>"
+        elif ns == NS_VIDEO and name == "video":
+            kind, kids = "video", _children(sub)
+            lacks = [f"<video:{k}>" for k in ("thumbnail_loc", "title", "description")
+                     if kids.get(k) is None or not (kids[k].text or "").strip()]
+            if not any(kids.get(k) is not None and _http(kids[k].text) for k in ("content_loc", "player_loc")):
+                lacks.append("<video:content_loc> or <video:player_loc>")
+            why = f"a <video:video> without {', '.join(lacks)}" if lacks else ""
+        elif ns == NS_NEWS and name == "news":
+            kind, kids = "news", _children(sub)
+            pub = kids.get("publication")
+            pk = _children(pub) if pub is not None else {}
+            lacks = [f"<news:{k}>" for k, node in (("name", pk.get("name")), ("language", pk.get("language")),
+                                                   ("title", kids.get("title")))
+                     if node is None or not (node.text or "").strip()]
+            date = kids.get("publication_date")
+            if date is None or not (date.text or "").strip():
+                lacks.append("<news:publication_date>")
+            elif not lastmod_ok(date.text.strip()):
+                lacks.append("a W3C <news:publication_date>")
+            why = f"a <news:news> without {', '.join(lacks)}" if lacks else ""
+        else:
+            continue
+        if kind not in seen:
+            seen.add(kind)
+            ext[kind] += 1
+        if why:
+            _ext_note(ext, kind, loc, why)
+    if alternates:
+        ext["hreflang"] += 1
+        codes: Dict[str, str] = {}
+        why = ""
+        for a in alternates:
+            code, href = (a.get("hreflang") or "").strip(), (a.get("href") or "").strip()
+            if not _HREFLANG.match(code):
+                why = f"hreflang {code[:20]!r} isn't a language code"
+                break
+            if codes.get(code.lower(), href) != href:
+                why = f"hreflang {code[:20]!r} given two addresses"
+                break
+            codes[code.lower()] = href
+        if not why and loc not in {a.get("href") for a in alternates}:
+            why = "its own address isn't among its hreflang alternates"
+        if why:
+            _ext_note(ext, "hreflang", loc, why)
+
+
 def _strip_tag_ns(tag: str) -> str:
     """Strip XML namespace prefix from tag name."""
     if "}" in tag:
@@ -625,7 +717,7 @@ class SitemapExtractor:
         root = None
         # format checks (reported, never acted on): namespace, entries without / with a bad <loc>, foreign elements
         fmt: Dict[str, Any] = {"namespace": None, "empty_loc": 0, "relative_loc": 0, "invalid_loc": 0, "unexpected": 0,
-                               "unexpected_tags": set(), "lastmod_invalid": 0,
+                               "unexpected_tags": set(), "lastmod_invalid": 0, "ext": _ext_new(),
                                # evidence only (no finding): <lastmod> is optional, and a future one is still a valid date
                                "lastmod_missing": 0, "lastmod_future": 0}
         import datetime as _dt
@@ -692,6 +784,10 @@ class SitemapExtractor:
                         if alternates:
                             entry["alternates"] = alternates
                         urls.append(entry)
+                        try:
+                            ext_entry(fmt["ext"], absolute(loc), el, alternates)
+                        except Exception:                  # noqa: BLE001  evidence only: never stops the reading
+                            pass
                 el.clear()
                 if root is not None:
                     root.remove(el)                    # nothing accumulates under the root
@@ -900,6 +996,7 @@ class SitemapExtractor:
                     "kind": "URLSET", "duplicates": 0, "rejected": 0, "child_sitemap_count": 0,
                     "format_issues": format_issues(parsed.get("format") or {}, "urlset", urls_found),
                     "lastmod": lastmod_stats(parsed.get("format") or {}),
+                    "extensions": (parsed.get("format") or {}).get("ext"),
                     **fetch_meta,
                 }
                 sitemap_sources.append(src_rec)
@@ -1106,6 +1203,7 @@ class SitemapExtractor:
                     "classification": "VALID",
                     "format_issues": format_issues(parsed.get("format") or {}, "urlset", len(parsed["urls"])),
                     "lastmod": lastmod_stats(parsed.get("format") or {}),
+                    "extensions": (parsed.get("format") or {}).get("ext"),
                 }],
                 "diagnostics": [],
                 "errors": [],
