@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
+import type { Site } from "../../api";
 
 /* B7: screens that had no tests of their own, with the API mocked: the Danger zone (Clear all data), the site login
    form, and the crawl queue. Each test drives the screen as a person would and checks what it sends and shows. */
@@ -13,7 +14,8 @@ const calls: Record<string, unknown[][]> = {};
 const note = (k: string, ...a: unknown[]) => { (calls[k] ||= []).push(a); };
 let queueCounts = { TOTAL: 3, QUEUED: 0, COMPLETED: 2, FAILED: 1, EXCLUDED: 0 };
 let runStatus = "completed";
-let runsList: any[] = [{ id: 11, kind: "coverage", status: "completed" }, { id: 10, kind: "visit", status: "completed" }];
+type RunRow = { id: number; kind: string; status: string };
+let runsList: RunRow[] = [{ id: 11, kind: "coverage", status: "completed" }, { id: 10, kind: "visit", status: "completed" }];
 let loginFails = false;
 
 vi.mock("../../api", async (orig) => {
@@ -23,7 +25,7 @@ vi.mock("../../api", async (orig) => {
     api: {
       ...real.api,
       clearAllData: async (word: string) => { note("clearAllData", word); return {}; },
-      patchSite: async (id: number, body: any) => { note("patchSite", id, body); return { settings: { login: body.login?.clear ? undefined : { ...body.login, password: undefined, has_password: true } } }; },
+      patchSite: async (id: number, body: { login?: Record<string, unknown> & { clear?: boolean } }) => { note("patchSite", id, body); return { settings: { login: body.login?.clear ? undefined : { ...body.login, password: undefined, has_password: true } } }; },
       loginTest: async (id: number) => { note("loginTest", id); if (loginFails) throw { title: "Signing in didn't work", detail: "The page still shows the form." }; return { cookies: 2 }; },
       runs: async () => ({ runs: runsList }),
       queue: async (run: number, state: string, q: string, offset: number, limit: number) => {
@@ -46,7 +48,7 @@ const { ToastProvider } = await import("../../ui");
 const { QueryClient, QueryClientProvider } = await import("@tanstack/react-query");
 const wrap = (n: ReactNode) => render(
   <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><ToastProvider>{n}</ToastProvider></QueryClientProvider>);
-const site = (settings: any = {}) => ({ id: 3, name: "Shop", base_url: "https://shop.example.test/", primary_host: "shop.example.test", settings }) as any;
+const site = (settings: Record<string, unknown> = {}) => ({ id: 3, name: "Shop", base_url: "https://shop.example.test/", primary_host: "shop.example.test", settings }) as unknown as Site;
 
 beforeEach(() => {
   for (const k of Object.keys(calls)) delete calls[k];
@@ -96,7 +98,7 @@ describe("Site login", () => {
     await u.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(calls.patchSite).toHaveLength(1));
     expect(calls.patchSite[0][0]).toBe(3);
-    expect((calls.patchSite[0][1] as any).login).toMatchObject({ url: "https://shop.example.test/login", username: "tester@example.test", password: "s3cret-test" });
+    expect((calls.patchSite[0][1] as { login: unknown }).login).toMatchObject({ url: "https://shop.example.test/login", username: "tester@example.test", password: "s3cret-test" });
     expect((screen.getByLabelText("Password") as HTMLInputElement).value).toBe("");
     rerender(<QueryClientProvider client={new QueryClient()}><ToastProvider><SiteLoginPanel site={s} /></ToastProvider></QueryClientProvider>);
     expect((screen.getByLabelText("Password") as HTMLInputElement).placeholder).toBe("Saved. Type to change it");
