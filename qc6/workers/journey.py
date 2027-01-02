@@ -25,6 +25,7 @@ import time
 import urllib.parse
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
+from qc6 import timezones
 
 import yaml
 
@@ -147,7 +148,8 @@ class JourneyRunner:
         out = JourneyOutcome(spec["name"], device)
         pacer = Pacer(self._persona(spec), self.seed)
         ua = None
-        ctx = await self.browser.new_context(**DEVICES[device], locale="en-IN", timezone_id="Asia/Kolkata", accept_downloads=False)
+        ctx = await self.browser.new_context(**DEVICES[device], locale="en-IN", timezone_id=timezones.of_site(self.site),
+                                             accept_downloads=False)
         await ctx.add_init_script(VITALS_HOOK)
         await ctx.route("**/*", make_route_guard(self.site, self.budget))
         page = await ctx.new_page()

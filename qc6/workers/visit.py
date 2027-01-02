@@ -18,6 +18,7 @@ import time
 import urllib.parse
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
+from qc6 import timezones
 
 from qc6.crawl import challenge
 from qc6.crawl.budget import HostBudget, Paused
@@ -140,7 +141,7 @@ class Visitor:
         prof = DEVICES[self.device]
         self.ctx = await self.browser.new_context(
             **prof, user_agent=self.ua or None, locale=self.site.get("settings", {}).get("locale", "en-IN"),
-            timezone_id=self.site.get("settings", {}).get("timezone", "Asia/Kolkata"),
+            timezone_id=timezones.of_site(self.site),
             accept_downloads=False,
             java_script_enabled=True, service_workers="block")
         await self.ctx.add_init_script(VITALS_HOOK)
