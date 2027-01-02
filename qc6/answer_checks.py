@@ -25,6 +25,9 @@ Accessibility and machine readability
   FORM_FIELD_NO_LABEL         a form field with no label, aria-label, aria-labelledby, title or placeholder
   BUTTON_NO_NAME              a <button> with no text, aria-label, aria-labelledby, title, image alt or SVG title
 
+More ruleset checks (structured data vocabulary, images, local business, video, credentials, privacy link) are in
+qc6.ruleset_page_checks and run from scan() in the same record; RULES and APPLIES include them.
+
 Server HTML only: content a script adds later isn't seen (CONTENT_ONLY_AFTER_JS reports that separately).
 """
 from __future__ import annotations
@@ -35,9 +38,11 @@ import json
 import re
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
+from qc6 import ruleset_page_checks
+
 RULES = ("QUESTION_HEADING_NO_ANSWER", "FAQ_SCHEMA_NOT_VISIBLE", "ARTICLE_AUTHOR_MISSING", "ARTICLE_DATE_MISSING",
          "SCHEMA_DATE_INVALID", "SCHEMA_SAMEAS_INVALID", "ENTITY_NAME_MISMATCH", "MAIN_LANDMARK_MISSING",
-         "FORM_FIELD_NO_LABEL", "BUTTON_NO_NAME")
+         "FORM_FIELD_NO_LABEL", "BUTTON_NO_NAME") + ruleset_page_checks.RULES
 LIMIT_BYTES = 3_000_000                                # same cap as seo_checks.scan
 MAX_EXAMPLES = 5
 ANSWER_MIN_WORDS = 3                                   # fewer words before the next heading: no answer
@@ -325,7 +330,7 @@ def unnamed_buttons(body_with_svg: str) -> List[str]:
 APPLIES = {"QUESTION_HEADING_NO_ANSWER": "questions", "FAQ_SCHEMA_NOT_VISIBLE": "faq",
            "ARTICLE_AUTHOR_MISSING": "article", "ARTICLE_DATE_MISSING": "article", "SCHEMA_DATE_INVALID": "dates",
            "SCHEMA_SAMEAS_INVALID": "same_as", "ENTITY_NAME_MISMATCH": "names", "MAIN_LANDMARK_MISSING": "body",
-           "FORM_FIELD_NO_LABEL": "fields", "BUTTON_NO_NAME": "buttons"}
+           "FORM_FIELD_NO_LABEL": "fields", "BUTTON_NO_NAME": "buttons", **ruleset_page_checks.APPLIES}
 
 
 def applicable(facts: Dict[str, int]) -> List[str]:
@@ -414,4 +419,5 @@ def scan(html: str, page_url: str = "", now: Optional[dt.datetime] = None, limit
     buttons = unnamed_buttons(with_svg[bh.start():] if bh else with_svg)
     if buttons:
         add("BUTTON_NO_NAME", f"{len(buttons)} button(s) with no accessible name: {buttons[0]}", buttons)
+    ruleset_page_checks.scan(raw, body, f, add)
     return out

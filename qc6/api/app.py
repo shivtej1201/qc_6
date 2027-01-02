@@ -4513,6 +4513,27 @@ async def seo_data_workbook(run_id: int, me=Depends(current_member)):
                     headers={"Content-Disposition": f'attachment; filename="{_seo_name(site, run_id, "seo-data-workbook", "xlsx")}"'})
 
 
+@app.get("/api/v2/runs/{run_id}/seo/data-links.csv")
+async def seo_data_links(run_id: int, me=Depends(current_member)):
+    """Every link of the check, with the data workbook's 06 Link Details columns (qc6.data_workbook.links_csv). The
+    workbook's sheet lists only the links with a problem when there are more than one sheet holds; this has them all."""
+    from qc6 import data_workbook as DW, seo_report as SR
+    run, site = await _seo_run(run_id, me)
+    if run["status"] in SR.NOT_FINISHED:
+        raise problem(409, "The check hasn't finished", "The links CSV is made when the check ends.")
+    pool = await get_pool()
+    inp = await DW.inputs(pool, run, site, SR.db_path(run_id))
+    await services.log(pool, me["workspace_id"], me["id"], "seo_data_links.csv", f"run:{run_id}", {})
+
+    def gen():
+        try:
+            yield from DW.links_csv(inp)
+        finally:
+            DW.cleanup(inp)
+    return StreamingResponse(gen(), media_type="text/csv; charset=utf-8",
+                             headers={"Content-Disposition": f'attachment; filename="{_seo_name(site, run_id, "seo-links", "csv")}"'})
+
+
 # ------------------------------------------------------------------ content quality (qc6.content_quality / content_report)
 class ContentReviewIn(BaseModel):
     ids: List[str] = Field(min_length=1, max_length=5000)

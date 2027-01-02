@@ -31,6 +31,8 @@ RULE_PREFIX = [
     ("SCHEMA_DATE", "Structured data (schema)"), ("SCHEMA_SAMEAS", "Structured data (schema)"),
     ("ENTITY_NAME", "Structured data (schema)"), ("MAIN_LANDMARK", "Page markup"), ("FORM_FIELD", "Form"),
     ("BUTTON_NO_NAME", "Page markup"), ("SEARCH_ENGINE_BLOCKED", "robots.txt"), ("AI_CRAWLER", "robots.txt"),
+    ("LOCAL_BUSINESS_", "Structured data (schema)"), ("VIDEO_", "Structured data (schema)"),
+    ("SECRET_IN_PAGE", "Page source"), ("PRIVACY_LINK", "Trust and contact"),
     ("STRUCTURED_DATA", "Structured data (schema)"), ("SCHEMA_", "Structured data (schema)"),
     ("PRODUCT_", "Product schema"), ("OFFER_", "Product schema"), ("EMI_", "EMI"),
     ("ENV_URL_", "Links"), ("BROKEN_LINK", "Links"), ("REDIRECTED_LINK", "Links"), ("BROKEN_IMAGE", "Images"),

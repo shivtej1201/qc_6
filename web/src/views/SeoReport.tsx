@@ -36,6 +36,7 @@ const files = (id: number): [string, string, string][] => [
   [`/api/v2/runs/${id}/seo/report.pdf?audience=technical`, "Technical SEO report (PDF)", "also every rule, canonical, mobile and hreflang patterns, example pages"],
   [`/api/v2/runs/${id}/seo/report.xlsx`, "SEO workbook (Excel)", "every rule, every problem, every page's 12 elements, the relationship records"],
   [`/api/v2/runs/${id}/seo/data-workbook.xlsx`, "Detailed SEO data workbook (Excel)", "each page's actual values: every meta tag, heading, image, link and schema value with its status and fix; P0-P4 fix list"],
+  [`/api/v2/runs/${id}/seo/data-links.csv`, "All links (CSV)", "every link with its status, anchor, rel, destination status and redirects: the data workbook's link columns, for checks with more links than a sheet holds"],
   [`/api/v2/runs/${id}/content-quality.xlsx`, "Content quality workbook (Excel)", "spelling, grammar, punctuation, language and duplicate content: every occurrence, confidence, correction and review tracker"],
 ];
 

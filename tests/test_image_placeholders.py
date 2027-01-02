@@ -192,6 +192,42 @@ def test_repeated_picture_exclusions(case):
         assert {(r, e["qc_verdict"]) for _p, r, _u, _f, e in found} == {("IMG_DEFAULT_PLACEHOLDER", "confirmed")}
 
 
+def _one_address_site(alt):
+    """Template 1, ten product pages, each with its own photo; six of them also show one picture from ONE address."""
+    rows, pages = _product_site(n_same=0, n_own=10)
+    for i, p in enumerate(pages[:6]):
+        rows.append(row(p, "https://s.test/banner/sale.jpg", facts(dhash=PH, sha=SHA), alt=alt(i)))
+    return rows, pages
+
+
+def test_shared_banner_from_one_address_is_not_a_repeated_placeholder():
+    """Owner decision: one picture served from a single address on every page that uses it, with one description,
+    is a shared banner, not a placeholder: nothing reported, nothing suggested."""
+    for alt in (lambda i: "Summer sale", lambda i: ""):
+        rows, pages = _one_address_site(alt)
+        found, sug = IP.findings(rows, [], _tpl(pages))
+        assert not [f for f in found if f[1] == "IMG_REPEATED_PLACEHOLDER"] and sug == []
+
+
+def test_one_address_picture_naming_different_products_is_still_reported():
+    """The classic placeholder: /img/no-photo.jpg on many product pages, each alt text naming its own product."""
+    rows, pages = _one_address_site(lambda i: f"Product {i}")
+    found, sug = IP.findings(rows, [], _tpl(pages))
+    rep = [f for f in found if f[1] == "IMG_REPEATED_PLACEHOLDER"]
+    assert len(rep) == 6 and {e["confidence"] for *_x, e in rep} == {0.7} and len(sug) == 1
+    assert rep[0][4]["cluster_url_count"] == 1
+    rows, pages = _one_address_site(lambda i: ("Pan", "Pot")[i % 2])            # two descriptions: still a banner
+    assert not [f for f in IP.findings(rows, [], _tpl(pages))[0] if f[1] == "IMG_REPEATED_PLACEHOLDER"]
+
+
+def test_per_product_addresses_with_one_alt_are_still_reported():
+    """The narrowing needs one address: the same picture at each product's own address stays a finding, whatever
+    the alt texts say (here the same alt everywhere, as a default template writes it)."""
+    rows, pages = _product_site(alts=False)
+    rep = [f for f in IP.findings(rows, [], _tpl(pages))[0] if f[1] == "IMG_REPEATED_PLACEHOLDER"]
+    assert len(rep) == 6 and rep[0][4]["cluster_url_count"] == 6
+
+
 def test_same_alt_everywhere_gives_lower_confidence():
     rows, pages = _product_site(alts=False)
     found, _ = IP.findings(rows, [], _tpl(pages))

@@ -398,7 +398,11 @@ def test_related_pages_and_not_scored_chip(app_url):  # noqa: F811
             ["CANONICAL_TARGET_MISMATCH", "CANONICAL_LOOP", "CANONICAL_SHARED", "MOBILE_ALTERNATE_NOT_RECIPROCAL",
              "MOBILE_PAIR_MISMATCH", "HREFLANG_LANG_MISMATCH", "HEAD_VALUE_UNFILLED", "IMAGE_ALT_IS_FILENAME",
              "QUESTION_HEADING_NO_ANSWER", "FAQ_SCHEMA_NOT_VISIBLE", "ARTICLE_AUTHOR_MISSING", "ARTICLE_DATE_MISSING",
-             "SCHEMA_DATE_INVALID", "SCHEMA_SAMEAS_INVALID", "ENTITY_NAME_MISMATCH"]), real["chips"]
+             "SCHEMA_DATE_INVALID", "SCHEMA_SAMEAS_INVALID", "ENTITY_NAME_MISMATCH",
+             # the ruleset backlog's structured data rules (qc6.ruleset_page_checks)
+             "SCHEMA_TYPE_UNKNOWN", "SCHEMA_PROPERTY_UNKNOWN", "SCHEMA_IMAGE_URL_INVALID",
+             "LOCAL_BUSINESS_ADDRESS_MISSING", "VIDEO_THUMBNAIL_MISSING", "VIDEO_SCHEMA_INCOMPLETE",
+             ]), real["chips"]
         rel = api["relations"]
         if rel and not rel["canonical"] and not rel["named_by_count"]:
             assert "names itself (or nothing)" in real["text"]

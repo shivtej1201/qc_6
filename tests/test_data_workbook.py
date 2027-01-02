@@ -247,6 +247,69 @@ def test_links_one_row_each_broken_and_generic_anchor_flagged(checked):
     assert vague["Status"] == "REVIEW" and vague["Issue"] == "generic anchor text"
 
 
+def _csv_links(checked):
+    import csv
+    r = checked["client"].get(f"/api/v2/runs/{checked['rid']}/seo/data-links.csv")
+    assert r.status_code == 200, r.text
+    assert r.headers["content-type"].startswith("text/csv")
+    assert r.headers["content-disposition"].endswith(f'-check-{checked["rid"]}.csv"')
+    text = r.content.decode("utf-8")
+    assert text.startswith("\ufeff")
+    got = list(csv.reader(io.StringIO(text[1:])))
+    return got[0], got[1:]
+
+
+def _cell(v):
+    return "" if v is None else str(v)
+
+
+def test_links_csv_has_every_link_with_the_sheet_columns(checked):
+    """seo/data-links.csv: the 06 Link Details columns, and the same rows as the sheet (which holds every link here)."""
+    from qc6 import data_workbook as DW
+    head, body = _csv_links(checked)
+    assert head == DW.LINK_HEADER
+    ws = book(checked["body"])["06 Link Details"]
+    sheet = [[_cell(v) for v in r] for r in list(ws.iter_rows(values_only=True))[1:] if any(v is not None for v in r)]
+    assert body and len(body) == len(sheet)
+    assert sorted(body) == sorted(sheet)
+
+
+def test_more_links_than_a_sheet_holds_lists_the_problems_and_points_to_the_csv(checked, monkeypatch, tmp_path):
+    """Owner decision: past one sheet's rows, 06 Link Details lists only links with a problem (FAIL, WARNING,
+    REVIEW); the Method sheet says where every link is. Here the limit is lowered so the test check is 'too big'."""
+    import asyncpg
+    from qc6 import data_workbook as DW, seo_report as SR
+    from qc6.db.pool import _init
+    head, body = _csv_links(checked)
+    status = head.index("Status")
+    want = sorted(r for r in body if r[status] in ("FAIL", "WARNING", "REVIEW"))
+    assert want and len(want) < len(body)                      # the check has both kinds
+
+    async def inputs():
+        pool = await asyncpg.create_pool(checked["dsn"], min_size=1, max_size=2, init=_init)
+        try:
+            run = dict(await pool.fetchrow("SELECT * FROM runs WHERE id = $1", checked["rid"]))
+            site = dict(await pool.fetchrow("SELECT * FROM sites WHERE id = $1", run["site_id"]))
+            return await DW.inputs(pool, run, site, SR.db_path(checked["rid"]))
+        finally:
+            await pool.close()
+    monkeypatch.setattr(DW, "LINKS_IN_SHEET", len(body) - 1)
+    inp = asyncio.run(inputs())
+    path = str(tmp_path / "big.xlsx")
+    try:
+        counts = DW.write(path, inp)
+    finally:
+        DW.cleanup(inp)
+    with open(path, "rb") as f:
+        wb = book(f.read())
+    ws = wb["06 Link Details"]
+    sheet = sorted([_cell(v) for v in r] for r in list(ws.iter_rows(values_only=True))[1:] if any(v is not None for v in r))
+    assert sheet == want and counts["links"] == len(want)
+    method = " ".join(str(r[0]) for r in wb["19 Method"].iter_rows(values_only=True) if r[0])
+    assert f"this check has {len(body):,} links" in method and f"only the {len(want):,} with a problem" in method
+    assert "links CSV" in method
+
+
 def test_issue_sheets_hold_every_finding_once(checked):
     wb = book(checked["body"])
     issues = rows(wb, "10 SEO Issues") + rows(wb, "11 GEO Issues") + rows(wb, "12 AEO Issues")

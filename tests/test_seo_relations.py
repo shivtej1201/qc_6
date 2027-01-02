@@ -266,7 +266,11 @@ VISUAL_IMAGE_RULES = ("IMG_DECODE_FAILED", "IMG_BLANK", "IMG_ORIENTATION_INVALID
 # SEO / GEO / AEO ruleset (qc6.answer_checks, qc6.robots_check crawler access): new, so not scored (D4)
 SEO_GEO_AEO_RULES = ("SEARCH_ENGINE_BLOCKED", "AI_CRAWLER_BLOCKED", "QUESTION_HEADING_NO_ANSWER", "FAQ_SCHEMA_NOT_VISIBLE",
                      "ARTICLE_AUTHOR_MISSING", "ARTICLE_DATE_MISSING", "SCHEMA_DATE_INVALID", "SCHEMA_SAMEAS_INVALID",
-                     "ENTITY_NAME_MISMATCH", "MAIN_LANDMARK_MISSING", "FORM_FIELD_NO_LABEL", "BUTTON_NO_NAME")
+                     "ENTITY_NAME_MISMATCH", "MAIN_LANDMARK_MISSING", "FORM_FIELD_NO_LABEL", "BUTTON_NO_NAME",
+                     # qc6.ruleset_page_checks (the ruleset's backlog)
+                     "SCHEMA_TYPE_UNKNOWN", "SCHEMA_PROPERTY_UNKNOWN", "SCHEMA_IMAGE_URL_INVALID",
+                     "LOCAL_BUSINESS_ADDRESS_MISSING", "VIDEO_THUMBNAIL_MISSING", "VIDEO_SCHEMA_INCOMPLETE",
+                     "SECRET_IN_PAGE", "PRIVACY_LINK_MISSING")
 
 
 def test_new_rules_never_change_the_health_score():

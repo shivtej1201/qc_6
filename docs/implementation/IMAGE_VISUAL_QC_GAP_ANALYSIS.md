@@ -656,18 +656,29 @@ model was available in this environment. The tests use a stand-in model.
 - **Formulas:** text that starts with `=` (an alt text, a page address, a model's answer) stays text in the *Image QC
   problems* sheet.
 
-**Observed, not changed: shared banners and the repeated-picture rule** (needs the owner's decision)
+**Shared banners and the repeated-picture rule** (changed after this benchmark, by the owner's decision)
 
 In this benchmark each of the 40 category banners sits in page content on 250 pages of the one product template,
 2.5 % of the template's pages. Part 2's `IMG_REPEATED_PLACEHOLDER` therefore reported 10,000 needs-review findings and
-40 suggestions for them, next to the 500 real placeholder pages. That is the rule as approved: the same picture on 5
-or more pages of one template, in content, not on 90 % of the template, is worth a look. It is not an error, and a
-person's "not a placeholder" on one banner silences it for good. But on a real shop with promotional banners it is
-review noise. Two possible narrowings, not built:
+40 suggestions for them, next to the 500 real placeholder pages. On a real shop with promotional banners that is review
+noise. Of the two narrowings considered (count only the page's first content picture; or leave out a picture served
+from one address), the owner chose the second:
 
-1. Count only the page's first content picture, which is usually the product photo.
-2. Leave out a picture served from one address on every page that uses it, where a placeholder usually comes from
-   each product's own address.
+- A repeated picture served from **a single address on every page that uses it, with one description** (the same alt
+  text, or none) is a shared banner and is not reported or suggested.
+- It is still reported when its alt texts name **3 or more different things** (`VARIED_ALTS`): the classic
+  `/img/no-photo.jpg` on many product pages, each alt naming its own product.
+- The same picture at each product's own address is reported as before, whatever the alt texts say.
+
+Measured with `scripts/bench_image_qc.py 2000 on` (same machine, same run otherwise):
+
+| | `main` | with the change |
+|---|---|---|
+| `IMG_REPEATED_PLACEHOLDER` findings (needs review) | 2,100 | 100 |
+| registry suggestions | 41 | 1 |
+
+The 100 left are exactly the benchmark's real placeholder pages (every 20th page, at its own address); the 2,000
+banner findings and their 40 suggestions are gone.
 
 **Limits**
 

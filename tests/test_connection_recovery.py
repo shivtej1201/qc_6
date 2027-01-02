@@ -427,7 +427,9 @@ def test_connection_that_keeps_dropping_still_finishes_once(site_srv, fast, prox
 
     async def go():
         pool = await _pool(proxy.dsn(migrated))
-        _, rid, urls = await _new_check(pool, site_srv, "Flap", n=10, rate=4)
+        # 2 requests a second, not 4: the check runs long enough that it can't finish between two cuts when the
+        # machine is busy (at 4 it did once in a full-suite run: the second cut found the check already done)
+        _, rid, urls = await _new_check(pool, site_srv, "Flap", n=10, rate=2)
         task = asyncio.create_task(execute_run(pool, rid))
         outages = 0
         for _ in range(3):
