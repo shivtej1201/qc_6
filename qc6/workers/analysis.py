@@ -412,7 +412,10 @@ def judged_on_all(pages: Iterable[str], judged: set, handled: set) -> bool:
 async def spot_pages(pool, run_id: int) -> Optional[set]:
     """The URLs of a spot check (single URL or uploaded list), or None for a check of the whole site."""
     o = await pool.fetchval("SELECT options FROM runs WHERE id = $1", run_id) or {}
-    return set(o.get("_urls") or o.get("urls") or []) if o.get("spot") else None
+    if not o.get("spot"):
+        return None
+    from qc6 import run_seeds
+    return set(run_seeds.load(run_id, o) or o.get("urls") or [])
 
 
 async def close_run(pool, run_id: int, site_id: int, sources: List[str], complete: bool = True,

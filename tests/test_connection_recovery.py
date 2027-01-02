@@ -412,7 +412,7 @@ def test_outage_while_reading_sitemaps_pauses_then_completes(site_srv, fast, pro
         await asyncio.wait_for(task, 180)
         direct = await _direct(migrated)
         f = await _facts(direct, rid)
-        seeds = await direct.fetchval("SELECT jsonb_array_length(options->'_urls') FROM runs WHERE id = $1", rid)
+        seeds = await direct.fetchval("SELECT (options->>'_seeds')::int FROM runs WHERE id = $1", rid)   # list: run folder
         await direct.close()
         await pool.close()
         return f, seeds

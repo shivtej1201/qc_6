@@ -13,6 +13,7 @@ import time
 import traceback
 from typing import Any, Dict, List, Optional
 
+from qc6 import run_seeds
 from qc6.db.pool import get_pool
 from qc6.settings import settings
 from qc6.workers.analysis import Item, apply, close_run, notify, snapshot_score
@@ -474,7 +475,8 @@ async def _execute_once(pool, run_id: int, browser=None, fast_journeys: bool = F
         if kind in ("coverage", "full") and "coverage" not in done_stages:
             from qc6.workers.coverage import run_coverage
             try:
-                urls = opts.get("_urls") or await check_seeds(site, opts)
+                saved = run_seeds.load(run_id, opts)
+                urls = saved or await check_seeds(site, opts)
             except NoSeeds as e:
                 await _keep_sitemap_audit(pool, run_id, opts)
                 await events.record(pool, run_id, "no_seeds", str(e), sitemaps=e.tried[:20])
@@ -484,8 +486,8 @@ async def _execute_once(pool, run_id: int, browser=None, fast_journeys: bool = F
                 raise
             if not urls:
                 raise RuntimeError("No pages found: the sitemap is empty or could not be read.")
-            if not opts.get("_urls"):                    # remember the seed list so a resume crawls the same pages
-                opts["_urls"] = urls
+            if not saved:                                # remember the seed list so a resume crawls the same pages
+                run_seeds.save(run_id, urls, opts)       # in the run folder; the options keep only its length
                 save_alternates(opts, os.path.join(settings.data_dir, "runs", str(run_id), "sitemap_alternates.json.gz"))
                 save_sitemap_files(opts, os.path.join(settings.data_dir, "runs", str(run_id), "sitemap_files.json.gz"))
                 await pool.execute("UPDATE runs SET options = $2 WHERE id = $1", run_id, opts)
