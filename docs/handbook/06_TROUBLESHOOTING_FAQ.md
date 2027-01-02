@@ -24,6 +24,14 @@
 
 ## FAQ
 
+**Why do report times differ from the server's log times?**
+Reports show times in the site's time zone and name it (`IST`, `Asia/Kolkata`); server logs and CSV files use UTC.
+Both are the same moment.
+
+**How do I keep a copy of everything before moving QC?**
+`python -m qc6.admin backup` saves the database and the stored files; `verify-backup` checks a copy and `restore`
+puts it back (Admin guide §5). Make the backup when no check is running.
+
 **Does "Needs manual review" count as a defect?**
 No, never: not in a report, not in a score, not even after a person confirms it in bulk. QC's verdict stays; a
 person's decision is stored next to it.

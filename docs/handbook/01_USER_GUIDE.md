@@ -114,6 +114,14 @@ Open **Reports** (the Report Centre), or **Download report** on New check, All p
 
 A sheet longer than Excel's 1,048,576 rows goes on over numbered sheets with the same header; Contents lists each part.
 
+**Times in reports** are in the site's time zone, and the zone is named beside them: `21:45 IST` in PDF files and
+e-mails; in Excel, titles such as *Check started (Asia/Kolkata)* and the date cells themselves. CSV files keep UTC
+text. The zone is the server's `QC6_TIMEZONE` unless the site has its own (Admin guide).
+
+**File names** from the Report Centre say what is inside: the report, the site, the check number and when the check
+ran, in the site's time zone, e.g. `qc-content-quality-shop.example.test-check-12-2027-01-02-2145-IST.xlsx`.
+Reports made before this change keep their old names.
+
 ## 7. Compare two checks
 
 **History** lists past checks; pick two to see fixes new, confirmed, still open and back again, and pages new, gone
