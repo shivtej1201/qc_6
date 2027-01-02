@@ -4,7 +4,7 @@ nothing here describes a real site.
 
 Each page spec (a dict) may set:
   name, sku          product name and identifier (Product JSON-LD); sku=None leaves the page without product data
-  title, description the head texts (default: "<name> | Fixture Shop" and a plain sentence)
+  title, description the head texts (default: "<name> | Fixture Shop" and a plain sentence); None leaves the tag out
   og_image           og:image content (default: the page's own photo)
   og_description     og:description content (default: none)
   alt                alt text of the product photo (default: the product name)
@@ -27,8 +27,11 @@ def page_html(n: int, spec: Dict[str, Any]) -> str:
     desc = spec.get("description", f"{name}: a plain kettle for the test suite.")
     photo = spec.get("photo", f"kettle-{n}.webp")
     og = spec.get("og_image", f"/img/{photo}")
-    head = [f"<title>{html.escape(title)}</title>", f'<meta name="description" content="{html.escape(desc)}">',
-            f'<meta property="og:title" content="{html.escape(title)}">']
+    head = []
+    if title is not None:
+        head += [f"<title>{html.escape(title)}</title>", f'<meta property="og:title" content="{html.escape(title)}">']
+    if desc is not None:
+        head.append(f'<meta name="description" content="{html.escape(desc)}">')
     if og:
         head.append(f'<meta property="og:image" content="{html.escape(og)}">')
     if spec.get("og_description") is not None:

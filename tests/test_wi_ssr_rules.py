@@ -125,7 +125,7 @@ def test_extraction_v4_keeps_meta_social_tags_tag_ids_and_scripts_without_other_
              '<noscript><iframe src="https://tags.example/ns.html?id=GTM-FX12AB3"></iframe></noscript>')
     e = X.extract(page_html(7, {"extra_head": extra}), "https://shop.test/p/7")
     m = e["meta"]
-    assert e["v"] == X.VERSION == 4
+    assert e["v"] == X.VERSION and X.VERSION >= 4                  # v5 (data workbook) keeps every v4 field
     assert m["keywords"] == "kettle, steel" and m["viewport"] == "width=device-width"
     assert m["og"]["og:locale"] == "en_IN" and m["og"]["og:site_name"] == "Fixture Shop" and m["og"]["og:image"] == "/img/kettle-7.webp"
     assert m["twitter"] == {"twitter:card": "summary"}

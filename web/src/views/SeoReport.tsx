@@ -4,6 +4,7 @@ import { useViewMotion } from "../motion";
 import { ErrorBox, Icon, Sev, count, day, useLoad } from "../ui";
 import { EmptyState, MenuButton, PageHeader, Skeleton } from "../components/ui";
 import { NotScored, SEO_STATE_LABEL, SeoChip } from "./PageSeo";
+import { ContentQuality } from "./ContentQuality";
 
 /* SEO-1d: the SEO report of a finished check. Every figure is the page screen's per-page states, counted over the
    check's pages; nothing is estimated, and missing evidence reads Not tested. Downloads: executive and technical PDF,
@@ -34,9 +35,11 @@ const files = (id: number): [string, string, string][] => [
   [`/api/v2/runs/${id}/seo/report.pdf`, "SEO report (PDF)", "for people: elements, top problems, what to do first"],
   [`/api/v2/runs/${id}/seo/report.pdf?audience=technical`, "Technical SEO report (PDF)", "also every rule, canonical, mobile and hreflang patterns, example pages"],
   [`/api/v2/runs/${id}/seo/report.xlsx`, "SEO workbook (Excel)", "every rule, every problem, every page's 12 elements, the relationship records"],
+  [`/api/v2/runs/${id}/seo/data-workbook.xlsx`, "Detailed SEO data workbook (Excel)", "each page's actual values: every meta tag, heading, image, link and schema value with its status and fix; P0-P4 fix list"],
+  [`/api/v2/runs/${id}/content-quality.xlsx`, "Content quality workbook (Excel)", "spelling, grammar, punctuation, language and duplicate content: every occurrence, confidence, correction and review tracker"],
 ];
 
-/* The three downloads of the check, in one menu (same addresses as before). */
+/* The check's downloads, in one menu. */
 function Downloads({ id }: { id: number }) {
   return (
     <MenuButton label={`Download the SEO report of check #${id}`} text={<><Icon name="page" />Download</>} className="seo-download">
@@ -81,6 +84,7 @@ export function SeoReportView({ site, params }: { site: Site; params: URLSearchP
         ) : summ.error ? <ErrorBox text={summ.error} onRetry={summ.reload} /> : !summ.data ? <Skeleton lines={8} label="Counting every page…" /> : (
         <>
           <Report s={summ.data} />
+          <ContentQuality run={summ.data.check.id} />
           <History site={site} checks={checks.map((c) => c.check.id)} current={summ.data.check.id} />
         </>
       )}
