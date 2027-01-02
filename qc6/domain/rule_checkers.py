@@ -216,6 +216,15 @@ CHECKERS: Dict[str, Checker] = {
         "every page (and device) the fix was last found on had an ok 2xx visit and the problem is gone from it",
         "page not sampled -> unchanged; visit failed / challenged / skipped -> held; still showing below the "
         "template threshold -> held (still_seen); LCP element unknown -> held (lcp_evidence_missing)"),
+    "image_rendered": Checker(
+        ("IMG_DISTORTED", "IMG_EXCESSIVE_CROP", "IMG_UPSCALE_BLUR", "IMG_ASPECT_RATIO_MISMATCH"),
+        "each <img> of the sampled visits (up to 25 pages per template, random device, up to 100 images per page) as "
+        "the browser drew it: natural size, layout box, object-fit, visibility, width / height attributes "
+        "(qc6.image_rendered)",
+        "every page and device the fix was last found on had an ok 2xx visit in which the image was measured (drawn, "
+        "visible, not SVG, not tiny) without the problem, or the page's complete image list no longer has it",
+        "page not visited on that device -> unchanged; visited but the image not measured (not drawn, hidden, too "
+        "small, image list cut at 100, older visit record) -> held (image_not_measured)"),
     "visit_challenge": Checker(
         ("ACCESS_CHALLENGED",),
         "every request of a check: coverage pages (V5 SOURCE_WAF_BLOCKED) and real-browser visits",
@@ -290,6 +299,8 @@ _PROFILE: Dict[str, Tuple[str, str]] = {
     "hreflang_targets": ("page", "the page's hreflang annotations and the fetch / link status of each target"),
     "semantic": ("whole site", "topic terms / embeddings of every scanned page"),
     "visits": ("page + device", "real-browser visit of the page on the device (template threshold for still_seen)"),
+    "image_rendered": ("page + device", "the visit's per-image record: natural size, layout box less border and "
+                                        "padding, object-fit / object-position, visibility, attributes, pixel density"),
     "visit_challenge": ("host", "coverage fetch outcomes (V5 SOURCE_WAF_BLOCKED) and every real-browser visit"),
     "custom_js": ("page + device", "the site's custom JavaScript result for the page (and device)"),
     "wi_components": ("page", "wi_observations of the check: each component's status, views and evidence per page"),

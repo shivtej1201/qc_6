@@ -532,6 +532,34 @@ _r("IMG_REPEATED_PLACEHOLDER", "subject", "medium", "content",
    "images; if it is intended, mark it as not a placeholder.",
    "The next whole-site check no longer finds the picture repeated on these pages.")
 
+# ---- Image QC part 3: each image as the browser draws it (qc6.image_rendered; not scored until approved, D4) ------
+_r("IMG_DISTORTED", "subject", "medium", "content",
+   "An image is shown stretched on {n_pages} pages: {subject}",
+   "The browser stretches the picture to a box of a different shape ({value}), so people, products or text in it "
+   "look squashed.",
+   "Keep the box at the picture's shape (set only the width, or use aspect-ratio), or use object-fit: cover or "
+   "contain; if the file itself has the wrong shape, export it at the shape the layout needs.",
+   "The next check visits these pages on the same device and finds the image drawn at its own shape.")
+_r("IMG_EXCESSIVE_CROP", "subject", "low", "content",
+   "Most of an image is cut off on {n_pages} pages: {subject}",
+   "The box shows only part of the picture ({value}); the part people need (a face, a product, text) may be cut off. "
+   "Needs a person's review: cropping is often intended.",
+   "Look at the page: if the important part is cut, give the box the picture's shape, move object-position to the "
+   "subject, or use a picture cropped for this box.",
+   "The next check visits these pages on the same device and finds most of the picture inside its box.")
+_r("IMG_UPSCALE_BLUR", "subject", "medium", "content",
+   "An image is shown larger than its real size on {n_pages} pages: {subject}",
+   "The browser enlarges the picture ({value}), so it looks soft or blurry.",
+   "Upload a larger file (at least the size it is shown at, twice that for high-density screens), or add larger "
+   "srcset candidates; otherwise show it smaller.",
+   "The next check visits these pages on the same device and finds the image drawn at or below its real size.")
+_r("IMG_ASPECT_RATIO_MISMATCH", "subject", "low", "experience",
+   "An image's width and height attributes don't match its shape on {n_pages} pages: {subject}",
+   "The attributes tell the browser a different shape from the real picture ({value}), so it reserves the wrong "
+   "space and the page moves when the picture arrives, or the picture is drawn at the wrong shape.",
+   "Set width and height to the picture's real size (or any pair with the same ratio).",
+   "The next check visits these pages on the same device and finds attributes with the picture's shape.")
+
 # ---- Website Intelligence: the site's own component definitions (qc6.wi; not scored, owner decision D4) ---------
 _r("WI_COMPONENT_MISSING", "subject", "medium", "experience",
    "Component '{subject}' is missing (pages: {n_pages})",
