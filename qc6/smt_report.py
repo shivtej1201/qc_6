@@ -235,7 +235,7 @@ def findings(d: Dict[str, Any], tickets: List[Dict[str, Any]], prev: Optional[Di
 # ------------------------------------------------------------------ the workbook
 def build(run: Dict[str, Any], site: Dict[str, Any], d: Dict[str, Any], tickets: List[Dict[str, Any]],
           prev: Optional[Dict[str, int]], prev_run: Optional[int], score: Optional[float], source: str = "",
-          history: Optional[Dict[str, Any]] = None) -> str:
+          history: Optional[Dict[str, Any]] = None, image_qc: Optional[Dict[str, Any]] = None) -> str:
     from qc6 import sheet_safe
     fd, path = tempfile.mkstemp(suffix=".xlsx")
     os.close(fd)
@@ -257,6 +257,8 @@ def build(run: Dict[str, Any], site: Dict[str, Any], d: Dict[str, Any], tickets:
             _images(wb.add_worksheet("Images Not OK"), F, d["images"])
         if d["pages_bad"]:
             _pages(wb.add_worksheet("Pages Not OK"), F, d["pages_bad"])
+        if image_qc is not None and image_qc["rules"]:
+            _image_qc(wb, F, image_qc)
         _dashboard(wb, dash, F, d, run, site, tickets, prev, prev_run, score, pos, source, history)
         dash.activate()
         wb.close()
@@ -625,6 +627,14 @@ def _images(ws, F, images) -> None:
                  [7, 70, 11, 11, 12, 10, 60], rows, link_cols=(1, 6))
 
 
+def _image_qc(wb, F, q) -> None:
+    """Image QC (qc6.image_review): per rule, confirmed by QC and needs manual review apart, then every image problem."""
+    from qc6 import image_review as IRV
+    _table_sheet(wb.add_worksheet("Image QC"), F, IRV.SUMMARY_HEADER, IRV.SUMMARY_WIDTHS, IRV.summary_rows(q))
+    _table_sheet(wb.add_worksheet("Image QC Problems"), F, IRV.ITEMS_HEADER, IRV.ITEMS_WIDTHS, IRV.item_rows(q),
+                 link_cols=(1, 5))
+
+
 def _pages(ws, F, pages) -> None:
     rows = ((i, u, a, b, st, reason) for i, (u, a, b, st, reason) in enumerate(pages, 1))
     _table_sheet(ws, F, ["Sr.no", "Page URL", "First status", "Final status", "Crawl state", "Reason"],
@@ -662,7 +672,10 @@ async def report_file(pool, site: Dict[str, Any], run_id: int, cache: bool = Fal
     score = (run.get("summary") or {}).get("score")
     from qc6 import problem_history
     history = await problem_history.history(pool, site, run_id)
-    return await asyncio.to_thread(build, run, site, d, tickets, prev, prev_run if prev else None, score, source, history)
+    from qc6 import image_review
+    image_qc = await image_review.summary(pool, site["id"], run_id, items=True, items_max=None)
+    return await asyncio.to_thread(build, run, site, d, tickets, prev, prev_run if prev else None, score, source, history,
+                                   image_qc)
 
 
 async def _ticket_texts(pool, site_id: int, keys: List[str], run_id: Optional[int] = None) -> Dict[str, Dict[str, str]]:

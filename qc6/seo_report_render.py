@@ -165,6 +165,42 @@ def _indexability(extra: Optional[Dict[str, Any]]) -> str:
             f"{n(bc.get('pending', 0))} not fetched yet.</p></section>")
 
 
+IMAGE_QC_ITEMS_PDF = 25          # image problems listed in the technical PDF (all of them are in the workbooks)
+
+
+def _image_qc(extra: Optional[Dict[str, Any]], technical: bool) -> str:
+    """Image QC (qc6.image_review): per rule, confirmed by QC and needs manual review counted apart; a person's
+    decisions beside them. The technical report lists the first image problems too."""
+    q = (extra or {}).get("image_qc")
+    if not q or not q["rules"]:
+        return ""
+    from qc6 import image_review as IRV
+    t = q["totals"]
+    rows = "".join(f"<tr><td>{ST.code(r[0])}</td><td>{e(r[1])}</td><td class='num'>{n(r[3])}</td><td class='num'>{n(r[4])}</td>"
+                   f"<td class='num'>{n(r[5])}</td><td class='num'>{n(r[7])}</td><td class='num'>{n(r[8] + r[9])}</td></tr>"
+                   for r in IRV.summary_rows(q))
+    out = ("<section class='keep'><h2>Image QC</h2><div class='facts'>"
+           f"<div><b>{n(t['images'])}</b><span>image problems</span></div>"
+           f"<div><b>{n(t['confirmed'])}</b><span>confirmed by QC</span></div>"
+           f"<div><b>{n(t['needs_review'])}</b><span>need manual review (never counted as confirmed)</span></div>"
+           f"<div><b>{n(t['needs_review_undecided'])}</b><span>not reviewed yet</span></div></div>"
+           "<table class='grid' aria-label='Image problems per rule'><thead><tr><th>Rule</th><th>Problem</th>"
+           "<th class='num'>Images</th><th class='num'>Confirmed by QC</th><th class='num'>Needs review</th>"
+           "<th class='num'>Confirmed by a person</th><th class='num'>Dismissed</th></tr></thead><tbody>" + rows + "</tbody></table>"
+           "<p class='note'>Dismissed: a person marked it a false positive or intentional. Image rules are shown but not "
+           "scored.</p>")
+    items = q.get("items") or []
+    if technical and items:
+        lst = "".join(f"<tr><td>{ST.code(it['rule'])}</td><td>{e(it['image']).replace('/', '/<wbr>')}</td><td>{e(IRV.VERDICT_TEXT[it['verdict']])}</td>"
+                      f"<td class='num'>{n(it['pages'])}</td><td>{e(str(it['reason'] or it['evidence'].get('value') or '')[:160])}</td></tr>"
+                      for it in items[:IMAGE_QC_ITEMS_PDF])
+        more = q.get("items_total", len(items)) - min(len(items), IMAGE_QC_ITEMS_PDF)
+        out += ("<table class='grid' aria-label='Image problems'><thead><tr><th>Rule</th><th>Image</th><th>QC verdict</th>"
+                "<th class='num'>Pages</th><th>What QC measured</th></tr></thead><tbody>" + lst + "</tbody></table>"
+                + (f"<p class='note'>{n(more)} more image problem(s) are in the workbooks (sheet Image QC).</p>" if more > 0 else ""))
+    return out + "</section>"
+
+
 def _elements(summ: Dict[str, Any]) -> str:
     rows = "".join(f"<tr><td>{e(c['label'])}</td><td>{_bar(c['counts'])}</td>{_counts_cells(c['counts'])}</tr>" for c in summ["categories"])
     return ("<section class='keep'><h2>SEO elements: pages in each state</h2>" + _key()
@@ -324,7 +360,7 @@ def render_site_html(site: Dict[str, Any], summ: Dict[str, Any], audience: str =
     parts = [_head(site, summ, audience, extra), _coverage(summ, technical), _areas(extra)]
     if technical:
         parts.append(_indexability(extra))
-    parts += [_elements(summ), _top(summ, technical, extra), _recs(summ, extra)]
+    parts += [_elements(summ), _top(summ, technical, extra), _recs(summ, extra), _image_qc(extra, technical)]
     if technical:
         parts += [_other(extra), _patterns(summ), _rules(summ)]
     parts.append("<p class='end'>Made by CrawlPulse QC from the check's own stored data; no page was fetched again. Rules marked "

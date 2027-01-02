@@ -374,6 +374,19 @@ export interface WiData { run_id: number | null; total_pages: number; labels: Re
 export interface WiFinance { run_id: number | null; components: { component: string; auto_lead: { YES: number; NO: number; UNKNOWN: number };
   unknown_why: Record<string, number>; pages_with_plans: number }[] }
 
+export type ImageDecision = "confirmed" | "false_positive" | "intentional" | "needs_review" | "resolved";
+export type ImageQcItem = { fix_id: number; rule: string; image: string; image_key: string; title: string; severity: string; status: string;
+  verdict: "confirmed" | "needs_review"; confidence: number | null; pages: number; findings_confirmed: number; findings_needs_review: number;
+  example_page: string; reason: string; evidence: Record<string, unknown>; decision: ImageDecision | null; decision_note: string; decided_at: string | null };
+export type ImageQcRule = { rule: string; title: string; severity: string; images: number; pages: number; confirmed: number; needs_review: number;
+  findings_confirmed: number; findings_needs_review: number; decisions: Record<ImageDecision, number> };
+export type ImageQc = { run_id: number | null; rules: ImageQcRule[]; headline?: string; can_edit: boolean; decisions: ImageDecision[];
+  totals: null | { images: number; confirmed: number; needs_review: number; needs_review_undecided: number; decisions: Record<ImageDecision, number> };
+  items: ImageQcItem[]; items_total: number; items_shown?: number };
+export type ImagePlaceholder = { id: number; label: string; category: string; status: string; enabled: boolean; image_url: string | null;
+  sha256: string | null; dhash: string | null; threshold: number | null; width: number | null; height: number | null; source?: string;
+  pages_seen?: number | null; created_at?: string; updated_at?: string };
+
 export const api = {
   me: () => req<{ member: Member; workspace: { id: number; name: string } }>("GET", "/api/v2/me"),
   members: () => req<{ members: Member[] }>("GET", "/api/v2/members"),
@@ -517,6 +530,17 @@ export const api = {
   facts: (runId: number, dataset: string, params: Record<string, string | number>) =>
     req<{ total: number; rows: any[]; summary: { rows: number; unique_urls: number; broken: number; redirects: number } }>(
       "GET", `/api/v2/runs/${runId}/facts/${dataset}?${new URLSearchParams(Object.entries(params).map(([k, v]) => [k, String(v)]))}`),
+  imageQc: (sid: number, f: { rule?: string; verdict?: string; decision?: string } = {}) =>
+    req<ImageQc>("GET", `/api/v2/sites/${sid}/image-qc?${new URLSearchParams(Object.entries(f).filter(([, v]) => v) as [string, string][])}`),
+  imageReview: (sid: number, fixId: number, decision: ImageDecision, note = "") =>
+    req<{ rule: string; image_key: string; decision: ImageDecision; fixes_moved: { fix_id: number; from: string; to: string }[] }>(
+      "POST", `/api/v2/sites/${sid}/image-qc/${fixId}/review`, { decision, note }),
+  imagePlaceholders: (sid: number) => req<{ entries: ImagePlaceholder[]; categories: string[]; statuses: string[]; can_edit: boolean }>(
+    "GET", `/api/v2/sites/${sid}/image-placeholders`),
+  addImagePlaceholder: (sid: number, b: Partial<ImagePlaceholder>) => req<ImagePlaceholder>("POST", `/api/v2/sites/${sid}/image-placeholders`, b),
+  editImagePlaceholder: (sid: number, id: number, b: Partial<ImagePlaceholder>) =>
+    req<ImagePlaceholder>("PATCH", `/api/v2/sites/${sid}/image-placeholders/${id}`, b),
+  deleteImagePlaceholder: (sid: number, id: number) => req<{ deleted: number }>("DELETE", `/api/v2/sites/${sid}/image-placeholders/${id}`),
   exploreSchema: (runId: number) => req<ExploreSchema>("GET", `/api/v2/runs/${runId}/explore/schema`),
   explore: (runId: number, sql: string, offset = 0, limit = 100) => req<ExploreResult>("POST", `/api/v2/runs/${runId}/explore`, { sql, offset, limit }),
   mail: () => req<MailSettings>("GET", "/api/v2/mail"),
