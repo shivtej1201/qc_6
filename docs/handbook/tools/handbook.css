@@ -1,0 +1,21 @@
+@page { size: A4; margin: 18mm 16mm 18mm 16mm; }
+body { font-family: "DejaVu Sans", Arial, sans-serif; font-size: 10pt; line-height: 1.45; color: #25201E; }
+h1 { color: #09644F; font-size: 20pt; border-bottom: 2px solid #09644F; padding-bottom: 4px; margin-top: 0; }
+h1.title { font-size: 26pt; border: none; margin-top: 40mm; }
+p.subtitle { font-size: 13pt; color: #5A4B42; }
+h2 { color: #09644F; font-size: 13.5pt; margin-top: 18px; }
+h3 { color: #25201E; font-size: 11pt; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; page-break-inside: auto; }
+tr { page-break-inside: avoid; }
+th { background: #09644F; color: #fff; text-align: left; font-weight: 600; }
+th, td { border: 1px solid #D9CBBF; padding: 4px 6px; vertical-align: top; }
+tbody tr:nth-child(even) td { background: #F8F3EE; }
+code { font-family: "DejaVu Sans Mono", Consolas, monospace; font-size: 8.8pt; color: #09644F; background: #F4EBE2; padding: 0 2px; }
+pre { background: #F4EBE2; padding: 8px; white-space: pre-wrap; }
+pre code { background: none; }
+nav#TOC { page-break-after: always; }
+nav#TOC ul { list-style: none; padding-left: 0; } nav#TOC li { margin: 3px 0; }
+nav#TOC ul ul { padding-left: 16px; font-size: 9.5pt; }
+.doc { page-break-before: always; }
+a { color: #09644F; text-decoration: none; }
+h1, h2, h3 { break-after: avoid; page-break-after: avoid; }

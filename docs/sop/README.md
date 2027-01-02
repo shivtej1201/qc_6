@@ -12,3 +12,7 @@ Screenshots were taken from a 2,000-page test site (`shop.example.test`, `script
 `generator/` has the scripts that built them (docx and pptxgenjs, Node). They read screenshots from a local folder set at
 the top of each script; update the text there and run them again to refresh the documents. The table of contents in the
 Word files updates when the file is opened in Word.
+
+**Newer features** (since November 2026: the data workbook's analyst sheets, Image QC review, the SEO / GEO / AEO
+rules and more) are in the handbook, `docs/handbook/`, with its own User Guide and SOP in Word and PDF. It replaces
+these files for anything newer.
