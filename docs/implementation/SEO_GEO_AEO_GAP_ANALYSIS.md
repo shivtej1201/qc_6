@@ -19,27 +19,27 @@ The ruleset has 348 rules in 19 groups.
 | Content quality (CONT) | 20 | 4 | 5 | 2 | 0 | 9 | 0 |
 | Links (LINK) | 16 | 11 | 2 | 0 | 0 | 3 | 0 |
 | Images (IMG) | 15 | 6 | 3 | 1 | 2 | 3 | 0 |
-| Structured data (SCMA) | 20 | 4 | 3 | 9 | 1 | 3 | 0 |
-| GEO (GEO) | 30 | 1 | 4 | 9 | 3 | 13 | 0 |
+| Structured data (SCMA) | 20 | 4 | 3 | 10 | 0 | 3 | 0 |
+| GEO (GEO) | 30 | 1 | 5 | 10 | 1 | 13 | 0 |
 | AEO (AEO) | 25 | 0 | 5 | 3 | 0 | 17 | 0 |
-| Trust and expertise (TRST) | 20 | 0 | 1 | 6 | 1 | 12 | 0 |
+| Trust and expertise (TRST) | 20 | 0 | 1 | 7 | 0 | 12 | 0 |
 | International (INTL) | 15 | 6 | 3 | 0 | 1 | 5 | 0 |
-| Performance (PERF) | 20 | 9 | 6 | 0 | 4 | 1 | 0 |
+| Performance (PERF) | 20 | 9 | 7 | 0 | 3 | 1 | 0 |
 | Mobile (MOB) | 10 | 2 | 4 | 0 | 2 | 2 | 0 |
-| Security (SEC) | 10 | 5 | 1 | 2 | 1 | 1 | 0 |
+| Security (SEC) | 10 | 5 | 1 | 3 | 0 | 1 | 0 |
 | Discovery and indexing (DISC) | 20 | 14 | 2 | 0 | 3 | 1 | 0 |
-| Local SEO (LOC) | 15 | 0 | 4 | 4 | 1 | 6 | 0 |
+| Local SEO (LOC) | 15 | 0 | 4 | 5 | 0 | 6 | 0 |
 | Ecommerce (ECO) | 28 | 11 | 6 | 3 | 0 | 8 | 0 |
 | Video and media (MEDIA) | 12 | 0 | 1 | 8 | 1 | 2 | 0 |
 | Accessibility (ACCESS) | 12 | 3 | 2 | 5 | 0 | 2 | 0 |
-| **All** | **348** | **113** | **68** | **53** | **20** | **92** | **2** |
+| **All** | **348** | **113** | **70** | **58** | **13** | **92** | **2** |
 
 How to read the statuses:
 
 - **Covered**: an existing QC6 rule decides it on every page it applies to (or on the sample the rule documents).
 - **Partly covered**: a QC6 rule decides part of it. The note says which part.
 - **Newly covered**: one of the rules added by this work (the 12 of section 2, then the backlog rules of sections
-  2.1 to 2.3) decides it, fully or in the part the note names.
+  2.1 to 2.5) decides it, fully or in the part the note names.
 - **Missing, automatable**: it could be decided from what a check already fetches, but no rule exists yet. Section 6
   is the backlog.
 - **Needs a person or an outside service**: either it is a judgement (is this claim supported, is this the right
@@ -154,6 +154,36 @@ requested. The home page is the site's root address (`/`, or `/index.html` and t
 | `TERM_REPEATED` | low | CONT-006 | One word (4 letters or more, not a common function word) at least 20 times, at least 3 times the next word and at least 6% of the page's words, on a page of 150 words or more. The finding gives the two counts, never a percentage or a "keyword density": it is a sign for a person to read the page, not a verdict. | Pages of 150 words or more |
 | `IMAGE_FILENAME_UNINFORMATIVE` | low | IMG-013 | Image files named as a camera or tool names them (`IMG_1234`, `DSC0042`, `image1`, `Screenshot ...`, `untitled`, `WhatsApp Image ...`). Plain numbers, product codes and build hashes are deliberate and aren't reported; nor are SVG and GIF files. | Pages with images |
 
+### 2.4 From the backlog: the organisation compared across pages (3 rules, unscored)
+
+In `qc6/ruleset_cross_checks.py`. Each page's scan keeps a short record of the organisations its structured data
+describes (Organization and every type below it: LocalBusiness, OnlineStore, Corporation ...; at most 5 a page, each
+value cut to 200 characters); after the check the records are compared, as OG_IMAGE_SHARED compares og:images. Judged
+only by a whole-site check, not cut by limits, in which every page answered and has a scan record (the `entity_compare`
+checker); a spot check never confirms them fixed. Nothing is requested.
+
+An organisation is the same one on two pages when it has the same `@id`, or, without one, the same name. Stores of a
+chain with their own names or `@id`s are different organisations and are never compared with each other. Which value
+is right isn't known: the pages that differ from most pages are reported, with both values; when no value is given by
+more pages than every other, every page that gives one is reported. One fix per organisation and rule.
+
+| QC6 rule | Severity | Ruleset | What it reports | Compared as |
+|---|---|---|---|---|
+| `CONTACT_DETAILS_INCONSISTENT` | low | LOC-006, TRST-019; GEO-005 in part | A different `telephone` (on the organisation or its `contactPoint`), `email` or `address`. GEO-005 also asks that the details be official: that needs a person. | A telephone's last 10 digits; an e-mail without `mailto:` and case; an address's words |
+| `BRAND_DETAILS_INCONSISTENT` | low | GEO-018 | A different `logo`, `url` or `description`; for the same `@id`, a different `name`. | Addresses without scheme, `www.`, query or closing slash; a description's words |
+| `ENTITY_ID_UNSTABLE` | low | SCMA-010 | The same organisation (by name) under different `@id`s. A relative `@id` ("#org") is read against each page's address, so it makes one per page. | The `@id` as resolved |
+
+### 2.5 From the backlog: response headers (2 rules, unscored)
+
+In `qc6/ruleset_header_checks.py`, from the headers the crawl already receives; nothing is fetched again. The crawl
+now also keeps, for each page, its cookies' names and security flags (`qcv5 ... cookie_flags`: never a value, nor
+Path, Domain or Expires), and for each image its `Cache-Control` and `Expires` headers (with its image facts).
+
+| QC6 rule | Severity | Ruleset | What it reports | Judged |
+|---|---|---|---|---|
+| `COOKIE_FLAGS_MISSING` | low | SEC-009 | A cookie the page sets without the flags it needs: on an https page, no `Secure`; `SameSite=None` without `Secure` (browsers refuse it); a cookie whose name says it holds a session or sign-in (session, sid, auth, token, jwt, login, remember) without `HttpOnly`. A missing `SameSite` isn't reported: browsers then use Lax. Only the final response is read, not the redirects before it. | Pages whose response was recorded with the cookie summary (checks made before it: not judged) |
+| `STATIC_FILES_NOT_CACHED` | low | PERF-012 in part | Images served with `Cache-Control: no-store`, `no-cache` or `max-age=0`, or with neither a `max-age` nor an `Expires` date. One finding for the site, with how many of the images and examples. PERF-012 also covers scripts and stylesheets, which the crawl doesn't fetch: that part isn't judged. | A whole-site check with 5 or more images whose headers are known |
+
 ## 3. AI crawler registry and policy
 
 The registry is the ruleset's list, with what each crawler's robots.txt group controls:
@@ -248,28 +278,22 @@ or not known. Told, never scored.
 
 Each of these could be decided from what a check already fetches, or with one extra request per check (marked). The
 High ones are built (section 2.1), and so are the commerce, local business, video and audio ones (section 2.2) and
-the page-level trust, accessibility, security and content ones (section 2.3); these 20 are not yet. The order is the ruleset's severity, then ID.
+the page-level trust, accessibility, security and content ones (section 2.3) and the organisation compared across
+pages (section 2.4) and two from response headers (section 2.5); these 13 are not yet. The order is the ruleset's severity, then ID.
 
 | Rule | Severity | What the rule checks | Note |
 |---|---|---|---|
 | DISC-015 | Medium | Check image sitemap |  |
 | DISC-016 | Medium | Check video sitemap |  |
 | DISC-017 | Medium | Check news sitemap |  |
-| GEO-005 | Medium | Check official contact information | contact details compared across pages |
-| GEO-018 | Medium | Check brand consistency | descriptions compared across pages |
 | IMG-010 | Medium | Check lazy loading | below-the-fold images loaded eagerly: the visit records positions |
 | IMG-015 | Medium | Detect missing image sitemap where valuable | image sitemap on image-heavy sites |
 | INTL-015 | Medium | Check international sitemap annotations | hreflang in sitemaps |
-| LOC-006 | Medium | Compare address across pages |  |
 | MEDIA-009 | Medium | Check video sitemap |  |
 | MOB-002 | Medium | Detect horizontal overflow | horizontal overflow on the phone visit |
 | MOB-010 | Medium | Check mobile structured data | structured data on the phone visit against the server HTML |
-| PERF-012 | Medium | Inspect caching headers | caching headers of static files |
 | PERF-015 | Medium | Inspect third-party scripts | third-party script count |
 | PERF-020 | Medium | Identify repeated network requests | the same file requested twice |
-| SCMA-010 | Medium | Validate entity identifiers | @id stable across pages |
-| SEC-009 | Medium | Check cookie security attributes | Secure / HttpOnly / SameSite on cookies |
-| TRST-019 | Medium | Check contact consistency | addresses and phone numbers compared across pages |
 | GEO-026 | Low | Check llms.txt accuracy | llms.txt links checked (one extra request: needs approval) |
 | PERF-019 | Low | Detect unnecessary preloads | preloads never used |
 

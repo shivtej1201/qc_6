@@ -142,6 +142,23 @@ CHECKERS: Dict[str, Checker] = {
         "a whole-site check, not cut by limits, in which every page answered and every HTML page has a scan record",
         "spot / cut check -> unchanged; a page failed -> held (site_incomplete); pages robots-blocked -> held "
         "(robots_blocked_pages); a page without a scan record -> unchanged"),
+    "entity_compare": Checker(
+        ("CONTACT_DETAILS_INCONSISTENT", "BRAND_DETAILS_INCONSISTENT", "ENTITY_ID_UNSTABLE"),
+        "each 2xx page's organisations (qc6.ruleset_cross_checks.entities, same scan record) compared across the "
+        "site's pages",
+        "a whole-site check, not cut by limits, in which every page answered and every HTML page has a scan record",
+        "spot / cut check -> unchanged; a page failed -> held (site_incomplete); pages robots-blocked -> held "
+        "(robots_blocked_pages); a page without a scan record -> unchanged"),
+    "cookie_flags": Checker(
+        ("COOKIE_FLAGS_MISSING",),
+        "the names and flags of the cookies the page's response set (qcv5 cookie_flags, never their values)",
+        "the page's response was recorded with its cookie summary",
+        "a page recorded before the cookie summary, or without a scan record -> unchanged"),
+    "image_cache": Checker(
+        ("STATIC_FILES_NOT_CACHED",),
+        "the Cache-Control and Expires headers of each image the check fetched (kept with its image facts)",
+        "a whole-site check with 5 or more images whose headers are known",
+        "spot check, image QC off or failed, or fewer than 5 images known -> unchanged"),
     "security_headers": Checker(
         ("PAGE_NOT_HTTPS", "SECURITY_NO_HSTS", "SECURITY_NO_CSP", "SECURITY_NO_NOSNIFF", "SECURITY_NO_FRAME_PROTECTION",
          "SECURITY_NO_REFERRER_POLICY"),
@@ -307,6 +324,9 @@ _PROFILE: Dict[str, Tuple[str, str]] = {
     "schema": ("page", "parse-hook schema record (JSON-LD / microdata)"),
     "product": ("template", "parse-hook product extraction of the page and, for PRODUCT_DATA_MISSING, its template"),
     "og_shared": ("whole site", "each product page's og:image from its scan record, compared across the site's product pages"),
+    "entity_compare": ("whole site", "each page's organisations from its scan record, compared across the site's pages"),
+    "cookie_flags": ("page", "the Set-Cookie headers of the page's fetch: names and flags"),
+    "image_cache": ("whole site", "the caching headers of the images' fetches"),
     "security_headers": ("page", "response headers of the page's fetch"),
     "http_redirect": ("host", "one plain-HTTP request to the home page"),
     "robots_lint": ("host", "robots.txt as fetched by this check (BLOCKS_ASSETS: plus the pages' CSS / JS URLs)"),
@@ -347,7 +367,8 @@ RULE_CHECKER: Dict[str, str] = {r: name for name, c in CHECKERS.items() for r in
 # robots-blocked page's title / text / product data / assets can't be read, so while one exists they are held
 ALL_PAGE_CONTENT_RULES = frozenset({"TITLE_DUPLICATE", "DESCRIPTION_DUPLICATE", "H1_DUPLICATE", "CONTENT_DUPLICATE",
                                     "NEAR_DUPLICATE", "SEMANTIC_SIMILAR", "LOW_RELEVANCE", "PRODUCT_DATA_MISSING",
-                                    "ROBOTS_TXT_BLOCKS_ASSETS", "OG_IMAGE_SHARED"})
+                                    "ROBOTS_TXT_BLOCKS_ASSETS", "OG_IMAGE_SHARED",
+                                    "CONTACT_DETAILS_INCONSISTENT", "BRAND_DETAILS_INCONSISTENT", "ENTITY_ID_UNSTABLE"})
 ALL_PAGE_CONTENT_SUBJECTS = frozenset({"DUPLICATE_TITLE", "DUPLICATE_META_DESCRIPTION", "DUPLICATE_H1",
                                        "DUPLICATE_CONTENT"})          # the same, as a generic V5 PAGE_CHECK
 

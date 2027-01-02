@@ -343,9 +343,11 @@ def applicable(facts: Dict[str, int]) -> List[str]:
 
 
 def scan(html: str, page_url: str = "", now: Optional[dt.datetime] = None, limit: int = LIMIT_BYTES,
-         facts: Optional[Dict[str, int]] = None) -> List[Tuple[str, str, str, List[str]]]:
+         facts: Optional[Dict[str, int]] = None, entities: Optional[list] = None) -> List[Tuple[str, str, str, List[str]]]:
     """[(rule, subject, value, examples)] for one page, in seo_checks.scan's shape. facts, when given, is filled with
-    what the page has to check (APPLIES): counts of question headings, FAQ questions, form fields ..."""
+    what the page has to check (APPLIES): counts of question headings, FAQ questions, form fields ... entities, when
+    given, gets the organisations its structured data describes (qc6.ruleset_cross_checks.entities), compared across
+    pages after the check."""
     raw = (html or "")[:limit]
     now = now or dt.datetime.now(dt.timezone.utc)
     out: List[Tuple[str, str, str, List[str]]] = []
@@ -423,5 +425,5 @@ def scan(html: str, page_url: str = "", now: Optional[dt.datetime] = None, limit
     buttons = unnamed_buttons(with_svg[bh.start():] if bh else with_svg)
     if buttons:
         add("BUTTON_NO_NAME", f"{len(buttons)} button(s) with no accessible name: {buttons[0]}", buttons)
-    ruleset_page_checks.scan(raw, body, f, add, page_url=page_url, visible=visible)
+    ruleset_page_checks.scan(raw, body, f, add, page_url=page_url, visible=visible, entities=entities)
     return out
