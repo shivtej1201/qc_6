@@ -40,7 +40,7 @@ KINDS: Dict[str, Dict[str, Any]] = {
     "one_sheet": {"label": "Excel, one sheet", "type": XLSX, "ext": "xlsx", "needs": "page_reports",
                   "name": "qc-report-{host}-check-{run}.xlsx"},
     "non_domain": {"label": "Non-domain URL audit (Excel)", "type": XLSX, "ext": "xlsx", "needs": "page_reports",
-                   "name": "qc-non-domain-urls-{host}-check{run}.xlsx"},
+                   "name": "qc-non-domain-urls-{host}-check-{run}.xlsx"},
     "seo_workbook": {"label": "SEO workbook (Excel)", "type": XLSX, "ext": "xlsx", "needs": "seo",
                      "name": "qc-seo-workbook-{host}-check-{run}.xlsx"},
     "seo_data": {"label": "Detailed SEO data workbook (Excel)", "type": XLSX, "ext": "xlsx", "needs": "seo",
@@ -60,8 +60,16 @@ def host_part(site: Dict[str, Any]) -> str:
     return re.sub(r"[^a-z0-9.-]+", "-", (site.get("primary_host") or "site").lower())
 
 
-def file_name(kind: str, site: Dict[str, Any], run_id: int) -> str:
-    return KINDS[kind]["name"].format(host=host_part(site), run=int(run_id))
+def file_name(kind: str, site: Dict[str, Any], run_id: int, at: Optional[Any] = None) -> str:
+    """'qc-content-quality-shop.example.test-check-12-2027-01-02-2145-IST.xlsx': the report, the site, the check, and
+    when the check ran (it ended, or else started) in the site's time zone, with the zone named. Without a time:
+    the name as before."""
+    name = KINDS[kind]["name"].format(host=host_part(site), run=int(run_id))
+    if at is None:
+        return name
+    t = timezones.local(at, timezones.of_site(site))
+    stem, ext = name.rsplit(".", 1)
+    return f"{stem}-{t:%Y-%m-%d-%H%M}-{re.sub(r'[^A-Za-z0-9+-]+', '', timezones.abbr(t))}.{ext}"
 
 
 def file_path(run_id: int, report_id: int, kind: str) -> str:
@@ -117,9 +125,10 @@ async def enqueue(pool, run_id: int, site: Dict[str, Any], kind: str, member_id:
                                   ORDER BY id DESC LIMIT 1""", run_id, kind)
     if have:
         return have
+    at = await pool.fetchval("SELECT coalesce(finished_at, started_at, created_at) FROM runs WHERE id = $1", run_id)
     return await pool.fetchval("""INSERT INTO reports (run_id, site_id, kind, file_name, file_type, path, status, compressed, detail)
                                   VALUES ($1, $2, $3, $4, $5, '', 'queued', $6, $7) RETURNING id""",
-                               run_id, site["id"], kind, file_name(kind, site, run_id), KINDS[kind]["type"],
+                               run_id, site["id"], kind, file_name(kind, site, run_id, at), KINDS[kind]["type"],
                                KINDS[kind]["ext"] in ("xlsx", "zip"), {"by": member_id})
 
 
