@@ -19,26 +19,27 @@ The ruleset has 348 rules in 19 groups.
 | Content quality (CONT) | 20 | 4 | 5 | 1 | 1 | 9 | 0 |
 | Links (LINK) | 16 | 11 | 2 | 0 | 0 | 3 | 0 |
 | Images (IMG) | 15 | 6 | 3 | 0 | 3 | 3 | 0 |
-| Structured data (SCMA) | 20 | 4 | 3 | 5 | 5 | 3 | 0 |
+| Structured data (SCMA) | 20 | 4 | 3 | 8 | 2 | 3 | 0 |
 | GEO (GEO) | 30 | 1 | 4 | 9 | 3 | 13 | 0 |
 | AEO (AEO) | 25 | 0 | 5 | 3 | 0 | 17 | 0 |
-| Trust and expertise (TRST) | 20 | 0 | 1 | 2 | 5 | 12 | 0 |
+| Trust and expertise (TRST) | 20 | 0 | 1 | 3 | 4 | 12 | 0 |
 | International (INTL) | 15 | 6 | 3 | 0 | 1 | 5 | 0 |
 | Performance (PERF) | 20 | 9 | 6 | 0 | 4 | 1 | 0 |
 | Mobile (MOB) | 10 | 2 | 4 | 0 | 2 | 2 | 0 |
-| Security (SEC) | 10 | 5 | 1 | 0 | 3 | 1 | 0 |
+| Security (SEC) | 10 | 5 | 1 | 1 | 2 | 1 | 0 |
 | Discovery and indexing (DISC) | 20 | 14 | 2 | 0 | 3 | 1 | 0 |
-| Local SEO (LOC) | 15 | 0 | 3 | 0 | 6 | 6 | 0 |
+| Local SEO (LOC) | 15 | 0 | 3 | 1 | 5 | 6 | 0 |
 | Ecommerce (ECO) | 28 | 11 | 6 | 0 | 3 | 8 | 0 |
-| Video and media (MEDIA) | 12 | 0 | 1 | 1 | 8 | 2 | 0 |
+| Video and media (MEDIA) | 12 | 0 | 1 | 3 | 6 | 2 | 0 |
 | Accessibility (ACCESS) | 12 | 3 | 2 | 3 | 2 | 2 | 0 |
-| **All** | **348** | **113** | **67** | **24** | **50** | **92** | **2** |
+| **All** | **348** | **113** | **67** | **32** | **42** | **92** | **2** |
 
 How to read the statuses:
 
 - **Covered**: an existing QC6 rule decides it on every page it applies to (or on the sample the rule documents).
 - **Partly covered**: a QC6 rule decides part of it. The note says which part.
-- **Newly covered**: one of the 12 rules added here decides it, fully or in the part the note names.
+- **Newly covered**: one of the rules added by this work (the 12 of section 2, then the backlog rules of section
+  2.1) decides it, fully or in the part the note names.
 - **Missing, automatable**: it could be decided from what a check already fetches, but no rule exists yet. Section 6
   is the backlog.
 - **Needs a person or an outside service**: either it is a judgement (is this claim supported, is this the right
@@ -80,6 +81,38 @@ no article is *not applicable* for those rules, never a pass. Each check records
 Server HTML only: content a script adds later isn't seen. `CONTENT_ONLY_AFTER_JS` already reports pages whose content
 needs scripts, and the ruleset's own exclusion ("JavaScript-only content: inspect rendered DOM") is why these rules
 name the server HTML in their text.
+
+### 2.1 From the backlog: 8 more rules, all unscored
+
+The backlog's High rules (section 6), in `qc6/ruleset_page_checks.py`. `qc6.answer_checks.scan` runs them on the same
+server HTML in the same scan record, so they are judged, held and counted as applicable exactly like the rules above.
+Nothing is requested: not the image addresses, not the business's pages.
+
+| QC6 rule | Severity | Ruleset | What it reports | Applies to |
+|---|---|---|---|---|
+| `SCHEMA_TYPE_UNKNOWN` | medium | SCMA-003 | An `@type` that isn't a schema.org type, with the likely name ("product": did you mean Product?). One problem per type. | Pages with JSON-LD in the schema.org vocabulary |
+| `SCHEMA_PROPERTY_UNKNOWN` | low | SCMA-004 | Property names that aren't in the schema.org vocabulary (a typo, the wrong case), with the type they are on and the likely name. | The same |
+| `SCHEMA_IMAGE_URL_INVALID` | medium | SCMA-014 | An `image`, `logo` or `thumbnailUrl` value that can't be fetched: empty, not text, a `data:` or other non-web address, or an unfilled template value. Relative addresses resolve against the page and are fine. | Pages whose structured data gives an image |
+| `LOCAL_BUSINESS_ADDRESS_MISSING` | medium | LOC-002 | A LocalBusiness, or any of its 131 kinds (Restaurant, Dentist, Store ...), with no `address`, or a PostalAddress without `streetAddress` or `addressLocality`. | Pages with a local business |
+| `VIDEO_THUMBNAIL_MISSING` | medium | MEDIA-003 | A VideoObject with no `thumbnailUrl` (or `thumbnail` ImageObject). | Pages with a VideoObject |
+| `VIDEO_SCHEMA_INCOMPLETE` | medium | MEDIA-004 | A VideoObject without `name` or `uploadDate`, the other two fields a video result needs. | The same |
+| `SECRET_IN_PAGE` | high | SEC-008 | A credential in the page's HTML, scripts and comments included: a cloud access key ID, a private key block, a live payment secret key, a source-hosting or chat app token, a chat webhook address, an OAuth client secret, a database address with a real password. | Every HTML page |
+| `PRIVACY_LINK_MISSING` | medium | TRST-004 | A form that asks for personal details (an e-mail, phone or password field, or a field whose name or autocomplete says name, address, postcode or date of birth) on a page with no link to a privacy policy (by the link's address, text, title or label, in English and the common European words). | Pages with such a form |
+
+How they avoid false reports:
+
+- **Vocabulary.** Types and properties are checked against the names of schema.org release 29.4
+  (`qc6/schemaorg_vocab.py`: 932 types, 1,520 properties; enumeration members such as InStock are values, not types).
+  `scripts/make_schemaorg_vocab.py` rebuilds it from a release's files. A block whose `@context` isn't schema.org is
+  not judged at all. Extension types and properties (a full address outside schema.org, or a prefix such as `gs1:`)
+  are left alone. Whether a property belongs on that type is not checked: the vocabulary allows a lot, and search
+  engines accept more.
+- **Credentials.** Only formats specific enough that a match is a credential are reported. Keys that are public by
+  design are not: browser map keys, publishable payment keys, test keys. A database address whose password is a
+  placeholder (`password`, `${DB_PASSWORD}`, `****`) is not reported. The finding names the kind and the line only;
+  the value is never stored, not even in part (the end-to-end test checks the findings and fixes tables for it).
+- **Privacy link.** Search forms, hidden fields, checkboxes and forms with no personal field don't make the rule
+  apply. Any link on the page counts, the footer's included.
 
 ## 3. AI crawler registry and policy
 
@@ -173,19 +206,11 @@ or not known. Told, never scored.
 
 ## 6. Missing but automatable: the backlog
 
-Each of these could be decided from what a check already fetches, or with one extra request per check (marked). None
-is built yet. The order is the ruleset's severity, then ID.
+Each of these could be decided from what a check already fetches, or with one extra request per check (marked). The
+High ones are built (section 2.1); these 42 are not yet. The order is the ruleset's severity, then ID.
 
 | Rule | Severity | What the rule checks | Note |
 |---|---|---|---|
-| LOC-002 | High | Check business address | LocalBusiness address |
-| MEDIA-003 | High | Check thumbnail |  |
-| MEDIA-004 | High | Check VideoObject schema |  |
-| SCMA-003 | High | Validate schema type | types against the schema.org vocabulary |
-| SCMA-004 | High | Validate property names | property names against the schema.org vocabulary |
-| SCMA-014 | High | Check image URLs in schema | schema image addresses are not requested |
-| SEC-008 | High | Check exposed sensitive data | key patterns in HTML, reported without the value |
-| TRST-004 | High | Check privacy policy | a privacy link on pages with forms |
 | ACCESS-007 | Medium | Check navigation landmarks | navigation landmark |
 | ACCESS-009 | Medium | Check table header semantics | table header cells |
 | CONT-006 | Medium | Identify keyword stuffing | repeated-term ratio; never shown as keyword density |

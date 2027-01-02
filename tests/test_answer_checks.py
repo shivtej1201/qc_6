@@ -167,7 +167,8 @@ def test_buttons_need_a_name():
 def test_a_clean_page_has_nothing_to_report_and_says_what_applied():
     facts = {}
     assert rules(page("<h2>What is it?</h2><p>A kettle for the test suite.</p>"), facts) == {}
-    assert set(A.applicable(facts)) == {"QUESTION_HEADING_NO_ANSWER", "MAIN_LANDMARK_MISSING"}
+    # + SECRET_IN_PAGE (qc6.ruleset_page_checks), which is judged on every HTML page
+    assert set(A.applicable(facts)) == {"QUESTION_HEADING_NO_ANSWER", "MAIN_LANDMARK_MISSING", "SECRET_IN_PAGE"}
 
 
 def test_scripts_and_comments_are_not_page_text():

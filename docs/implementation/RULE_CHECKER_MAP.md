@@ -15,7 +15,7 @@ A fix that a check did not see is verified only when the checker that produces i
 | `v5_sitemap_files` | whole site | none in V6 (V5 per-sitemap lastmod tables) | V5's per-sitemap lastmod tables, which a V6 check never fills (fixes exist only from imported V5 history, also as a generic PAGE_CHECK whose subject is the V5 code: LEGACY_SITEMAP_FILE_SUBJECTS; invalid dates of a V6 check are reported per file by SITEMAP_FORMAT_INVALID) | never in V6: the checker doesn't run | always unchanged, in both forms (fetching the sitemap address as a page decides nothing) | `SITEMAP_LASTMOD_INVALID`, `SITEMAP_LASTMOD_FUTURE`, `SITEMAP_LASTMOD_MISSING` |
 | `seo_scan` | page | parse-hook scan record of the page's HTML | each HTML page's scan record (qc6.seo_checks in the parse hook; checkpointed for pause / resume) | the page has a scan record without a 'seo' scan error | scan raised -> held (checks_incomplete); no scan record (e.g. lost before a crash checkpoint) -> unchanged | `ANCHOR_NOT_DESCRIPTIVE`, `BROKEN_BOOKMARK`, `CANONICAL_HAS_FRAGMENT`, `CANONICAL_INVALID`, `CANONICAL_RELATIVE`, `CUSTOM_SEARCH`, `DESCRIPTION_OUTSIDE_HEAD`, `DESCRIPTION_OVER_PIXELS`, `FORM_INSECURE`, `H1_TOO_LONG`, `H2_MISSING`, `H2_TOO_LONG`, `HEAD_VALUE_UNFILLED`, `HIGH_EXTERNAL_OUTLINKS`, `HIGH_INTERNAL_OUTLINKS`, `IMAGE_ALT_IS_FILENAME`, `IMAGE_ALT_TOO_LONG`, `LINK_NO_ANCHOR_TEXT`, `LINK_TO_LOCALHOST`, `PLACEHOLDER_TEXT`, `PROTOCOL_RELATIVE_URL`, `READABILITY_DIFFICULT`, `ROBOTS_OUTSIDE_HEAD`, `SNIPPET_BLOCKED`, `TITLE_OUTSIDE_HEAD`, `TITLE_OVER_PIXELS`, `TITLE_SAME_AS_H1`, `UNSAFE_CROSS_ORIGIN_LINK`, `URL_HAS_SPACE`, `URL_NON_ASCII`, `URL_REPETITIVE_PATH` |
 | `page_signals` | page | parse-hook scan record of the page's HTML | each HTML page's scan record (qc6.site_checks.page_signals) | the page has a scan record without a 'signals' scan error | scan raised -> held (checks_incomplete); no scan record -> unchanged | `HREFLANG_RELATIVE`, `VIEWPORT_BLOCKS_ZOOM`, `VIEWPORT_NOT_RESPONSIVE` |
-| `answer_scan` | page | parse-hook scan record of the page's HTML (GEO / AEO checks) | each HTML page's scan record (qc6.answer_checks in the parse hook, same record as qc6.seo_checks) | the page has a scan record without an 'answer' scan error | scan raised -> held (checks_incomplete); no scan record -> unchanged | `ARTICLE_AUTHOR_MISSING`, `ARTICLE_DATE_MISSING`, `BUTTON_NO_NAME`, `ENTITY_NAME_MISMATCH`, `FAQ_SCHEMA_NOT_VISIBLE`, `FORM_FIELD_NO_LABEL`, `MAIN_LANDMARK_MISSING`, `QUESTION_HEADING_NO_ANSWER`, `SCHEMA_DATE_INVALID`, `SCHEMA_SAMEAS_INVALID` |
+| `answer_scan` | page | parse-hook scan record of the page's HTML (GEO / AEO checks) | each HTML page's scan record (qc6.answer_checks and qc6.ruleset_page_checks in the parse hook, same record as qc6.seo_checks) | the page has a scan record without an 'answer' scan error | scan raised -> held (checks_incomplete); no scan record -> unchanged | `ARTICLE_AUTHOR_MISSING`, `ARTICLE_DATE_MISSING`, `BUTTON_NO_NAME`, `ENTITY_NAME_MISMATCH`, `FAQ_SCHEMA_NOT_VISIBLE`, `FORM_FIELD_NO_LABEL`, `MAIN_LANDMARK_MISSING`, `QUESTION_HEADING_NO_ANSWER`, `SCHEMA_DATE_INVALID`, `SCHEMA_SAMEAS_INVALID`, `LOCAL_BUSINESS_ADDRESS_MISSING`, `PRIVACY_LINK_MISSING`, `SCHEMA_IMAGE_URL_INVALID`, `SCHEMA_PROPERTY_UNKNOWN`, `SCHEMA_TYPE_UNKNOWN`, `SECRET_IN_PAGE`, `VIDEO_SCHEMA_INCOMPLETE`, `VIDEO_THUMBNAIL_MISSING` |
 | `page_checks` | page | parse-hook scan record (pagination: also the rel=next/prev pages' records) | each HTML page's scan record (qc6.page_checks) | the page has a scan record; PAGINATION_REL_NOT_RECIPROCAL also needs every rel=next/prev target scanned (2xx) | image / pagination step raised -> every page held (checks_incomplete); no scan record or a target not scanned (robots-blocked, failed, not crawled) -> unchanged | `IMAGE_DIMENSIONS_MISSING`, `IMAGE_NOT_RESPONSIVE`, `PAGINATION_CANONICAL_TO_FIRST`, `PAGINATION_NOINDEX`, `PAGINATION_REL_INVALID`, `PAGINATION_REL_NOT_RECIPROCAL` |
 | `schema` | page | parse-hook schema record (JSON-LD / microdata) | each 2xx HTML page's schema record (qc6.schema_check, same scan record) | the page has a scan record | no scan record -> unchanged | `EMI_INVALID`, `EMI_MISSING`, `SCHEMA_FIELD_MISSING`, `SCHEMA_RECOMMENDED_MISSING`, `SCHEMA_VALUE_INVALID` |
 | `product` | template | parse-hook product extraction of the page and, for PRODUCT_DATA_MISSING, its template | each page's product extraction (scan record); PRODUCT_DATA_MISSING also compares the template's other pages | field rules: the page has product data now; PRODUCT_DATA_MISSING: the page has product data now, or a whole-site check in which every page answered and none was robots-blocked | no scan record, or no product data for a field rule -> unchanged; peers unknown -> held | `PRODUCT_DATA_MISSING`, `PRODUCT_NAME_MISSING`, `PRODUCT_PRICE_MISSING`, `PRODUCT_CURRENCY_MISSING`, `PRODUCT_AVAILABILITY_MISSING`, `PRODUCT_IDENTIFIER_MISSING`, `PRODUCT_IMAGE_MISSING` |
@@ -45,7 +45,7 @@ A fix that a check did not see is verified only when the checker that produces i
 | `pagespeed` | template | PageSpeed Insights page-level field data (CrUX) for the template's sampled page | one page per template, top 10 templates by size | page-level (not origin) real-user data with LCP, INP and CLS each having p75 and a rating | local Lighthouse (no field data) or another page -> unchanged; origin-only / missing metric -> held (tool_incomplete) | `FIELD_EXPERIENCE_POOR` |
 | `journeys` | whole site | the configured journey's scripted run | the journeys run in this check | the journey ran and passed | journey not run or errored -> unchanged | `JOURNEY_FAILED` |
 
-## Rules (231)
+## Rules (239)
 
 | Rule | Checker | Inspection scope | Fix scope | Dimension |
 |---|---|---|---|---|
@@ -168,6 +168,7 @@ A fix that a check did not see is verified only when the checker that produces i
 | `LINK_TO_NOINDEX` | `link_graph` | whole site | subject | links |
 | `LINK_TO_NON_CANONICAL` | `link_graph` | whole site | subject | links |
 | `LINK_TO_PRIVATE_ADDRESS` | `v5_links` | page | subject | security |
+| `LOCAL_BUSINESS_ADDRESS_MISSING` | `answer_scan` | page | template | content |
 | `LOW_RELEVANCE` | `semantic` | whole site | template | content |
 | `MAIN_LANDMARK_MISSING` | `answer_scan` | page | template | experience |
 | `META_REFRESH` | `v5_page` | page | template | technical |
@@ -200,6 +201,7 @@ A fix that a check did not see is verified only when the checker that produces i
 | `PAGINATION_REL_NOT_RECIPROCAL` | `page_checks` | page | template | technical |
 | `PARAMETER_URL_INDEXABLE` | `link_graph` | whole site | template | technical |
 | `PLACEHOLDER_TEXT` | `seo_scan` | page | page | content |
+| `PRIVACY_LINK_MISSING` | `answer_scan` | page | template | content |
 | `PRODUCT_AVAILABILITY_MISSING` | `product` | template | template | content |
 | `PRODUCT_CURRENCY_MISSING` | `product` | template | template | content |
 | `PRODUCT_DATA_MISSING` | `product` | template | template | content |
@@ -222,13 +224,17 @@ A fix that a check did not see is verified only when the checker that produces i
 | `ROBOTS_TXT_UNAVAILABLE` | `robots_lint` | host | subject | technical |
 | `SCHEMA_DATE_INVALID` | `answer_scan` | page | template | content |
 | `SCHEMA_FIELD_MISSING` | `schema` | page | template | content |
+| `SCHEMA_IMAGE_URL_INVALID` | `answer_scan` | page | template | content |
 | `SCHEMA_JSON_INVALID` | `v5_page` | page | template | content |
 | `SCHEMA_MISSING` | `v5_page` | page | template | content |
+| `SCHEMA_PROPERTY_UNKNOWN` | `answer_scan` | page | template | content |
 | `SCHEMA_RECOMMENDED_MISSING` | `schema` | page | template | content |
 | `SCHEMA_SAMEAS_INVALID` | `answer_scan` | page | template | content |
+| `SCHEMA_TYPE_UNKNOWN` | `answer_scan` | page | template | content |
 | `SCHEMA_VALUE_INVALID` | `schema` | page | template | content |
 | `SEARCH_ENGINE_BLOCKED` | `robots_lint` | host | subject | technical |
 | `SEARCH_PAGE_NOT_OK` | `search_console` | whole site | page | technical |
+| `SECRET_IN_PAGE` | `answer_scan` | page | page | security |
 | `SECURITY_NO_CSP` | `security_headers` | page | template | security |
 | `SECURITY_NO_FRAME_PROTECTION` | `security_headers` | page | template | security |
 | `SECURITY_NO_HSTS` | `security_headers` | page | template | security |
@@ -273,6 +279,8 @@ A fix that a check did not see is verified only when the checker that produces i
 | `URL_TOO_LONG` | `v5_page` | page | template | technical |
 | `URL_UNDERSCORES` | `v5_page` | page | template | technical |
 | `URL_UPPERCASE` | `v5_page` | page | template | technical |
+| `VIDEO_SCHEMA_INCOMPLETE` | `answer_scan` | page | template | content |
+| `VIDEO_THUMBNAIL_MISSING` | `answer_scan` | page | template | content |
 | `VIEWPORT_BLOCKS_ZOOM` | `page_signals` | page | template | experience |
 | `VIEWPORT_MISSING` | `v5_page` | page | template | experience |
 | `VIEWPORT_NOT_RESPONSIVE` | `page_signals` | page | template | experience |
