@@ -61,6 +61,11 @@ CONCLUSIVE = ("ok", "not_found", "invalid", "too_large")      # the site's own a
 _CUT = ("Reached configured limit", "Exceeded maximum sitemap nesting depth")    # the reader stopped early
 
 
+def _ext(v: Any) -> Optional[Dict[str, Any]]:
+    from qc6 import ruleset_sitemap_checks
+    return ruleset_sitemap_checks.compact(v)
+
+
 def file_records(res: Dict[str, Any]) -> Dict[str, Any]:
     """Every sitemap file of one extraction, compact (no page lists), and whether the reader saw the whole tree."""
     files = []
@@ -82,6 +87,8 @@ def file_records(res: Dict[str, Any]) -> Dict[str, Any]:
                       "attempts": int(s.get("attempts") or 0),
                       "lastmod": {k: int((s.get("lastmod") or {}).get(k) or 0) for k in ("missing", "invalid", "future")}
                       if isinstance(s.get("lastmod"), dict) else None,
+                      # image / video / news / hreflang entries and the ones that break them (qc6.ruleset_sitemap_checks)
+                      "ext": _ext(s.get("extensions")),
                       "attempt_log": [{k: a.get(k) for k in ("attempt", "http_status", "ms", "result", "reason", "wait_s")}
                                       for a in (s.get("attempt_log") or [])[:5]]})
     cut = any(str(e).startswith(_CUT) for e in res.get("errors") or [])

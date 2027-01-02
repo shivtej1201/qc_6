@@ -449,6 +449,23 @@ _r("OG_IMAGE_SHARED", "subject", "low", "content",
    "different products use it.",
    "Set og:image on each product page to that product's main photo.",
    "The next whole-site check finds fewer than 10 products sharing it.")
+# the site's organisation compared across its pages (qc6.ruleset_cross_checks, whole-site checks)
+_r("CONTACT_DETAILS_INCONSISTENT", "subject", "low", "content",
+   "{n_pages} pages give different contact details for {subject}",
+   "Visitors, search engines and AI answers can't tell which telephone, e-mail or address is right: {value}.",
+   "Give the same contact details on every page: one shared block of structured data, filled from one place.",
+   "The next whole-site check finds the same contact details on every page.")
+_r("BRAND_DETAILS_INCONSISTENT", "subject", "low", "content",
+   "{n_pages} pages describe {subject} differently",
+   "A brand described one way here and another way there is harder to recognise as one: {value}.",
+   "Use the same name, logo, web address and description for the organisation on every page.",
+   "The next whole-site check finds the organisation described the same way on every page.")
+_r("ENTITY_ID_UNSTABLE", "subject", "low", "technical",
+   "{n_pages} pages give {subject} different @id values",
+   "An @id names one thing across the whole site; with a different one on each page, search engines see several "
+   "organisations: {value}.",
+   "Give the organisation one absolute @id (https://www.example.test/#organization) and use it on every page.",
+   "The next whole-site check finds one @id for the organisation.")
 _r("READABILITY_DIFFICULT", "page", "low", "content",
    "{n_pages} {template} are very hard to read",
    "Long sentences and long words make the text hard for most readers: {value}.",
@@ -559,6 +576,13 @@ _r("IMG_ASPECT_RATIO_MISMATCH", "subject", "low", "experience",
    "space and the page moves when the picture arrives, or the picture is drawn at the wrong shape.",
    "Set width and height to the picture's real size (or any pair with the same ratio).",
    "The next check visits these pages on the same device and finds attributes with the picture's shape.")
+_r("IMG_REPLACED_BY_PLACEHOLDER", "subject", "medium", "content",
+   "A script replaces an image with a placeholder on {n_pages} pages: {subject}",
+   "The page gives this image, but a script on the page swaps it for a default picture in the browser ({value}), "
+   "usually because the image didn't load. Visitors see the placeholder; the page's HTML doesn't show it.",
+   "Make the image load (check the address, the file and its access), or give these pages their own image. If the "
+   "swap is intended, mark it as intended in Image QC.",
+   "The next check visits these pages on the same device and finds the image drawn without the swap.")
 
 # ---- Image QC part 5: an optional vision model (qc6.image_vision; off by default, always needs review; not scored, D4)
 _r("IMG_CONTEXT_MISMATCH", "subject", "medium", "content",
@@ -843,6 +867,118 @@ _r("PRIVACY_LINK_MISSING", "template", "medium", "content",
    "People are asked for their details without being told how they will be used: {value}.",
    "Link to the privacy policy from the page, next to the form or in the footer.",
    "The next check finds a privacy policy link on every page with such a form.")
+# commerce, local business, video and audio (qc6.ruleset_schema_checks, the page's server HTML)
+_r("OFFER_SHIPPING_MISSING", "template", "low", "content",
+   "{n_pages} {template} could add shipping details to their product offers",
+   "Shipping details are recommended (not required): with them shopping results can show delivery cost and time. "
+   "{value}.",
+   "Add shippingDetails (an OfferShippingDetails with shippingRate and shippingDestination) to each offer, or "
+   "hasShippingService on the Organization.",
+   "The next check finds shipping details for every priced offer.")
+_r("OFFER_RETURN_POLICY_MISSING", "template", "low", "content",
+   "{n_pages} {template} could add a return policy to their product offers",
+   "A return policy is recommended (not required): with it shopping results can show the returns terms. {value}.",
+   "Add hasMerchantReturnPolicy (a MerchantReturnPolicy) to each offer, or once on the Organization.",
+   "The next check finds a return policy for every priced offer.")
+_r("MERCHANT_POLICY_INCOMPLETE", "template", "medium", "content",
+   "{n_pages} {template} have a return policy or shipping details missing a required field",
+   "Search engines ignore a return policy or shipping details without their required fields: {value}.",
+   "Give MerchantReturnPolicy applicableCountry and a returnPolicyCategory (with merchantReturnDays for a finite "
+   "window), and OfferShippingDetails shippingDestination and shippingRate.",
+   "The next check finds the required fields.")
+_r("LOCAL_BUSINESS_PHONE_MISSING", "template", "low", "content",
+   "{n_pages} {template} describe a local business without a telephone number",
+   "Local results and maps show a number to call when the business gives one: {value}.",
+   "Add telephone, in international form (+91 20 1234 5678), matching the number shown on the page.",
+   "The next check finds a telephone for every local business.")
+_r("LOCAL_BUSINESS_HOURS_MISSING", "template", "low", "content",
+   "{n_pages} {template} describe a local business without opening hours",
+   "Local results show whether the business is open when it gives its hours: {value}.",
+   "Add openingHoursSpecification (dayOfWeek, opens, closes) matching the hours shown on the page.",
+   "The next check finds opening hours for every local business.")
+_r("OPENING_HOURS_INVALID", "template", "medium", "content",
+   "{n_pages} {template} give opening hours search engines can't read",
+   "Opening hours in the wrong form are ignored, so the business may show as closed or without hours: {value}.",
+   "Write openingHours as \"Mo-Fr 09:00-17:00\", or use openingHoursSpecification with dayOfWeek (Monday ...) and "
+   "opens / closes as hh:mm.",
+   "The next check finds readable opening hours.")
+_r("SCHEMA_DUPLICATE_CONFLICT", "template", "medium", "content",
+   "{n_pages} {template} describe the same thing twice with different values",
+   "Search engines can't tell which description is right, and may use neither: {value}.",
+   "Describe each entity once, or give every description of it the same values (one @id, one price).",
+   "The next check finds one set of values for each entity.")
+_r("VIDEO_NOT_MARKED_UP", "template", "low", "content",
+   "{n_pages} {template} have a video with no video structured data",
+   "Search engines find and show videos more readily with VideoObject markup: {value}.",
+   "Add a VideoObject for each video: name, description, thumbnailUrl, uploadDate, and contentUrl or embedUrl.",
+   "The next check finds a VideoObject on every page with a video.")
+_r("VIDEO_DESCRIPTION_MISSING", "template", "low", "content",
+   "{n_pages} {template} have video structured data without a description",
+   "The description helps search engines understand and show the video: {value}.",
+   "Add description: a sentence or two on what the video shows.",
+   "The next check finds a description for every VideoObject.")
+_r("VIDEO_DURATION_INVALID", "template", "low", "content",
+   "{n_pages} {template} give a video duration search engines can't read",
+   "A duration in the wrong form is ignored: {value}.",
+   "Write duration as an ISO 8601 duration: PT1M30S for 1 minute 30 seconds.",
+   "The next check finds readable durations.")
+_r("VIDEO_CONTENT_URL_MISSING", "template", "low", "content",
+   "{n_pages} {template} have video structured data that doesn't say where the video is",
+   "Without contentUrl or embedUrl, search engines can't fetch the video itself: {value}.",
+   "Add contentUrl (the video file) or embedUrl (the player) to each VideoObject.",
+   "The next check finds contentUrl or embedUrl for every VideoObject.")
+_r("AUDIO_METADATA_MISSING", "template", "low", "content",
+   "{n_pages} {template} have audio with no audio structured data",
+   "Search engines and assistants find audio more readily when it is described: {value}.",
+   "Add an AudioObject (or PodcastEpisode) for each audio player, with name, description and contentUrl.",
+   "The next check finds a named AudioObject for the page's audio.")
+# trust, accessibility, security and content (qc6.ruleset_trust_checks, the page's server HTML)
+_r("ABOUT_LINK_MISSING", "page", "low", "content",
+   "The home page doesn't link to an About page",
+   "Visitors, search engines and AI answers look for who is behind a site: {value}.",
+   "Link to an About page (who you are, where you are, since when) from the home page, in the menu or the footer.",
+   "The next check finds a link to an About page on the home page.")
+_r("CONTACT_ROUTE_MISSING", "page", "low", "content",
+   "The home page gives no way to get in touch",
+   "A way to reach the business is a basic trust signal for visitors and search engines: {value}.",
+   "Link to a contact page from the home page, or give a phone (tel:) or e-mail (mailto:) link.",
+   "The next check finds a contact link on the home page.")
+_r("FAVICON_MISSING", "page", "low", "technical",
+   "The home page declares no site icon",
+   "Search engines show the icon declared on the home page next to the site's results: {value}.",
+   "Add <link rel=\"icon\" href=\"/favicon.ico\"> (a square image, 48 px or larger) to the home page's head.",
+   "The next check finds a <link rel=\"icon\"> on the home page.")
+_r("TERMS_LINK_MISSING", "template", "low", "content",
+   "{n_pages} {template} sell without a link to terms and conditions",
+   "Buyers look for the terms of sale before paying: {value}.",
+   "Link to the terms and conditions from pages that sell, next to the price or in the footer.",
+   "The next check finds a terms link on every page that sells.")
+_r("NAV_LANDMARK_MISSING", "template", "low", "experience",
+   "{n_pages} {template} have no navigation landmark",
+   "Screen readers use the navigation landmark to find and skip the menu: {value}.",
+   "Wrap the menu's links in a <nav> element (with an aria-label when there are several).",
+   "The next check finds a <nav> element.")
+_r("TABLE_HEADERS_MISSING", "template", "low", "experience",
+   "{n_pages} {template} have data tables with no header cells",
+   "Screen readers can't say which column or row a value belongs to: {value}.",
+   "Mark the header row or column with <th> cells (scope=\"col\" or \"row\"); give layout tables role=\"presentation\".",
+   "The next check finds a <th> in every data table.")
+_r("SCRIPT_INTEGRITY_MISSING", "template", "low", "security",
+   "{n_pages} {template} load files from a public CDN without an integrity check",
+   "If the CDN's copy were changed, the page would run it unchecked: {value}.",
+   "Add integrity=\"sha384-...\" and crossorigin=\"anonymous\" to the tag (the CDN shows the hash for each version).",
+   "The next check finds an integrity attribute on each fixed-version CDN file.")
+_r("TERM_REPEATED", "page", "low", "content",
+   "A word is repeated far more than any other on a page",
+   "Text written around one repeated word reads badly and can look like keyword stuffing; a person should read the "
+   "page to judge: {value}.",
+   "Read the page: if the repetition isn't natural, rewrite it for readers, with synonyms and the words people use.",
+   "The next check finds no word repeated far beyond the others.")
+_r("IMAGE_FILENAME_UNINFORMATIVE", "template", "low", "content",
+   "{n_pages} {template} have images with a camera's or tool's default file name",
+   "A file name that says what the picture shows helps image search a little; these say nothing: {value}.",
+   "Rename the files to say what they show (steel-kettle-1-5-litre.jpg), and update the pages.",
+   "The next check finds descriptive file names.")
 
 # ---- Phase 2: checks the V5 engine makes that used to arrive as generic page / link checks ------------------------
 # Severity, scope and dimension: docs/implementation/PHASE_2_RULE_COVERAGE_AUDIT.md section 5. {value} is the detail
@@ -1233,6 +1369,61 @@ _r("PAGE_NOT_HTTPS", "template", "high", "security",
    "{n_pages} {template} are served over plain http://",
    "Browsers mark these pages Not secure, anything typed in them can be read on the way, and HTTPS is a ranking signal.",
    "Serve the pages over https:// and redirect the http:// addresses there.")
+# response headers the crawl received (qc6.ruleset_header_checks)
+_r("COOKIE_FLAGS_MISSING", "template", "low", "security",
+   "{n_pages} {template} set cookies without the flags they need",
+   "A cookie without Secure can travel over plain http, and a sign-in cookie without HttpOnly can be read by any "
+   "script on the page: {value}.",
+   "Set Secure on every cookie of an https site, HttpOnly on session and sign-in cookies, and SameSite=Lax (or Strict) "
+   "unless the cookie must be sent from other sites (then SameSite=None; Secure).",
+   "The next check finds the flags on every cookie.")
+_r("STATIC_FILES_NOT_CACHED", "subject", "low", "performance",
+   "Images of {subject} are served without a cache lifetime",
+   "Browsers download these images again on every visit instead of keeping them: {value}.",
+   "Serve images (and other static files) with Cache-Control: public, max-age=31536000 when their address changes with "
+   "the file, or a shorter max-age when it doesn't.",
+   "The next whole-site check finds a cache lifetime on the images.")
+# the sitemaps' extensions (qc6.ruleset_sitemap_checks; subject and page: the sitemap's address)
+_r("SITEMAP_IMAGE_ENTRY_INVALID", "subject", "low", "technical",
+   "The sitemap {subject} has image entries without an image address",
+   "Search engines can't use an image entry without its <image:loc>: {value}.",
+   "Give every <image:image> an absolute http(s) <image:loc> (the image's own address).",
+   "The next whole-site check finds every image entry complete.")
+_r("SITEMAP_VIDEO_ENTRY_INVALID", "subject", "low", "technical",
+   "The sitemap {subject} has incomplete video entries",
+   "Search engines ignore a video entry without its thumbnail, title, description and video address: {value}.",
+   "Give every <video:video> a <video:thumbnail_loc>, <video:title>, <video:description> and a <video:content_loc> "
+   "or <video:player_loc>.",
+   "The next whole-site check finds every video entry complete.")
+_r("SITEMAP_NEWS_ENTRY_INVALID", "subject", "low", "technical",
+   "The sitemap {subject} has incomplete news entries",
+   "A news entry needs its publication, date and title to be used: {value}.",
+   "Give every <news:news> a <news:publication> with <news:name> and <news:language>, a W3C <news:publication_date> "
+   "and a <news:title>.",
+   "The next whole-site check finds every news entry complete.")
+_r("SITEMAP_HREFLANG_INVALID", "subject", "low", "technical",
+   "The sitemap {subject} has invalid hreflang alternates",
+   "Search engines ignore alternates with an invalid language code, two addresses for one code, or without the "
+   "entry's own address: {value}.",
+   "Use ISO language codes (en, en-GB, x-default), one address per code, and list each entry's own address among its "
+   "alternates.",
+   "The next whole-site check finds every entry's alternates valid.")
+_r("IMAGE_SITEMAP_MISSING", "subject", "low", "content",
+   "The sitemaps of {subject} could list its images",
+   "Image entries in a sitemap help search engines find images, above all ones loaded by scripts: {value}.",
+   "Add <image:image> entries (the image sitemap extension) to the sitemap entries of the pages that show the images.",
+   "The next whole-site check finds images listed in a sitemap.")
+# the site's /llms.txt (qc6.ruleset_llms_checks; subject and page: the llms.txt address)
+_r("LLMS_TXT_LINK_BROKEN", "subject", "low", "content",
+   "The llms.txt of {subject} links to pages that don't work",
+   "AI tools that read llms.txt are sent to pages that are broken, moved or kept out of search: {value}.",
+   "Point each link in llms.txt at the page's current, indexable address, or remove the link.",
+   "The next whole-site check finds every llms.txt link to the site's pages answering.")
+_r("LLMS_TXT_INVALID", "subject", "low", "content",
+   "The llms.txt of {subject} has no title",
+   "An llms.txt needs at least an H1 title naming the site or project: {value}.",
+   "Start llms.txt with a line '# <site or project name>', then a short summary and the links.",
+   "The next whole-site check finds an H1 title in llms.txt.")
 _r("HTTP_NOT_REDIRECTED", "subject", "high", "security",
    "The http:// address of {subject} doesn't move visitors to https://",
    "People who type the address or follow old links stay on an insecure copy of the site ({value}).",
@@ -1279,6 +1470,43 @@ _r("LCP_IMAGE_LAZY", "template", "high", "performance",
    "The largest image on screen ({value}) is the page's main content, and loading=\"lazy\" makes the browser wait before fetching it.",
    "Remove loading=\"lazy\" from the main (above the fold) image and add fetchpriority=\"high\". Keep lazy loading for images further down.",
    "Real-visitor checks find the main image loaded eagerly.")
+# what the real-browser visit sees of the page's loading (qc6.visit_page_checks; the ruleset backlog)
+_r("IMAGES_EAGER_BELOW_FOLD", "template", "low", "performance",
+   "Images far down {template} load before anyone scrolls",
+   "The browser fetches images the visitor may never reach, competing with the first screen: {value}.",
+   "Add loading=\"lazy\" to images below the first screen (keep the main, above the fold image eager).",
+   "Real-visitor checks find the images further down loaded only when scrolled to.")
+_r("MOBILE_HORIZONTAL_OVERFLOW", "template", "medium", "experience",
+   "{template} is wider than a phone screen",
+   "On a phone the page scrolls sideways, which makes it hard to read and use: {value}.",
+   "Find the element that is too wide (fixed widths, wide tables or images, negative margins) and let it shrink "
+   "to the screen (max-width: 100%, responsive tables, overflow-wrap).",
+   "Real-visitor checks on a phone find the page no wider than the screen.")
+_r("MOBILE_STRUCTURED_DATA_MISSING", "template", "medium", "technical",
+   "Structured data of {template} is missing on phones",
+   "Search engines index the phone version of a page, and it lacks structured data the page's HTML has: {value}.",
+   "Serve the same structured data to phones as to desktop browsers (dynamic serving and separate mobile pages "
+   "often leave it out).",
+   "Real-visitor checks on a phone find the same structured data as the page's HTML.")
+_r("THIRD_PARTY_SCRIPTS_MANY", "template", "low", "performance",
+   "{template} loads many scripts from other sites",
+   "Each other site's script costs a connection and main-thread time, and its owner can change it at any time: "
+   "{value}.",
+   "Remove the scripts you no longer use, load the rest after the page (async / defer, or on interaction), and "
+   "host the ones you can yourself.",
+   "Real-visitor checks find fewer scripts from other sites.")
+_r("STATIC_FILE_REQUESTED_TWICE", "template", "low", "performance",
+   "{template} requests the same file more than once",
+   "The browser downloads the same script, stylesheet, image or font again during one visit: {value}.",
+   "Include each file once, and serve files with a cache lifetime so a second reference is read from the cache.",
+   "Real-visitor checks find each file requested once.")
+_r("PRELOAD_UNUSED", "template", "low", "performance",
+   "{template} preloads files it doesn't use",
+   "The browser reports preloaded files not used within a few seconds of the load; they compete with what the page "
+   "needs: {value}.",
+   "Remove the <link rel=\"preload\"> of files the page doesn't use early, or match its as= and crossorigin to "
+   "how the file is used.",
+   "Real-visitor checks find every preloaded file used.")
 _r("PARAMETER_URL_INDEXABLE", "template", "medium", "technical",
    "{n_pages} {template} with URL parameters can be indexed",
    "Addresses with parameters ({value}) multiply the same content into many URLs, which splits ranking signals and wastes crawl time.",

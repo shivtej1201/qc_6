@@ -61,6 +61,30 @@ TYPE_PRIORITY = {
 NOT_REQUESTED_TYPES = frozenset({"FORM"})
 SECURITY_HEADERS = ("strict-transport-security", "content-security-policy", "x-content-type-options", "x-frame-options",
                     "referrer-policy", "permissions-policy")
+CACHE_HEADERS = ("cache-control", "expires")
+COOKIE_ATTRS = ("secure", "httponly", "samesite")
+MAX_COOKIES = 20
+
+
+def cookie_flags(values: Sequence[str]) -> str:
+    """The response's cookies as 'name; Secure; HttpOnly; SameSite=Lax | other; SameSite=None' (at most MAX_COOKIES,
+    500 characters): each cookie's name and its security attributes, never its value or other attributes."""
+    out = []
+    for v in list(values or ())[:MAX_COOKIES]:
+        parts = [p.strip() for p in str(v).split(";")]
+        name = parts[0].split("=", 1)[0].strip()[:60] if parts else ""
+        if not name:
+            continue
+        flags = []
+        for p in parts[1:]:
+            k, _eq, val = p.partition("=")
+            k = k.strip().lower()
+            if k in ("secure", "httponly"):
+                flags.append("Secure" if k == "secure" else "HttpOnly")
+            elif k == "samesite":
+                flags.append(f"SameSite={val.strip()[:10]}")
+        out.append("; ".join([name.replace("|", "_")] + flags))
+    return " | ".join(out)[:500]
 # URL category groups used by reports and the link/resource split
 NAVIGATION_TYPES = frozenset({"ANCHOR", "AREA", "IFRAME", "META_REFRESH", "EMBED"})
 SEO_SIGNAL_TYPES = frozenset({"CANONICAL", "HREFLANG", "LINK_META", "SOCIAL_URL", "JSONLD_URL"})
@@ -1698,6 +1722,7 @@ class OnPageAuditEngine:
         ssrf_safe = True
         raw_bytes = b""
         resp_headers: Dict[str, str] = {}
+        set_cookies: List[str] = []                 # the response's Set-Cookie headers (only names and flags are kept)
 
         net_limit = max(self.max_retries, NET_RETRIES)
         pool_waits = 0
@@ -1733,6 +1758,7 @@ class OnPageAuditEngine:
             ssrf_safe = True
             raw_bytes = b""
             resp_headers = {}
+            set_cookies = []
 
             try:
                 # Concurrency slot first, then the rate slot: a request leaves at (about) its
@@ -1767,6 +1793,7 @@ class OnPageAuditEngine:
                                     final_url = current_url
                                     content_type = resp.headers.get("content-type", "")
                                     resp_headers = dict(resp.headers)
+                                    set_cookies = resp.headers.get_list("set-cookie")
                                     await self._discard_body(resp, discard_limit)
                                     error_type = "Redirect Without Location"
                                     error_message = f"HTTP {st} without a Location header at {current_url}"
@@ -1793,6 +1820,7 @@ class OnPageAuditEngine:
                                 final_url = str(resp.url)
                                 content_type = resp.headers.get("content-type", "")
                                 resp_headers = dict(resp.headers)
+                                set_cookies = resp.headers.get_list("set-cookie")
                                 if need_body or st in (403, 429):
                                     # Source pages: read up to max_source_bytes (default 5 MB) and RECORD any
                                     # truncation instead of silently auditing only the first 1 MB of a page.
@@ -1974,7 +2002,10 @@ class OnPageAuditEngine:
             **({"image_cut": True} if image_cut else {}),
             "x_robots_tag": str(resp_headers.get("x-robots-tag", "") or "")[:300],
             # the response's security headers, for the per-page security checks (names lower-case, values clipped)
-            "security_headers": {k: str(resp_headers.get(k))[:500] for k in SECURITY_HEADERS if resp_headers.get(k) is not None},
+            "security_headers": {**{k: str(resp_headers.get(k))[:500] for k in SECURITY_HEADERS if resp_headers.get(k) is not None},
+                                 "set-cookie": cookie_flags(set_cookies)},    # names and flags only, never values
+            # how long browsers may keep the file (an image's record keeps it, for the caching check)
+            "cache_headers": {k: str(resp_headers.get(k))[:200] for k in CACHE_HEADERS if resp_headers.get(k) is not None},
         }
 
     def _exec_with_retry(self, fn):
@@ -3096,6 +3127,8 @@ class OnPageAuditEngine:
         rec.update(image_type=image_type, internal_external=internal_external,
                    content_length=res.get("content_length"), image_issue=self._image_issue(url, res))
         facts = res.get("image_facts")
+        if facts and res.get("cache_headers") is not None:   # its caching headers, for the caching check
+            facts = {**facts, "cache": res["cache_headers"]}
         rec["image_facts"] = json.dumps(facts, separators=(",", ":"), sort_keys=True) if facts else ""
         if res.get("image_head") is not None:               # evidence: what the bytes are ("JPEG 900x506")
             got = describe_image(sniff_image(res["image_head"]))

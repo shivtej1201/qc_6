@@ -33,6 +33,14 @@ RULE_PREFIX = [
     ("BUTTON_NO_NAME", "Page markup"), ("SEARCH_ENGINE_BLOCKED", "robots.txt"), ("AI_CRAWLER", "robots.txt"),
     ("LOCAL_BUSINESS_", "Structured data (schema)"), ("VIDEO_", "Structured data (schema)"),
     ("SECRET_IN_PAGE", "Page source"), ("PRIVACY_LINK", "Trust and contact"),
+    ("MERCHANT_POLICY", "Product schema"), ("OPENING_HOURS", "Structured data (schema)"),
+    ("AUDIO_", "Structured data (schema)"),
+    ("COOKIE_FLAGS", "Security headers"), ("STATIC_FILES", "Page resources"),
+    ("CONTACT_DETAILS", "Trust and contact"), ("BRAND_DETAILS", "Structured data (schema)"),
+    ("ENTITY_ID", "Structured data (schema)"),
+    ("ABOUT_LINK", "Trust and contact"), ("CONTACT_ROUTE", "Trust and contact"), ("TERMS_LINK", "Trust and contact"),
+    ("FAVICON", "Title and meta tags"), ("NAV_LANDMARK", "Page markup"), ("TABLE_HEADERS", "Page markup"),
+    ("SCRIPT_INTEGRITY", "Page resources"), ("TERM_REPEATED", "Content"), ("IMAGE_FILENAME", "Images"),
     ("STRUCTURED_DATA", "Structured data (schema)"), ("SCHEMA_", "Structured data (schema)"),
     ("PRODUCT_", "Product schema"), ("OFFER_", "Product schema"), ("EMI_", "EMI"),
     ("ENV_URL_", "Links"), ("BROKEN_LINK", "Links"), ("REDIRECTED_LINK", "Links"), ("BROKEN_IMAGE", "Images"),
@@ -51,7 +59,7 @@ RULE_PREFIX = [
     ("INTERNAL_NOFOLLOW", "Indexing directives"), ("MIXED_CONTENT", "Page resources (mixed content)"),
     ("ORPHAN_PAGE", "Internal linking"), ("JS_RENDERING", "Rendering"), ("CLASSIFICATION", "Page classification"),
     ("PAGINATION_", "Pagination"), ("PAGE_WEIGHT", "Page weight"), ("PAGE_JS_HEAVY", "Page weight"),
-    ("HEAVY_ASSET", "Page weight"), ("ASSET_NOT_COMPRESSED", "Page weight"), ("ROBOTS_TXT_", "robots.txt"), ("IMAGE_DIMENSIONS", "Images"), ("IMAGE_NOT_RESPONSIVE", "Images"),
+    ("HEAVY_ASSET", "Page weight"), ("ASSET_NOT_COMPRESSED", "Page weight"), ("ROBOTS_TXT_", "robots.txt"), ("LLMS_TXT_", "llms.txt"), ("IMAGE_DIMENSIONS", "Images"), ("IMAGE_NOT_RESPONSIVE", "Images"),
     ("HEAD_VALUE_UNFILLED", "Title and meta tags"), ("OG_IMAGE", "Open Graph / social meta"),   # Website Intelligence
     ("WI_", "Website components"),                                                    # Website Intelligence
     ("IMG_", "Images"),                                                               # visual image QC

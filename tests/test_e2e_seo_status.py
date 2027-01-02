@@ -402,6 +402,13 @@ def test_related_pages_and_not_scored_chip(app_url):  # noqa: F811
              # the ruleset backlog's structured data rules (qc6.ruleset_page_checks)
              "SCHEMA_TYPE_UNKNOWN", "SCHEMA_PROPERTY_UNKNOWN", "SCHEMA_IMAGE_URL_INVALID",
              "LOCAL_BUSINESS_ADDRESS_MISSING", "VIDEO_THUMBNAIL_MISSING", "VIDEO_SCHEMA_INCOMPLETE",
+             # commerce, local, video and audio (qc6.ruleset_schema_checks)
+             "OFFER_SHIPPING_MISSING", "OFFER_RETURN_POLICY_MISSING", "MERCHANT_POLICY_INCOMPLETE",
+             "LOCAL_BUSINESS_PHONE_MISSING", "LOCAL_BUSINESS_HOURS_MISSING", "OPENING_HOURS_INVALID",
+             "SCHEMA_DUPLICATE_CONFLICT", "VIDEO_NOT_MARKED_UP", "VIDEO_DESCRIPTION_MISSING",
+             "VIDEO_DURATION_INVALID", "VIDEO_CONTENT_URL_MISSING", "AUDIO_METADATA_MISSING",
+             # trust and content (qc6.ruleset_trust_checks)
+             "TERM_REPEATED", "IMAGE_FILENAME_UNINFORMATIVE",
              ]), real["chips"]
         rel = api["relations"]
         if rel and not rel["canonical"] and not rel["named_by_count"]:

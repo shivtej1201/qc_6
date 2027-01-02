@@ -14,32 +14,32 @@ The ruleset has 348 rules in 19 groups.
 | Group | Rules | Covered | Partly covered | Newly covered (this work) | Missing, automatable | Needs a person or an outside service | Excluded by the ruleset |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | Technical SEO (TECH) | 25 | 20 | 5 | 0 | 0 | 0 | 0 |
-| Metadata (META) | 25 | 14 | 7 | 0 | 1 | 1 | 2 |
+| Metadata (META) | 25 | 14 | 7 | 1 | 0 | 1 | 2 |
 | Headings (HEAD) | 10 | 3 | 4 | 0 | 0 | 3 | 0 |
-| Content quality (CONT) | 20 | 4 | 5 | 1 | 1 | 9 | 0 |
+| Content quality (CONT) | 20 | 4 | 5 | 2 | 0 | 9 | 0 |
 | Links (LINK) | 16 | 11 | 2 | 0 | 0 | 3 | 0 |
-| Images (IMG) | 15 | 6 | 3 | 0 | 3 | 3 | 0 |
-| Structured data (SCMA) | 20 | 4 | 3 | 8 | 2 | 3 | 0 |
-| GEO (GEO) | 30 | 1 | 4 | 9 | 3 | 13 | 0 |
+| Images (IMG) | 15 | 6 | 3 | 3 | 0 | 3 | 0 |
+| Structured data (SCMA) | 20 | 4 | 3 | 10 | 0 | 3 | 0 |
+| GEO (GEO) | 30 | 1 | 5 | 11 | 0 | 13 | 0 |
 | AEO (AEO) | 25 | 0 | 5 | 3 | 0 | 17 | 0 |
-| Trust and expertise (TRST) | 20 | 0 | 1 | 3 | 4 | 12 | 0 |
-| International (INTL) | 15 | 6 | 3 | 0 | 1 | 5 | 0 |
-| Performance (PERF) | 20 | 9 | 6 | 0 | 4 | 1 | 0 |
-| Mobile (MOB) | 10 | 2 | 4 | 0 | 2 | 2 | 0 |
-| Security (SEC) | 10 | 5 | 1 | 1 | 2 | 1 | 0 |
-| Discovery and indexing (DISC) | 20 | 14 | 2 | 0 | 3 | 1 | 0 |
-| Local SEO (LOC) | 15 | 0 | 3 | 1 | 5 | 6 | 0 |
-| Ecommerce (ECO) | 28 | 11 | 6 | 0 | 3 | 8 | 0 |
-| Video and media (MEDIA) | 12 | 0 | 1 | 3 | 6 | 2 | 0 |
-| Accessibility (ACCESS) | 12 | 3 | 2 | 3 | 2 | 2 | 0 |
-| **All** | **348** | **113** | **67** | **32** | **42** | **92** | **2** |
+| Trust and expertise (TRST) | 20 | 0 | 1 | 7 | 0 | 12 | 0 |
+| International (INTL) | 15 | 6 | 3 | 1 | 0 | 5 | 0 |
+| Performance (PERF) | 20 | 9 | 7 | 3 | 0 | 1 | 0 |
+| Mobile (MOB) | 10 | 2 | 4 | 2 | 0 | 2 | 0 |
+| Security (SEC) | 10 | 5 | 1 | 3 | 0 | 1 | 0 |
+| Discovery and indexing (DISC) | 20 | 14 | 2 | 3 | 0 | 1 | 0 |
+| Local SEO (LOC) | 15 | 0 | 4 | 5 | 0 | 6 | 0 |
+| Ecommerce (ECO) | 28 | 11 | 6 | 3 | 0 | 8 | 0 |
+| Video and media (MEDIA) | 12 | 0 | 1 | 9 | 0 | 2 | 0 |
+| Accessibility (ACCESS) | 12 | 3 | 2 | 5 | 0 | 2 | 0 |
+| **All** | **348** | **113** | **70** | **71** | **0** | **92** | **2** |
 
 How to read the statuses:
 
 - **Covered**: an existing QC6 rule decides it on every page it applies to (or on the sample the rule documents).
 - **Partly covered**: a QC6 rule decides part of it. The note says which part.
-- **Newly covered**: one of the rules added by this work (the 12 of section 2, then the backlog rules of section
-  2.1) decides it, fully or in the part the note names.
+- **Newly covered**: one of the rules added by this work (the 12 of section 2, then the backlog rules of sections
+  2.1 to 2.8) decides it, fully or in the part the note names.
 - **Missing, automatable**: it could be decided from what a check already fetches, but no rule exists yet. Section 6
   is the backlog.
 - **Needs a person or an outside service**: either it is a judgement (is this claim supported, is this the right
@@ -113,6 +113,139 @@ How they avoid false reports:
   the value is never stored, not even in part (the end-to-end test checks the findings and fixes tables for it).
 - **Privacy link.** Search forms, hidden fields, checkboxes and forms with no personal field don't make the rule
   apply. Any link on the page counts, the footer's included.
+
+### 2.2 From the backlog: commerce, local business, video and audio (12 rules, unscored)
+
+In `qc6/ruleset_schema_checks.py`, called by `qc6.ruleset_page_checks.scan` with the same structured data, so they
+are judged, held and counted as applicable like the rules above. Nothing is requested.
+
+| QC6 rule | Severity | Ruleset | What it reports | Applies to |
+|---|---|---|---|---|
+| `OFFER_SHIPPING_MISSING` | low | ECO-016 | A priced offer of a product with no `shippingDetails`, when no organisation on the page gives `hasShippingService`. Worded as "could add": the property is recommended, not required. | Pages with a priced offer |
+| `OFFER_RETURN_POLICY_MISSING` | low | ECO-017 | A priced offer with no `hasMerchantReturnPolicy`, on the offer or on an organisation on the page. Also "could add". | The same |
+| `MERCHANT_POLICY_INCOMPLETE` | medium | ECO-028 | A MerchantReturnPolicy without `applicableCountry` or a valid `returnPolicyCategory` (or a finite window without `merchantReturnDays`); an OfferShippingDetails without `shippingDestination`, or without `shippingRate` when it ships. | Pages with either |
+| `LOCAL_BUSINESS_PHONE_MISSING` | low | LOC-003 | A local business with no `telephone`, on itself or its `contactPoint`. | Pages with a local business |
+| `LOCAL_BUSINESS_HOURS_MISSING` | low | LOC-004 | A local business with neither `openingHours` nor `openingHoursSpecification`. | The same |
+| `OPENING_HOURS_INVALID` | medium | LOC-013 | `openingHours` text not in the "Mo-Fr 09:00-17:00" form (several parts may be separated by ";"); an `openingHoursSpecification` day that isn't a day, or `opens` / `closes` that aren't hh:mm(:ss). | Pages that give opening hours |
+| `SCHEMA_DUPLICATE_CONFLICT` | medium | SCMA-017 | The same entity described twice with different values: the same `@id`, or two products with the same `sku`, disagreeing on name, price, url, sku or telephone. Repeating an identical block, or referring to an entity by `@id` alone, is fine. | Pages with an `@id` or a product sku |
+| `VIDEO_NOT_MARKED_UP` | low | MEDIA-001 | A video people watch (a `<video>`, or a player embedded from a video host) and no VideoObject, in JSON-LD or microdata. Background videos (autoplay and muted, or looping, without controls) don't count. | Pages with a video |
+| `VIDEO_DESCRIPTION_MISSING` | low | MEDIA-002 | A VideoObject with no `description`. | Pages with a VideoObject |
+| `VIDEO_DURATION_INVALID` | low | MEDIA-005 | A `duration` that isn't an ISO 8601 duration (PT1M30S), or is zero. A missing duration is allowed. | VideoObjects that give a duration |
+| `VIDEO_CONTENT_URL_MISSING` | low | MEDIA-008 | A VideoObject with neither `contentUrl` nor `embedUrl`, so the video itself can't be found from the markup. | Pages with a VideoObject |
+| `AUDIO_METADATA_MISSING` | low | MEDIA-011 | An `<audio>` player (with controls) and no AudioObject, PodcastEpisode or MusicRecording; or an AudioObject with no `name`. An `<audio>` without controls is a sound effect and doesn't count. | Pages with audio |
+
+Product kinds (Product and its 12 sub-types: ProductGroup, Car, Drug ...) come from the same schema.org release
+(`qc6/schemaorg_vocab.py`, `PRODUCT_TYPES`).
+
+### 2.3 From the backlog: trust, accessibility, security and content on the page (9 rules, unscored)
+
+In `qc6/ruleset_trust_checks.py`, called by `qc6.ruleset_page_checks.scan` on the same server HTML; nothing is
+requested. The home page is the site's root address (`/`, or `/index.html` and the like).
+
+| QC6 rule | Severity | Ruleset | What it reports | Applies to |
+|---|---|---|---|---|
+| `ABOUT_LINK_MISSING` | low | TRST-002 | No link to an About page ("about", "who we are", "our story", and the common European forms) in the link's address, title or text. | The home page |
+| `CONTACT_ROUTE_MISSING` | low | TRST-003; LOC-011 in part | No link to a contact or customer service page, and no `tel:`, `mailto:` or chat link. LOC-011 also asks that the contact page itself works: that part stays with the broken-link checks. | The home page |
+| `FAVICON_MISSING` | low | META-021 | No `<link rel="icon">` (or `shortcut icon`, `apple-touch-icon`) in the head. A `/favicon.ico` the server answers without being declared isn't fetched, so it isn't credited. | The home page |
+| `TERMS_LINK_MISSING` | low | TRST-005 | A page that sells (a priced offer in its structured data, or an add-to-cart / buy-now label) with no link to terms and conditions ("terms", "conditions", "legal", and the common European forms). | Pages that sell |
+| `NAV_LANDMARK_MISSING` | low | ACCESS-007 | 5 or more links and no `<nav>` or `role="navigation"`. | Pages with 5 or more links |
+| `TABLE_HEADERS_MISSING` | low | ACCESS-009 | A data table (2 or more rows and 2 or more columns) with no `<th>`. Tables marked `role="presentation"` or `"none"`, and tables that hold other tables, are layout and don't count. | Pages with a data table |
+| `SCRIPT_INTEGRITY_MISSING` | low | SEC-004 | A script or stylesheet of a fixed version (a version number in its address) from a public library CDN with no `integrity` attribute. Analytics, tag managers and widgets change behind the same address and can't carry a hash, so they aren't reported; nor are "latest" addresses. | Pages with such files |
+| `TERM_REPEATED` | low | CONT-006 | One word (4 letters or more, not a common function word) at least 20 times, at least 3 times the next word and at least 6% of the page's words, on a page of 150 words or more. The finding gives the two counts, never a percentage or a "keyword density": it is a sign for a person to read the page, not a verdict. | Pages of 150 words or more |
+| `IMAGE_FILENAME_UNINFORMATIVE` | low | IMG-013 | Image files named as a camera or tool names them (`IMG_1234`, `DSC0042`, `image1`, `Screenshot ...`, `untitled`, `WhatsApp Image ...`). Plain numbers, product codes and build hashes are deliberate and aren't reported; nor are SVG and GIF files. | Pages with images |
+
+### 2.4 From the backlog: the organisation compared across pages (3 rules, unscored)
+
+In `qc6/ruleset_cross_checks.py`. Each page's scan keeps a short record of the organisations its structured data
+describes (Organization and every type below it: LocalBusiness, OnlineStore, Corporation ...; at most 5 a page, each
+value cut to 200 characters); after the check the records are compared, as OG_IMAGE_SHARED compares og:images. Judged
+only by a whole-site check, not cut by limits, in which every page answered and has a scan record (the `entity_compare`
+checker); a spot check never confirms them fixed. Nothing is requested.
+
+An organisation is the same one on two pages when it has the same `@id`, or, without one, the same name. Stores of a
+chain with their own names or `@id`s are different organisations and are never compared with each other. Which value
+is right isn't known: the pages that differ from most pages are reported, with both values; when no value is given by
+more pages than every other, every page that gives one is reported. One fix per organisation and rule.
+
+| QC6 rule | Severity | Ruleset | What it reports | Compared as |
+|---|---|---|---|---|
+| `CONTACT_DETAILS_INCONSISTENT` | low | LOC-006, TRST-019; GEO-005 in part | A different `telephone` (on the organisation or its `contactPoint`), `email` or `address`. GEO-005 also asks that the details be official: that needs a person. | A telephone's last 10 digits; an e-mail without `mailto:` and case; an address's words |
+| `BRAND_DETAILS_INCONSISTENT` | low | GEO-018 | A different `logo`, `url` or `description`; for the same `@id`, a different `name`. | Addresses without scheme, `www.`, query or closing slash; a description's words |
+| `ENTITY_ID_UNSTABLE` | low | SCMA-010 | The same organisation (by name) under different `@id`s. A relative `@id` ("#org") is read against each page's address, so it makes one per page. | The `@id` as resolved |
+
+### 2.5 From the backlog: response headers (2 rules, unscored)
+
+In `qc6/ruleset_header_checks.py`, from the headers the crawl already receives; nothing is fetched again. The crawl
+now also keeps, for each page, its cookies' names and security flags (`qcv5 ... cookie_flags`: never a value, nor
+Path, Domain or Expires), and for each image its `Cache-Control` and `Expires` headers (with its image facts).
+
+| QC6 rule | Severity | Ruleset | What it reports | Judged |
+|---|---|---|---|---|
+| `COOKIE_FLAGS_MISSING` | low | SEC-009 | A cookie the page sets without the flags it needs: on an https page, no `Secure`; `SameSite=None` without `Secure` (browsers refuse it); a cookie whose name says it holds a session or sign-in (session, sid, auth, token, jwt, login, remember) without `HttpOnly`. A missing `SameSite` isn't reported: browsers then use Lax. Only the final response is read, not the redirects before it. | Pages whose response was recorded with the cookie summary (checks made before it: not judged) |
+| `STATIC_FILES_NOT_CACHED` | low | PERF-012 in part | Images served with `Cache-Control: no-store`, `no-cache` or `max-age=0`, or with neither a `max-age` nor an `Expires` date. One finding for the site, with how many of the images and examples. PERF-012 also covers scripts and stylesheets, which the crawl doesn't fetch: that part isn't judged. | A whole-site check with 5 or more images whose headers are known |
+
+### 2.6 From the backlog: the sitemaps' extensions (5 rules, unscored)
+
+In `qc6/ruleset_sitemap_checks.py`, from the sitemap files a whole-site check already reads; nothing is fetched
+again. The sitemap reader now also checks each `<url>` entry's extensions (Google's image, video and news sitemap
+namespaces, and `xhtml:link` hreflang alternates) and keeps, per file, how many entries use each, how many break it
+and up to 5 examples (`runs/<id>/sitemap_files.json.gz`). These are reported apart from the sitemaps.org format:
+`SITEMAP_FORMAT_INVALID` is unchanged.
+
+| QC6 rule | Severity | Ruleset | What it reports | Judged |
+|---|---|---|---|---|
+| `SITEMAP_IMAGE_ENTRY_INVALID` | low | DISC-015 | Image entries (`<image:image>`) without an absolute http(s) `<image:loc>`. One finding per sitemap file. | A whole-site check that read the sitemap: every sitemap when the reader saw the whole tree and every file answered, else the files it read |
+| `SITEMAP_VIDEO_ENTRY_INVALID` | low | DISC-016, MEDIA-009 | Video entries without `<video:thumbnail_loc>`, `<video:title>`, `<video:description>`, or a `<video:content_loc>` or `<video:player_loc>`. | As above |
+| `SITEMAP_NEWS_ENTRY_INVALID` | low | DISC-017 | News entries without `<news:publication>` (`<news:name>`, `<news:language>`), a W3C `<news:publication_date>` or `<news:title>`. It doesn't judge whether the articles are recent: that needs the publishing date each article really has. | As above |
+| `SITEMAP_HREFLANG_INVALID` | low | INTL-015 | hreflang alternates with a code that isn't a language code (ISO 639, optional script and region, or `x-default`), one code given two addresses, or without the entry's own address. Whether the other pages list the entry back is not checked here. | As above |
+| `IMAGE_SITEMAP_MISSING` | low | IMG-015 | A site with 200 or more different images on its pages whose sitemaps list none. Image sitemaps are optional: it says they could help, nothing more. | A whole-site check in which the reader saw the whole sitemap tree and image QC ran |
+
+A sitemap read before this change has no extensions record: it isn't judged, and its fixes stay as they are.
+
+### 2.7 From the backlog: llms.txt (2 rules, unscored)
+
+In `qc6/ruleset_llms_checks.py`. The one extra request that was approved: each whole-site check asks for `/llms.txt`
+once, after the crawl, as one more request of the check. robots.txt decides first (the check's own robots policy),
+the request takes a slot on the check's pacing (so Crawl-delay and a host cooldown apply), it goes through the
+SSRF-safe client (every address checked and pinned), redirects are followed only on the same site (at most 3), and at
+most 512 KB is read. A spot check, a URL list or a paused check makes none.
+
+llms.txt is an optional proposal (llmstxt.org): a site without one gets no finding, and an address that answers with
+an HTML page is taken as no llms.txt.
+
+| QC6 rule | Severity | Ruleset | What it reports | Judged |
+|---|---|---|---|---|
+| `LLMS_TXT_LINK_BROKEN` | low | GEO-026 in part | Links in llms.txt to this site's pages that the check found broken (4xx / 5xx), redirected or noindex. The links are not fetched again: a link to a page the check didn't fetch is listed as not checked. Whether the descriptions in the file are accurate needs a person: not judged. | A whole-site check in which llms.txt answered, when every link to the site's pages was fetched by the check or one is broken |
+| `LLMS_TXT_INVALID` | low | GEO-026 in part | The file has no H1 title, the only part the proposal requires. | A whole-site check in which llms.txt answered |
+
+robots.txt disallowing `/llms.txt`, an error, a 5xx or 429, or a redirect to another site: nothing is judged, and
+fixes stay as they are.
+
+### 2.8 From the backlog: what the browser visit sees of the page's loading (6 rules, unscored)
+
+In `qc6/visit_page_checks.py`. No extra requests: these are read during the real-browser visit QC already makes, on
+the same sample (up to 25 pages per template, a random device each) and with the same route guard and host budget.
+When the page has settled, before any scrolling or consent click, a small script reads the page's positions, widths
+and JSON-LD types. Through the whole visit, QC counts the page's own answered requests (scripts, stylesheets, images
+and fonts; a request QC's guard blocked or one that failed isn't counted) and reads Chromium's console warnings
+about unused preloads. Only a compact summary is stored with the visit: counts, up to 10 examples and 10 hosts.
+
+Judged like the other visit rules: per template, a problem counts when it shows on at least half of that template's
+successful visits (of the device it applies to), and a fix is verified only when every page and device it was last
+found on had a successful visit in this check and the problem is gone from it.
+
+| QC6 rule | Severity | Ruleset | What it reports | Judged |
+|---|---|---|---|---|
+| `IMAGES_EAGER_BELOW_FOLD` | low | IMG-010 | 3 or more drawn images more than two screens down, without `loading="lazy"`, that the browser had already downloaded when the page settled, before anyone scrolled. | Every visit of the template |
+| `MOBILE_HORIZONTAL_OVERFLOW` | medium | MOB-002 | On the phone visit the page is wider than the screen (more than 2 px), with the widest element named. A page without a viewport tag is laid out 980 px wide and isn't counted here (`VIEWPORT_MISSING` covers it). | Phone visits |
+| `MOBILE_STRUCTURED_DATA_MISSING` | medium | MOB-010 | JSON-LD types in the page's server HTML (from the crawl) that the rendered phone page doesn't have. | Phone visits |
+| `THIRD_PARTY_SCRIPTS_MANY` | low | PERF-015 in part | 20 or more script files from hosts that aren't the site's own (the primary host, its domain and subdomains), with the top hosts. What each one costs isn't measured. | Every visit of the template |
+| `STATIC_FILE_REQUESTED_TWICE` | low | PERF-020 | A script, stylesheet, image or font requested more than once in one visit. A file referenced twice and served from the browser's memory cache is one request (checked in Chromium), so a file counted twice was downloaded twice. | Every visit of the template |
+| `PRELOAD_UNUSED` | low | PERF-019 | A `<link rel="preload">` that Chromium reports as not used within a few seconds of the load. | Every visit of the template |
+
+A visit stored without these facts (collection failed, or a visit from before this change) judges none of them on
+that page: their fixes there are held. A page not in this check's sample, or visited only on the other device for
+the two phone rules, leaves its fixes as they are.
 
 ## 3. AI crawler registry and policy
 
@@ -207,52 +340,11 @@ or not known. Told, never scored.
 ## 6. Missing but automatable: the backlog
 
 Each of these could be decided from what a check already fetches, or with one extra request per check (marked). The
-High ones are built (section 2.1); these 42 are not yet. The order is the ruleset's severity, then ID.
-
-| Rule | Severity | What the rule checks | Note |
-|---|---|---|---|
-| ACCESS-007 | Medium | Check navigation landmarks | navigation landmark |
-| ACCESS-009 | Medium | Check table header semantics | table header cells |
-| CONT-006 | Medium | Identify keyword stuffing | repeated-term ratio; never shown as keyword density |
-| DISC-015 | Medium | Check image sitemap |  |
-| DISC-016 | Medium | Check video sitemap |  |
-| DISC-017 | Medium | Check news sitemap |  |
-| ECO-016 | Medium | Check shipping details | shipping details in Offer |
-| ECO-017 | Medium | Check return policies | return policy in Offer |
-| ECO-028 | Medium | Check merchant return and shipping schema |  |
-| GEO-005 | Medium | Check official contact information | contact details compared across pages |
-| GEO-018 | Medium | Check brand consistency | descriptions compared across pages |
-| IMG-010 | Medium | Check lazy loading | below-the-fold images loaded eagerly: the visit records positions |
-| IMG-015 | Medium | Detect missing image sitemap where valuable | image sitemap on image-heavy sites |
-| INTL-015 | Medium | Check international sitemap annotations | hreflang in sitemaps |
-| LOC-003 | Medium | Check business telephone | LocalBusiness telephone |
-| LOC-004 | Medium | Check business opening hours | LocalBusiness opening hours |
-| LOC-006 | Medium | Compare address across pages |  |
-| LOC-011 | Medium | Check contact page accessibility |  |
-| LOC-013 | Medium | Check business opening-hours schema |  |
-| MEDIA-001 | Medium | Detect video content | VideoObject markup is not validated yet |
-| MEDIA-002 | Medium | Check video description |  |
-| MEDIA-005 | Medium | Check duration |  |
-| MEDIA-008 | Medium | Check video discoverability |  |
-| MEDIA-009 | Medium | Check video sitemap |  |
-| MEDIA-011 | Medium | Check audio metadata |  |
-| MOB-002 | Medium | Detect horizontal overflow | horizontal overflow on the phone visit |
-| MOB-010 | Medium | Check mobile structured data | structured data on the phone visit against the server HTML |
-| PERF-012 | Medium | Inspect caching headers | caching headers of static files |
-| PERF-015 | Medium | Inspect third-party scripts | third-party script count |
-| PERF-020 | Medium | Identify repeated network requests | the same file requested twice |
-| SCMA-010 | Medium | Validate entity identifiers | @id stable across pages |
-| SCMA-017 | Medium | Detect duplicate schema scripts | repeated conflicting JSON-LD blocks |
-| SEC-004 | Medium | Check external script integrity | integrity attribute on other sites' scripts |
-| SEC-009 | Medium | Check cookie security attributes | Secure / HttpOnly / SameSite on cookies |
-| TRST-002 | Medium | Check About page | a link to an About page |
-| TRST-003 | Medium | Check contact information | a contact route |
-| TRST-005 | Medium | Check terms and conditions | a terms link on pages that sell |
-| TRST-019 | Medium | Check contact consistency | addresses and phone numbers compared across pages |
-| GEO-026 | Low | Check llms.txt accuracy | llms.txt links checked (one extra request: needs approval) |
-| IMG-013 | Low | Check descriptive filenames | uninformative file names |
-| META-021 | Low | Check favicon | favicon: a link rel=icon check |
-| PERF-019 | Low | Detect unnecessary preloads | preloads never used |
+High ones are built (section 2.1), and so are the commerce, local business, video and audio ones (section 2.2) and
+the page-level trust, accessibility, security and content ones (section 2.3) and the organisation compared across
+pages (section 2.4), two from response headers (section 2.5), the sitemaps' extensions (section 2.6), llms.txt
+(section 2.7) and what the browser visit sees of the page's loading (section 2.8). None is left: every rule the
+ruleset marks automatable now has a QC6 rule, fully or in the part its note names.
 
 ## 7. Full mapping
 
