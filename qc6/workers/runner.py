@@ -911,4 +911,12 @@ async def _pool_when_reachable():
 
 if __name__ == "__main__":
     logging.basicConfig(level=os.environ.get("QC6_LOG", "INFO"), format="%(asctime)s %(levelname)s %(name)s %(message)s")
-    asyncio.run(worker_loop())
+    from qc6 import logs
+    logs.setup_file_logging(f"worker-{settings.worker_id}")     # <data>/logs/worker-<id>.log
+    try:
+        asyncio.run(worker_loop())
+    except (KeyboardInterrupt, SystemExit):
+        raise
+    except BaseException:
+        log.exception("the worker stopped on an error")        # the crash trace stays in the log file
+        raise
