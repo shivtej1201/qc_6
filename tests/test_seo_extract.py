@@ -283,11 +283,23 @@ def test_relationship_results_are_the_same_through_the_view():
     assert json.dumps(got, sort_keys=True, default=str) == json.dumps(want, sort_keys=True, default=str)
 
 
-def test_product_key_reads_the_compact_record():
+def test_shared_og_image_tells_products_apart_from_the_compact_record():
+    """OG_IMAGE_SHARED: ten variant addresses of one product (one JSON-LD sku) sharing its picture are one product,
+    not ten, when the elements are held as the compact string (and as an older checkpoint's dict)."""
     from qc6 import seo_checks
     from qc6.workers import coverage
+    img = "https://www.example.com/img/shoe.jpg"
     el = ex(page('<script type="application/ld+json">{"@type":"Product","sku":"S-1","name":"Shoe"}</script>'))
-    assert seo_checks.product_key_of(coverage.el_of(coverage._compact_el(el))) == seo_checks.product_key_of(el)
+    urls = [f"{URL}?colour={i}" for i in range(seo_checks.OG_SHARED_MIN)]
+    pages = [{"url": u, "http_status": 200} for u in urls]
+    products, ogs = {u: {"name": "Shoe"} for u in urls}, {u: img for u in urls}
+    for held in (coverage._compact_el(el), el):
+        rows = coverage._og_rows(pages, products, ogs, {u: {"el": held, "og": img} for u in urls})
+        assert {r["product_key"] for r in rows} == {"id:S-1"}
+        assert seo_checks.og_shared(rows) == []
+    # without the key, each address would count as its own product and all ten would be flagged
+    bare = coverage._og_rows(pages, products, ogs, {u: {"og": img} for u in urls})
+    assert len(seo_checks.og_shared(bare)) == len(urls)
 
 
 def test_extraction_failure_is_not_a_scan_error():
@@ -373,6 +385,11 @@ def test_real_check_extracts_every_html_page_and_failure_changes_nothing(migrate
         srv.close()
     rows = _elements(ok)
     assert html_pages and html_pages <= set(rows) and all(rows[u] for u in html_pages)
+    # issue #77: the page record the parse step saved holds the compact string, exactly what qc_seo_elements got
+    c = sqlite3.connect(os.path.join(os.path.dirname(_db(ok)), "page_analysis.db"))
+    saved = {u: json.loads(d)["page_checks"].get("el") for u, d in c.execute("SELECT url, data FROM page_analysis")}
+    c.close()
+    assert html_pages <= set(saved) and all(isinstance(saved[u], str) and saved[u] == rows[u] for u in html_pages)
     assert view["elements"]["status"] == "extracted" and view["elements"]["data"]["v"] == X.VERSION
     assert {"run_id", "url", "recorded", "totals", "categories", "check"} <= set(view)          # SEO-1a shape kept
     assert set(view["check"]) == {"spot", "whole", "images", "checker_errors"}

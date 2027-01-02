@@ -900,6 +900,15 @@ class _Elements:
         return any(True for _ in self)
 
 
+def _og_rows(pages: List[Dict[str, Any]], products: Dict[str, Any], ogs: Dict[str, Any],
+             scans: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """The OG_IMAGE_SHARED input rows (qc6.seo_checks.og_shared): each product is told apart by its key, read from
+    the page's SEO elements (el_of: the compact record or an older dict)."""
+    return [{"url": r["url"], "http_status": r["http_status"], "product": products.get(r["url"]),
+             "og_image": ogs.get(r["url"]),
+             "product_key": seo_checks.product_key_of(el_of((scans.get(r["url"]) or {}).get("el")))} for r in pages]
+
+
 def _store_seo_elements(run_id: int, db_path: str, job: str, scans: Dict[str, Any]) -> None:
     """SEO-1b: each page's extracted SEO elements (qc6.seo_extract) into the check's own coverage.db, table
     qc_seo_elements (data: the JSON, or NULL where extraction failed on that page). Evidence only: nothing here feeds
@@ -1274,10 +1283,7 @@ async def import_coverage(pool, run_id: int, site: Dict[str, Any], db_path: str,
                               {"product": products.get(url), "component": component_of(rule)}))
         ogs = {u: r.get("og") for u, r in (page_scans or {}).items() if isinstance(r, dict) and r.get("og")}
         if ogs:                                        # one og:image on many products' pages (qc6.seo_checks.og_shared)
-            orows = [{"url": r["url"], "http_status": r["http_status"], "product": products.get(r["url"]),
-                      "og_image": ogs.get(r["url"]),
-                      "product_key": seo_checks.product_key_of(el_of((page_scans.get(r["url"]) or {}).get("el")))} for r in pages]
-            for url, img, n in seo_checks.og_shared(orows):
+            for url, img, n in seo_checks.og_shared(_og_rows(pages, products, ogs, page_scans)):
                 items.append(Item("OG_IMAGE_SHARED", url, "coverage", db_tpl.get(page_tpl.get(url, -1)), img,
                                   {"value": str(n), "subject": img}, {"og_image": img, "products": n,
                                                                        "component": component_of("OG_IMAGE_SHARED")}))
