@@ -40,6 +40,7 @@ A fix that a check did not see is verified only when the checker that produces i
 | `hreflang_targets` | page | the page's hreflang annotations and the fetch / link status of each target | the hreflang annotations of each scanned page and their targets | the page has a scan record and every hreflang target was fetched (NOINDEX / NON_CANONICAL need its HTML; BROKEN / REDIRECT also accept a validated link status); whole-site, uncut, every page answered | analysis failed, no scan record or a target not fetched -> unchanged; a page failed -> held | `HREFLANG_TO_BROKEN`, `HREFLANG_TO_REDIRECT`, `HREFLANG_TO_NOINDEX`, `HREFLANG_TO_NON_CANONICAL` |
 | `semantic` | whole site | topic terms / embeddings of every scanned page | the topic terms / embeddings of every scanned 2xx page | the same method as before, every fetched HTML page scanned, none robots-blocked; whole-site, uncut, every page answered | failed, not run (no page gave topic words), another method (embeddings fallback) or pages not scanned -> unchanged; a page failed -> held; pages robots-blocked -> held (robots_blocked_pages) | `SEMANTIC_SIMILAR`, `LOW_RELEVANCE` |
 | `visits` | page + device | real-browser visit of the page on the device (template threshold for still_seen) | a random sample of up to 25 pages per template, random device | every page (and device) the fix was last found on had an ok 2xx visit and the problem is gone from it | page not sampled -> unchanged; visit failed / challenged / skipped -> held; still showing below the template threshold -> held (still_seen); LCP element unknown -> held (lcp_evidence_missing) | `A11Y_SERIOUS`, `CONSENT_SHIFTS_PAGE`, `CONSOLE_ERRORS`, `CONTENT_ONLY_AFTER_JS`, `LAYOUT_SHIFT`, `LCP_IMAGE_LAZY`, `LINKS_ONLY_AFTER_JS`, `SLOW_MAIN_CONTENT`, `SLOW_RESPONSE_TO_TAP` |
+| `visit_loading` | page + device | real-browser visit of the page on the device: render_diff.page_perf (eager images, widths, JSON-LD types, requests, preload warnings) | the visit sample (as the visits checker): the page's loading read before any scroll, its own requests and console warnings (qc6.visit_page_checks); the two MOBILE_ rules on phone visits only | every page (and device) the fix was last found on had an ok 2xx visit with these facts and the problem is gone from it | page not sampled, or only on the other device -> unchanged; visit failed / challenged / skipped -> held; facts not collected or still showing below the template threshold -> held (still_seen) | `IMAGES_EAGER_BELOW_FOLD`, `MOBILE_HORIZONTAL_OVERFLOW`, `MOBILE_STRUCTURED_DATA_MISSING`, `PRELOAD_UNUSED`, `STATIC_FILE_REQUESTED_TWICE`, `THIRD_PARTY_SCRIPTS_MANY` |
 | `image_vision` | page | the page's first content picture (fetched again, SSRF-guarded, size and pixel caps) and its title, H1 and alt text, judged by the configured vision model | an optional vision model through the AI provider setting (qc6.image_vision): the first content picture of up to QC6_IMAGE_VISION_MAX pages, spread over the templates, with the page's title, H1 and alt text | the model gave a clear yes or no for that rule on the page's picture in this check | vision off, provider unavailable, cap or time budget reached, picture not fetched or not decoded, model unsure -> unchanged | `IMG_CONTEXT_MISMATCH`, `IMG_WRONG_VARIANT` |
 | `image_rendered` | page + device | the visit's per-image record: natural size, layout box less border and padding, object-fit / object-position, visibility, attributes, pixel density | each <img> of the sampled visits (up to 25 pages per template, random device, up to 100 images per page) as the browser drew it: natural size, layout box, object-fit, visibility, width / height attributes (qc6.image_rendered) | every page and device the fix was last found on had an ok 2xx visit in which the image was measured (drawn, visible, not SVG, not tiny) without the problem, or the page's complete image list no longer has it | page not visited on that device -> unchanged; visited but the image not measured (not drawn, hidden, too small, image list cut at 100, older visit record) -> held (image_not_measured) | `IMG_DISTORTED`, `IMG_EXCESSIVE_CROP`, `IMG_UPSCALE_BLUR`, `IMG_ASPECT_RATIO_MISMATCH` |
 | `visit_challenge` | host | coverage fetch outcomes (V5 SOURCE_WAF_BLOCKED) and every real-browser visit | every request of a check: coverage pages (V5 SOURCE_WAF_BLOCKED) and real-browser visits | coverage: a whole-site, uncut check in which every page answered and the challenged page loaded; visits: no visit challenged, every visit loaded (ok, 2xx / 404 / 410) and the challenged page had an ok visit | coverage: spot / cut check -> unchanged, a page failed -> held (site_incomplete); visits: the challenged page not visited -> unchanged, any visit failed / skipped / blocked status -> held (visits_incomplete) | `ACCESS_CHALLENGED` |
@@ -51,7 +52,7 @@ A fix that a check did not see is verified only when the checker that produces i
 | `pagespeed` | template | PageSpeed Insights page-level field data (CrUX) for the template's sampled page | one page per template, top 10 templates by size | page-level (not origin) real-user data with LCP, INP and CLS each having p75 and a rating | local Lighthouse (no field data) or another page -> unchanged; origin-only / missing metric -> held (tool_incomplete) | `FIELD_EXPERIENCE_POOR` |
 | `journeys` | whole site | the configured journey's scripted run | the journeys run in this check | the journey ran and passed | journey not run or errored -> unchanged | `JOURNEY_FAILED` |
 
-## Rules (272)
+## Rules (278)
 
 | Rule | Checker | Inspection scope | Fix scope | Dimension |
 |---|---|---|---|---|
@@ -144,6 +145,7 @@ A fix that a check did not see is verified only when the checker that produces i
 | `HTML_LANG_MISSING` | `v5_page` | page | template | experience |
 | `HTML_STRUCTURE_INCOMPLETE` | `v5_page` | page | template | technical |
 | `HTTP_NOT_REDIRECTED` | `http_redirect` | host | subject | security |
+| `IMAGES_EAGER_BELOW_FOLD` | `visit_loading` | page + device | template | performance |
 | `IMAGE_ALT_IS_FILENAME` | `seo_scan` | page | page | experience |
 | `IMAGE_ALT_MISSING` | `v5_page` | page | template | experience |
 | `IMAGE_ALT_TOO_LONG` | `seo_scan` | page | page | experience |
@@ -195,7 +197,9 @@ A fix that a check did not see is verified only when the checker that produces i
 | `META_REFRESH` | `v5_page` | page | template | technical |
 | `MIXED_CONTENT` | `v5_page` | page | template | security |
 | `MOBILE_ALTERNATE_NOT_RECIPROCAL` | `seo_relations` | whole site | template | technical |
+| `MOBILE_HORIZONTAL_OVERFLOW` | `visit_loading` | page + device | template | experience |
 | `MOBILE_PAIR_MISMATCH` | `seo_relations` | whole site | template | technical |
+| `MOBILE_STRUCTURED_DATA_MISSING` | `visit_loading` | page + device | template | technical |
 | `NAV_LANDMARK_MISSING` | `answer_scan` | page | template | experience |
 | `NEAR_DUPLICATE` | `link_graph` | whole site | subject | content |
 | `NOINDEX_IN_SITEMAP` | `v5_page` | page | page | technical |
@@ -226,6 +230,7 @@ A fix that a check did not see is verified only when the checker that produces i
 | `PAGINATION_REL_NOT_RECIPROCAL` | `page_checks` | page | template | technical |
 | `PARAMETER_URL_INDEXABLE` | `link_graph` | whole site | template | technical |
 | `PLACEHOLDER_TEXT` | `seo_scan` | page | page | content |
+| `PRELOAD_UNUSED` | `visit_loading` | page + device | template | performance |
 | `PRIVACY_LINK_MISSING` | `answer_scan` | page | template | content |
 | `PRODUCT_AVAILABILITY_MISSING` | `product` | template | template | content |
 | `PRODUCT_CURRENCY_MISSING` | `product` | template | template | content |
@@ -294,10 +299,12 @@ A fix that a check did not see is verified only when the checker that produces i
 | `SOFT_404` | `v5_page` | page | page | technical |
 | `SPELLING` | `languagetool` | template | template | content |
 | `STATIC_FILES_NOT_CACHED` | `image_cache` | whole site | subject | performance |
+| `STATIC_FILE_REQUESTED_TWICE` | `visit_loading` | page + device | template | performance |
 | `TABLE_HEADERS_MISSING` | `answer_scan` | page | template | experience |
 | `TERMS_LINK_MISSING` | `answer_scan` | page | template | content |
 | `TERM_REPEATED` | `answer_scan` | page | page | content |
 | `THIN_CONTENT` | `v5_page` | page | template | content |
+| `THIRD_PARTY_SCRIPTS_MANY` | `visit_loading` | page + device | template | performance |
 | `TITLE_DUPLICATE` | `v5_cross_page` | whole site | page | content |
 | `TITLE_MISSING` | `v5_page` | page | template | content |
 | `TITLE_MULTIPLE` | `v5_page` | page | template | technical |

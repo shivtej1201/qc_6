@@ -18,28 +18,28 @@ The ruleset has 348 rules in 19 groups.
 | Headings (HEAD) | 10 | 3 | 4 | 0 | 0 | 3 | 0 |
 | Content quality (CONT) | 20 | 4 | 5 | 2 | 0 | 9 | 0 |
 | Links (LINK) | 16 | 11 | 2 | 0 | 0 | 3 | 0 |
-| Images (IMG) | 15 | 6 | 3 | 2 | 1 | 3 | 0 |
+| Images (IMG) | 15 | 6 | 3 | 3 | 0 | 3 | 0 |
 | Structured data (SCMA) | 20 | 4 | 3 | 10 | 0 | 3 | 0 |
 | GEO (GEO) | 30 | 1 | 5 | 11 | 0 | 13 | 0 |
 | AEO (AEO) | 25 | 0 | 5 | 3 | 0 | 17 | 0 |
 | Trust and expertise (TRST) | 20 | 0 | 1 | 7 | 0 | 12 | 0 |
 | International (INTL) | 15 | 6 | 3 | 1 | 0 | 5 | 0 |
-| Performance (PERF) | 20 | 9 | 7 | 0 | 3 | 1 | 0 |
-| Mobile (MOB) | 10 | 2 | 4 | 0 | 2 | 2 | 0 |
+| Performance (PERF) | 20 | 9 | 7 | 3 | 0 | 1 | 0 |
+| Mobile (MOB) | 10 | 2 | 4 | 2 | 0 | 2 | 0 |
 | Security (SEC) | 10 | 5 | 1 | 3 | 0 | 1 | 0 |
 | Discovery and indexing (DISC) | 20 | 14 | 2 | 3 | 0 | 1 | 0 |
 | Local SEO (LOC) | 15 | 0 | 4 | 5 | 0 | 6 | 0 |
 | Ecommerce (ECO) | 28 | 11 | 6 | 3 | 0 | 8 | 0 |
 | Video and media (MEDIA) | 12 | 0 | 1 | 9 | 0 | 2 | 0 |
 | Accessibility (ACCESS) | 12 | 3 | 2 | 5 | 0 | 2 | 0 |
-| **All** | **348** | **113** | **70** | **65** | **6** | **92** | **2** |
+| **All** | **348** | **113** | **70** | **71** | **0** | **92** | **2** |
 
 How to read the statuses:
 
 - **Covered**: an existing QC6 rule decides it on every page it applies to (or on the sample the rule documents).
 - **Partly covered**: a QC6 rule decides part of it. The note says which part.
 - **Newly covered**: one of the rules added by this work (the 12 of section 2, then the backlog rules of sections
-  2.1 to 2.7) decides it, fully or in the part the note names.
+  2.1 to 2.8) decides it, fully or in the part the note names.
 - **Missing, automatable**: it could be decided from what a check already fetches, but no rule exists yet. Section 6
   is the backlog.
 - **Needs a person or an outside service**: either it is a judgement (is this claim supported, is this the right
@@ -221,6 +221,32 @@ an HTML page is taken as no llms.txt.
 robots.txt disallowing `/llms.txt`, an error, a 5xx or 429, or a redirect to another site: nothing is judged, and
 fixes stay as they are.
 
+### 2.8 From the backlog: what the browser visit sees of the page's loading (6 rules, unscored)
+
+In `qc6/visit_page_checks.py`. No extra requests: these are read during the real-browser visit QC already makes, on
+the same sample (up to 25 pages per template, a random device each) and with the same route guard and host budget.
+When the page has settled, before any scrolling or consent click, a small script reads the page's positions, widths
+and JSON-LD types. Through the whole visit, QC counts the page's own answered requests (scripts, stylesheets, images
+and fonts; a request QC's guard blocked or one that failed isn't counted) and reads Chromium's console warnings
+about unused preloads. Only a compact summary is stored with the visit: counts, up to 10 examples and 10 hosts.
+
+Judged like the other visit rules: per template, a problem counts when it shows on at least half of that template's
+successful visits (of the device it applies to), and a fix is verified only when every page and device it was last
+found on had a successful visit in this check and the problem is gone from it.
+
+| QC6 rule | Severity | Ruleset | What it reports | Judged |
+|---|---|---|---|---|
+| `IMAGES_EAGER_BELOW_FOLD` | low | IMG-010 | 3 or more drawn images more than two screens down, without `loading="lazy"`, that the browser had already downloaded when the page settled, before anyone scrolled. | Every visit of the template |
+| `MOBILE_HORIZONTAL_OVERFLOW` | medium | MOB-002 | On the phone visit the page is wider than the screen (more than 2 px), with the widest element named. A page without a viewport tag is laid out 980 px wide and isn't counted here (`VIEWPORT_MISSING` covers it). | Phone visits |
+| `MOBILE_STRUCTURED_DATA_MISSING` | medium | MOB-010 | JSON-LD types in the page's server HTML (from the crawl) that the rendered phone page doesn't have. | Phone visits |
+| `THIRD_PARTY_SCRIPTS_MANY` | low | PERF-015 in part | 20 or more script files from hosts that aren't the site's own (the primary host, its domain and subdomains), with the top hosts. What each one costs isn't measured. | Every visit of the template |
+| `STATIC_FILE_REQUESTED_TWICE` | low | PERF-020 | A script, stylesheet, image or font requested more than once in one visit. A file referenced twice and served from the browser's memory cache is one request (checked in Chromium), so a file counted twice was downloaded twice. | Every visit of the template |
+| `PRELOAD_UNUSED` | low | PERF-019 | A `<link rel="preload">` that Chromium reports as not used within a few seconds of the load. | Every visit of the template |
+
+A visit stored without these facts (collection failed, or a visit from before this change) judges none of them on
+that page: their fixes there are held. A page not in this check's sample, or visited only on the other device for
+the two phone rules, leaves its fixes as they are.
+
 ## 3. AI crawler registry and policy
 
 The registry is the ruleset's list, with what each crawler's robots.txt group controls:
@@ -316,17 +342,9 @@ or not known. Told, never scored.
 Each of these could be decided from what a check already fetches, or with one extra request per check (marked). The
 High ones are built (section 2.1), and so are the commerce, local business, video and audio ones (section 2.2) and
 the page-level trust, accessibility, security and content ones (section 2.3) and the organisation compared across
-pages (section 2.4), two from response headers (section 2.5), the sitemaps' extensions (section 2.6) and llms.txt
-(section 2.7); these 6 are not yet. The order is the ruleset's severity, then ID.
-
-| Rule | Severity | What the rule checks | Note |
-|---|---|---|---|
-| IMG-010 | Medium | Check lazy loading | below-the-fold images loaded eagerly: the visit records positions |
-| MOB-002 | Medium | Detect horizontal overflow | horizontal overflow on the phone visit |
-| MOB-010 | Medium | Check mobile structured data | structured data on the phone visit against the server HTML |
-| PERF-015 | Medium | Inspect third-party scripts | third-party script count |
-| PERF-020 | Medium | Identify repeated network requests | the same file requested twice |
-| PERF-019 | Low | Detect unnecessary preloads | preloads never used |
+pages (section 2.4), two from response headers (section 2.5), the sitemaps' extensions (section 2.6), llms.txt
+(section 2.7) and what the browser visit sees of the page's loading (section 2.8). None is left: every rule the
+ruleset marks automatable now has a QC6 rule, fully or in the part its note names.
 
 ## 7. Full mapping
 

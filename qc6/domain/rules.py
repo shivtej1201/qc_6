@@ -1463,6 +1463,43 @@ _r("LCP_IMAGE_LAZY", "template", "high", "performance",
    "The largest image on screen ({value}) is the page's main content, and loading=\"lazy\" makes the browser wait before fetching it.",
    "Remove loading=\"lazy\" from the main (above the fold) image and add fetchpriority=\"high\". Keep lazy loading for images further down.",
    "Real-visitor checks find the main image loaded eagerly.")
+# what the real-browser visit sees of the page's loading (qc6.visit_page_checks; the ruleset backlog)
+_r("IMAGES_EAGER_BELOW_FOLD", "template", "low", "performance",
+   "Images far down {template} load before anyone scrolls",
+   "The browser fetches images the visitor may never reach, competing with the first screen: {value}.",
+   "Add loading=\"lazy\" to images below the first screen (keep the main, above the fold image eager).",
+   "Real-visitor checks find the images further down loaded only when scrolled to.")
+_r("MOBILE_HORIZONTAL_OVERFLOW", "template", "medium", "experience",
+   "{template} is wider than a phone screen",
+   "On a phone the page scrolls sideways, which makes it hard to read and use: {value}.",
+   "Find the element that is too wide (fixed widths, wide tables or images, negative margins) and let it shrink "
+   "to the screen (max-width: 100%, responsive tables, overflow-wrap).",
+   "Real-visitor checks on a phone find the page no wider than the screen.")
+_r("MOBILE_STRUCTURED_DATA_MISSING", "template", "medium", "technical",
+   "Structured data of {template} is missing on phones",
+   "Search engines index the phone version of a page, and it lacks structured data the page's HTML has: {value}.",
+   "Serve the same structured data to phones as to desktop browsers (dynamic serving and separate mobile pages "
+   "often leave it out).",
+   "Real-visitor checks on a phone find the same structured data as the page's HTML.")
+_r("THIRD_PARTY_SCRIPTS_MANY", "template", "low", "performance",
+   "{template} loads many scripts from other sites",
+   "Each other site's script costs a connection and main-thread time, and its owner can change it at any time: "
+   "{value}.",
+   "Remove the scripts you no longer use, load the rest after the page (async / defer, or on interaction), and "
+   "host the ones you can yourself.",
+   "Real-visitor checks find fewer scripts from other sites.")
+_r("STATIC_FILE_REQUESTED_TWICE", "template", "low", "performance",
+   "{template} requests the same file more than once",
+   "The browser downloads the same script, stylesheet, image or font again during one visit: {value}.",
+   "Include each file once, and serve files with a cache lifetime so a second reference is read from the cache.",
+   "Real-visitor checks find each file requested once.")
+_r("PRELOAD_UNUSED", "template", "low", "performance",
+   "{template} preloads files it doesn't use",
+   "The browser reports preloaded files not used within a few seconds of the load; they compete with what the page "
+   "needs: {value}.",
+   "Remove the <link rel=\"preload\"> of files the page doesn't use early, or match its as= and crossorigin to "
+   "how the file is used.",
+   "Real-visitor checks find every preloaded file used.")
 _r("PARAMETER_URL_INDEXABLE", "template", "medium", "technical",
    "{n_pages} {template} with URL parameters can be indexed",
    "Addresses with parameters ({value}) multiply the same content into many URLs, which splits ranking signals and wastes crawl time.",

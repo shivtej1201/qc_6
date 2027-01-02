@@ -135,6 +135,11 @@ def findings_from(results: List[VisitResult], host: str) -> Dict[str, Any]:
                 if r.get("flag"):
                     items.append(Item("CUSTOM_JS_FLAG", v.url, "visit", tpl, name, {"value": str(r.get("value"))[:110]},
                                       {"device": v.device, "value": r.get("value")}))
+    from qc6 import visit_page_checks as vpc                                # the page's loading (ruleset backlog)
+    pp_items, pp_below = vpc.findings(by_tpl, lambda rule, v, tpl, value, ev: Item(rule, v.url, "visit", tpl, "",
+                                                                                   {"value": value}, ev))
+    items.extend(pp_items)
+    below |= pp_below
     images = image_rendered.findings(results, image_render.MAX_IMAGES)     # Image QC part 3: each image as drawn
     items.extend(images["items"])
     challenged = [r for r in results if r.status == "challenged"]
@@ -179,7 +184,9 @@ async def visual_changes(pool, run_id: int, site_id: int, threshold: float = 0.1
 
 VISIT_RULES = ("LAYOUT_SHIFT", "SLOW_MAIN_CONTENT", "SLOW_RESPONSE_TO_TAP", "LCP_IMAGE_LAZY", "CONTENT_ONLY_AFTER_JS",
                "LINKS_ONLY_AFTER_JS", "CONSOLE_ERRORS", "CONSENT_SHIFTS_PAGE", "A11Y_SERIOUS", "CUSTOM_JS_FLAG",
-               "ACCESS_CHALLENGED") + image_rendered.RULES      # every rule findings_from can raise (all source 'visit')
+               "ACCESS_CHALLENGED") + image_rendered.RULES + (   # every rule findings_from can raise (all source 'visit')
+               "IMAGES_EAGER_BELOW_FOLD", "MOBILE_HORIZONTAL_OVERFLOW", "MOBILE_STRUCTURED_DATA_MISSING",
+               "THIRD_PARTY_SCRIPTS_MANY", "STATIC_FILE_REQUESTED_TWICE", "PRELOAD_UNUSED")   # qc6.visit_page_checks
 LCP_KEY = "_lcp_element"           # the LCP element, kept inside render_diff (the visits table has no column for it)
 
 
