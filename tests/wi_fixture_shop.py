@@ -18,7 +18,7 @@ import html
 import json
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 
 def page_html(n: int, spec: Dict[str, Any]) -> str:
@@ -71,16 +71,19 @@ class _Handler(BaseHTTPRequestHandler):
                                    f"<h2>All</h2>{links}</body></html>", "text/html; charset=utf-8")
         if p.startswith("/p/") and p[3:].isdigit() and int(p[3:]) < len(pages):
             n = int(p[3:])
-            return self._send(200, page_html(n, pages[n]), "text/html; charset=utf-8")
+            return self._send(200, page_html(n, pages[n]), "text/html; charset=utf-8",
+                              self.server.shop.headers)                  # type: ignore[attr-defined]
         if p.startswith("/img/"):
-            return self._send(200, b"\x89PNG\r\n\x1a\n", "image/png")
+            return self._send(200, b"\x89PNG\r\n\x1a\n", "image/png", self.server.shop.image_headers)  # type: ignore[attr-defined]
         return self._send(404, "<html><title>Not found</title><body>Not found</body></html>", "text/html")
 
-    def _send(self, code, body, ctype):
+    def _send(self, code, body, ctype, extra=None):
         b = body if isinstance(body, bytes) else body.encode()
         self.send_response(code)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(b)))
+        for k, v in (extra or {}).items():
+            self.send_header(k, v)
         self.end_headers()
         self.wfile.write(b)
 
@@ -89,9 +92,12 @@ class _Handler(BaseHTTPRequestHandler):
 
 
 class FixtureShop:
-    def __init__(self, pages: List[Dict[str, Any]], robots: str = "User-agent: *\nAllow: /\n"):
+    def __init__(self, pages: List[Dict[str, Any]], robots: str = "User-agent: *\nAllow: /\n",
+                 headers: Optional[Dict[str, str]] = None, image_headers: Optional[Dict[str, str]] = None):
         self.pages = pages
         self.robots = robots
+        self.headers = headers or {}                # extra response headers of the product pages
+        self.image_headers = image_headers or {}    # ... and of the images
         self.srv = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
         self.srv.shop = self                        # type: ignore[attr-defined]
         self.base = f"http://127.0.0.1:{self.srv.server_address[1]}"
