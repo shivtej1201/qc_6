@@ -8,6 +8,8 @@ os.environ["QC6_ENV_FILE"] = "none"        # never read a developer's own .env i
 # proxy and domain (qc6/host_guard.py). Tests of the guards themselves set these variables explicitly.
 os.environ.setdefault("QC6_DEV_CLIENTS", "testclient")
 os.environ.setdefault("QC6_ALLOWED_HOSTS", "testserver")
+# no log files from the app and workers that tests start (tests/test_health_and_logs.py turns them on itself)
+os.environ.setdefault("QC6_LOG_FILES", "0")
 TEST_DSN = os.environ.get("QC6_TEST_DATABASE_URL", "postgresql://postgres@127.0.0.1:5432/qc6_test")
 os.environ.setdefault("QC6_DATABASE_URL", TEST_DSN)
 
