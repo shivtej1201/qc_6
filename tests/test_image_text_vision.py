@@ -104,14 +104,15 @@ def test_cap_failure_and_timeout_are_not_read(monkeypatch):
 def test_tesseract_gets_a_png_made_by_qc_on_stdin(monkeypatch):
     got = {}
 
-    def fake_run(cmd, input, capture_output, timeout, check):
-        got["cmd"], got["png"] = cmd, input
+    def fake_run(cmd, input, capture_output, timeout, check, env):
+        got["cmd"], got["png"], got["threads"] = cmd, input, env.get("OMP_THREAD_LIMIT")
         return type("R", (), {"returncode": 0, "stdout": b"coming soon", "stderr": b""})()
     monkeypatch.setattr(OCR, "program", lambda: "/usr/bin/tesseract")
     monkeypatch.setattr(OCR.subprocess, "run", fake_run)
     assert II.inspect(coming_soon("JPEG"))["ocr"]["phrase"] == "coming soon"
     assert got["cmd"] == ["/usr/bin/tesseract", "stdin", "stdout", "--psm", "11", "-l", "eng"]
     assert got["png"][:8] == b"\x89PNG\r\n\x1a\n" and Image.open(io.BytesIO(got["png"])).mode == "L"
+    assert got["threads"] == "1"                          # one OpenMP thread (PR 6: oversubscription beside a crawl)
 
 
 @pytest.mark.skipif(not HAVE_TESSERACT, reason="Tesseract isn't installed here (it is optional)")
@@ -448,3 +449,24 @@ def test_check_notes_say_what_was_and_was_not_read():
                                                  "candidates": 5, "not_checked": 1, "stopped": "time budget"}}})
     assert n["ocr"] == "Text read inside 3 plain pictures; 1 say an image is missing. 1 not read (cap or error)."
     assert "4 of 5 pictures answered" in n["vision"] and "review" in n["vision"] and "time budget" in n["vision"]
+
+
+def test_the_ocr_cap_counts_per_check_across_tasks_and_threads(monkeypatch):
+    """PR 6: a worker process runs many checks (and several sites at once). Each check has its own QC6_IMAGE_OCR_MAX
+    count, carried into the tasks and decode threads it starts; one check never uses up or resets another's."""
+    monkeypatch.setattr(OCR, "program", lambda: "tesseract")
+    monkeypatch.setattr(OCR, "_run", lambda png: "coming soon")
+    monkeypatch.setenv("QC6_IMAGE_OCR_MAX", "2")
+    pic = coming_soon()
+
+    async def check():
+        OCR.new_budget()
+
+        async def one():
+            return (await II.inspect_async(pic))["ocr"]["state"]
+        return sorted(await asyncio.gather(*(asyncio.create_task(one()) for _ in range(3))))
+
+    async def two_sites_at_once():
+        return await asyncio.gather(asyncio.create_task(check()), asyncio.create_task(check()))
+    assert asyncio.run(two_sites_at_once()) == [["CAP", "READ", "READ"]] * 2
+    assert asyncio.run(check()) == ["CAP", "READ", "READ"]          # the next check starts again

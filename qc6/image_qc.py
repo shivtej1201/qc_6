@@ -79,9 +79,14 @@ def load(db_path: str, job: str) -> List[Dict[str, Any]]:
                               WHERE r.job_id = ? AND r.image_type IN ('HTTP_IMAGE', 'HTTPS_IMAGE')""", (job,)).fetchall()
     finally:
         c.close()
-    return [{"page": p, "image": u, "sources": [a for a in str(src or "").split("|") if a],
-             "alt_present": alt_p, "alt": str(alt or ""), "facts": _facts(f), "status": st, "location": str(loc or "")}
-            for p, u, src, alt_p, alt, f, st, loc in rows]
+    parsed: Dict[Any, Optional[Dict[str, Any]]] = {}    # an image's facts are parsed once, shared by its placements
+    out = []                                             # (read-only downstream; at 50K pages 150K rows -> 50K dicts)
+    for p, u, src, alt_p, alt, f, st, loc in rows:
+        if f not in parsed:
+            parsed[f] = _facts(f)
+        out.append({"page": p, "image": u, "sources": [a for a in str(src or "").split("|") if a],
+                    "alt_present": alt_p, "alt": str(alt or ""), "facts": parsed[f], "status": st, "location": str(loc or "")})
+    return out
 
 
 def _social_kind(sources: Iterable[str]) -> Optional[str]:
