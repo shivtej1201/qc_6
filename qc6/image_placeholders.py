@@ -16,7 +16,9 @@ Rules (shown, not scored until their severity is approved: owner decision D4):
 
 Not every repeated image is a problem: logos, icons, header / footer / navigation / sidebar / review images, images
 under 64 px, SVGs, pictures used by three or more templates (site-wide assets) and pictures on nearly every page of a
-larger template (template decoration) are never reported as repeated placeholders.
+larger template (template decoration) are never reported as repeated placeholders. Nor is a shared banner: one
+picture served from a single address on every page that uses it, with one description (owner decision; a real
+placeholder usually comes from each product's own address, or names a different product in each alt text).
 """
 from __future__ import annotations
 
@@ -37,6 +39,7 @@ REPEAT_MIN_PAGES = 5        # pages of one template showing the picture before i
 SITE_WIDE_TEMPLATES = 3     # a picture on pages of this many templates is a site-wide asset
 DECORATION_SHARE = 0.9      # on this share of a template's pages (templates of 10+ pages): template decoration
 MIN_SIDE = 64               # smaller images are icons / thumbnails: never repeated placeholders, never "flat"
+VARIED_ALTS = 3             # alt texts naming this many different things: a one-address picture is still reported
 # page areas whose repeated images are layout, not content (qcv5 html_parser component labels)
 LAYOUT_AREAS = frozenset({"Header", "Footer", "Navigation", "Header/Footer", "Modal / popup", "Sidebar", "Reviews"})
 _LAYOUT_WORDS = re.compile(r"logo|icon|sprite|badge|avatar|flag|payment|social|brand|favicon", re.I)
@@ -263,7 +266,9 @@ def findings(rows: List[Dict[str, Any]], registry: Sequence[Dict[str, Any]],
         urls = sorted(per_url)
         main = min(urls, key=lambda u: (-per_url[u], len(u), u))
         alts = {m["alt"].strip().lower() for m in members if m["page"] in flagged and m.get("alt", "").strip()}
-        varied = len(alts) >= 3
+        varied = len(alts) >= VARIED_ALTS
+        if len(urls) == 1 and not varied:
+            continue                                            # a shared banner: one address, one description
         conf = 0.7 if varied else 0.55
         why = (f"the same picture is the main image of {len(flagged)} different pages of one template"
                + (f", while their alt texts name {len(alts)} different things" if varied else ""))
