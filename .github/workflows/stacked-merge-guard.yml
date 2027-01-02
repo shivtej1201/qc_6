@@ -1,0 +1,49 @@
+name: Stacked merge guard
+# When a pull request is merged into a branch other than main (a stacked PR), say on the PR whether its changes will
+# reach main. If the base branch's own PR was already merged, the changes are stranded on a side branch: on
+# 2 January 2027 ten merged PRs (#197-#203, #206-#208) were in no release until a catch-up PR brought them in.
+# It only comments; it changes no branch.
+on:
+  pull_request:
+    types: [closed]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  guard:
+    if: github.event.pull_request.merged == true && github.event.pull_request.base.ref != github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }
+      - name: Will these changes reach the default branch?
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          OWNER: ${{ github.repository_owner }}
+          NUMBER: ${{ github.event.pull_request.number }}
+          BASE: ${{ github.event.pull_request.base.ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          DEFAULT: ${{ github.event.repository.default_branch }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch -q origin "$DEFAULT"
+          if git merge-base --is-ancestor "$HEAD_SHA" "origin/$DEFAULT"; then
+            echo "Already in $DEFAULT."; exit 0
+          fi
+          base_pr=$(gh api "repos/$REPO/pulls?state=all&head=$OWNER:$BASE&per_page=1" --jq '.[0] // empty | "\(.number) \(.state) \(.merged_at // "")"')
+          read -r bnum bstate bmerged <<< "${base_pr:-none none none}"
+          if [ -n "${bmerged:-}" ] && [ "$bmerged" != none ]; then
+            body="**Stranded merge.** This PR was merged into \`$BASE\`, but that branch's own PR #$bnum was already merged into \`$DEFAULT\` ($bmerged). So these changes are **not in \`$DEFAULT\`** and won't get there by themselves.
+
+          To bring them in, open a PR from \`$BASE\` (or from this PR's branch) into \`$DEFAULT\`, then check with \`git merge-base --is-ancestor $HEAD_SHA origin/$DEFAULT\`. See docs/handbook/02_SOP.md, \"Stacked PRs\"."
+          elif [ "$bstate" = open ]; then
+            body="Merged into \`$BASE\`. These changes reach \`$DEFAULT\` when PR #$bnum is merged into \`$DEFAULT\`. Merge the stack from the bottom, one PR at a time, into \`$DEFAULT\`."
+          else
+            body="Merged into \`$BASE\`, which has no open pull request into \`$DEFAULT\`. These changes are **not in \`$DEFAULT\`** until \`$BASE\` is merged there."
+          fi
+          gh api "repos/$REPO/issues/$NUMBER/comments" -f body="$body" --jq .html_url
