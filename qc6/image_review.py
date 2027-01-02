@@ -22,9 +22,9 @@ from __future__ import annotations
 from collections import defaultdict
 from typing import Any, Dict, Iterable, List, Optional
 
-from qc6 import image_placeholders, image_qc, image_rendered
+from qc6 import image_placeholders, image_qc, image_rendered, image_vision
 
-RULES = image_qc.RULES + image_placeholders.RULES + image_rendered.RULES
+RULES = image_qc.RULES + image_placeholders.RULES + image_rendered.RULES + image_vision.RULES
 DECISIONS = ("confirmed", "false_positive", "intentional", "needs_review", "resolved")
 DISMISS = ("false_positive", "intentional")
 DECISION_TEXT = {"confirmed": "Confirmed by a person", "false_positive": "False positive", "intentional": "Intentional",
@@ -77,6 +77,36 @@ def _item(r, decisions) -> Dict[str, Any]:
             "example_page": r["page"], "reason": value, "evidence": ev,
             "decision": d["decision"] if d else None, "decision_note": d["note"] if d else "",
             "decided_at": d["decided_at"].isoformat() if d and d.get("decided_at") else None}
+
+
+def check_notes(run_summary: Optional[Dict[str, Any]]) -> Dict[str, Optional[str]]:
+    """Plain words on part 5's optional steps for one check (the run summary's image_qc.ocr / .vision): whether the
+    text inside plain pictures was read and whether a vision model was asked. None where the check has no record."""
+    iq = (run_summary or {}).get("image_qc") or {}
+    ocr, vis = iq.get("ocr"), iq.get("vision")
+    o = None
+    if isinstance(ocr, dict):
+        if not ocr:
+            o = "No plain picture needed reading."
+        elif ocr.get("NOT_INSTALLED"):
+            o = f"Text inside {ocr['NOT_INSTALLED']} plain pictures was not read: Tesseract isn't installed on the server."
+        else:
+            read = sum(v for k, v in ocr.items() if k in ("PHRASE", "READ", "NO_TEXT"))
+            o = f"Text read inside {read} plain pictures; {ocr.get('PHRASE', 0)} say an image is missing."
+            left = sum(v for k, v in ocr.items() if k in ("CAP", "FAILED"))
+            if left:
+                o += f" {left} not read (cap or error)."
+    v = None
+    if isinstance(vis, dict):
+        if not vis.get("enabled"):
+            v = "Vision model: not used (" + str(vis.get("reason") or "off") + ")."
+        else:
+            v = (f"Vision model {vis.get('model')} ({vis.get('provider')}): {vis.get('answered', 0)} of "
+                 f"{vis.get('candidates', 0)} pictures answered, {vis.get('not_checked', 0)} not checked. Its findings "
+                 "always need a person's review.")
+            if vis.get("stopped"):
+                v += f" Stopped: {vis['stopped']}"
+    return {"ocr": o, "vision": v}
 
 
 async def summary(pool, site_id: int, run_id: int, items: bool = False, items_max: Optional[int] = ITEMS_MAX) -> Dict[str, Any]:

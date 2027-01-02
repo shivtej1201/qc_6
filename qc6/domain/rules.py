@@ -560,6 +560,22 @@ _r("IMG_ASPECT_RATIO_MISMATCH", "subject", "low", "experience",
    "Set width and height to the picture's real size (or any pair with the same ratio).",
    "The next check visits these pages on the same device and finds attributes with the picture's shape.")
 
+# ---- Image QC part 5: an optional vision model (qc6.image_vision; off by default, always needs review; not scored, D4)
+_r("IMG_CONTEXT_MISMATCH", "subject", "medium", "content",
+   "The main picture may not show what the page is about on {n_pages} pages: {subject}",
+   "A vision model looked at the page's main picture with its title and heading and judged that it shows something "
+   "else ({value}). Needs a person's review: a model's impression is not proof.",
+   "Look at the page: if the picture is wrong, upload the right one or fix the template that chooses it; if it is "
+   "right, mark the finding as a false positive.",
+   "The next check with the vision model on judges the page's main picture as matching, or the page shows another one.")
+_r("IMG_WRONG_VARIANT", "subject", "medium", "content",
+   "The main picture may show another variant on {n_pages} pages: {subject}",
+   "The page names a specific colour, size, pattern or model, and a vision model judged that the picture shows a "
+   "different one ({value}). Needs a person's review: a model's impression is not proof.",
+   "Look at the page: if the picture shows the wrong variant, link the variant's own picture; if it is right, mark "
+   "the finding as a false positive.",
+   "The next check with the vision model on judges the picture as showing the page's variant, or the page shows another one.")
+
 # ---- Website Intelligence: the site's own component definitions (qc6.wi; not scored, owner decision D4) ---------
 _r("WI_COMPONENT_MISSING", "subject", "medium", "experience",
    "Component '{subject}' is missing (pages: {n_pages})",

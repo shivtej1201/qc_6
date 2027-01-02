@@ -16,10 +16,11 @@ Google Gemini or Anthropic (Claude). The same guard rails whichever model writes
 """
 from __future__ import annotations
 
+import base64
 import json
 import os
 import re
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 import httpx
 
@@ -192,9 +193,15 @@ def _http_error(name: str, r: httpx.Response) -> AIUnavailable:
     return AIUnavailable(f"{name} answered HTTP {r.status_code}.")
 
 
-async def _ollama(c, system: str, user: str, temperature: float) -> str:
+Image = Optional[Tuple[bytes, str]]                 # (bytes, MIME type) for a vision model, or None
+
+
+async def _ollama(c, system: str, user: str, temperature: float, image: Image = None) -> str:
+    msg: Dict[str, Any] = {"role": "user", "content": user}
+    if image:
+        msg["images"] = [base64.b64encode(image[0]).decode("ascii")]
     body = {"model": c["model"], "stream": False, "format": "json", "options": {"temperature": temperature},
-            "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]}
+            "messages": [{"role": "system", "content": system}, msg]}
     try:
         async with _client(300) as cl:
             r = await cl.post(c["url"] + "/api/chat", json=body)
@@ -207,10 +214,14 @@ async def _ollama(c, system: str, user: str, temperature: float) -> str:
     return (r.json().get("message") or {}).get("content", "")
 
 
-async def _openai(c, system: str, user: str, temperature: float) -> str:
+async def _openai(c, system: str, user: str, temperature: float, image: Image = None) -> str:
     """OpenAI chat completions (or any server that speaks the same API) with JSON-object output."""
+    content: Any = user
+    if image:
+        content = [{"type": "text", "text": user},
+                   {"type": "image_url", "image_url": {"url": f"data:{image[1]};base64,{base64.b64encode(image[0]).decode('ascii')}"}}]
     body = {"model": c["model"], "temperature": temperature, "response_format": {"type": "json_object"},
-            "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]}
+            "messages": [{"role": "system", "content": system}, {"role": "user", "content": content}]}
     try:
         async with _client(120) as cl:
             r = await cl.post(c["url"] + "/chat/completions", json=body, headers={"Authorization": f"Bearer {_key('openai')}"})
@@ -224,9 +235,12 @@ async def _openai(c, system: str, user: str, temperature: float) -> str:
     return (ch.get("message") or {}).get("content") or ""
 
 
-async def _gemini(c, system: str, user: str, temperature: float) -> str:
+async def _gemini(c, system: str, user: str, temperature: float, image: Image = None) -> str:
     """Gemini generateContent with a JSON response."""
-    body = {"systemInstruction": {"parts": [{"text": system}]}, "contents": [{"role": "user", "parts": [{"text": user}]}],
+    parts: List[Dict[str, Any]] = [{"text": user}]
+    if image:
+        parts.append({"inlineData": {"mimeType": image[1], "data": base64.b64encode(image[0]).decode("ascii")}})
+    body = {"systemInstruction": {"parts": [{"text": system}]}, "contents": [{"role": "user", "parts": parts}],
             "generationConfig": {"temperature": temperature, "responseMimeType": "application/json"}}
     try:
         async with _client(120) as cl:
@@ -245,7 +259,7 @@ async def _gemini(c, system: str, user: str, temperature: float) -> str:
 _anthropic_client = None
 
 
-async def _anthropic(c, system: str, user: str, temperature: float) -> str:
+async def _anthropic(c, system: str, user: str, temperature: float, image: Image = None) -> str:
     """Anthropic Messages API through the official SDK. The model is told to answer with one JSON object only; a
     refusal (stop_reason "refusal") is reported in plain words."""
     global _anthropic_client
@@ -258,7 +272,10 @@ async def _anthropic(c, system: str, user: str, temperature: float) -> str:
     try:
         msg = await _anthropic_client.messages.create(
             model=c["model"], max_tokens=16000, system=system + "\nAnswer with one JSON object only, no other text.",
-            messages=[{"role": "user", "content": user}])
+            messages=[{"role": "user", "content": user if not image else [
+                {"type": "image", "source": {"type": "base64", "media_type": image[1],
+                                             "data": base64.b64encode(image[0]).decode("ascii")}},
+                {"type": "text", "text": user}]}])
     except anthropic.AuthenticationError:
         raise AIUnavailable("Anthropic refused the API key. Check QC6_ANTHROPIC_API_KEY on the server.")
     except anthropic.NotFoundError:
@@ -274,8 +291,9 @@ async def _anthropic(c, system: str, user: str, temperature: float) -> str:
     return "".join(b.text for b in msg.content if b.type == "text")
 
 
-async def chat_json(system: str, user: str, temperature: float = 0.2) -> Dict[str, Any]:
-    """One JSON answer from the chosen model. AIUnavailable with a plain reason otherwise."""
+async def chat_json(system: str, user: str, temperature: float = 0.2, image: Image = None) -> Dict[str, Any]:
+    """One JSON answer from the chosen model. AIUnavailable with a plain reason otherwise. With `image` (bytes, MIME
+    type) the picture goes with the question: the model must be a vision model (Image QC PR 5)."""
     c = config()
     if c["provider"] != "ollama":
         if not _key(c["provider"]):
@@ -283,7 +301,7 @@ async def chat_json(system: str, user: str, temperature: float = 0.2) -> Dict[st
         if not c["model"]:
             raise AIUnavailable(f"Set QC6_AI_MODEL to the {PROVIDER_NAMES[c['provider']]} model to use.")
     call = {"ollama": _ollama, "openai": _openai, "gemini": _gemini, "anthropic": _anthropic}[c["provider"]]
-    return _parse_json(await call(c, system, user, temperature))
+    return _parse_json(await call(c, system, user, temperature, image) if image else await call(c, system, user, temperature))
 
 
 async def generate(kind: str, ev: Dict[str, Any]) -> Dict[str, Any]:

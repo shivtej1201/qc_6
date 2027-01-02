@@ -56,8 +56,9 @@ def test_filters_and_report_rows():
 
 
 def test_every_image_rule_is_reviewed():
-    from qc6 import image_placeholders, image_qc, image_rendered
-    assert set(IRV.RULES) == set(image_qc.RULES) | set(image_placeholders.RULES) | set(image_rendered.RULES)
+    from qc6 import image_placeholders, image_qc, image_rendered, image_vision
+    assert set(IRV.RULES) == (set(image_qc.RULES) | set(image_placeholders.RULES) | set(image_rendered.RULES)
+                              | set(image_vision.RULES))
     assert len(IRV.RULES) == len(set(IRV.RULES))
 
 

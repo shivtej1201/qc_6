@@ -44,6 +44,7 @@ export function ImageQcPanel({ site }: { site: Site }) {
   ];
   return (
     <Panel title="Image QC" actions={<Button size="small" onClick={() => setPlaceholders(true)}>Placeholder images</Button>}>
+      {d.notes && (d.notes.ocr || d.notes.vision) && <p className="faint">{[d.notes.ocr, d.notes.vision].filter(Boolean).join(" ")}</p>}
       {!t || !t.images ? <p className="muted">No image problems in check #{d.run_id ?? "—"}. QC still reports what it could not measure on the check's
         summary; an image is never called correct only because it loaded.</p> : <>
         <p className="muted">{d.headline}</p>

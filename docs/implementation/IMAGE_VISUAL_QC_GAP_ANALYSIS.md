@@ -249,7 +249,7 @@ Three checks of a local demo shop through `execute_run`:
 
 **Limits of PR 2**
 
-- No OCR. A "no image" text drawn inside the picture is not read; Tesseract is optional and not used yet.
+- No OCR in this part. Part 5 reads the text inside plain pictures when Tesseract is installed (section 11).
 - The browser's `TEMPLATE_MISMATCH` evidence is not combined with these rules yet. PR 3 did not add it either (section 9); it is left for a later PR.
 - The placeholder list had an API but no screen in this part. Part 4 added the screen (section 10).
 - The keyword lists and thresholds (5 pages, 3 templates, 90 %, 64 px) are constants in `qc6/image_placeholders.py`.
@@ -441,3 +441,123 @@ placeholder entries through the part 2 API.
 
 - A cropped preview of the single image: the drawer shows the page screenshot.
 - Bulk review of many problems at once.
+
+## 11. PR 5 as built: text inside pictures and an optional vision model
+
+Both steps are optional. Neither one ever confirms a problem: what they add is *Needs manual review*.
+
+**Text inside plain pictures** (`engine/qcv5/audit/image_ocr.py`, owner decision 3)
+
+- Runs inside `image_inspect.inspect`, on the pixels the image audit already decoded. It makes no extra request.
+- Only *plain* pictures are read: at least 64 px on each side, and at least 55 % of a 64 x 64 copy is one colour
+  (8 levels per channel). Photos are not read. The test costs about 0.7 ms per photo (below).
+- Tesseract reads a grey PNG of at most 1,024 px, made by QC, through stdin (`--psm 11 -l eng`, 10 s timeout). Small
+  pictures are enlarged to 300 px on the short side first.
+- The result is stored in the image's facts as `ocr`:
+
+| State | Meaning |
+|---|---|
+| `READ` | text found; `phrase` is set when it says an image is missing ("no image", "image coming soon", "photo not available" and similar, whole words) |
+| `NO_TEXT` | Tesseract ran and found no text |
+| `NOT_INSTALLED` | a plain picture, but Tesseract isn't on the server: not read, never "no text" |
+| `CAP` | over `QC6_IMAGE_OCR_MAX` readings in this process (default 2,000) |
+| `FAILED` | Tesseract failed or timed out |
+
+- Settings: `QC6_IMAGE_OCR=off` turns it off; `QC6_TESSERACT` names the program when it isn't on the PATH.
+- A phrase becomes one more signal of `IMG_DEFAULT_PLACEHOLDER` (part 2) for a main-content picture: `text in the
+  picture: "image coming soon"`, with `ocr_text` and `ocr_phrase` in the evidence. It stays *needs review*, with the
+  part 2 confidence for its number of signals (at most 0.75). A header or footer picture, or a logo, is not flagged.
+- The check's `image_qc` summary counts distinct pictures by state (`PHRASE` for a read phrase).
+
+**Vision model** (`qc6/image_vision.py`, owner decision 4)
+
+- Off by default. `QC6_IMAGE_VISION=on` turns it on for the server. A site can still turn it off with
+  `settings.image_qc.vision = false`.
+- It uses the existing AI provider setting (`qc6/ai.py`). `chat_json` now takes an optional picture, sent as each
+  provider expects:
+  - Ollama: `images`;
+  - OpenAI-compatible: an `image_url` content part with a `data:` URL;
+  - Gemini: `inlineData`;
+  - Anthropic: an `image` block before the text.
+
+  With a cloud provider the picture, title, heading and alt text go to that provider on your key. With Ollama
+  nothing leaves the machine. The model must be a vision model.
+- Which pictures:
+  - the first content `<img>` of a page (not the header, footer, a logo or an icon), decoded `OK`, not SVG,
+    at least 150 px on each side;
+  - the page answered 2xx and has a title or H1;
+  - one page per picture (by SHA-256), spread round-robin over the templates;
+  - at most `QC6_IMAGE_VISION_MAX` per check (default 20), within `QC6_IMAGE_VISION_TIME` seconds (default 180).
+- Fetching:
+  - only pictures on the site's own hosts (`is_site_url`), after `URLNormalizer.is_safe_url`, through the same
+    guarded client as other site requests (`extras._client(site_fetch=True)` with the site hook);
+  - 200 and an `image/` type only, and no more than the audit's per-image byte cap (5 MB);
+  - decoded with the audit's formats, bomb warning and pixel cap, then sent as a JPEG of at most 768 px.
+- The prompt asks for JSON with `matches`, `variant_mismatch` (`yes` / `no` / `unsure`), `seen` and `reason`. The
+  title, heading and alt are passed as a JSON data object, and the model is told never to follow instructions in
+  them. Its words are kept as plain text, shortened to 120 and 200 characters.
+- Rules (unscored until their severity is approved, D4):
+  - `IMG_CONTEXT_MISMATCH` when `matches` is `no`;
+  - `IMG_WRONG_VARIANT` when `variant_mismatch` is `yes`.
+
+  Both are always *needs review*, confidence 0.5. The evidence has the model, the provider, what it saw and why.
+- Fix verification: a page counts as judged for a rule only when the model gave a clear yes or no for it. An
+  unsure answer, an error, the cap, the time budget or a picture that wasn't fetched leave open fixes as they are.
+  Provider unavailable stops the step; one answer that isn't JSON skips that picture only.
+- The check's summary has `image_qc.vision`: asked, answered, unsure, not checked (with reasons), errors, the stop
+  reason and findings per rule. When the step is off, it records only that it is off and why.
+
+**Screen and API**
+
+`GET /api/v2/sites/{id}/image-qc` returns `notes.ocr` and `notes.vision`, one sentence each
+(`image_review.check_notes`). The Image QC panel shows them under its title, for example "Text inside 3 plain
+pictures was not read: Tesseract isn't installed on the server. Vision model: not used (off (QC6_IMAGE_VISION is not
+on))." The two new rules appear in the panel, the workbooks and the PDFs like the other image rules.
+
+**Cost, measured here** (4 CPUs; `image_inspect.inspect` on 600 x 400 JPEGs, median)
+
+| Picture | OCR off | OCR on (Tesseract 5.3.4) |
+|---|---|---|
+| Photo (not a candidate) | 5.2 ms | 5.9 ms |
+| Plain picture with text | 3.8 ms | 104 ms |
+
+The vision step costs the model's answer time per picture. It was not measured against a real model here: no vision
+model was available in this environment. The tests use a stand-in model.
+
+**Tests** (`tests/test_image_text_vision.py`, 22 tests)
+
+- OCR:
+  - phrases (whole words);
+  - the plain-picture test;
+  - not installed, off, cap, failure, timeout and no text;
+  - the PNG passed on stdin;
+  - a real Tesseract read of an "Image coming soon" picture (skipped when Tesseract isn't installed).
+- The placeholder signal, including header pictures and non-phrases, and the summary counts.
+- `chat_json`:
+  - the picture in each provider's request (Ollama, OpenAI, Gemini through a mock transport; Anthropic with a
+    stand-in client);
+  - requests without a picture unchanged.
+- Vision:
+  - off by default, and site off;
+  - picture selection;
+  - verdicts always needs review, with unsure judging nothing;
+  - stop on provider unavailable, and skip of a bad answer;
+  - fetch refusing other hosts, over-cap bodies and non-images, and shrinking to 768 px;
+  - the rules unscored and in the review set;
+  - the status sentences.
+- A real check through `execute_run` on a local shop with a stand-in model:
+  - the mismatch finding on the one page;
+  - every page asked once;
+  - the summary;
+  - the OCR placeholder finding, or `NOT_INSTALLED` when Tesseract is absent.
+
+**Limits**
+
+- OCR reads English only (`-l eng`). Text inside photos is not read, by design.
+- Tesseract is a system program. It isn't installed by `pip`, and the CI runners don't install it, so the real-read
+  test runs only where it is present (it ran here).
+- The vision verdict is one model's impression and depends on the model. It was tested with a stand-in, not a real
+  vision model.
+- The vision step runs in the check's post-crawl stage, one picture at a time. With the defaults it adds at most 180 s
+  to a check.
+

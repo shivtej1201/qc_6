@@ -181,7 +181,13 @@ def summary(rows: List[Dict[str, Any]], found: List[Tuple[str, str, str, Dict[st
     per_rule: Dict[str, Dict[str, int]] = {r: {CONFIRMED: 0, NEEDS_REVIEW: 0} for r in RULES}
     for _p, rule, _u, _f, ev in found:
         per_rule[rule][ev["qc_verdict"]] += 1
+    ocr: Dict[str, str] = {}                        # PR 5: text read inside plain pictures (Tesseract, optional)
+    for row in rows:
+        o = (row["facts"] or {}).get("ocr")
+        if o and row["image"] not in ocr:
+            ocr[row["image"]] = "PHRASE" if o.get("phrase") else str(o.get("state") or "")
     return {"images": len(state), "decoded": by_state.get("OK", 0) + by_state.get("DECODE_FAILED", 0),
             "by_state": dict(sorted(by_state.items())), "findings": per_rule,
+            "ocr": dict(sorted(Counter(ocr.values()).items())),
             "confirmed": sum(v[CONFIRMED] for v in per_rule.values()),
             "needs_review": sum(v[NEEDS_REVIEW] for v in per_rule.values())}
