@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, type ImageDecision, type ImagePlaceholder, type ImageQcItem, type Site } from "../api";
 import { ErrorBox, count, useLoad } from "../ui";
 import { Button, DataTable, Drawer, Field, Panel, SegmentedControl, Skeleton, Stat, StatusBadge, useToast, type Column } from "../components/ui";
+import { cropRect, type Crop } from "./imageCrop";
 
 /* Image QC (qc6/image_review.py): per rule, problems confirmed by QC and problems that need manual review are counted
    apart; a person's decision is shown beside QC's verdict and never turns a needs-review problem into a confirmed one. */
@@ -140,8 +141,7 @@ function ImageQcDrawer({ site, item, canEdit, onClose, onDone }: { site: Site; i
         <p className="mono wrap-anywhere"><a href={item.image} target="_blank" rel="noreferrer noopener">{item.image}</a></p>
         {item.reason && <p>{item.reason}</p>}
         <p>Seen on {count(item.pages)} page(s), for example <a href={`#/page?url=${encodeURIComponent(item.example_page)}`}>{item.example_page}</a>.</p>
-        {item.evidence.screenshot && <img className="shot" src={api.objectUrl(String(item.evidence.screenshot))}
-          alt={`Screenshot of ${item.example_page}`} loading="lazy" />}
+        {item.evidence.screenshot && <ImagePreview key={item.fix_id} item={item} />}
         {ev.length > 0 && <dl className="kv mt-3.5">{ev.map(([k, v]) => <div key={k} className="contents"><dt>{k.replace(/_/g, " ")}</dt>
           <dd className="mono wrap-anywhere">{String(v)}</dd></div>)}</dl>}
         <p className="faint">Review: {item.decision ? `${DECISION_SHOWN[item.decision]}${item.decision_note ? ` — ${item.decision_note}` : ""}` : "not reviewed"}.
@@ -150,6 +150,46 @@ function ImageQcDrawer({ site, item, canEdit, onClose, onDone }: { site: Site; i
       </>}
     </Drawer>
   );
+}
+
+/** The image cut out of the visit's screenshot, outlined, with the page around it; the whole screenshot when the check
+   didn't record where the image is or the image is below the part the screenshot shows (imageCrop.ts). */
+function ImagePreview({ item }: { item: ImageQcItem }) {
+  const src = api.objectUrl(String(item.evidence.screenshot));
+  const ref = useRef<HTMLCanvasElement>(null);
+  const [crop, setCrop] = useState<Crop | null>(null);
+  const [shot, setShot] = useState<HTMLImageElement | null>(null);
+  const ev = item.evidence;
+  const placed = "position" in ev && "box" in ev;            // a rule that records no place shows the whole screenshot
+  useEffect(() => {                                          // a new item is a new component (key): no reset needed
+    if (!placed) return;
+    const img = new Image();
+    let live = true;
+    img.onload = () => { if (live) { setShot(img); setCrop(cropRect(ev.position, ev.box, ev.device, img.naturalWidth, img.naturalHeight)); } };
+    img.onerror = () => { if (live) setCrop({ ok: false, why: "The screenshot could not be loaded." }); };
+    img.src = src;
+    return () => { live = false; };
+  }, [ev, placed, src]);
+  useEffect(() => {
+    const c = ref.current;
+    if (!c || !shot || !crop || !crop.ok) return;
+    const g = c.getContext("2d");
+    if (!g) return;
+    g.drawImage(shot, crop.sx, crop.sy, crop.sw, crop.sh, 0, 0, crop.sw, crop.sh);
+    g.lineWidth = Math.max(2, Math.round(crop.sw / 200));
+    g.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue("--critical").trim() || "currentColor";
+    g.strokeRect(crop.mark.x, crop.mark.y, crop.mark.w, crop.mark.h);
+  }, [shot, crop]);
+  const whole = <img className="shot" src={src} alt={`Screenshot of ${item.example_page}`} loading="lazy" />;
+  if (!placed || !crop) return whole;
+  if (!crop.ok) return <>{crop.why && <p className="faint">{crop.why} The whole screenshot:</p>}{whole}</>;
+  return <figure className="m-0">
+    <canvas ref={ref} width={crop.sw} height={crop.sh} className="shot-crop" role="img"
+      aria-label={`The image on ${item.example_page}, outlined, cut from the visit's screenshot`} />
+    <figcaption className="faint">The image as the visit drew it{item.evidence.device ? ` (${String(item.evidence.device)})` : ""}, outlined,
+      cut from the visit's screenshot of the top of the page{crop.partly ? "; it goes on past the edge of the screenshot" : ""}.{" "}
+      <a href={src} target="_blank" rel="noreferrer noopener">Whole screenshot</a></figcaption>
+  </figure>;
 }
 
 function PlaceholderDrawer({ site, open, onClose }: { site: Site; open: boolean; onClose: () => void }) {
