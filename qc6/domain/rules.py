@@ -1362,6 +1362,20 @@ _r("PAGE_NOT_HTTPS", "template", "high", "security",
    "{n_pages} {template} are served over plain http://",
    "Browsers mark these pages Not secure, anything typed in them can be read on the way, and HTTPS is a ranking signal.",
    "Serve the pages over https:// and redirect the http:// addresses there.")
+# response headers the crawl received (qc6.ruleset_header_checks)
+_r("COOKIE_FLAGS_MISSING", "template", "low", "security",
+   "{n_pages} {template} set cookies without the flags they need",
+   "A cookie without Secure can travel over plain http, and a sign-in cookie without HttpOnly can be read by any "
+   "script on the page: {value}.",
+   "Set Secure on every cookie of an https site, HttpOnly on session and sign-in cookies, and SameSite=Lax (or Strict) "
+   "unless the cookie must be sent from other sites (then SameSite=None; Secure).",
+   "The next check finds the flags on every cookie.")
+_r("STATIC_FILES_NOT_CACHED", "subject", "low", "performance",
+   "Images of {subject} are served without a cache lifetime",
+   "Browsers download these images again on every visit instead of keeping them: {value}.",
+   "Serve images (and other static files) with Cache-Control: public, max-age=31536000 when their address changes with "
+   "the file, or a shorter max-age when it doesn't.",
+   "The next whole-site check finds a cache lifetime on the images.")
 _r("HTTP_NOT_REDIRECTED", "subject", "high", "security",
    "The http:// address of {subject} doesn't move visitors to https://",
    "People who type the address or follow old links stay on an insecure copy of the site ({value}).",

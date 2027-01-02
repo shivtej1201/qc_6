@@ -36,6 +36,7 @@ from qc6 import page_checks
 from qc6 import seo_checks
 from qc6 import answer_checks
 from qc6 import ruleset_cross_checks
+from qc6 import ruleset_header_checks
 from qc6 import content_quality
 from qc6 import seo_extract
 from qc6.components import component as component_of
@@ -1435,7 +1436,8 @@ async def import_coverage(pool, run_id: int, site: Dict[str, Any], db_path: str,
     from qc6 import image_qc
     img_qc: Optional[Dict[str, Any]] = None
     img_rows: Optional[List[Dict[str, Any]]] = None
-    rule_pages.update({r: set() for r in image_qc.RULES + ("IMG_DEFAULT_PLACEHOLDER", "IMG_REPEATED_PLACEHOLDER")})
+    rule_pages.update({r: set() for r in image_qc.RULES + ("IMG_DEFAULT_PLACEHOLDER", "IMG_REPEATED_PLACEHOLDER",
+                                                          "STATIC_FILES_NOT_CACHED")})
     if images_on:                                      # visual image QC: the decoded facts of each image (qc6.image_qc)
         try:
             img_rows = await asyncio.to_thread(image_qc.load, db_path, job)
@@ -1447,6 +1449,14 @@ async def import_coverage(pool, run_id: int, site: Dict[str, Any], db_path: str,
             rule_pages.update({r: {u for u, st in ok_status.items() if st and 200 <= st < 300} for r in image_qc.RULES})
             img_qc = {"conclusive": image_qc.conclusive_images(img_rows), "referenced": {r["image"] for r in img_rows},
                       "summary": image_qc.summary(img_rows, img_found)}
+            judged, cache = ruleset_header_checks.site_finding(img_rows)      # PERF-012: the images' cache lifetime
+            if judged and spot is None:
+                home = site.get("base_url") or f"https://{site['primary_host']}/"
+                rule_pages["STATIC_FILES_NOT_CACHED"] = {home}
+                if cache:
+                    items.append(Item("STATIC_FILES_NOT_CACHED", home, "coverage", None, site["primary_host"],
+                                      {"value": cache[0]}, {"component": component_of("STATIC_FILES_NOT_CACHED"),
+                                                            "detail": cache[0], "images": cache[1]}))
         except Exception:                              # noqa: BLE001 - a failed checker judges nothing
             log.exception("visual image QC failed for run %s", run_id)
             checker_errors["image_qc"] = "exception"
@@ -1528,6 +1538,8 @@ async def import_coverage(pool, run_id: int, site: Dict[str, Any], db_path: str,
                                   {"value": f"{co2[0]:.2f} g CO2e per view (rating {co2[1]})"},
                                   {"component": "Page weight", "co2_g": co2[0], "rating": co2[1], "bytes": w.get("total"),
                                    "measurements": E.co2(co2[0]) + E.transfer("page weight", w.get("total"))}))
+    rule_pages["COOKIE_FLAGS_MISSING"] = {u for u, res in (page_scans or {}).items() if isinstance(res, dict)
+                                          and isinstance(res.get("hdr"), dict) and "set-cookie" in res["hdr"]}
     rule_pages.update({r: {u for u, res in (page_scans or {}).items() if isinstance(res, dict) and "hdr" in res}
                        for r in HEADER_RULES})        # pages whose response headers were recorded
     if page_scans:                                     # security headers and HTTPS, per page (qc6.security_checks)
@@ -1539,6 +1551,12 @@ async def import_coverage(pool, run_id: int, site: Dict[str, Any], db_path: str,
             for rule, value in security_checks.page_findings(url, res["hdr"]):
                 items.append(Item(rule, url, "coverage", db_tpl.get(page_tpl.get(url, -1)), "", {"value": value},
                                   {"component": component_of(rule), "detail": value}))
+            bad = ruleset_header_checks.cookie_problems(url, res["hdr"])     # SEC-009: names and flags only
+            if bad:
+                value = f"{len(bad)} cookie(s) without the flags they need: {bad[0]}"
+                items.append(Item("COOKIE_FLAGS_MISSING", url, "coverage", db_tpl.get(page_tpl.get(url, -1)), "",
+                                  {"value": value}, {"component": component_of("COOKIE_FLAGS_MISSING"), "detail": value,
+                                                     "cookies": bad[:10]}))
     rule_pages["HTTP_NOT_REDIRECTED"] = set()           # judged only when the request below gave an answer
     if spot is None:                                   # http:// of the home page moves to https://? (one request)
         try:
