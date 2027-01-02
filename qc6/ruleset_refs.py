@@ -78,6 +78,8 @@ REFS: Dict[str, Tuple[Tuple[str, str], ...]] = {
     "LINK_MALFORMED": (("TECH-020", "C"),),
     "LINK_NO_ANCHOR_TEXT": (("ACCESS-005", "C"),),
     "LINK_TO_NON_CANONICAL": (("LINK-015", "C"),),
+    "LLMS_TXT_INVALID": (("GEO-026", "P"),),
+    "LLMS_TXT_LINK_BROKEN": (("GEO-026", "P"),),
     "LOCAL_BUSINESS_ADDRESS_MISSING": (("LOC-002", "N"),),
     "LOCAL_BUSINESS_HOURS_MISSING": (("LOC-004", "N"),),
     "LOCAL_BUSINESS_PHONE_MISSING": (("LOC-003", "N"),),

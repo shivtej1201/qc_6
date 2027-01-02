@@ -1406,6 +1406,17 @@ _r("IMAGE_SITEMAP_MISSING", "subject", "low", "content",
    "Image entries in a sitemap help search engines find images, above all ones loaded by scripts: {value}.",
    "Add <image:image> entries (the image sitemap extension) to the sitemap entries of the pages that show the images.",
    "The next whole-site check finds images listed in a sitemap.")
+# the site's /llms.txt (qc6.ruleset_llms_checks; subject and page: the llms.txt address)
+_r("LLMS_TXT_LINK_BROKEN", "subject", "low", "content",
+   "The llms.txt of {subject} links to pages that don't work",
+   "AI tools that read llms.txt are sent to pages that are broken, moved or kept out of search: {value}.",
+   "Point each link in llms.txt at the page's current, indexable address, or remove the link.",
+   "The next whole-site check finds every llms.txt link to the site's pages answering.")
+_r("LLMS_TXT_INVALID", "subject", "low", "content",
+   "The llms.txt of {subject} has no title",
+   "An llms.txt needs at least an H1 title naming the site or project: {value}.",
+   "Start llms.txt with a line '# <site or project name>', then a short summary and the links.",
+   "The next whole-site check finds an H1 title in llms.txt.")
 _r("HTTP_NOT_REDIRECTED", "subject", "high", "security",
    "The http:// address of {subject} doesn't move visitors to https://",
    "People who type the address or follow old links stay on an insecure copy of the site ({value}).",
