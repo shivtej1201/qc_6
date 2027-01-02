@@ -107,7 +107,8 @@ function Loaded({ run, s, reload }: { run: number; s: ContentSummary; reload: ()
       <div className="panel-head">
         <p className="section-label m-0" id="cq-h">Content quality: spelling, grammar, punctuation, language</p>
         <span className="row flex flex-row gap-2">
-          <a className="btn small" href={`/api/v2/runs/${run}/content-quality.xlsx`} download>Workbook (Excel, 12 sheets)</a>
+          <a className="btn small" href={`/api/v2/runs/${run}/content-quality.xlsx`} download
+            title="Made while you wait. For a large check, build it in the background on the Reports screen (Report Centre).">Workbook (Excel, 12 sheets)</a>
           <a className="btn small" href={`/api/v2/runs/${run}/content-quality/issues.csv?${qs}`} download>Filtered (CSV)</a>
           {sel.size > 0 && <a className="btn small" href={`/api/v2/runs/${run}/content-quality/issues.csv?ids=${[...sel].join(",")}`} download>Selected (CSV)</a>}
         </span>

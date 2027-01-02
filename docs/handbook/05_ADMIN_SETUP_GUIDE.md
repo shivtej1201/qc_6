@@ -168,3 +168,29 @@ For changes to QC itself, follow SOP §12 (pull requests, approval, stacked PRs 
 | **Crawl queue** | checks move from queued to running to completed |
 | **Command Center** | opens quickly; the last check's date is what you expect |
 | Disk | the data folder has room for the next check's crawl file and screenshots (evidence cap 500 MB) |
+
+### The health address
+
+`GET /api/v2/health` answers without sign-in, for an uptime monitor, a load balancer or a container health check:
+
+| Answer | Meaning |
+|---|---|
+| **200**, `"status": "ok"` | the database answers, every migration is applied, a worker reported in the last 45 s, over 1 GB free |
+| **200**, `"status": "degraded"` | QC serves, but no worker is running (checks wait in the queue) or the data folder has under 1 GB free |
+| **503**, `"status": "unavailable"` | the database doesn't answer, or an update's migration hasn't run yet |
+
+Opened on the server itself (`curl http://127.0.0.1:8003/api/v2/health`), it also shows the figures: database answer
+time, migrations applied, workers busy and idle, free disk. From anywhere else it shows only each check's status.
+
+### Log files
+
+Each part of QC writes its own file in the data folder's `logs` folder: `api.log` for the web app and
+`worker-<id>.log` for each worker. A file rotates at 10 MB and the 5 previous ones are kept (at most 60 MB each).
+Passwords, tokens and keys are masked before anything is written. Send a log file when reporting a problem; read it
+first if you want to be sure what it contains.
+
+| Setting | Default | Effect |
+|---|---|---|
+| `QC6_LOG_FILES` | `1` | `0` turns the files off (the window or service log still shows warnings and errors) |
+| `QC6_LOG_DIR` | `<data>/logs` | another folder for the files |
+| `QC6_LOG` | `INFO` | the level written: `DEBUG`, `INFO`, `WARNING` or `ERROR` |

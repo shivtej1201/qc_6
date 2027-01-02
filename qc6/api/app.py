@@ -42,6 +42,8 @@ WEB_DIST = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    from qc6 import logs
+    logs.setup_file_logging("api")            # <data>/logs/api.log (QC6_LOG_FILES=0 turns it off)
     # The web app starts even while the database is away (a restart during an outage): requests then answer 503
     # "the database isn't answering", /api/v2/system/connection says so, and the pool is made on the first request
     # after the database is back.
@@ -2256,6 +2258,82 @@ async def system_connection(request: Request):
             "details_shown": trusted}
 
 
+HEALTH_CACHE_S = 2.0                          # one set of probes per 2 s, however many monitors ask
+LOW_DISK_BYTES = 1024 ** 3                   # twice the screenshot evidence cap (500 MB)
+_HEALTH: Dict[str, Any] = {"at": 0.0, "code": 200, "body": None}
+
+
+async def _health_probe() -> Tuple[int, Dict[str, Any]]:
+    import shutil
+    import time as _t
+    from qc6 import connectivity
+    from qc6.db import migrate as migrate_mod
+    checks: Dict[str, Dict[str, Any]] = {}
+    t0 = _t.monotonic()
+    pool = None
+    try:
+        pool = await asyncio.wait_for(get_pool(), 3)
+        db_ok = await connectivity.db_usable(pool, timeout=2, expire=False)
+    except Exception:                         # noqa: BLE001 - the database is away
+        db_ok = False
+    checks["database"] = {"status": "ok" if db_ok else "unavailable", "ms": round((_t.monotonic() - t0) * 1000)}
+    if db_ok:
+        try:
+            done = {r["version"] for r in await pool.fetch("SELECT version FROM schema_migrations")}
+            want = {f for f in os.listdir(migrate_mod.HERE) if f.endswith(".sql")}
+            missing = sorted(want - done)
+            checks["migrations"] = {"status": "ok" if not missing else "behind", "applied": len(want & done),
+                                    "expected": len(want), "missing": missing[:20]}
+        except Exception as e:                # noqa: BLE001 - no schema_migrations table yet
+            checks["migrations"] = {"status": "behind", "error": type(e).__name__}
+        try:
+            from qc6.workers import runner
+            counts = await runner.worker_counts(pool)
+            checks["worker"] = {"status": "ok" if counts["total"] else "none", **counts,
+                                "quiet_after_s": runner.WORKER_QUIET_S}
+        except Exception as e:                # noqa: BLE001 - no workers table yet
+            checks["worker"] = {"status": "unknown", "error": type(e).__name__}
+    else:
+        checks["migrations"] = {"status": "unknown"}
+        checks["worker"] = {"status": "unknown"}
+    try:
+        du = shutil.disk_usage(settings.data_dir if os.path.isdir(settings.data_dir) else ".")
+        checks["disk"] = {"status": "ok" if du.free >= LOW_DISK_BYTES else "low", "free_bytes": du.free,
+                          "total_bytes": du.total, "min_free_bytes": LOW_DISK_BYTES}
+    except OSError as e:
+        checks["disk"] = {"status": "unknown", "error": type(e).__name__}
+    ready = db_ok and checks["migrations"]["status"] == "ok"
+    status = "unavailable" if not ready else ("ok" if all(c["status"] == "ok" for c in checks.values()) else "degraded")
+    return (200 if ready else 503), {"status": status, "version": app.version, "checks": checks,
+                                     "checked_at": connectivity._now_iso(_t.time())}
+
+
+@app.get("/api/v2/health")
+async def health(request: Request):
+    """For uptime monitors, load balancers and container health checks; no sign-in. 200 while QC can serve (the
+    database answers and every migration is applied), 503 while it can't. "degraded" (still 200): no worker has
+    reported in the last 45 s (checks would wait in the queue) or the data folder has under 1 GB free.
+    Callers QC already trusts without sign-in (this machine, or the dev-mode clients) also see the figures; everyone
+    else sees only each check's status. Never a host name, path, address or credential."""
+    import time as _t
+    from qc6 import auth
+    from qc6.host_guard import dev_client_allowed
+    now = _t.monotonic()
+    if _HEALTH["body"] is None or now - _HEALTH["at"] > HEALTH_CACHE_S:
+        code, body = await _health_probe()
+        _HEALTH.update(at=_t.monotonic(), code=code, body=body)
+    code, body = _HEALTH["code"], _HEALTH["body"]
+    client = request.client.host if request.client else ""
+    try:
+        trusted = client in ("127.0.0.1", "::1") or (auth.mode() == "dev" and dev_client_allowed(client))
+    except Exception:                         # noqa: BLE001
+        trusted = False
+    if not trusted:
+        body = {"status": body["status"], "checks": {k: {"status": v["status"]} for k, v in body["checks"].items()},
+                "checked_at": body["checked_at"]}
+    return JSONResponse({**body, "details_shown": trusted}, status_code=code)
+
+
 async def _recover_stale_when_settled(pool) -> None:
     """Take checks back from workers that stopped answering, but not just after a database outage: then every
     heartbeat is old, also those of workers reconnecting right now. No worker is judged gone until they have had one
@@ -3632,6 +3710,7 @@ async def build_run_report(run_id: int, body: Optional[BuildReportBody] = None, 
 async def site_reports(site_id: int, me=Depends(current_member)):
     """The Reports screen: the site's checks, newest first (50), each with which reports it can give and the state of
     its stored report package. Read-only: nothing is built here."""
+    from qc6 import content_workbook as CW
     await site_for(site_id, me)
     pool = await get_pool()
     runs = [dict(r) for r in await repo.list_runs_for_site_reports(pool, site_id)]
@@ -3657,7 +3736,9 @@ async def site_reports(site_id: int, me=Depends(current_member)):
                     "page_reports": done and r["has_pages"],        # export.* / non-domain / crawl file: a finished page list
                     "package": r["status"] in ("completed", "cancelled", "paused", "failed"),
                     # the component workbook (WI-6): a finished check with component results
-                    "components": r["status"] in ("completed", "cancelled", "paused", "failed") and r["has_components"]},
+                    "components": r["status"] in ("completed", "cancelled", "paused", "failed") and r["has_components"],
+                    # the content quality workbook: a finished check with a content analysis (content.db)
+                    "content": r["status"] in ("completed", "cancelled", "paused", "failed") and CW.has_analysis(r["id"])},
             "package": None if pkg is None else _report_out({**pkg, "detail": {}}),
             "package_pending": pending.get(r["id"]),
         })
@@ -4545,26 +4626,13 @@ class ContentReviewIn(BaseModel):
 
 
 async def _content_spill(run: Dict[str, Any]) -> str:
-    """The check's content spill (qc6.content_report.cached_spill), with page types and the previous check."""
-    from qc6 import content_quality as CQ, content_report as CR, report_package as RP
-    pool = await get_pool()
-    rd = RP.run_dir(run["id"])
-    if not os.path.exists(CQ.db_path(rd)):
+    """The check's content spill (qc6.content_workbook.spill: page types and the previous check)."""
+    from qc6 import content_workbook as CW
+    spill = await CW.spill(await get_pool(), run)
+    if spill is None:
         raise problem(404, "No content analysis for this check",
                       "Content quality is recorded by checks made since it was added (and not turned off in the site's "
                       "settings). Run a new check.")
-    prev_db = None
-    for r in await pool.fetch("""SELECT id FROM runs WHERE site_id = $1 AND id < $2 AND status = 'completed'
-                                 ORDER BY id DESC LIMIT 10""", run["site_id"], run["id"]):
-        cand = CQ.db_path(RP.run_dir(r["id"]))
-        if os.path.exists(cand):
-            prev_db = cand
-            break
-    templates = {r["url"]: r["name"] for r in await pool.fetch(
-        """SELECT p.url, t.name FROM pages p JOIN templates t ON t.id = p.template_id WHERE p.run_id = $1""", run["id"])}
-    spill = await asyncio.to_thread(CR.cached_spill, rd, templates, prev_db)
-    if spill is None:
-        raise problem(404, "No content analysis for this check")
     return spill
 
 
@@ -4664,18 +4732,11 @@ async def content_quality_issues_csv(run_id: int, cat: str = Query("", max_lengt
 async def content_quality_workbook(run_id: int, me=Depends(current_member)):
     """Website_Content_Quality_Intelligence_Report.xlsx: 12 sheets (summary, pages, spelling, grammar, punctuation,
     duplicates, languages, repeated mistakes, every extracted block, content quality, fix tracker, rules)."""
-    from qc6 import content_quality as CQ, content_report as CR, content_review as CRV, report_cache
+    from qc6 import content_report as CR, content_workbook as CW, report_cache
     run, site = await _seo_run(run_id, me)
     spill = await _content_spill(run)
     pool = await get_pool()
-    reviews = await CRV.for_site(pool, site["id"])
-    total = await pool.fetchval("SELECT count(*) FROM pages WHERE run_id = $1", run_id)
-    meta = {"site": site.get("name") or site.get("primary_host") or "", "run_id": run_id,
-            "started_at": run["started_at"].strftime("%Y-%m-%d %H:%M") if run.get("started_at") else "",
-            "finished_at": run["finished_at"].strftime("%Y-%m-%d %H:%M") if run.get("finished_at") else "",
-            "total_urls": int(total or 0)}
-    cfg = CQ.config(site.get("settings"))
-    rev_sig = json.dumps(sorted((k, v.get("state"), v.get("decided_at"), v.get("revalidation")) for k, v in reviews.items()))
+    inp = await CW.inputs(pool, run, site)                   # the same inputs the Report Centre's builder uses
 
     def make() -> bytes:
         import tempfile
@@ -4683,14 +4744,12 @@ async def content_quality_workbook(run_id: int, me=Depends(current_member)):
         os.close(fd)
         try:
             with _SEO_WORKBOOK_BUILDS:                 # one XlsxWriter build at a time (see _seo_workbook)
-                CR.write(tmp, spill, meta, reviews, cfg)
+                CR.write(tmp, spill, inp["meta"], inp["reviews"], inp["cfg"])
             with open(tmp, "rb") as f:
                 return f.read()
         finally:
             os.unlink(tmp)
-    body = await report_cache.cached("content_quality_xlsx", [spill],
-                                     [CR.VERSION, CQ.VERSION, run_id, rev_sig, json.dumps(cfg, sort_keys=True),
-                                      meta["site"], meta["total_urls"]], make)
+    body = await report_cache.cached("content_quality_xlsx", [spill], inp["key"], make)
     await services.log(pool, me["workspace_id"], me["id"], "content_quality.xlsx", f"run:{run_id}", {})
     return Response(body, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                     headers={"Content-Disposition": f'attachment; filename="{CR.FILENAME}"'})
