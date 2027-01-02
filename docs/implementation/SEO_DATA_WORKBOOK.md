@@ -70,6 +70,11 @@ Like the scorecard (decision D4), they are informational; QC's health score is u
 | 16 Fix Priority | fix | see below |
 | 17 Rule Reference | rule | all 225 rules with severity, scope, dimension, category, whether scored, why / fix / verify, and the ruleset IDs (C covered, P partly, N new) |
 | 18 Data Dictionary, 19 Method | — | what every column and status means, and how the workbook is made |
+| 20 Pareto Analysis | rule | findings, share and cumulative share of all findings, addresses affected, share of the check's pages, fixes; "in the first 80 %" for the rules needed to reach 80 % of findings |
+| 21 Root Cause Analysis | cause | **Confirmed**: a fix whose findings share one value (the same broken address) on several pages. **Inferred**: a rule on at least 80 % and 5 of a template's, folder's or the whole check's pages, labelled a likely cause that is not proven |
+| 22 Pivot Summary | table × group | pre-aggregated counts, not Excel PivotTables: findings and pages by category and severity, by template, by folder; pages by HTTP status class; rows of 03–06 by element and status. Each row names the sheet and column it counts |
+| 23 Rule Coverage | rule | eligible, checked, passed, failed, not checked, no answer, not applicable, checker error, coverage %. The page view's order of states (`qc6.seo_status.rule_state`); a page the rule didn't judge is never a pass |
+| 24 Reconciliation | measure | PostgreSQL's own counts (pages, findings, fixes, pages and addresses with a finding) beside the workbook's rows, with Matches / Differs and the reason for a difference |
 
 Sheets 08 and 09 come from the check's content analysis. A check without it (made before content quality, or with it
 turned off for the site) has a note on both sheets instead of rows.
@@ -152,6 +157,22 @@ duplicated:
   total equals the number of findings.
 - **No duplicates:** the three issue sheets together hold exactly the check's findings, each once.
 
+## The analyst sheets (20–24)
+
+`qc6/workbook_analysis.py`. They read the same rows as the other sheets and add no threshold, score or rule of their
+own. The metric definitions (grain, denominator) are in `docs/implementation/MASTER_INTELLIGENCE_GAP_ANALYSIS.md`,
+section 4.
+
+- Findings and pages are separate numbers throughout: one page with two findings of a rule is 2 findings, 1 page.
+- A share with nothing to divide by is blank, never 0 % or 100 %.
+- Shares of pages count pages of the check only. Findings on robots.txt, sitemaps or link targets are counted in the
+  findings tables, as "(not a page of the check)".
+- Rule coverage with no page record (a check made before per-page states were kept, or an imported one) is an empty
+  sheet that says so. It never shows a rule as passed.
+- Passed includes pages where a rule had nothing to judge (a page without images for an image rule). The page view
+  shows those pages as not applicable.
+- Rules judged for the host (robots.txt, server headers) are listed with their findings only.
+
 ## Limits (what the workbook does not show)
 
 - Heading visibility is not checked (server HTML); nor are link `title` / `target` or image `srcset` / `sizes` /
@@ -166,5 +187,15 @@ duplicated:
 
 ## Measured
 
-See the PR description for the figures measured on the final commit (a 10,000-page local benchmark site, with
-the site's default request rates).
+Sheets 20–24, the functions alone on synthetic data (20 templates, 20 folders, 15 findings per page over 60 rules,
+a page record with every rule), measured on a 4-core container while another test run was using it:
+
+| Pages | Findings | Pareto | Root cause | Pivot | Coverage | Peak memory |
+|---|---|---|---|---|---|---|
+| 10,000 | 150,000 | 0.3 s | 1.1 s | 1.1 s | 2.2 s | 46 MB |
+| 100,000 | 1,500,000 | 3.6 s | 12.0 s | 11.1 s | 10.8 s | 286 MB |
+
+This is not a crawl benchmark.
+
+For the whole workbook, see the PR descriptions for the figures measured on a 10,000-page local benchmark site with
+the site's default request rates.

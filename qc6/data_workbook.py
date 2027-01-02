@@ -28,7 +28,7 @@ from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from typing import Any, Dict, Iterable, Iterator, List, Optional, Sequence, Tuple
 
-VERSION = 3                                           # 2: sheets 08 and 09 (content quality); 3: links CSV
+VERSION = 4                                           # 2: sheets 08 and 09 (content quality); 3: links CSV; 4: 20-24
 SHEET_MAX_ROWS = 1_048_576
 CELL_MAX = 32_000                                     # Excel keeps at most 32,767 characters in a cell
 
@@ -44,6 +44,8 @@ FIX_STATES = ("Open", "In progress", "Fixed - waiting for next check", "Verified
 QC_FIX_STATE = {"open": "Open", "in_progress": "In progress", "fixed_pending_check": "Fixed - waiting for next check",
                 "verified": "Verified fixed", "wont_fix": "Won't fix"}
 
+from qc6 import workbook_analysis as WA  # noqa: E402  (20-24: Pareto, root cause, pivot, coverage, reconciliation)
+
 SHEETS = {
     "summary": "01 Executive Summary", "pages": "02 Page Inventory", "meta": "03 Metadata Details",
     "headings": "04 Heading Details", "images": "05 Image Details", "links": "06 Link Details",
@@ -51,6 +53,7 @@ SHEETS = {
     "seo": "10 SEO Issues", "geo": "11 GEO Issues", "aeo": "12 AEO Issues",
     "tech": "13 Technical Details", "perf": "14 Performance", "dups": "15 Duplicate Analysis",
     "fixes": "16 Fix Priority", "rules": "17 Rule Reference", "dict": "18 Data Dictionary", "method": "19 Method",
+    **WA.SHEETS,
 }
 
 AEO_RULES = {"QUESTION_HEADING_NO_ANSWER", "FAQ_SCHEMA_NOT_VISIBLE"}
@@ -268,7 +271,8 @@ async def inputs(pool, run: Dict[str, Any], site: Dict[str, Any], db_path: str) 
         sc = await SC.scorecard(pool, run_id, db_path)
     except Exception:                                  # noqa: BLE001  the workbook goes on without the scores
         sc = None
-    return {"spill": spill, "run": dict(run), "site": dict(site), "db": db_path, "scorecard": sc}
+    return {"spill": spill, "run": dict(run), "site": dict(site), "db": db_path, "scorecard": sc,
+            "db_counts": await WA.db_counts(pool, run_id)}
 
 
 def cleanup(inp: Dict[str, Any]) -> None:
@@ -1190,6 +1194,21 @@ DICTIONARY: Tuple[Tuple[str, str, str], ...] = (
     ("16 Fix Priority", "Status", "QC's own fix status when the workbook was made; a dropdown for your tracking."),
     ("16 Fix Priority", "Revalidation status", "From QC's fix history: new, still found, marked fixed (the next check "
      "confirms), fixed (a later check confirmed), came back."),
+    ("20 Pareto Analysis", "Findings / Pages affected", "Separate counts: one page with two findings of a rule is 2 "
+     "findings and 1 page. Ranked by findings, ties by rule ID."),
+    ("20 Pareto Analysis", "In the first 80 %", "Yes for the rules needed to reach 80 % of all findings (the cumulative "
+     "share before the rule is under 80 %)."),
+    ("21 Root Cause Analysis", "Basis", "Confirmed: QC grouped the findings by one shared value (the same broken address, "
+     "the same duplicate text), so one change answers every page. Inferred: the rule is on at least 80 % (and 5) of a "
+     "template's, folder's or the whole check's pages; a likely cause, not proven."),
+    ("21 Root Cause Analysis", "Folder", "The address's first path segment (/blog/post is /blog/; /about is /)."),
+    ("22 Pivot Summary", "Table", "Pre-aggregated counts, not Excel PivotTables: each row names the sheet and columns it "
+     "counts, so it can be checked with a filter there."),
+    ("23 Rule Coverage", "Eligible / Checked / Passed / Failed", "Every page of the check is in one state per rule: Failed "
+     "(a finding), No answer or Not applicable (the page itself wasn't analysed), Passed (judged, no finding), Checker "
+     "error, or Not checked (the rule didn't judge it). Not checked is never counted as passed."),
+    ("23 Rule Coverage", "Coverage (%)", "Checked / (eligible − not applicable). Blank when nothing was eligible."),
+    ("24 Reconciliation", "Database", "Counted in PostgreSQL when the workbook was made, independently of the sheets."),
 )
 
 
@@ -1207,6 +1226,8 @@ def method_rows(inp: Dict[str, Any], counts: Dict[str, int]) -> List[List[Any]]:
         "The SEO, GEO and AEO scores are informational (QC's health score is unchanged): see the SEO report's scorecard "
         "for the method, weights, coverage and what was not tested.",
         "Lists longer than Excel's 1,048,576 rows go on over a second sheet with the same name and _2; nothing is cut.",
+        "20-24 analyse the rows of the other sheets (Pareto, shared causes, pre-aggregated tables, rule coverage, "
+        "reconciliation with the database): no new threshold, score or rule. Inferred causes are labelled Inferred.",
         *([f"06 Link Details: this check has {inp['links_in_csv']:,} links, more than one sheet holds, so the sheet lists "
            f"only the {counts.get('links', 0):,} with a problem (FAIL, WARNING or REVIEW). Every link is in the links "
            "CSV (Download: all links, CSV), with the same columns."] if inp.get("links_in_csv") else []),
@@ -1484,6 +1505,24 @@ def _content_sheets(b: "_Book", inp: Dict[str, Any]) -> None:
 
 
 # ------------------------------------------------------------------------------------------------ write
+def _analysis_sheets(b: "_Book", d: "_Data", inp: Dict[str, Any], tallies: Dict[str, Dict[Tuple[Any, ...], int]]) -> None:
+    """20-24 (qc6.workbook_analysis), after the detail sheets: they read what those sheets wrote."""
+    par = WA.pareto(d)
+    b.table("pareto", WA.PARETO_HEADER, WA.pareto_rows(d, par), WA.PARETO_WIDTHS, severity=["Worst severity"],
+            empty="No findings in this check.")
+    b.table("roots", WA.ROOT_HEADER, WA.root_rows(d), WA.ROOT_WIDTHS,
+            empty="No shared cause: no fix spans several pages with one shared value, and no rule is on most pages of "
+                  f"a template, folder or the whole check (at least {WA.GROUP_MIN} pages and "
+                  f"{int(WA.GROUP_SHARE * 100)} % of the group).")
+    b.table("pivot", WA.PIVOT_HEADER, WA.pivot_rows(d, tallies), WA.PIVOT_WIDTHS)
+    record = WA._record(inp.get("db"))
+    b.table("coverage", WA.COVER_HEADER, WA.coverage_rows(d, WA.coverage(d, record)), WA.COVER_WIDTHS,
+            empty=WA.NO_RECORD)
+    with_issues = sum(n for (total,), n in tallies["pages"].items() if total)
+    b.table("recon", WA.RECON_HEADER, WA.recon_rows(d, inp.get("db_counts"), b.counts, with_issues, par, record),
+            WA.RECON_WIDTHS)
+
+
 def write(path: str, inp: Dict[str, Any]) -> Dict[str, int]:
     """Write the workbook (blocking). Returns the rows written per list."""
     d = _Data(inp)
@@ -1492,22 +1531,29 @@ def write(path: str, inp: Dict[str, Any]) -> Dict[str, int]:
     try:
         summary = b.wb.add_worksheet(SHEETS["summary"])
         dups = duplicate_groups(d)                    # first: the metadata rows name their duplicate group
-        b.table("pages", PAGE_HEADER, page_rows(d), PAGE_WIDTHS, severity=["Highest severity"], prio=["Top priority"],
+        tallies: Dict[str, Dict[Tuple[Any, ...], int]] = {k: {} for k in ("pages", "meta", "headings", "images", "links")}
+        b.table("pages", PAGE_HEADER, WA.tally_by(page_rows(d), [PAGE_HEADER.index("Total issues")], tallies["pages"]),
+                PAGE_WIDTHS, severity=["Highest severity"], prio=["Top priority"],
                 missing=["Meta description", "H1", "Canonical"])
-        b.table("meta", META_HEADER, meta_rows(d), META_WIDTHS, status=["Validation status"], severity=["Severity"],
+        b.table("meta", META_HEADER, WA.tally_by(meta_rows(d), [META_HEADER.index("Element type"),
+                                                              META_HEADER.index("Validation status")], tallies["meta"]),
+                META_WIDTHS, status=["Validation status"], severity=["Severity"],
                 missing=["Actual value"])
-        b.table("headings", HEAD_HEADER, heading_rows(d), HEAD_WIDTHS, status=["Status"], severity=["Severity"],
+        b.table("headings", HEAD_HEADER, WA.tally_by(heading_rows(d), [HEAD_HEADER.index("Heading tag"),
+                                                                       HEAD_HEADER.index("Status")], tallies["headings"]),
+                HEAD_WIDTHS, status=["Status"], severity=["Severity"],
                 missing=["Actual heading value"])
-        b.table("images", IMG_HEADER, image_rows(d), IMG_WIDTHS, status=["Status"], missing=["Alt text"],
+        b.table("images", IMG_HEADER, WA.tally_by(image_rows(d), [IMG_HEADER.index("Status")], tallies["images"]),
+                IMG_WIDTHS, status=["Status"], missing=["Alt text"],
                 empty="No image records: the check didn't inspect images (Image Audit off), or the pages have none.")
         n_links = link_count(d)
         if n_links > LINKS_IN_SHEET:                   # too many for one sheet: the problems here, every link in the CSV
             inp["links_in_csv"] = n_links
-            b.table("links", LINK_HEADER, problem_links(link_rows(d)), LINK_WIDTHS, status=["Status"],
+            b.table("links", LINK_HEADER, WA.tally_by(problem_links(link_rows(d)), [LINK_HEADER.index("Status")], tallies["links"]), LINK_WIDTHS, status=["Status"],
                     missing=["Anchor text"], empty=f"None of the {n_links:,} links has a problem. Every link is in the "
                                                    "links CSV (Download: all links, CSV).")
         else:
-            b.table("links", LINK_HEADER, link_rows(d), LINK_WIDTHS, status=["Status"], missing=["Anchor text"],
+            b.table("links", LINK_HEADER, WA.tally_by(link_rows(d), [LINK_HEADER.index("Status")], tallies["links"]), LINK_WIDTHS, status=["Status"], missing=["Anchor text"],
                     empty="No link records: the check didn't record links.")
         b.table("schema", SCHEMA_HEADER, _tally(schema_rows(d), SCHEMA_HEADER.index("Validation status"), d.schema_status),
                 SCHEMA_WIDTHS, status=["Validation status"],
@@ -1529,6 +1575,7 @@ def write(path: str, inp: Dict[str, Any]) -> Dict[str, int]:
         b.table("rules", RULE_HEADER, rule_rows(), RULE_WIDTHS, severity=["Severity"])
         b.table("dict", ["Sheet", "Column", "Meaning"], [list(x) for x in DICTIONARY], [22, 34, 120])
         b.table("method", ["Method"], method_rows(inp, b.counts), [160])
+        _analysis_sheets(b, d, inp, tallies)
         _write_summary(b, summary, d, inp, fixes, counter, dups)
         summary.activate()
         counts = dict(b.counts)

@@ -16,6 +16,7 @@ os.environ["QC6_ALLOW_PRIVATE_TARGETS"] = "true"
 import pytest  # noqa: E402
 
 from qc6 import data_workbook as DW  # noqa: E402
+from qc6 import workbook_analysis as WA  # noqa: E402
 from qc6.domain.rules import RULES  # noqa: E402
 from wi_fixture_shop import FixtureShop  # noqa: E402
 
@@ -469,3 +470,69 @@ def test_missing_and_file_name_alt_on_img_tags(checked):
     bare = next(i for i in im if i["Image URL"].endswith("plain.png"))
     assert bare["Alt text"] == "MISSING" and bare["Alt-text quality"] == "missing" and bare["Status"] == "FAIL"
     assert bare["Width (attribute)"] == 10
+
+
+# ------------------------------------------------------------------ 20-24, the analyst sheets (qc6.workbook_analysis)
+def test_analyst_sheets_follow_the_method(checked):
+    names = book(checked["body"]).sheetnames
+    assert names[19:24] == [WA.SHEETS[k] for k in ("pareto", "roots", "pivot", "coverage", "recon")]
+
+
+def test_reconciliation_matches_the_database(checked):
+    rec = rows(book(checked["body"]), WA.SHEETS["recon"])
+    compared = [r for r in rec if r["Result"] in ("Matches", "Differs")]
+    assert len(compared) >= 6 and all(r["Result"] == "Matches" for r in compared), compared
+    findings = next(r for r in rec if r["Measure"] == "Findings")
+    assert findings["Database"] == len(checked["found"])
+    assert next(r for r in rec if r["Measure"] == "Pages in the check")["Database"] == checked["npages"]
+
+
+def test_pareto_adds_up_to_the_issue_sheets(checked):
+    wb = book(checked["body"])
+    par = rows(wb, WA.SHEETS["pareto"])
+    issues = rows(wb, "10 SEO Issues") + rows(wb, "11 GEO Issues") + rows(wb, "12 AEO Issues")
+    assert sum(r["Findings"] for r in par) == len(issues) == len(checked["found"])
+    by_rule = {}
+    for i in issues:
+        by_rule.setdefault(i["Rule ID"], []).append(i["Page"])
+    for r in par:
+        assert r["Findings"] == len(by_rule[r["Rule ID"]]) and r["Addresses affected"] == len(set(by_rule[r["Rule ID"]]))
+    assert [r["Findings"] for r in par] == sorted((r["Findings"] for r in par), reverse=True)
+    assert par[-1]["Cumulative share (%)"] == 100
+    assert any(r["Findings"] > r["Addresses affected"] for r in par)     # findings and pages are different numbers
+
+
+def test_pivot_tables_add_up_to_the_detail_sheets(checked):
+    wb = book(checked["body"])
+    piv = rows(wb, WA.SHEETS["pivot"])
+
+    def table(name):
+        return [r for r in piv if r["Table"] == name]
+    assert sum(r["Count"] for r in table("Findings by category and severity")) == len(checked["found"])
+    assert sum(r["Count"] for r in table("Findings by template")) == len(checked["found"])
+    assert sum(r["Count"] for r in table("Pages by HTTP status class")) == checked["npages"]
+    assert all(r["Share (%)"] is None or r["Share (%)"] <= 100 for r in piv)
+    meta = rows(wb, "03 Metadata Details")
+    assert sum(r["Count"] for r in table("Metadata rows by element and status")) == len(meta)
+    title_fail = sum(1 for r in meta if r["Element type"] == "Title" and r["Validation status"] == "FAIL")
+    got = [r["Count"] for r in table("Metadata rows by element and status") if (r["Group"], r["Subgroup"]) == ("Title", "FAIL")]
+    assert got == ([title_fail] if title_fail else [])
+
+
+def test_coverage_rows_add_up_and_failed_pages_are_the_findings(checked):
+    cov = rows(book(checked["body"]), WA.SHEETS["coverage"])
+    pages_of = {}
+    inventory = {r["Page"] for r in rows(book(checked["body"]), "02 Page Inventory")}
+    for f in checked["found"]:
+        if f["page_url"] in inventory:
+            pages_of.setdefault(f["rule"], set()).add(f["page_url"])
+    per_page = [r for r in cov if r["How the rule is judged"] == "page by page"]
+    assert per_page
+    for r in per_page:
+        parts = sum(r[k] for k in ("Passed", "Failed", "Not checked", "No answer (page not analysed)", "Not applicable",
+                                   "Checker error"))
+        assert parts == r["Eligible pages"] == checked["npages"], r
+    from qc6 import seo_status
+    for r in per_page:                                                    # generic rules are counted by their own code
+        if r["Rule ID"] not in seo_status.GENERIC_RULES and r["Rule ID"] in pages_of:
+            assert r["Failed"] == len(pages_of[r["Rule ID"]]), r
