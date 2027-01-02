@@ -81,9 +81,12 @@ def test_every_check_newest_first_with_what_it_can_give(env):
     assert order == [ids["queued"], ids["spot"], ids["full"]]
     full, spot, queued = by[ids["full"]], by[ids["spot"]], by[ids["queued"]]
     assert full["status"] == "completed" and full["pages"] == 90 and full["spot"] is None and full["score"] is not None
-    assert full["can"] == {"summary": True, "page_reports": True, "package": True, "components": False}
-    assert spot["spot"] and spot["can"] == {"summary": False, "page_reports": True, "package": True, "components": False}
-    assert queued["status"] == "queued" and queued["can"] == {"summary": False, "page_reports": False, "package": False, "components": False}
+    assert full["can"] == {"summary": True, "page_reports": True, "package": True, "components": False,
+                            "content": True}   # content report (#218): the check has its content analysis
+    assert spot["spot"] and spot["can"] == {"summary": False, "page_reports": True, "package": True, "components": False,
+                                             "content": True}
+    assert queued["status"] == "queued" and queued["can"] == {"summary": False, "page_reports": False, "package": False, "components": False,
+                                                                "content": False}
     assert queued["package"] is None and queued["package_pending"] is None
 
     pkg = full["package"]
@@ -168,7 +171,9 @@ def test_every_end_state_and_unfinished_checks_agree_with_the_endpoints(env, sta
         assert x["status"] == state
         assert x["can"] == {"summary": state == "completed", "page_reports": state == "completed",
                             "package": state in ("completed", "cancelled", "paused", "failed"),
-                            "components": False}, x   # no component results in these checks (WI-6)
+                            "components": False,      # no component results in these checks (WI-6)
+                            # content report (#218): any end state, once the check has its content analysis
+                            "content": state in ("completed", "cancelled", "paused", "failed")}, x
         assert (c.get(f"/api/v2/sites/{sid}/report.html?run={rid}").status_code == 200) == x["can"]["summary"]
         assert (c.get(f"/api/v2/sites/{sid}/export.csv?run={rid}").status_code == 200) == x["can"]["page_reports"]
         assert x["package"] is not None and x["package"]["download"]   # the stored package stays listed and downloadable
