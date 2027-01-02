@@ -540,12 +540,8 @@ async def _workbook_inputs(pool, site: Dict[str, Any], run_id: int):
         raise
     # The key: every input above (the whole run and site rows, the site's access token left out) and the page rows' hash.
     key = [run, {k: v for k, v in site.items() if k != "access_token"}, tickets, extra["problems"], extra["history"], templates,
- feature/seo-geo-aeo
-           sev, h.hexdigest()]
-    key.append(extra["scorecard"])
-
            sev, h.hexdigest(), extra["image_qc"]]
- main
+    key.append(extra["scorecard"])
     return run, extra, tmp, key
 
 
