@@ -14,32 +14,32 @@ The ruleset has 348 rules in 19 groups.
 | Group | Rules | Covered | Partly covered | Newly covered (this work) | Missing, automatable | Needs a person or an outside service | Excluded by the ruleset |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | Technical SEO (TECH) | 25 | 20 | 5 | 0 | 0 | 0 | 0 |
-| Metadata (META) | 25 | 14 | 7 | 0 | 1 | 1 | 2 |
+| Metadata (META) | 25 | 14 | 7 | 1 | 0 | 1 | 2 |
 | Headings (HEAD) | 10 | 3 | 4 | 0 | 0 | 3 | 0 |
-| Content quality (CONT) | 20 | 4 | 5 | 1 | 1 | 9 | 0 |
+| Content quality (CONT) | 20 | 4 | 5 | 2 | 0 | 9 | 0 |
 | Links (LINK) | 16 | 11 | 2 | 0 | 0 | 3 | 0 |
-| Images (IMG) | 15 | 6 | 3 | 0 | 3 | 3 | 0 |
+| Images (IMG) | 15 | 6 | 3 | 1 | 2 | 3 | 0 |
 | Structured data (SCMA) | 20 | 4 | 3 | 9 | 1 | 3 | 0 |
 | GEO (GEO) | 30 | 1 | 4 | 9 | 3 | 13 | 0 |
 | AEO (AEO) | 25 | 0 | 5 | 3 | 0 | 17 | 0 |
-| Trust and expertise (TRST) | 20 | 0 | 1 | 3 | 4 | 12 | 0 |
+| Trust and expertise (TRST) | 20 | 0 | 1 | 6 | 1 | 12 | 0 |
 | International (INTL) | 15 | 6 | 3 | 0 | 1 | 5 | 0 |
 | Performance (PERF) | 20 | 9 | 6 | 0 | 4 | 1 | 0 |
 | Mobile (MOB) | 10 | 2 | 4 | 0 | 2 | 2 | 0 |
-| Security (SEC) | 10 | 5 | 1 | 1 | 2 | 1 | 0 |
+| Security (SEC) | 10 | 5 | 1 | 2 | 1 | 1 | 0 |
 | Discovery and indexing (DISC) | 20 | 14 | 2 | 0 | 3 | 1 | 0 |
-| Local SEO (LOC) | 15 | 0 | 3 | 4 | 2 | 6 | 0 |
+| Local SEO (LOC) | 15 | 0 | 4 | 4 | 1 | 6 | 0 |
 | Ecommerce (ECO) | 28 | 11 | 6 | 3 | 0 | 8 | 0 |
 | Video and media (MEDIA) | 12 | 0 | 1 | 8 | 1 | 2 | 0 |
-| Accessibility (ACCESS) | 12 | 3 | 2 | 3 | 2 | 2 | 0 |
-| **All** | **348** | **113** | **67** | **44** | **30** | **92** | **2** |
+| Accessibility (ACCESS) | 12 | 3 | 2 | 5 | 0 | 2 | 0 |
+| **All** | **348** | **113** | **68** | **53** | **20** | **92** | **2** |
 
 How to read the statuses:
 
 - **Covered**: an existing QC6 rule decides it on every page it applies to (or on the sample the rule documents).
 - **Partly covered**: a QC6 rule decides part of it. The note says which part.
 - **Newly covered**: one of the rules added by this work (the 12 of section 2, then the backlog rules of sections
-  2.1 and 2.2) decides it, fully or in the part the note names.
+  2.1 to 2.3) decides it, fully or in the part the note names.
 - **Missing, automatable**: it could be decided from what a check already fetches, but no rule exists yet. Section 6
   is the backlog.
 - **Needs a person or an outside service**: either it is a judgement (is this claim supported, is this the right
@@ -137,6 +137,23 @@ are judged, held and counted as applicable like the rules above. Nothing is requ
 Product kinds (Product and its 12 sub-types: ProductGroup, Car, Drug ...) come from the same schema.org release
 (`qc6/schemaorg_vocab.py`, `PRODUCT_TYPES`).
 
+### 2.3 From the backlog: trust, accessibility, security and content on the page (9 rules, unscored)
+
+In `qc6/ruleset_trust_checks.py`, called by `qc6.ruleset_page_checks.scan` on the same server HTML; nothing is
+requested. The home page is the site's root address (`/`, or `/index.html` and the like).
+
+| QC6 rule | Severity | Ruleset | What it reports | Applies to |
+|---|---|---|---|---|
+| `ABOUT_LINK_MISSING` | low | TRST-002 | No link to an About page ("about", "who we are", "our story", and the common European forms) in the link's address, title or text. | The home page |
+| `CONTACT_ROUTE_MISSING` | low | TRST-003; LOC-011 in part | No link to a contact or customer service page, and no `tel:`, `mailto:` or chat link. LOC-011 also asks that the contact page itself works: that part stays with the broken-link checks. | The home page |
+| `FAVICON_MISSING` | low | META-021 | No `<link rel="icon">` (or `shortcut icon`, `apple-touch-icon`) in the head. A `/favicon.ico` the server answers without being declared isn't fetched, so it isn't credited. | The home page |
+| `TERMS_LINK_MISSING` | low | TRST-005 | A page that sells (a priced offer in its structured data, or an add-to-cart / buy-now label) with no link to terms and conditions ("terms", "conditions", "legal", and the common European forms). | Pages that sell |
+| `NAV_LANDMARK_MISSING` | low | ACCESS-007 | 5 or more links and no `<nav>` or `role="navigation"`. | Pages with 5 or more links |
+| `TABLE_HEADERS_MISSING` | low | ACCESS-009 | A data table (2 or more rows and 2 or more columns) with no `<th>`. Tables marked `role="presentation"` or `"none"`, and tables that hold other tables, are layout and don't count. | Pages with a data table |
+| `SCRIPT_INTEGRITY_MISSING` | low | SEC-004 | A script or stylesheet of a fixed version (a version number in its address) from a public library CDN with no `integrity` attribute. Analytics, tag managers and widgets change behind the same address and can't carry a hash, so they aren't reported; nor are "latest" addresses. | Pages with such files |
+| `TERM_REPEATED` | low | CONT-006 | One word (4 letters or more, not a common function word) at least 20 times, at least 3 times the next word and at least 6% of the page's words, on a page of 150 words or more. The finding gives the two counts, never a percentage or a "keyword density": it is a sign for a person to read the page, not a verdict. | Pages of 150 words or more |
+| `IMAGE_FILENAME_UNINFORMATIVE` | low | IMG-013 | Image files named as a camera or tool names them (`IMG_1234`, `DSC0042`, `image1`, `Screenshot ...`, `untitled`, `WhatsApp Image ...`). Plain numbers, product codes and build hashes are deliberate and aren't reported; nor are SVG and GIF files. | Pages with images |
+
 ## 3. AI crawler registry and policy
 
 The registry is the ruleset's list, with what each crawler's robots.txt group controls:
@@ -230,14 +247,11 @@ or not known. Told, never scored.
 ## 6. Missing but automatable: the backlog
 
 Each of these could be decided from what a check already fetches, or with one extra request per check (marked). The
-High ones are built (section 2.1), and so are the commerce, local business, video and audio ones (section 2.2);
-these 30 are not yet. The order is the ruleset's severity, then ID.
+High ones are built (section 2.1), and so are the commerce, local business, video and audio ones (section 2.2) and
+the page-level trust, accessibility, security and content ones (section 2.3); these 20 are not yet. The order is the ruleset's severity, then ID.
 
 | Rule | Severity | What the rule checks | Note |
 |---|---|---|---|
-| ACCESS-007 | Medium | Check navigation landmarks | navigation landmark |
-| ACCESS-009 | Medium | Check table header semantics | table header cells |
-| CONT-006 | Medium | Identify keyword stuffing | repeated-term ratio; never shown as keyword density |
 | DISC-015 | Medium | Check image sitemap |  |
 | DISC-016 | Medium | Check video sitemap |  |
 | DISC-017 | Medium | Check news sitemap |  |
@@ -247,7 +261,6 @@ these 30 are not yet. The order is the ruleset's severity, then ID.
 | IMG-015 | Medium | Detect missing image sitemap where valuable | image sitemap on image-heavy sites |
 | INTL-015 | Medium | Check international sitemap annotations | hreflang in sitemaps |
 | LOC-006 | Medium | Compare address across pages |  |
-| LOC-011 | Medium | Check contact page accessibility |  |
 | MEDIA-009 | Medium | Check video sitemap |  |
 | MOB-002 | Medium | Detect horizontal overflow | horizontal overflow on the phone visit |
 | MOB-010 | Medium | Check mobile structured data | structured data on the phone visit against the server HTML |
@@ -255,15 +268,9 @@ these 30 are not yet. The order is the ruleset's severity, then ID.
 | PERF-015 | Medium | Inspect third-party scripts | third-party script count |
 | PERF-020 | Medium | Identify repeated network requests | the same file requested twice |
 | SCMA-010 | Medium | Validate entity identifiers | @id stable across pages |
-| SEC-004 | Medium | Check external script integrity | integrity attribute on other sites' scripts |
 | SEC-009 | Medium | Check cookie security attributes | Secure / HttpOnly / SameSite on cookies |
-| TRST-002 | Medium | Check About page | a link to an About page |
-| TRST-003 | Medium | Check contact information | a contact route |
-| TRST-005 | Medium | Check terms and conditions | a terms link on pages that sell |
 | TRST-019 | Medium | Check contact consistency | addresses and phone numbers compared across pages |
 | GEO-026 | Low | Check llms.txt accuracy | llms.txt links checked (one extra request: needs approval) |
-| IMG-013 | Low | Check descriptive filenames | uninformative file names |
-| META-021 | Low | Check favicon | favicon: a link rel=icon check |
 | PERF-019 | Low | Detect unnecessary preloads | preloads never used |
 
 ## 7. Full mapping

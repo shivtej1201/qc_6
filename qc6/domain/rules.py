@@ -908,6 +908,53 @@ _r("AUDIO_METADATA_MISSING", "template", "low", "content",
    "Search engines and assistants find audio more readily when it is described: {value}.",
    "Add an AudioObject (or PodcastEpisode) for each audio player, with name, description and contentUrl.",
    "The next check finds a named AudioObject for the page's audio.")
+# trust, accessibility, security and content (qc6.ruleset_trust_checks, the page's server HTML)
+_r("ABOUT_LINK_MISSING", "page", "low", "content",
+   "The home page doesn't link to an About page",
+   "Visitors, search engines and AI answers look for who is behind a site: {value}.",
+   "Link to an About page (who you are, where you are, since when) from the home page, in the menu or the footer.",
+   "The next check finds a link to an About page on the home page.")
+_r("CONTACT_ROUTE_MISSING", "page", "low", "content",
+   "The home page gives no way to get in touch",
+   "A way to reach the business is a basic trust signal for visitors and search engines: {value}.",
+   "Link to a contact page from the home page, or give a phone (tel:) or e-mail (mailto:) link.",
+   "The next check finds a contact link on the home page.")
+_r("FAVICON_MISSING", "page", "low", "technical",
+   "The home page declares no site icon",
+   "Search engines show the icon declared on the home page next to the site's results: {value}.",
+   "Add <link rel=\"icon\" href=\"/favicon.ico\"> (a square image, 48 px or larger) to the home page's head.",
+   "The next check finds a <link rel=\"icon\"> on the home page.")
+_r("TERMS_LINK_MISSING", "template", "low", "content",
+   "{n_pages} {template} sell without a link to terms and conditions",
+   "Buyers look for the terms of sale before paying: {value}.",
+   "Link to the terms and conditions from pages that sell, next to the price or in the footer.",
+   "The next check finds a terms link on every page that sells.")
+_r("NAV_LANDMARK_MISSING", "template", "low", "experience",
+   "{n_pages} {template} have no navigation landmark",
+   "Screen readers use the navigation landmark to find and skip the menu: {value}.",
+   "Wrap the menu's links in a <nav> element (with an aria-label when there are several).",
+   "The next check finds a <nav> element.")
+_r("TABLE_HEADERS_MISSING", "template", "low", "experience",
+   "{n_pages} {template} have data tables with no header cells",
+   "Screen readers can't say which column or row a value belongs to: {value}.",
+   "Mark the header row or column with <th> cells (scope=\"col\" or \"row\"); give layout tables role=\"presentation\".",
+   "The next check finds a <th> in every data table.")
+_r("SCRIPT_INTEGRITY_MISSING", "template", "low", "security",
+   "{n_pages} {template} load files from a public CDN without an integrity check",
+   "If the CDN's copy were changed, the page would run it unchecked: {value}.",
+   "Add integrity=\"sha384-...\" and crossorigin=\"anonymous\" to the tag (the CDN shows the hash for each version).",
+   "The next check finds an integrity attribute on each fixed-version CDN file.")
+_r("TERM_REPEATED", "page", "low", "content",
+   "A word is repeated far more than any other on a page",
+   "Text written around one repeated word reads badly and can look like keyword stuffing; a person should read the "
+   "page to judge: {value}.",
+   "Read the page: if the repetition isn't natural, rewrite it for readers, with synonyms and the words people use.",
+   "The next check finds no word repeated far beyond the others.")
+_r("IMAGE_FILENAME_UNINFORMATIVE", "template", "low", "content",
+   "{n_pages} {template} have images with a camera's or tool's default file name",
+   "A file name that says what the picture shows helps image search a little; these say nothing: {value}.",
+   "Rename the files to say what they show (steel-kettle-1-5-litre.jpg), and update the pages.",
+   "The next check finds descriptive file names.")
 
 # ---- Phase 2: checks the V5 engine makes that used to arrive as generic page / link checks ------------------------
 # Severity, scope and dimension: docs/implementation/PHASE_2_RULE_COVERAGE_AUDIT.md section 5. {value} is the detail

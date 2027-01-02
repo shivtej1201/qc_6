@@ -39,8 +39,9 @@ RULES_SINCE = {"HEAD_VALUE_UNFILLED": 1, "IMAGE_ALT_IS_FILENAME": 1, "OG_IMAGE_S
                "OFFER_SHIPPING_MISSING": 4, "OFFER_RETURN_POLICY_MISSING": 4, "MERCHANT_POLICY_INCOMPLETE": 4,
                "LOCAL_BUSINESS_PHONE_MISSING": 4, "LOCAL_BUSINESS_HOURS_MISSING": 4, "OPENING_HOURS_INVALID": 4,
                "SCHEMA_DUPLICATE_CONFLICT": 4, "VIDEO_NOT_MARKED_UP": 4, "VIDEO_DESCRIPTION_MISSING": 4,
-               "VIDEO_DURATION_INVALID": 4, "VIDEO_CONTENT_URL_MISSING": 4, "AUDIO_METADATA_MISSING": 4}
-RULES_VERSION = 4
+               "VIDEO_DURATION_INVALID": 4, "VIDEO_CONTENT_URL_MISSING": 4, "AUDIO_METADATA_MISSING": 4,
+               "TERM_REPEATED": 5, "IMAGE_FILENAME_UNINFORMATIVE": 5}
+RULES_VERSION = 5
 
 
 class Category(NamedTuple):
@@ -88,7 +89,8 @@ CATEGORIES: Tuple[Category, ...] = (
               "REDIRECT_CHAIN", "REDIRECT_LOOP", "UNSAFE_CROSS_ORIGIN_LINK")),
     Category("images", "Images", "Every image loads, has alt text and set dimensions",
              ("BROKEN_IMAGE", "IMAGE_ALT_MISSING", "IMAGE_ALT_TOO_LONG", "IMAGE_DIMENSIONS_MISSING", "IMAGE_NOT_RESPONSIVE",
-              "IMAGE_ALT_IS_FILENAME")),                                           # Website Intelligence
+              "IMAGE_ALT_IS_FILENAME",                                             # Website Intelligence
+              "IMAGE_FILENAME_UNINFORMATIVE")),                                    # SEO / GEO / AEO backlog
     Category("language", "Language and hreflang", "A valid lang attribute; hreflang complete, valid and returned",
              ("HREFLANG_CONFLICT", "HREFLANG_INVALID_CODE", "HREFLANG_NO_RETURN_LINK", "HREFLANG_NO_SELF",
               "HREFLANG_NO_X_DEFAULT", "HREFLANG_RELATIVE", "HREFLANG_TO_BROKEN", "HREFLANG_TO_NOINDEX",
@@ -111,7 +113,8 @@ CATEGORIES: Tuple[Category, ...] = (
              ("CONTENT_DUPLICATE", "JS_SHELL_SUSPECTED", "LOW_RELEVANCE", "NEAR_DUPLICATE", "PAGE_EMPTY", "PLACEHOLDER_TEXT",
               "READABILITY_DIFFICULT", "SEMANTIC_SIMILAR", "THIN_CONTENT",
               "HEAD_VALUE_UNFILLED",                                               # Website Intelligence
-              "QUESTION_HEADING_NO_ANSWER", "ARTICLE_AUTHOR_MISSING", "ARTICLE_DATE_MISSING")),  # SEO / GEO / AEO
+              "QUESTION_HEADING_NO_ANSWER", "ARTICLE_AUTHOR_MISSING", "ARTICLE_DATE_MISSING",  # SEO / GEO / AEO
+              "TERM_REPEATED")),                                                   # its backlog
 )
 CATEGORY_OF: Dict[str, str] = {r: c.key for c in CATEGORIES for r in c.rules}
 CATEGORY_KEYS = tuple(c.key for c in CATEGORIES)
