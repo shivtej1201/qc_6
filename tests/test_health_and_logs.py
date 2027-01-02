@@ -128,6 +128,7 @@ def test_files_off_and_unwritable_folder(clean_logging, monkeypatch, tmp_path):
 
 
 def test_qc6_log_sets_the_level(clean_logging, monkeypatch):
+    logging.getLogger().setLevel(logging.DEBUG)      # another part let everything through: the file's level decides
     monkeypatch.setenv("QC6_LOG", "WARNING")
     path = logs.setup_file_logging("api")
     logging.getLogger("qc6.test").info("not written")
