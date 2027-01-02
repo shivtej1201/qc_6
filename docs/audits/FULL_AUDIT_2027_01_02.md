@@ -11,7 +11,7 @@ below comes from a run on this tree today unless it is marked *last measured*, w
 | Code base | Amber | Lint clean, no dead code of note; a few very large modules (`api/app.py` 5,052 lines, 199 routes) and 63 functions with cyclomatic complexity over 40 |
 | Security | Green, one dependency fix | One published advisory (Pillow 13.0.0, not reachable in QC) fixed in PR #212; SSRF, auth, headers, sandboxed SQL and secrets handling hold up |
 | Performance | Green | A same-machine 10K A/B (this morning's `main` against today's) shows no slowdown from today's merges: 231 s vs 272 s, +7% peak memory |
-| Automated tests | Amber | 4,017 backend tests (all pass on #211) + 137 web tests; the guard tests that would have caught today's breakages did not exist (added in #211); 38 rule codes are named in no test |
+| Automated tests | Amber | 4,017 backend tests (all pass on #211) + 137 web tests; the guard tests that would have caught today's breakages did not exist (added in #211); 38 of 279 rules were named in no test (all covered by #216) |
 | Skills and automation | Added | The repository had no project skills and no guard for stacked merges; this PR adds 4 skills, a fast repository-checks CI job, a stacked-merge guard and a CI concurrency fix |
 
 ## 2. Release process (what broke today and why)
@@ -23,7 +23,7 @@ below comes from a run on this tree today unless it is marked *last measured*, w
 | R-3 | Conflicts in three files were resolved by deleting the marker characters but keeping both sides and the branch names (`ce6a77d`) | `qc6/data_workbook.py` no longer compiles: **the SEO data workbook download fails** | PR #211 restores the files and adds `tests/test_sources_whole.py` |
 | R-4 | #210 was merged while its CI was still running | R-3 reached `main` unseen | Needs a repository setting (§8, owner decision) |
 | R-5 | GitHub keeps one running and one *pending* run per concurrency group and cancels the older pending run. `main`'s group was `ci-refs/heads/main` | 13 of the last 30 `main` runs were cancelled, so several merge commits were never tested; the last green `main` run is `6194289` (10:50 UTC) | This PR: `main` runs are grouped by commit SHA, so none is cancelled |
-| R-7 | Every CI job warns "Node.js 20 is deprecated": `actions/checkout@v4` and `actions/setup-python@v5` are forced onto Node.js 24 | Works today; it will break when runners drop Node.js 20 | Move the workflow to the actions' current major versions in a small PR (the versions weren't checked from here) |
+| R-7 | Every CI job warns "Node.js 20 is deprecated": `actions/checkout@v4` and `actions/setup-python@v5` are forced onto Node.js 24 | Works today; it will break when runners drop Node.js 20 | **PR #215** moves checkout, setup-python and setup-node to v7 (Node.js 24); this PR's own new job and workflow use v7 too |
 | R-6 | `main` has no branch protection (GitHub API: "Branch not protected") | Nothing stops a merge with failing or unfinished checks | Owner decision (§8) |
 
 CI history on `main` (last 30 runs, GitHub API): 11 success, 13 cancelled, 4 failure, 2 running. The four
@@ -156,10 +156,11 @@ Method: `scripts/bench_capacity.py` (the release-benchmark driver), one whole-si
 
 **Findings**
 
-- **T-1. Rule codes without a test that names them:** 38 of 281 (13.5%), down from 50 of 199 (25%, TD-01). Some
-  are tested indirectly, but a regression in them would not point to the rule. The 38:
+- **T-1. Rule codes without a test that names them:** 38 of 279 (13.6%), down from 50 of 199 (25%, TD-01). Some
+  are tested indirectly, but a regression in them would not point to the rule. **PR #216 covers all 38**, each with
+  the smallest case that fires it and a clean counterpart. After #216, every rule is named in a test. The 38:
   - canonical: `CANONICAL_ELSEWHERE`, `CANONICAL_OUTSIDE_HEAD`;
-  - description: `DESCRIPTION_MULTIPLE`, `DESCRIPTION_OUTSIDE_HEAD`, `DESCRIPTION_TOO_LONG`;
+  - description: `DESCRIPTION_MISSING`, `DESCRIPTION_MULTIPLE`, `DESCRIPTION_OUTSIDE_HEAD`, `DESCRIPTION_TOO_LONG`;
   - EMI: `EMI_INVALID`, `EMI_MISSING`;
   - environment: `ENV_URL_OTHER_SUBDOMAIN`;
   - headings: `HEADING_LEVEL_SKIPPED`;
@@ -169,12 +170,13 @@ Method: `scripts/bench_capacity.py` (the release-benchmark driver), one whole-si
   - pages: `PAGE_CLIENT_ERROR`, `PAGE_EMPTY`, `PAGE_NOFOLLOW`, `PAGE_NO_LINKS`, `PAGE_SERVER_ERROR`,
     `PAGE_TOO_LARGE_TO_AUDIT`, `PAGE_UNREACHABLE`;
   - product: `PRODUCT_CURRENCY_MISSING`, `PRODUCT_NAME_MISSING`;
-  - sitemap: `SITEMAP_FETCH_FAILED`, `SITEMAP_LASTMOD_FUTURE`, `SITEMAP_URL_BLOCKED_BY_ROBOTS`,
+  - sitemap: `SITEMAP_LASTMOD_FUTURE`, `SITEMAP_URL_BLOCKED_BY_ROBOTS`,
     `SITEMAP_URL_NOT_HTML`, `SITEMAP_URL_PARAMETERS`, `SITEMAP_URL_PRIVATE`, `SITEMAP_URL_REDIRECTS`;
   - other: `SLOW_RESPONSE_TO_TAP`, `TITLE_MULTIPLE`;
   - URL: `URL_DOUBLE_SLASH`, `URL_UNDERSCORES`, `URL_UPPERCASE`.
 
-  Recommendation: one positive and one negative fixture per code, in small PRs grouped by area.
+  (An earlier version of this list named `SITEMAP_FETCH_FAILED`, which is a V5 code, not a rule, in place of
+  `DESCRIPTION_MISSING`.)
 - **T-2. Known order-dependent test:** `test_page_weight_end_to_end` fails after `test_url_rules`,
   `test_component_cache` and `test_host_audit` in that order, on `main` too; it passes alone. It should be isolated.
 - **T-3. Web coverage is 42%.** Screens are tested mostly by the browser tests, not by Vitest. This is acceptable
