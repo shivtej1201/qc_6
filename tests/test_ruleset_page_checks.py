@@ -58,7 +58,7 @@ def test_registered_like_every_rule_and_never_scored():
         assert not scored(r), r
         assert REFS[r] and all(flag == "N" for _id, flag in REFS[r]), r
     assert {c.key for c in S.CATEGORIES if "SCHEMA_TYPE_UNKNOWN" in c.rules} == {"schema"}
-    assert S.RULES_SINCE["SCHEMA_TYPE_UNKNOWN"] == S.RULES_VERSION == 3
+    assert S.RULES_SINCE["SCHEMA_TYPE_UNKNOWN"] == 3 <= S.RULES_VERSION
     assert component("LOCAL_BUSINESS_ADDRESS_MISSING") == component("VIDEO_THUMBNAIL_MISSING") == "Structured data (schema)"
     assert component("SECRET_IN_PAGE") == "Page source" and component("PRIVACY_LINK_MISSING") == "Trust and contact"
 

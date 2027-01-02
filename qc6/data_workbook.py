@@ -28,7 +28,10 @@ from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from typing import Any, Dict, Iterable, Iterator, List, Optional, Sequence, Tuple
 
+ fix/land-stranded-stacks
+VERSION = 5                                           # 2: sheets 08 and 09 (content quality); 3: links CSV; 4: 20-24; 5: Basis
 VERSION = 6                                           # 2: sheets 08 and 09 (content quality); 3: links CSV; 4: 20-24; 5: Basis; 6: link / image attributes
+ main
 SHEET_MAX_ROWS = 1_048_576
 CELL_MAX = 32_000                                     # Excel keeps at most 32,767 characters in a cell
 

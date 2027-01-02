@@ -31,6 +31,17 @@ Rules (all source 'visit', one fix per image address, each finding on one page a
                              already IMG_DISTORTED (one cause, one fix). Inside <picture> (art direction can change the
                              shape per screen) it needs review; otherwise confirmed.
 
+And one rule on what the page's scripts did to the image (SWAP_RULES, judged with its own evidence, below):
+  IMG_REPLACED_BY_PLACEHOLDER the HTML gave the element address X; a script on the page then set its src to another
+                             address Y (qc6.image_render.FIRST_SRC_JS keeps X: the browser check's TEMPLATE_MISMATCH),
+                             the browser drew Y, and Y's file name says it is a placeholder ("no-image", "placeholder",
+                             "coming soon" ..., qc6.image_placeholders). Typically an onerror fallback: visitors see a
+                             default picture where the page meant to show X. The crawler never sees Y (it is not in the
+                             HTML), so its own placeholder rule can't report this. Always needs a person's review: a
+                             swap can be intended. One fix per address X. Not reported: Y a data: address or without a
+                             placeholder name (a lazy loader or a responsive swap), X itself a placeholder name (the
+                             crawler's rule reports that), the element not drawn or hidden.
+
 Each finding carries evidence.qc_verdict ("confirmed" / "needs_review") and a confidence, like parts 1 and 2; a
 needs-review finding is never counted as a confirmed defect.
 
@@ -38,7 +49,9 @@ Verification (qc6.workers.visit_stage.close_visits): a fix is judged only on the
 on. A page that was visited on that device, where the image was measured and no longer has the problem (or the page's
 image list is complete and the image is gone from it), verifies it; visited but the image not measured (not drawn,
 hidden, too small now, list cut at MAX_IMAGES, a visit stored before this record existed) holds it ('unverified',
-image_not_measured); not visited on that device leaves it unchanged.
+image_not_measured); not visited on that device leaves it unchanged. IMG_REPLACED_BY_PLACEHOLDER is verified when
+an element with address X was drawn and visible there without being replaced by a placeholder; held the same way
+otherwise ("seen" in place of "measured").
 """
 from __future__ import annotations
 
@@ -47,6 +60,8 @@ import urllib.parse
 from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 
 RULES = ("IMG_DISTORTED", "IMG_EXCESSIVE_CROP", "IMG_UPSCALE_BLUR", "IMG_ASPECT_RATIO_MISMATCH")
+SWAP_RULES = ("IMG_REPLACED_BY_PLACEHOLDER",)
+ALL_RULES = RULES + SWAP_RULES
 SCHEMA = 2
 CONFIRMED, NEEDS_REVIEW = "confirmed", "needs_review"
 
@@ -60,14 +75,40 @@ ATTR_TOL = 1.05
 Key = Tuple[str, str, str]  # (page, device, image address)
 
 
+def _abs(raw: Optional[str], page_url: str) -> str:
+    raw = (raw or "").strip()
+    if not raw or raw.startswith("data:"):
+        return ""
+    p = urllib.parse.urlsplit(urllib.parse.urljoin(page_url, raw))
+    return urllib.parse.urlunsplit((p.scheme.lower(), p.netloc.lower(), p.path or "/", p.query, ""))
+
+
 def address(el: Dict[str, Any], page_url: str) -> str:
     """The image address a fix is about: the src the element has (absolute), else the picture the browser drew."""
     for raw in (el.get("src"), el.get("current")):
-        raw = (raw or "").strip()
-        if raw and not raw.startswith("data:"):
-            p = urllib.parse.urlsplit(urllib.parse.urljoin(page_url, raw))
-            return urllib.parse.urlunsplit((p.scheme.lower(), p.netloc.lower(), p.path or "/", p.query, ""))
+        a = _abs(raw, page_url)
+        if a:
+            return a
     return ""
+
+
+def _drawn(el: Dict[str, Any]) -> bool:
+    return el.get("v") == SCHEMA and bool(el.get("complete") and el.get("current") and int(el.get("w") or 0) > 0
+                                          and el.get("vis"))
+
+
+def swap(el: Dict[str, Any], page_url: str) -> Optional[Tuple[str, str]]:
+    """(X, Y) when a script replaced the address the HTML gave (X) with a placeholder picture (Y) that the browser
+    drew; None otherwise (see IMG_REPLACED_BY_PLACEHOLDER in the module text)."""
+    from qc6.image_placeholders import _PLACEHOLDER_WORDS, _basename
+    first = _abs(el.get("first_src"), page_url)
+    shown = (el.get("current") or "").strip()
+    if not first or not _drawn(el) or not shown or shown.startswith("data:"):
+        return None
+    shown = _abs(shown, page_url)
+    if shown == first or _PLACEHOLDER_WORDS.search(_basename(first)) or not _PLACEHOLDER_WORDS.search(_basename(shown)):
+        return None
+    return first, shown
 
 
 def _is_svg(el: Dict[str, Any]) -> bool:
@@ -192,6 +233,7 @@ def findings(results: Iterable[Any], max_images: int) -> Dict[str, Any]:
     complete: Set[Tuple[str, str]] = set()
     present: Set[Key] = set()
     not_measured: Dict[str, int] = {}
+    seen: Set[Key] = set()           # (page, device, X) drawn and visible, for SWAP_RULES
     elements = 0
     for v in results:
         if v.status != "ok" or v.http_status is None or not 200 <= v.http_status < 300:
@@ -203,6 +245,24 @@ def findings(results: Iterable[Any], max_images: int) -> Dict[str, Any]:
             complete.add((v.url, v.device))
         for el in els:
             elements += 1
+            sw = swap(el, v.url)
+            if sw:
+                x, y = sw
+                present.add((v.url, v.device, x))
+                key = ("IMG_REPLACED_BY_PLACEHOLDER", v.url, v.device, x)
+                if key not in best:
+                    value = f"the page's script replaced it with {y}"
+                    reason = (f"the HTML gives {x}; a script on the page set the image to {y}, whose file name says it "
+                              "is a placeholder (often a fallback after the address failed to load)")
+                    best[key] = (0, 0.6, Item("IMG_REPLACED_BY_PLACEHOLDER", v.url, "visit", v.template_id, x,
+                                              {"value": value},
+                                              _evidence(el, v.device, v.screenshot, NEEDS_REVIEW, 0.6,
+                                                        {"reason": reason, "first_src": x, "browser_verdict":
+                                                         "TEMPLATE_MISMATCH", "signals": ["file name"]})))
+            elif _drawn(el):
+                for raw in (el.get("first_src"), el.get("src")):
+                    if _abs(raw, v.url):
+                        seen.add((v.url, v.device, _abs(raw, v.url)))
             subject = address(el, v.url)
             if not subject:
                 continue
@@ -221,26 +281,28 @@ def findings(results: Iterable[Any], max_images: int) -> Dict[str, Any]:
                               _evidence(el, v.device, v.screenshot, verdict, conf, {"reason": value, **extra}))
                     best[key] = (rank[0], rank[1], it)
     items = [b[2] for b in best.values()]
-    per: Dict[str, Dict[str, int]] = {r: {CONFIRMED: 0, NEEDS_REVIEW: 0} for r in RULES}
+    per: Dict[str, Dict[str, int]] = {r: {CONFIRMED: 0, NEEDS_REVIEW: 0} for r in ALL_RULES}
     for it in items:
         per[it.rule][it.evidence["qc_verdict"]] += 1
     # an element that was measured once on a page and device counts as measured there, even if a copy was not
     unsure = {k for k in present if k not in measured}
-    return {"items": items, "measured": measured, "complete": complete, "unsure": unsure,
+    return {"items": items, "measured": measured, "seen": seen, "complete": complete, "unsure": unsure,
             "summary": {"elements": elements, "measured": len(measured), "not_measured": not_measured,
                         "findings": {r: c for r, c in per.items() if c[CONFIRMED] or c[NEEDS_REVIEW]}}}
 
 
-def holds(affected: Dict[int, list], found: Dict[str, Any], visited: Set[Tuple[str, str]]) -> Dict[int, Dict[str, Any]]:
+def holds(affected: Dict[int, list], found: Dict[str, Any], visited: Set[Tuple[str, str]],
+          answered: str = "measured") -> Dict[int, Dict[str, Any]]:
     """Open fixes of RULES whose image, on a page and device visited in this check, gave no answer there: the image is
     on the page but was not measured, or the page's image list was cut (or is an older record) and the image isn't in
     it. Held, not verified on missing evidence. affected: fix id -> [(page, device, subject)] where the fix was last
-    found (visit_stage._affected); found: the result of findings()."""
+    found (visit_stage._affected); found: the result of findings(); answered: the set that says the image gave an
+    answer - "measured" for RULES, "seen" (drawn and visible, not replaced) for SWAP_RULES."""
     out: Dict[int, Dict[str, Any]] = {}
     for fid, xs in affected.items():
         for page, device, subject in xs:
             key = (page, device, subject)
-            if (page, device) not in visited or key in found["measured"]:
+            if (page, device) not in visited or key in found[answered]:
                 continue                  # not inspected on that device (kept unchanged elsewhere), or measured
             if key in found["unsure"] or (page, device) not in found["complete"]:
                 d = out.setdefault(fid, {"pages": 0, "example": page, "why": "image_not_measured"})

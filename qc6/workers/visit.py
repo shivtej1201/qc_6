@@ -173,6 +173,11 @@ class Visitor:
         console: List[str] = []
         page.on("console", lambda m: console.append(m.text[:300]) if m.type == "error" and len(console) < 20 else None)
         page.on("pageerror", lambda e: console.append(str(e)[:300]) if len(console) < 20 else None)
+        from qc6 import visit_page_checks as vpc              # the page's loading, as the visit sees it (backlog)
+        rec = vpc.Recorder()
+        page.on("requestfinished", rec.on_finished)
+        page.on("console", rec.on_console)
+        early = None
         try:
             self._mark(res, "open", t0)
             try:
@@ -194,6 +199,11 @@ class Visitor:
             except Exception:
                 pass
             self._mark(res, "settled", t0)
+            try:                                           # before any scrolling or consent click
+                rec.settle()
+                early = await page.evaluate(vpc.PAGE_FACTS_JS, vpc.MAX_LIST)
+            except Exception:                              # noqa: BLE001 - evidence only: the rules aren't judged
+                early = None
 
             res.consent = await self._consent(page)
             if res.consent.get("clicked"):
@@ -223,6 +233,10 @@ class Visitor:
             res.a11y = await self._axe(page)
             facts = await page.evaluate(RENDERED_FACTS_JS)
             res.render_diff = self._diff(target.raw, facts)
+            primary = self.site.get("primary_host") or urllib.parse.urlsplit(self.site.get("base_url", "")).hostname or ""
+            pp = rec.facts(early, (target.raw or {}).get("schema_types"), vpc.own_host(primary))
+            if pp is not None:
+                res.render_diff[vpc.KEY] = pp
             try:                                           # each <img> as the browser shows it (qc6.image_render)
                 from qc6 import image_render
                 imgs = await page.evaluate(image_render.IMAGES_JS, [image_render.MAX_IMAGES, image_render.WAIT_MS])

@@ -24,6 +24,9 @@ Security
 Trust
   PRIVACY_LINK_MISSING            a form that asks for personal details (e-mail, phone, password, name or address
                                   fields) on a page with no link to a privacy policy (TRST-004)
+
+The commerce, local business, video and audio checks are in qc6.ruleset_schema_checks, called from scan() with the
+same structured data; the trust, accessibility, security and content checks are in qc6.ruleset_trust_checks.
 """
 from __future__ import annotations
 
@@ -388,10 +391,11 @@ def has_privacy_link(body: str) -> bool:
 
 
 # ------------------------------------------------------------------ the scan
-def scan(raw: str, body: str, facts: Dict[str, int], add: Callable[..., None]) -> None:
+def scan(raw: str, body: str, facts: Dict[str, int], add: Callable[..., None], page_url: str = "",
+         visible: str = "", entities: Optional[list] = None) -> None:
     """Add this module's problems for one page through qc6.answer_checks.scan's add(rule, value, examples, subject),
     and its facts (what the page had to check). raw: the page's HTML as fetched (capped); body: from <body>, with
-    scripts, styles and comments taken out."""
+    scripts, styles and comments taken out; visible: the page's text, lower case."""
     roots = schema_org_roots(raw)
     facts["schema_org"] = len(roots)
     if roots:
@@ -427,3 +431,10 @@ def scan(raw: str, body: str, facts: Dict[str, int], add: Callable[..., None]) -
     if forms and not has_privacy_link(body):
         add("PRIVACY_LINK_MISSING", f"A form asks for personal details ({forms[0]}) and the page has no link to a "
             "privacy policy", forms)
+    from qc6 import ruleset_schema_checks          # commerce, local business, video and audio (imports this module)
+    ruleset_schema_checks.scan(raw, body, roots, facts, add)
+    from qc6 import ruleset_trust_checks           # trust, accessibility, security and content (after: reads "priced_offers")
+    ruleset_trust_checks.scan(raw, body, page_url, visible, facts, add)
+    if entities is not None and roots:               # the organisations, compared across pages after the check
+        from qc6 import ruleset_cross_checks
+        entities.extend(ruleset_cross_checks.entities(roots, page_url))
