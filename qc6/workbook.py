@@ -250,10 +250,15 @@ def build(run: Dict[str, Any], site: Dict[str, Any], extra: Dict[str, Any]) -> s
     if not os.path.exists(path):                       # imported or visit-only checks have no crawl database
         book.key_values("Executive Summary", f"QC V6 — {host} on-page URL audit", _head(run), _qc_metrics(run, extra))
         _problems_sheet(book, extra)
+        _image_qc_sheet(book, extra)
         return _finish(book, run, site)
     _simple_sheets(book, run, site)
     _tickets_sheet(book, extra)
+ feature/seo-geo-aeo
     _scorecard_sheets(book, extra)
+
+    _image_qc_sheet(book, extra)
+ main
     c = sqlite3.connect(ro_uri(path), uri=True)
     try:
         q = lambda sql, *a: c.execute(sql, a)                                           # noqa: E731
@@ -397,6 +402,7 @@ def _finish(book: "_Book", run: Dict[str, Any], site: Dict[str, Any]) -> str:
     return path
 
 
+ feature/seo-geo-aeo
 def _scorecard_sheets(book: "_Book", extra: Dict[str, Any]) -> None:
     """SEO, GEO and AEO scores (qc6.search_scorecard): informational, beside the health score; every rule's result;
     the critical and high problems to fix first; the AI crawler registry."""
@@ -409,6 +415,23 @@ def _scorecard_sheets(book: "_Book", extra: Dict[str, Any]) -> None:
     book.table("Fix first", SC.BLOCKER_HEADER, SC.blocker_rows(sc), SC.BLOCKER_WIDTHS,
                note_if_empty="No critical or high problem fails in this check.")
     book.table("AI crawlers", SC.CRAWLER_HEADER, SC.crawler_rows(sc), SC.CRAWLER_WIDTHS)
+
+def _image_qc_sheet(book: "_Book", extra: Dict[str, Any]) -> None:
+    """Image QC (qc6.image_review): per rule, then every image problem; confirmed by QC and needs manual review apart."""
+    q = extra.get("image_qc")
+    if q is None:
+        return
+    from qc6 import image_review as IRV
+    rows = IRV.summary_rows(q)
+    items = IRV.item_rows(q)
+    if len(items) < q.get("items_total", len(items)):
+        items.append([f"{q['items_total'] - len(items)} more image problem(s) are on the Images screen.", "", "", None, None,
+                      "", "", "", ""])
+    book.table("Image QC", IRV.SUMMARY_HEADER, rows, IRV.SUMMARY_WIDTHS,
+               note_if_empty="No image problems in this check.")
+    if items:
+        book.table("Image QC problems", IRV.ITEMS_HEADER, items, IRV.ITEMS_WIDTHS)
+ main
 
 
 def _tickets_sheet(book: "_Book", extra: Dict[str, Any]) -> None:

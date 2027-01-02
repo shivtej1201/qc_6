@@ -527,8 +527,9 @@ async def _workbook_inputs(pool, site: Dict[str, Any], run_id: int):
                         row[1] = int(row[1])                # "no answer" stays text
                     yield row
         tickets = (await internal_tickets.list_for_site(pool, site, "all", "", "", run_id=run_id))["tickets"]
-        from qc6 import problem_history
-        extra = {"tickets": tickets, "problems": await problem_rows(pool, run_id), "problem_header": PROBLEM_HEADER, "templates": templates,
+        from qc6 import image_review, problem_history
+        image_qc = await image_review.summary(pool, site["id"], run_id, items=True, items_max=None)
+        extra = {"tickets": tickets, "image_qc": image_qc, "problems": await problem_rows(pool, run_id), "problem_header": PROBLEM_HEADER, "templates": templates,
                  "history": await problem_history.history(pool, site, run_id),
                  "severity": sev, "score": (run.get("summary") or {}).get("score"),
                  "page_rows": page_rows, "page_header": DETAIL_HEADER}
@@ -539,8 +540,12 @@ async def _workbook_inputs(pool, site: Dict[str, Any], run_id: int):
         raise
     # The key: every input above (the whole run and site rows, the site's access token left out) and the page rows' hash.
     key = [run, {k: v for k, v in site.items() if k != "access_token"}, tickets, extra["problems"], extra["history"], templates,
+ feature/seo-geo-aeo
            sev, h.hexdigest()]
     key.append(extra["scorecard"])
+
+           sev, h.hexdigest(), extra["image_qc"]]
+ main
     return run, extra, tmp, key
 
 
