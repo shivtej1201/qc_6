@@ -103,7 +103,15 @@ CHECKERS: Dict[str, Checker] = {
          "SCHEMA_DATE_INVALID", "SCHEMA_SAMEAS_INVALID",
          # qc6.ruleset_page_checks, run by qc6.answer_checks.scan
          "LOCAL_BUSINESS_ADDRESS_MISSING", "PRIVACY_LINK_MISSING", "SCHEMA_IMAGE_URL_INVALID", "SCHEMA_PROPERTY_UNKNOWN",
-         "SCHEMA_TYPE_UNKNOWN", "SECRET_IN_PAGE", "VIDEO_SCHEMA_INCOMPLETE", "VIDEO_THUMBNAIL_MISSING"),
+         "SCHEMA_TYPE_UNKNOWN", "SECRET_IN_PAGE", "VIDEO_SCHEMA_INCOMPLETE", "VIDEO_THUMBNAIL_MISSING",
+         # qc6.ruleset_schema_checks and qc6.ruleset_trust_checks, run by qc6.ruleset_page_checks.scan
+         "ABOUT_LINK_MISSING", "CONTACT_ROUTE_MISSING", "FAVICON_MISSING", "IMAGE_FILENAME_UNINFORMATIVE",
+         "NAV_LANDMARK_MISSING", "SCRIPT_INTEGRITY_MISSING", "TABLE_HEADERS_MISSING", "TERMS_LINK_MISSING",
+         "TERM_REPEATED",
+         "AUDIO_METADATA_MISSING", "LOCAL_BUSINESS_HOURS_MISSING", "LOCAL_BUSINESS_PHONE_MISSING",
+         "MERCHANT_POLICY_INCOMPLETE", "OFFER_RETURN_POLICY_MISSING", "OFFER_SHIPPING_MISSING",
+         "OPENING_HOURS_INVALID", "SCHEMA_DUPLICATE_CONFLICT", "VIDEO_CONTENT_URL_MISSING",
+         "VIDEO_DESCRIPTION_MISSING", "VIDEO_DURATION_INVALID", "VIDEO_NOT_MARKED_UP",),
         "each HTML page's scan record (qc6.answer_checks and qc6.ruleset_page_checks in the parse hook, same record "
         "as qc6.seo_checks)",
         "the page has a scan record without an 'answer' scan error",
@@ -134,6 +142,43 @@ CHECKERS: Dict[str, Checker] = {
         "a whole-site check, not cut by limits, in which every page answered and every HTML page has a scan record",
         "spot / cut check -> unchanged; a page failed -> held (site_incomplete); pages robots-blocked -> held "
         "(robots_blocked_pages); a page without a scan record -> unchanged"),
+    "entity_compare": Checker(
+        ("CONTACT_DETAILS_INCONSISTENT", "BRAND_DETAILS_INCONSISTENT", "ENTITY_ID_UNSTABLE"),
+        "each 2xx page's organisations (qc6.ruleset_cross_checks.entities, same scan record) compared across the "
+        "site's pages",
+        "a whole-site check, not cut by limits, in which every page answered and every HTML page has a scan record",
+        "spot / cut check -> unchanged; a page failed -> held (site_incomplete); pages robots-blocked -> held "
+        "(robots_blocked_pages); a page without a scan record -> unchanged"),
+    "llms_txt": Checker(
+        ("LLMS_TXT_LINK_BROKEN", "LLMS_TXT_INVALID"),
+        "the site's /llms.txt: one request per whole-site check, after the crawl (robots.txt, the check's pacing, the "
+        "SSRF-safe client); its links are matched to the pages the check fetched, never fetched again",
+        "a whole-site check in which llms.txt answered (or is absent: 404 / 410 / an HTML page); the links rule only "
+        "when every link to the site's pages was fetched, or one is broken",
+        "spot check, URL list, robots.txt disallows it, an error, 5xx or 429 -> unchanged"),
+    "sitemap_extensions": Checker(
+        ("SITEMAP_IMAGE_ENTRY_INVALID", "SITEMAP_VIDEO_ENTRY_INVALID", "SITEMAP_NEWS_ENTRY_INVALID",
+         "SITEMAP_HREFLANG_INVALID"),
+        "each sitemap file's image, video, news and hreflang entries (the reader's extensions record, kept in "
+        "runs/<id>/sitemap_files.json.gz)",
+        "a whole-site check that read the sitemap: every sitemap when the reader saw the whole tree and every file "
+        "answered, else the files it read",
+        "spot check, URL list, or a file read before the extensions record -> unchanged"),
+    "image_sitemap": Checker(
+        ("IMAGE_SITEMAP_MISSING",),
+        "the distinct images on the site's pages (image QC) and the image entries of the sitemaps read",
+        "a whole-site check in which the reader saw the whole sitemap tree and image QC ran",
+        "spot check, image QC off or failed, or the sitemap tree not read whole -> unchanged"),
+    "cookie_flags": Checker(
+        ("COOKIE_FLAGS_MISSING",),
+        "the names and flags of the cookies the page's response set (qcv5 cookie_flags, never their values)",
+        "the page's response was recorded with its cookie summary",
+        "a page recorded before the cookie summary, or without a scan record -> unchanged"),
+    "image_cache": Checker(
+        ("STATIC_FILES_NOT_CACHED",),
+        "the Cache-Control and Expires headers of each image the check fetched (kept with its image facts)",
+        "a whole-site check with 5 or more images whose headers are known",
+        "spot check, image QC off or failed, or fewer than 5 images known -> unchanged"),
     "security_headers": Checker(
         ("PAGE_NOT_HTTPS", "SECURITY_NO_HSTS", "SECURITY_NO_CSP", "SECURITY_NO_NOSNIFF", "SECURITY_NO_FRAME_PROTECTION",
          "SECURITY_NO_REFERRER_POLICY"),
@@ -227,6 +272,15 @@ CHECKERS: Dict[str, Checker] = {
         "every page (and device) the fix was last found on had an ok 2xx visit and the problem is gone from it",
         "page not sampled -> unchanged; visit failed / challenged / skipped -> held; still showing below the "
         "template threshold -> held (still_seen); LCP element unknown -> held (lcp_evidence_missing)"),
+    "visit_loading": Checker(
+        ("IMAGES_EAGER_BELOW_FOLD", "MOBILE_HORIZONTAL_OVERFLOW", "MOBILE_STRUCTURED_DATA_MISSING", "PRELOAD_UNUSED",
+         "STATIC_FILE_REQUESTED_TWICE", "THIRD_PARTY_SCRIPTS_MANY"),
+        "the visit sample (as the visits checker): the page's loading read before any scroll, its own requests and "
+        "console warnings (qc6.visit_page_checks); the two MOBILE_ rules on phone visits only",
+        "every page (and device) the fix was last found on had an ok 2xx visit with these facts and the problem is "
+        "gone from it",
+        "page not sampled, or only on the other device -> unchanged; visit failed / challenged / skipped -> held; "
+        "facts not collected or still showing below the template threshold -> held (still_seen)"),
     "image_vision": Checker(
         ("IMG_CONTEXT_MISMATCH", "IMG_WRONG_VARIANT"),
         "an optional vision model through the AI provider setting (qc6.image_vision): the first content picture of up "
@@ -299,6 +353,14 @@ _PROFILE: Dict[str, Tuple[str, str]] = {
     "schema": ("page", "parse-hook schema record (JSON-LD / microdata)"),
     "product": ("template", "parse-hook product extraction of the page and, for PRODUCT_DATA_MISSING, its template"),
     "og_shared": ("whole site", "each product page's og:image from its scan record, compared across the site's product pages"),
+    "entity_compare": ("whole site", "each page's organisations from its scan record, compared across the site's pages"),
+    "llms_txt": ("whole site", "the /llms.txt answer (status, H1, links) and the pages this check fetched"),
+    "sitemap_extensions": ("whole site", "runs/<id>/sitemap_files.json.gz: each file's image / video / news / hreflang entries"),
+    "image_sitemap": ("whole site", "the images of the site's pages and the sitemaps' image entries"),
+    "visit_loading": ("page + device", "real-browser visit of the page on the device: render_diff.page_perf (eager images, widths, "
+                      "JSON-LD types, requests, preload warnings)"),
+    "cookie_flags": ("page", "the Set-Cookie headers of the page's fetch: names and flags"),
+    "image_cache": ("whole site", "the caching headers of the images' fetches"),
     "security_headers": ("page", "response headers of the page's fetch"),
     "http_redirect": ("host", "one plain-HTTP request to the home page"),
     "robots_lint": ("host", "robots.txt as fetched by this check (BLOCKS_ASSETS: plus the pages' CSS / JS URLs)"),
@@ -339,7 +401,8 @@ RULE_CHECKER: Dict[str, str] = {r: name for name, c in CHECKERS.items() for r in
 # robots-blocked page's title / text / product data / assets can't be read, so while one exists they are held
 ALL_PAGE_CONTENT_RULES = frozenset({"TITLE_DUPLICATE", "DESCRIPTION_DUPLICATE", "H1_DUPLICATE", "CONTENT_DUPLICATE",
                                     "NEAR_DUPLICATE", "SEMANTIC_SIMILAR", "LOW_RELEVANCE", "PRODUCT_DATA_MISSING",
-                                    "ROBOTS_TXT_BLOCKS_ASSETS", "OG_IMAGE_SHARED"})
+                                    "ROBOTS_TXT_BLOCKS_ASSETS", "OG_IMAGE_SHARED",
+                                    "CONTACT_DETAILS_INCONSISTENT", "BRAND_DETAILS_INCONSISTENT", "ENTITY_ID_UNSTABLE"})
 ALL_PAGE_CONTENT_SUBJECTS = frozenset({"DUPLICATE_TITLE", "DUPLICATE_META_DESCRIPTION", "DUPLICATE_H1",
                                        "DUPLICATE_CONTENT"})          # the same, as a generic V5 PAGE_CHECK
 
