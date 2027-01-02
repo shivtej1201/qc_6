@@ -272,6 +272,15 @@ CHECKERS: Dict[str, Checker] = {
         "every page (and device) the fix was last found on had an ok 2xx visit and the problem is gone from it",
         "page not sampled -> unchanged; visit failed / challenged / skipped -> held; still showing below the "
         "template threshold -> held (still_seen); LCP element unknown -> held (lcp_evidence_missing)"),
+    "visit_loading": Checker(
+        ("IMAGES_EAGER_BELOW_FOLD", "MOBILE_HORIZONTAL_OVERFLOW", "MOBILE_STRUCTURED_DATA_MISSING", "PRELOAD_UNUSED",
+         "STATIC_FILE_REQUESTED_TWICE", "THIRD_PARTY_SCRIPTS_MANY"),
+        "the visit sample (as the visits checker): the page's loading read before any scroll, its own requests and "
+        "console warnings (qc6.visit_page_checks); the two MOBILE_ rules on phone visits only",
+        "every page (and device) the fix was last found on had an ok 2xx visit with these facts and the problem is "
+        "gone from it",
+        "page not sampled, or only on the other device -> unchanged; visit failed / challenged / skipped -> held; "
+        "facts not collected or still showing below the template threshold -> held (still_seen)"),
     "image_vision": Checker(
         ("IMG_CONTEXT_MISMATCH", "IMG_WRONG_VARIANT"),
         "an optional vision model through the AI provider setting (qc6.image_vision): the first content picture of up "
@@ -348,6 +357,8 @@ _PROFILE: Dict[str, Tuple[str, str]] = {
     "llms_txt": ("whole site", "the /llms.txt answer (status, H1, links) and the pages this check fetched"),
     "sitemap_extensions": ("whole site", "runs/<id>/sitemap_files.json.gz: each file's image / video / news / hreflang entries"),
     "image_sitemap": ("whole site", "the images of the site's pages and the sitemaps' image entries"),
+    "visit_loading": ("page + device", "real-browser visit of the page on the device: render_diff.page_perf (eager images, widths, "
+                      "JSON-LD types, requests, preload warnings)"),
     "cookie_flags": ("page", "the Set-Cookie headers of the page's fetch: names and flags"),
     "image_cache": ("whole site", "the caching headers of the images' fetches"),
     "security_headers": ("page", "response headers of the page's fetch"),
