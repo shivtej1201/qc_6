@@ -125,11 +125,51 @@ website." So:
 | Missing sitemap is not deindexing | sitemap rules are discovery problems |
 | Mandatory AI crawler access | `AI_CRAWLER_BLOCKED` is told, never judged (section 3) |
 
-## 5. Scores
+## 5. Scores: the SEO, GEO and AEO scorecard
 
-The ruleset asks for separate SEO, GEO and AEO scores, with pass, fail, not applicable and not tested kept apart, and
-critical blockers listed even when a score is high. That report is the next part of this work. It is informational
-only: the existing health score, its weights and formula don't change.
+`qc6/search_scorecard.py` counts three separate scores for every finished check, as the ruleset asks. They are
+informational: the health score, its weights and its formula don't change, and the scorecard writes nothing back.
+
+**Where it shows.** The SEO report screen (a panel above the elements), `GET /api/v2/runs/{id}/seo/scorecard`, the
+SEO workbook (sheets SEO GEO AEO scores, Score rules, Fix first, AI crawlers, and three Summary rows), the full audit
+workbook (the same four sheets), the management workbook (SEO GEO AEO Scores, Fix First), the executive SEO PDF (the
+three scores and the problems to fix first) and the technical SEO PDF (also each area and the AI crawlers).
+
+**One rule in one check**, from what the check already recorded (no request, no re-scan):
+
+| Result | When | In the score |
+|---|---|---|
+| Pass | no judged page fails | 100 % |
+| Partly | some judged pages fail | 1 − failing pages ÷ judged pages |
+| Fail | every judged page fails; for a rule about the host (robots.txt, HTTP redirect) or the sitemap files, any failure | 0 % |
+| Not applicable | a ruleset rule had nothing to check on any page (no question heading, no FAQ markup, no article ...) | left out, counted |
+| Not tested | the checker didn't run or failed, gave no answer, or the check is older than the rule | left out, counted, with the reason |
+
+Judged pages are the pages the rule's checker gave an answer for (the judged record of fix verification); for the
+`answer_checks` rules, only the pages where the rule applied. A rule that found problems where its record says
+nothing counts those pages as judged, never as a pass.
+
+**Weights.** Rules weigh their severity points from the ruleset (critical 10, high 7, medium 4, low 2). An area's score
+is the weighted mean of its tested rules. A score is the weighted mean of its tested areas, with the ruleset's area
+weights:
+
+| SEO | | GEO | | AEO | |
+|---|---:|---|---:|---|---:|
+| Technical SEO | 30 | Entity clarity | 25 | Direct answer quality | 30 |
+| On-page SEO | 25 | Information quality and evidence | 25 | Question coverage | 20 |
+| Content quality | 20 | Crawl and AI accessibility | 20 | Content structure | 20 |
+| Internal links | 15 | Source attribution and trust | 15 | Supporting evidence | 15 |
+| Structured data | 10 | Content structure and freshness | 15 | Relevant structured data | 15 |
+
+An area with no tested rule is left out and the rest are re-weighted; the share of the weight that could be tested is
+shown beside each score (with confidence high at 80 % or more, medium at 50 %, low below). *Question coverage* has no
+automated rule: whether a page answers the questions people ask is a judgement (AEO-003, AEO-012), so that area always
+reads not tested, never pass.
+
+**Fix first.** Critical and high rules that fail or partly fail are listed apart, whatever the scores.
+
+**AI crawlers.** The registry (section 3) with each crawler's state in the check: blocked by its own group, allowed,
+or not known. Told, never scored.
 
 ## 6. Missing but automatable: the backlog
 

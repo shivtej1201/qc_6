@@ -334,6 +334,17 @@ export interface SeoCheckMeta { id: number; kind: string; status: string; create
   record: { whole: boolean; spot: boolean; cut: string; relations: number; checker_errors: string[] } | null }
 export interface SeoIssue { fix_id: number; rule: string; title: string; severity: Severity; category: string; pages: number;
   scored: boolean; recommendation: string; why: string; examples?: { page_url: string; detail: string }[] }
+/* SEO, GEO and AEO scores of a check (qc6.search_scorecard): informational, beside the health score. */
+export type ScoreResult = "PASS" | "PARTIAL" | "FAIL" | "NOT_APPLICABLE" | "NOT_TESTED";
+export interface ScoreRule { rule: string; title: string; severity: Severity; weight: number; failing: number; judged: number | null;
+  value: number | null; result: ScoreResult; why: string; site: boolean }
+export interface ScoreArea { key: string; label: string; weight: number; score: number | null; rules: string[];
+  counts: Record<ScoreResult, number>; note: string }
+export interface ScoreDimension { key: string; label: string; description: string; score: number | null; coverage: number;
+  confidence: "high" | "medium" | "low"; areas: ScoreArea[]; counts: Record<ScoreResult, number> }
+export interface Scorecard { version: number; run_id: number; pages: number; recorded: boolean; dimensions: ScoreDimension[];
+  blockers: ScoreRule[]; rules: ScoreRule[]; failing_by_severity: Record<string, number>; method: string;
+  ai_crawlers: { agent: string; purpose: string; state: "blocked" | "allowed" | "not known"; detail: string }[] }
 export interface SeoSummary { version: number; check: SeoCheckMeta; totals: SeoCounts; issue_count: number;
   coverage: { pages: number; recorded: boolean; pages_with_answer: number; pages_extracted: number; extraction_failed: number;
     outcomes: Record<string, number> };
@@ -388,6 +399,7 @@ export const api = {
       seo_check?: number | null }>("GET", `/api/v2/sites/${sid}/fixes?${new URLSearchParams({ view, q, limit: String(limit),
         ...(category ? { category } : {}), ...(seoStatus ? { seo_status: seoStatus } : {}) })}`),
   seoSummary: (run: number) => req<SeoSummary>("GET", `/api/v2/runs/${run}/seo/summary`),
+  seoScorecard: (run: number) => req<Scorecard>("GET", `/api/v2/runs/${run}/seo/scorecard`),
   seoHistory: (sid: number) => req<{ checks: SeoHistoryItem[] }>("GET", `/api/v2/sites/${sid}/seo/history`),
   seoCompare: (sid: number, a: number, b: number) => req<SeoCompare>("GET", `/api/v2/sites/${sid}/seo/compare?a=${a}&b=${b}`),
   pageSeo: (sid: number, url: string, run?: number | null) =>

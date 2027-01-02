@@ -4305,6 +4305,20 @@ def _seo_workbook(site: Dict[str, Any], summ: Dict[str, Any], run_id: int) -> by
             os.unlink(tmp)
 
 
+_SCORECARD_VERSION = "scorecard-1"      # the SEO workbook's cache key: it carries the scorecard sheets
+
+
+async def _seo_scores(pool, run: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """The check's SEO / GEO / AEO scorecard for the SEO reports; None when it can't be counted (the reports go on)."""
+    from qc6 import search_scorecard as SC, seo_report as SR
+    try:
+        return await SC.scorecard(pool, int(run["id"]), SR.db_path(int(run["id"])))
+    except Exception:                                  # noqa: BLE001
+        logging.getLogger("qc6.api").warning("SEO / GEO / AEO scorecard of run %s not made: %s", run["id"],
+                                             traceback.format_exc())
+        return None
+
+
 def _seo_name(site: Dict[str, Any], run_id: int, what: str, ext: str) -> str:
     return f"qc-{what}-{re.sub(r'[^a-z0-9.-]+', '-', site['primary_host'].lower())}-check-{run_id}.{ext}"
 
@@ -4319,6 +4333,18 @@ async def seo_summary(run_id: int, pages: bool = False, issues: bool = False, me
     out = await _seo_summary(run, detail=pages or issues)
     drop = {k for k, keep in (("pages", pages), ("issues", issues)) if not keep}
     return {k: v for k, v in out.items() if k not in drop}
+
+
+@app.get("/api/v2/runs/{run_id}/seo/scorecard")
+async def seo_scorecard(run_id: int, me=Depends(current_member)):
+    """The check's SEO, GEO and AEO scores (qc6.search_scorecard): three separate, informational scores with each
+    rule's pass / partly / fail / not applicable / not tested, the critical and high problems to fix first and the AI
+    crawler registry. Read-only; the health score is unchanged."""
+    from qc6 import search_scorecard as SC, seo_report as SR
+    run, _ = await _seo_run(run_id, me)
+    if run["status"] in SR.NOT_FINISHED:
+        raise problem(409, "The check hasn't finished", "The scores are counted when the check ends.")
+    return await SC.scorecard(await get_pool(), run_id, SR.db_path(run_id))
 
 
 @app.get("/api/v2/runs/{run_id}/seo/report.{fmt}")
@@ -4338,9 +4364,10 @@ async def seo_report_file(run_id: int, fmt: str, audience: str = Query("executiv
 
         def make() -> bytes:                 # only on a cache miss: the summary's detail is read for the build alone
             full = asyncio.run_coroutine_threadsafe(SR.summary(pool, run, detail=True), loop).result()
+            full["scorecard"] = asyncio.run_coroutine_threadsafe(_seo_scores(pool, run), loop).result()
             return _seo_workbook(site, full, run_id)
         body = await report_cache.cached("seo_xlsx", [SR.db_path(run_id)],
-                                         [SR.VERSION, RR.XLSX_VERSION, run_id, run["status"], summ["inputs"], site["name"],
+                                         [SR.VERSION, RR.XLSX_VERSION, _SCORECARD_VERSION, run_id, run["status"], summ["inputs"], site["name"],
                                           site.get("base_url")],
                                          make)
         await services.log(pool, me["workspace_id"], me["id"], "seo_report.xlsx", f"run:{run_id}", {})
@@ -4350,6 +4377,7 @@ async def seo_report_file(run_id: int, fmt: str, audience: str = Query("executiv
     # check's own stored score, indexability and non-SEO problems; the summary JSON is unchanged
     full = await _seo_summary(run, detail=True)
     extra = await SR.report_extra(pool, run, full, technical=audience == "technical")
+    extra["scorecard"] = await _seo_scores(pool, run)
     doc = await asyncio.to_thread(RR.render_site_html, site, full, audience, extra)
     if fmt == "html":
         return HTMLResponse(doc, headers={"Content-Security-Policy": REPORT_CSP})

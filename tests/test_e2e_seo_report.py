@@ -41,7 +41,7 @@ def test_seo_report_screen(app_url):  # noqa: F811
                     await page.wait_for_selector(".seo-files a")
                     links = await page.evaluate("() => [...document.querySelectorAll('.seo-files a')].map(a => a.getAttribute('href'))")
                     out[(w, scheme)] = {"api": api, "shown": shown, "links": links, "m": await page.evaluate(REPORT_METRICS_JS),
-                                        "axe": await _axe(page), "top": await page.locator(".seo-top li").count()}
+                                        "axe": await _axe(page), "top": await page.locator(".seo-top:not(.sga-list) li").count()}
                     if shots:
                         await page.screenshot(path=os.path.join(shots, f"seo-report-{w}-{scheme}.png"), full_page=True)
                     await ctx.close()

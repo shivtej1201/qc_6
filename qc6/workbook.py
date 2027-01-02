@@ -253,6 +253,7 @@ def build(run: Dict[str, Any], site: Dict[str, Any], extra: Dict[str, Any]) -> s
         return _finish(book, run, site)
     _simple_sheets(book, run, site)
     _tickets_sheet(book, extra)
+    _scorecard_sheets(book, extra)
     c = sqlite3.connect(ro_uri(path), uri=True)
     try:
         q = lambda sql, *a: c.execute(sql, a)                                           # noqa: E731
@@ -394,6 +395,20 @@ def _finish(book: "_Book", run: Dict[str, Any], site: Dict[str, Any]) -> str:
     path = book.save()
     xlsx_compact.compact(path, "full_audit")             # Phase 3.4: only when the setting enables this kind
     return path
+
+
+def _scorecard_sheets(book: "_Book", extra: Dict[str, Any]) -> None:
+    """SEO, GEO and AEO scores (qc6.search_scorecard): informational, beside the health score; every rule's result;
+    the critical and high problems to fix first; the AI crawler registry."""
+    sc = extra.get("scorecard")
+    if not sc:
+        return
+    from qc6 import search_scorecard as SC
+    book.table("SEO GEO AEO scores", SC.SUMMARY_HEADER, SC.summary_rows(sc), SC.SUMMARY_WIDTHS)
+    book.table("Score rules", SC.RULES_HEADER, SC.rule_rows(sc), SC.RULES_WIDTHS)
+    book.table("Fix first", SC.BLOCKER_HEADER, SC.blocker_rows(sc), SC.BLOCKER_WIDTHS,
+               note_if_empty="No critical or high problem fails in this check.")
+    book.table("AI crawlers", SC.CRAWLER_HEADER, SC.crawler_rows(sc), SC.CRAWLER_WIDTHS)
 
 
 def _tickets_sheet(book: "_Book", extra: Dict[str, Any]) -> None:

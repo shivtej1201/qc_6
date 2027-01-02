@@ -225,7 +225,8 @@ def store_judged(db_path: str, *, pages: Iterable[str], rule_pages: Dict[str, se
             "checker_errors": dict(checker_errors or {}),
             "relations": _record_version(),            # which SEO-1c rules this record judged (seo_relations.RULE_SINCE)
             "rules": RULES_VERSION,                    # which later rules it judged (RULES_SINCE)
-            "applicable": applicable or {}}            # qc6.answer_checks rules: on how many pages each applied
+            "applicable": applicable or {},            # qc6.answer_checks rules: on how many pages each applied
+            "pages": len(universe)}                    # the judged universe (the scorecard's "all" mode)
     rows: List[Tuple[str, str, str]] = []
     for rule, judged in rule_pages.items():
         inside = set(judged) & universe
