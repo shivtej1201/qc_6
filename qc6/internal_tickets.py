@@ -15,6 +15,8 @@ import tempfile
 from typing import Any, Dict, List, Optional
 
 from qc6.domain.rules import RULES
+from datetime import datetime
+from qc6 import timezones
 
 PRIORITY = {"critical": "P1 - Critical", "high": "P2 - High", "medium": "P3 - Medium", "low": "P4 - Low"}
 SEV_RANK = {"critical": 0, "high": 1, "medium": 2, "low": 3}
@@ -216,7 +218,7 @@ def attachment_name(host: str, tid: str) -> str:
 
 
 def _date(ts) -> str:
-    return ts.strftime("%d %b %Y") if ts else "-"
+    return timezones.local(ts).strftime("%d %b %Y") if isinstance(ts, datetime) else (ts.strftime("%d %b %Y") if ts else "-")
 
 
 VIEWS = {"to_raise": "g.open_fixes > 0 AND it.raised_ref IS NULL", "raised": "g.open_fixes > 0 AND it.raised_ref IS NOT NULL",

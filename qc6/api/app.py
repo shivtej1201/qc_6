@@ -35,7 +35,7 @@ from qc6.logs import REQUEST_ID
 from qc6.db.pool import close_pool, get_pool
 from qc6.domain import rules as R
 from qc6.settings import settings
-from qc6 import sheet_safe
+from qc6 import sheet_safe, timezones
 
 WEB_DIST = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "web", "dist")
 
@@ -317,6 +317,7 @@ async def site_for(site_id: int, me: Dict[str, Any]) -> Dict[str, Any]:
     s = await repo.get_sites_for_site_for(pool, site_id, me["workspace_id"])
     if s is None:
         raise problem(404, "Site not found")
+    timezones.use_site(dict(s))               # reports made in this request show the site's time zone
     return dict(s)
 
 
@@ -3650,6 +3651,7 @@ async def _run_site(run_id: int, me) -> Dict[str, Any]:
     r = await repo.get_runs_for_run_site(pool, run_id, me["workspace_id"])
     if r is None:
         raise problem(404, "Check not found")
+    timezones.use_site(dict(r))               # reports made in this request show the site's time zone
     return dict(r)
 
 

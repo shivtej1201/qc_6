@@ -34,13 +34,14 @@ import shutil
 import sqlite3
 import time
 import zipfile
-from datetime import datetime, timezone
 from typing import Any, Dict, Iterable, List, Optional, Sequence
 
 from qc6.components import component
 from qc6.settings import settings
 from qc6 import sheet_safe, xlsx_compact, xlsx_style
 from qc6.sqlite_ro import ro_uri
+from qc6 import sheet_dates
+from qc6 import timezones
 
 log = logging.getLogger("qc6.report_package")
 XL_MAX = 1_000_000
@@ -170,8 +171,9 @@ class _Xlsx:
                 ws.write(i, 0, k, self.st.key)
                 ws.write(i, 1, v, left)                  # the check number reads as a label here, not a quantity
             if meta.get("made") is not None:
-                ws.write(len(rows) + 2, 0, "Made (UTC)", self.st.key)
-                ws.write_datetime(len(rows) + 2, 1, meta["made"], self.wb.add_format({"num_format": xlsx_style.DATE,
+                ws.write(len(rows) + 2, 0, f"Made ({timezones.label()})", self.st.key)
+                ws.write_datetime(len(rows) + 2, 1, sheet_dates.to_excel(meta["made"]),
+                                  self.wb.add_format({"num_format": sheet_dates.date_format(),
                                                                                        "align": "left"}))
             r = len(rows) + 4
             ws.write(r, 0, "Sheets", self.st.key)
@@ -544,7 +546,7 @@ def _seed(out_dir: str, seed: Optional[Dict[str, Any]]) -> Dict[str, int]:
 
 
 def _readme(out_dir: str, host: str, run_id: int, files: Dict[str, int]) -> None:
-    lines = [f"QC report for {host}, check {run_id}", f"Made {datetime.now(timezone.utc):%d %b %Y %H:%M UTC}", "",
+    lines = [f"QC report for {host}, check {run_id}", f"Made {timezones.now_stamp()}", "",
              "Start with Crawl_Summary.xlsx (dashboard) and Issue_Summary.xlsx (Template x Component x Issue).",
              "Excel sheets are grouped (one row per URL or per URL x page component, with the page count and examples);",
              "every page-by-page row is in data/*.csv. seed/ is what the check was given.", "", "Files (rows):"]
@@ -675,7 +677,13 @@ async def process_queue(pool, worker_id: str = "inline") -> int:
 
 
 async def build_for_run(pool, run_id: int, site: Dict[str, Any], report_id: Optional[int] = None) -> Dict[str, Any]:
-    """Build the package of a check, store it under runs/<id>/package/ and record it in `reports`."""
+    """Build the package of a check, store it under runs/<id>/package/ and record it in `reports`. Times in it are in
+    the site's time zone (qc6.timezones)."""
+    with timezones.reporting(site):
+        return await _build_for_run(pool, run_id, site, report_id)
+
+
+async def _build_for_run(pool, run_id: int, site: Dict[str, Any], report_id: Optional[int] = None) -> Dict[str, Any]:
     import asyncio
     base, out_dir, zip_path = _names(run_id, site)
     host = site.get("primary_host") or "site"

@@ -49,7 +49,7 @@ variable already set in the shell wins. The most used:
 |---|---|
 | `QC6_DATABASE_URL` / `QC6_DB_PASSWORD` | the database; the password on its own needs no escaping |
 | `QC6_DATA_DIR` | the data folder (default `var`) |
-| `QC6_TIMEZONE` | the time zone new sites and schedules start with, and the one used when theirs is missing or unknown: when a scheduled check runs, the browser's clock during a check, times on Ops tickets. Default `Asia/Kolkata`; a name like `Europe/London` or `UTC`. Reports still show times in UTC |
+| `QC6_TIMEZONE` | the time zone new sites and schedules start with, and the one used when theirs is missing or unknown: when a scheduled check runs, the browser's clock during a check, times on Ops tickets. Default `Asia/Kolkata`; a name like `Europe/London` or `UTC`. Reports (PDF, Excel, e-mail) show times in the site's time zone and name it (`21:45 IST`; Excel titles and cells say `Asia/Kolkata`); CSV files keep UTC text |
 | `QC6_SECRET_KEY` | encrypts saved passwords (SMTP, staging logins). Made on first start in `var/secret.key` if not set |
 | `QC6_AUTH` | sign-in: `local` (QC's own e-mail + password, optional two-factor), `proxy`, `oidc`, or `dev` (this machine only) |
 | `QC6_ALLOWED_HOSTS` | names the server answers to besides localhost (e.g. your reverse proxy's domain) |

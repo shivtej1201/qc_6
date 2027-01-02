@@ -20,7 +20,7 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 from qc6.sqlite_ro import ro_uri
 from qc6.settings import settings
-from qc6 import sheet_dates
+from qc6 import sheet_dates, timezones
 
 EXCEL_MAX_ROWS = 1_048_576
 BROKEN_SQL = ("(c.status_bucket IN ('4xx','5xx','Timeout','DNS/Network','SSL','Robots blocked','WAF blocked','Other errors') "
@@ -97,7 +97,7 @@ class _Book:
             if dt is not None:
                 from openpyxl.cell import WriteOnlyCell
                 c = WriteOnlyCell(ws, value=dt)
-                c.number_format = sheet_dates.DATE_FORMAT
+                c.number_format = sheet_dates.date_format()
                 return c
         if count and type(v) is int:
             return self.st.count_cell(ws, v)
@@ -230,10 +230,8 @@ DATE_COLUMNS = {"checked_at"}            # columns of ISO text dates read from t
 def _cell(v: Any) -> Any:
     if v is None:
         return ""
-    if isinstance(v, datetime):                        # Excel can't hold time zones: write UTC, readable
-        if v.tzinfo is not None:
-            v = v.astimezone(timezone.utc).replace(tzinfo=None)
-        return v.strftime("%Y-%m-%d %H:%M")
+    if isinstance(v, datetime):                        # Excel can't hold time zones: the report's zone, readable
+        return timezones.local(v).strftime("%Y-%m-%d %H:%M")
     if isinstance(v, str):
         v = v[:32000]                                   # Excel's cell limit is 32,767 characters
         return "'" + v if v[:1] in ("=", "+", "-", "@") else v      # never let a cell run as a formula
@@ -600,9 +598,10 @@ def _with_meaning(r: Sequence[Any], first: int, final: int, bucket: int, at: int
 
 
 def _head(run: Dict[str, Any], state: Optional[str] = None) -> List[Tuple[str, Any]]:
-    return [("Snapshot Timestamp (UTC)", datetime.now(timezone.utc)),            # date cells (qc6.sheet_dates)
+    z = timezones.label()
+    return [(f"Snapshot Timestamp ({z})", datetime.now(timezone.utc)),         # date cells (qc6.sheet_dates)
             ("Check ID", f"#{run['id']}"), ("Crawl State", state or run["status"].upper()),
-            ("Started (UTC)", run.get("started_at") or ""), ("Finished (UTC)", run.get("finished_at") or "")]
+            (f"Started ({z})", run.get("started_at") or ""), (f"Finished ({z})", run.get("finished_at") or "")]
 
 
 def _qc_metrics(run: Dict[str, Any], extra: Dict[str, Any]) -> List[Tuple[str, Any]]:

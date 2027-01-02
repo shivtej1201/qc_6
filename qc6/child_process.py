@@ -33,13 +33,23 @@ def _init(data_dir: Optional[str]) -> None:
         settings.data_dir = data_dir
 
 
+def _in_zone(zone: Optional[str], fn: Callable[..., Any], *args: Any, **kw: Any) -> Any:
+    """fn(*args, **kw) with the caller's report time zone (qc6.timezones), in the child as in a thread."""
+    from qc6 import timezones
+    if zone is None:
+        return fn(*args, **kw)
+    with timezones.reporting(zone):
+        return fn(*args, **kw)
+
+
 async def run(fn: Callable[..., Any], *args: Any, data_dir: Optional[str] = None, **kw: Any) -> Any:
     """fn(*args, **kw) in a child process ("spawn": the same on Windows, macOS and Linux), awaited without blocking.
 
     An exception raised by fn is raised here, as it would be from a thread. If no child can be started, or the child
     dies (killed, out of memory), the step runs here in a thread instead: the same function on the same files, so the
     same result. If the caller is cancelled (the worker stopping), the child is stopped too."""
-    call = functools.partial(fn, *args, **kw)
+    from qc6 import timezones
+    call = functools.partial(_in_zone, timezones._report.get(), fn, *args, **kw)   # the report zone crosses over too
     try:
         ex = cf.ProcessPoolExecutor(1, mp_context=mp.get_context("spawn"), initializer=_init, initargs=(data_dir,))
         fut = ex.submit(call)

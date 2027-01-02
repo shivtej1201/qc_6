@@ -20,6 +20,7 @@ import time
 import traceback
 from typing import Any, Callable, Dict, Optional
 
+from qc6 import timezones
 from qc6.settings import settings
 
 log = logging.getLogger("qc6.report_centre")
@@ -231,7 +232,8 @@ async def build(pool, report_id: int) -> Dict[str, Any]:
         if reason:
             raise LookupError(reason)
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        await BUILDERS[kind](pool, site, run_id, part)
+        with timezones.reporting(site):               # times in the report: the site's time zone
+            await BUILDERS[kind](pool, site, run_id, part)
         os.replace(part, path)
         size = os.path.getsize(path)
         detail = {**(job.get("detail") or {}), "seconds": round(time.perf_counter() - t0, 1)}

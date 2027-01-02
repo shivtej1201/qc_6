@@ -21,10 +21,10 @@ import os
 import sqlite3
 import tempfile
 from collections import defaultdict
-from datetime import datetime, timezone
 from typing import Any, Dict, Iterable, Iterator, List, Optional, Sequence, Tuple
 
 from qc6 import content_quality as CQ
+from qc6 import timezones
 
 VERSION = 1
 FILENAME = "Website_Content_Quality_Intelligence_Report.xlsx"
@@ -781,7 +781,8 @@ def _summary(b: _Book, ws: Any, c: sqlite3.Connection, meta: Dict[str, Any], gro
     }
     facts: List[Tuple[str, Any, str]] = [
         ("Website", meta.get("site") or "", ""), ("Crawl ID", meta.get("run_id"), ""),
-        ("Crawl started (UTC)", meta.get("started_at") or "", ""), ("Crawl finished (UTC)", meta.get("finished_at") or "", ""),
+        (f"Crawl started ({timezones.label()})", meta.get("started_at") or "", ""),
+        (f"Crawl finished ({timezones.label()})", meta.get("finished_at") or "", ""),
         ("Total URLs in the check", meta.get("total_urls"), "pages the crawl recorded"),
         ("Analysed URLs", _countifs(pg_parts, "A"), "pages with text analysed (HTML pages the crawl parsed)"),
         ("Total extracted content blocks", t[1], "09 Content Extraction has every block kept"),
@@ -907,7 +908,7 @@ def _summary(b: _Book, ws: Any, c: sqlite3.Connection, meta: Dict[str, Any], gro
     ch.set_legend({"none": True})
     ch.set_size({"width": 480, "height": 240})
     ws.insert_chart("G32", ch)
-    ws.write_string(r + 2, 0, f"Made {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M')} UTC by QC content quality "
+    ws.write_string(r + 2, 0, f"Made {timezones.now_stamp('%Y-%m-%d %H:%M')} by QC content quality "
                               f"v{CQ.VERSION} (report v{VERSION}).", st.note)
 
 

@@ -19,12 +19,14 @@ from __future__ import annotations
 import os
 import sqlite3
 import tempfile
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import Any, Dict, List, Optional
 
 from qc6 import xlsx_style
 from qc6.sqlite_ro import ro_uri
 from qc6.workbook import db_path
+from qc6 import sheet_dates
+from qc6 import timezones
 
 PROBLEM_LINKS_MAX = 50_000          # page -> link rows written; the attachments / ZIP have every pair
 HISTORY_ROWS_MAX = 5_000            # Problem History rows here; the full audit workbook has every problem
@@ -293,7 +295,7 @@ def _formats(wb) -> Dict[str, Any]:
         "kdown": f(font_color=BRAND, bg_color=SAND, font_size=9, indent=1, bold=True),
         "bullet": f(text_wrap=True, valign="top", font_size=11), "note": f(italic=True, font_color=MUTED, font_size=9),
         "big": f(bold=True, font_size=13, font_color=INK),
-        "date": f(num_format=xlsx_style.DATE),
+        "date": f(num_format=sheet_dates.date_format()),
     }
     for cat, fill in CAT_FILL.items():
         F["cat:" + cat] = f(border=1, border_color=LINE, bg_color=fill, bold=True)
@@ -418,7 +420,7 @@ def _dashboard(wb, ws, F, d, run, site, tickets, prev, prev_run, score, pos, sou
     ws.set_column(0, 0, 2)
     ws.set_column(1, 14, 12.5)
     when = run.get("finished_at") or run.get("started_at")
-    when_s = when.astimezone(timezone.utc).strftime("%d %b %Y") if isinstance(when, datetime) else ""
+    when_s = timezones.local(when).strftime("%d %b %Y") if isinstance(when, datetime) else ""
     ws.write(1, 1, f"Website quality report - {site['primary_host']}", F["title"])
     ws.write(2, 1, f"QC check #{run['id']}" + (f" · {when_s}" if when_s else "") + f" · {k['pages']:,} pages checked"
              + (f" · compared with check #{prev_run}" if prev else "") + (f" · {source}" if source else ""), F["sub"])
@@ -561,7 +563,7 @@ def _table_sheet(ws, F, header, widths, rows_iter, link_cols=(), cat_col=None, n
             elif isinstance(v, (int, float)):
                 ws.write_number(n, j, v)
             elif j in date_cols and isinstance(v, datetime):
-                ws.write_datetime(n, j, v.astimezone(timezone.utc).replace(tzinfo=None) if v.tzinfo else v, F["date"])
+                ws.write_datetime(n, j, sheet_dates.to_excel(v), F["date"])
             else:
                 ws.write_string(n, j, str(v)[:32000])
     if n:
