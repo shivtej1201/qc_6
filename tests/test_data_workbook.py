@@ -161,9 +161,18 @@ def test_all_sheets_in_order_summary_first(checked):
     wb = book(checked["body"])
     names = wb.sheetnames
     assert names[0] == "01 Executive Summary"
-    for key in ("pages", "meta", "headings", "images", "links", "schema", "seo", "geo", "aeo", "tech", "perf", "dups",
-                "fixes", "rules", "dict", "method"):
+    for key in ("pages", "meta", "headings", "images", "links", "schema", "spell", "content", "seo", "geo", "aeo", "tech",
+                "perf", "dups", "fixes", "rules", "dict", "method"):
         assert DW.SHEETS[key] in names, key
+
+
+def test_spelling_and_content_sheets_come_from_the_content_analysis(checked):
+    wb = book(checked["body"])
+    blocks = rows(wb, DW.SHEETS["content"])
+    h1 = [b for b in blocks if b["HTML tag"] == "h1"]
+    assert {b["Normalised text"] for b in h1} >= {"Steel kettle", "Second main heading"}
+    assert all(b["Content section"] and b["DOM path"] for b in blocks)
+    assert rows(wb, DW.SHEETS["spell"]) == []                          # the fixture's text is spelt right
 
 
 def test_headings_one_row_each_with_the_actual_text_and_status_from_findings(checked):
