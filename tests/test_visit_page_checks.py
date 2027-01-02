@@ -118,8 +118,13 @@ PNG = bytes.fromhex("89504e470d0a1a0a0000000d49484452000000010000000108060000001
 LD = '<script type="application/ld+json">{"@context":"https://schema.org","@type":"Product","name":"Lamp"}</script>'
 
 
+# Another site's host for the third-party scripts. Chromium maps it straight to the fixture server (no DNS), so it
+# works the same everywhere: "localhost" resolved to IPv6 ::1 first on Windows, where the server doesn't listen.
+THIRD_HOST = "cdn.third-party.test"
+
+
 def _bad(port: int) -> str:
-    third = "".join(f'<script src="http://localhost:{port}/t/{i}.js"></script>' for i in range(vpc.THIRD_PARTY_MIN))
+    third = "".join(f'<script src="http://{THIRD_HOST}:{port}/t/{i}.js"></script>' for i in range(vpc.THIRD_PARTY_MIN))
     far = "".join(f'<img src="/img/far{i}.png" width="40" height="40" alt="">' for i in range(vpc.EAGER_MIN))
     return (f'<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">'
             f'<title>Lamp</title>{LD}<link rel="preload" href="/unused.css" as="style">'
@@ -184,7 +189,7 @@ def test_a_real_visit_finds_the_six_problems_on_one_template_only(loading_site, 
 
     async def go():
         async with async_playwright() as p:
-            b = await p.chromium.launch()
+            b = await p.chromium.launch(args=[f"--host-resolver-rules=MAP {THIRD_HOST} 127.0.0.1"])
             orig = V.Visitor.__init__
 
             def fast_init(self, *a, **k):
@@ -204,7 +209,8 @@ def test_a_real_visit_finds_the_six_problems_on_one_template_only(loading_site, 
     f = findings_from(results, "127.0.0.1")
     got = {(it.rule, it.template_id, it.evidence["device"]) for it in f["items"] if it.rule in vpc.RULES}
     want = {(r, 0, d) for r in vpc.RULES for d in ("mobile", "desktop") if r not in vpc.MOBILE_ONLY or d == "mobile"}
-    assert got == want, sorted(got ^ want)
+    seen = {(r.url, r.device): r.render_diff.get(vpc.KEY) for r in results if "/bad/" in r.url}
+    assert got == want, (sorted(got ^ want), seen)
     bad = next(r for r in results if "/bad/" in r.url and r.device == "mobile").render_diff[vpc.KEY]
     assert bad["eager_count"] == vpc.EAGER_MIN and bad["third_party_scripts"] == vpc.THIRD_PARTY_MIN
     assert bad["requested_twice"][0][0].endswith("/nostore.js") and bad["requested_twice"][0][1] == 2
