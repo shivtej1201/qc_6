@@ -24,9 +24,10 @@ URL = "https://www.example.com/p"
 def test_twelve_elements_cover_known_rules_once():
     assert len(S.CATEGORIES) == 12 and len(set(S.CATEGORY_KEYS)) == 12
     every = [r for c in S.CATEGORIES for r in c.rules]
-    assert len(every) == len(set(every)) == len(S.SEO_RULES) == 167     # + HEAD_VALUE_UNFILLED, IMAGE_ALT_IS_FILENAME (WI),
+    assert len(every) == len(set(every)) == len(S.SEO_RULES) == 169     # + HEAD_VALUE_UNFILLED, IMAGE_ALT_IS_FILENAME (WI),
     # + 7 SEO / GEO / AEO rules (qc6.answer_checks: structured data and content), + 6 structured data rules of its
-    # backlog (qc6.ruleset_page_checks), + 12 commerce / local / video / audio rules (qc6.ruleset_schema_checks)
+    # backlog (qc6.ruleset_page_checks), + 12 commerce / local / video / audio rules (qc6.ruleset_schema_checks),
+    # + TERM_REPEATED (content) and IMAGE_FILENAME_UNINFORMATIVE (images) (qc6.ruleset_trust_checks)
     assert set(every) <= set(RULES) and set(every) <= set(RC.RULE_CHECKER)      # no invented rules
     assert {"TITLE_MISSING", "CANONICAL_MULTIPLE", "IMAGE_ALT_MISSING", "HREFLANG_NO_RETURN_LINK"} <= set(every)
     assert not {"SECURITY_NO_HSTS", "PAGE_WEIGHT_HEAVY", "LAYOUT_SHIFT"} & set(every)   # not SEO elements
